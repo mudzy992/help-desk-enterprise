@@ -58,3 +58,43 @@ export function resolveTreeNamespaceSuffix(
   const commaIndex = distinguishedName.indexOf(",");
   return commaIndex === -1 ? null : distinguishedName.slice(commaIndex + 1);
 }
+
+/**
+ * W2.37c: the edit dialog offers the same tree parents, minus the unit itself and
+ * its own subtree — a unit cannot become its own descendant. The server refuses
+ * that too (`CIRCULAR_HIERARCHY`); hiding the option is what keeps the mistake
+ * out of reach instead of explaining it after a failed save.
+ */
+export function collectSubtreeUnitIds(
+  nodes: readonly OrganizationalUnitTreeNode[],
+  unitId: string,
+): readonly string[] {
+  const root = findTreeNode(nodes, unitId);
+  if (root === null) {
+    return [unitId];
+  }
+  const ids: string[] = [];
+  const stack = [root];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    ids.push(node.id);
+    stack.push(...node.children);
+  }
+  return ids;
+}
+
+function findTreeNode(
+  nodes: readonly OrganizationalUnitTreeNode[],
+  unitId: string,
+): OrganizationalUnitTreeNode | null {
+  for (const node of nodes) {
+    if (node.id === unitId) {
+      return node;
+    }
+    const nested = findTreeNode(node.children, unitId);
+    if (nested !== null) {
+      return nested;
+    }
+  }
+  return null;
+}

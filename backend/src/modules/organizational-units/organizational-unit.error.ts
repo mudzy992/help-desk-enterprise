@@ -25,7 +25,14 @@ export type OrganizationalUnitErrorCode =
   | 'RESOURCE_IN_USE'
   | 'LAST_SUPER_ADMIN_REQUIRED'
   /** W2.9: the actor does not hold `organizationalUnit.manage` in this scope. */
-  | 'FORBIDDEN';
+  | 'FORBIDDEN'
+  /**
+   * W2.37c: an edit without an explicit DN derives `OU=<name>` under the parent,
+   * so the tree needs a namespace (`DC=…`) to hang it on. A tree without a single
+   * `DC` root cannot answer where the unit belongs; guessing would create a
+   * second namespace, exactly the drift the catalogue mirror suffered from.
+   */
+  | 'DIRECTORY_NAMESPACE_UNKNOWN';
 
 export function organizationalUnitDeleteErrorCode(
   kind: OrganizationalUnitDeleteBlockerKind,

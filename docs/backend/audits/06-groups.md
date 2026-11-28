@@ -475,3 +475,22 @@ Promjena delete semantike može otkriti postojeće implicitne cascade zavisnosti
 - Tačna obaveznost jedne fallback grupe po OU-u mora se usaglasiti s routing pravilima; postojeći `SOLE_FALLBACK_GROUP` dokaz je da kod pokušava održati najmanje jednu kada postoji.
 - Detaljna semantika CAB/problem/on-call/routing zavisnosti biće dodatno provjerena u njihovim modulskim auditima.
 - Korisnik je potvrdio kompletan CI/Playwright prolaz, ali postojeća kolekcija nema negativne multi-instance revoke, hidden-cascade i fallback concurrency scenarije.
+
+## 17. Implementacijski closeout — W2.37c (audit politika brisanja grupe)
+
+**Defekt.** Svako brisanje grupe vraćalo je `500 AUDIT_METADATA_FIELD_NOT_ALLOWED:group.deleted:dependencies`.
+`delete-group.ts` od `W2.12` piše `metadata: { before, dependencies }`, a registar akcija
+(`audit-log/audit-action-schema-registry.ts`) dozvoljavao je samo `before`. `prepareAuditEntry` odbija svaki ključ
+van allowliste, a audit se piše **unutar** transakcije brisanja — pa se ništa nije obrisalo.
+
+**Korekcija.** Allowlista je proširena na `['before', 'dependencies']`: `dependencies` (`blocked`, `detached`,
+`cascaded`) je stvarni, namjerni payload i pripada auditu brisanja grupe, ne privremeni detalj.
+
+**Zašto ga CI nije vidio.** Svi testovi grupa mock-aju `recordGroupChange`, pa politika nikad nije izvršena. Novi
+`delete-group.audit-policy.spec.ts` izvršava stvarni lanac (`deleteGroup → recordGroupChange → appendAuditLog →
+prepareAuditEntry → auditLog.create`) i tvrdi tačan `metadata` zapis; sa starom allowlistom pada **istom** greškom
+koju je korisnik vidio.
+
+**Šta ovaj paket ne tvrdi.** Ne mijenja skup blokirajućih zavisnosti niti `BA-groups-07` semantiku — mijenja se
+samo audit ugovor koji je bio uže postavljen od stvarnog payloada. Detalji:
+[376](../implementation/376-w237c-manual-ou-edit-and-group-delete-audit.md).

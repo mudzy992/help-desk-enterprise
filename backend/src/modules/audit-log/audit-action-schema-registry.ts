@@ -55,7 +55,9 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
   [auditLogActions.organizationalUnitDeleted]: schema(['affectedUserIds', 'before', 'blockers', 'removedRoleAssignments', 'source']),
   [auditLogActions.groupCreated]: schema(['after']),
   [auditLogActions.groupUpdated]: schema(['after', 'before', 'reason', 'replacementGroupId', 'replacementGroupKey']),
-  [auditLogActions.groupDeleted]: schema(['before']),
+  // W2.37c: `dependencies` (W2.12) says what the delete detached or cascaded;
+  // without it every group delete failed with AUDIT_METADATA_FIELD_NOT_ALLOWED.
+  [auditLogActions.groupDeleted]: schema(['before', 'dependencies']),
   [auditLogActions.groupMemberAdded]: schema(['membership', 'userId']),
   [auditLogActions.groupMemberRemoved]: schema(['membership', 'userId']),
   [auditLogActions.emailTemplateTestSent]: schema(['locale', 'outcome']),

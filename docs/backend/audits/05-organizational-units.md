@@ -477,3 +477,23 @@ dokumentovan: `/` u vrijednosti, prazna vrijednost, tip van `OU/DC/CN/O` i DN > 
 **Veza s otvorenim nalazima.** Novi usporedni ključ je **preduslov, ne zamjena** za `BA-organizational-units-04`
 (DB-enforced case-insensitive identitet traži migraciju i collision report iz Faze 3/4), a operativne granice
 rewritea ostaju `BA-organizational-units-08`. Detalji: [374](../implementation/374-w237-ba-organizational-units-07-rfc4514.md).
+
+## 19. Implementacijski closeout — W2.37c (izmjena OU kroz stablo)
+
+**Defekt.** Izmjena organizacione jedinice nije radila: ekran je prije otvaranja dijaloga tražio kataloški red i
+lokalno odbijao s „Ova OU nije u manual-only katalogu“, a sam dijalog je PATCH-ovao **katalog**
+(`…/manual-catalog/organizational-units/:externalId`). `PATCH /organizational-units/:id` je već postojao i
+ispravno je prepisivao `ouPath`/DN podgrane, ali **nije znao za katalog**, pa je mirror ostajao na starom imenu i
+putanji — isti razred kvara koji je W2.37b uklonio kod brisanja (stale mirror ⇒ `DUPLICATE_PATH` pri kasnijem
+kreiranju, ili „nije u katalogu“ za jedinicu koju operater vidi u stablu).
+
+**Korekcija.** Stablo je autoritet i za izmjenu: dijalog šalje `name`, `parentId` i `type`, a server **izvodi
+DN** (`OU=<ime>,<DN parenta>`; korijenska jedinica uzima `DC=` namespace iz stabla i odbija s
+`DIRECTORY_NAMESPACE_UNKNOWN` kad ga nema) i u **istoj transakciji** prepisuje mirror redove podgrane, ažurira
+sopstveni kataloški red ili ga **usvaja** u katalog. Izmjena koja ne dira ime ni parent ne prepisuje DN
+(promjena samo `type` ne pokreće rewrite). Kataloška forma za OU, `resolveCatalogEntry` i `handleSaved` su
+uklonjeni, a greške izmjene su prevedene po kodu.
+
+**Šta ovaj paket ne tvrdi.** Ne mijenja `BA-organizational-units-03` (stale-snapshot rewrite traži lock) ni
+`-04` (DB case identitet traži migraciju); ne uvodi `company`/`department` u dijalog (DTO ih prima za API
+pozivaoce). Detalji: [376](../implementation/376-w237c-manual-ou-edit-and-group-delete-audit.md).

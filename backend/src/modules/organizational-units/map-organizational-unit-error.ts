@@ -53,6 +53,8 @@ const messages: Record<OrganizationalUnitErrorCode, string> = {
   LAST_SUPER_ADMIN_REQUIRED: 'Cannot delete the organizational unit because it would remove the last active SuperAdmin',
   FORBIDDEN:
     'The organizational unit is outside the scope the role is assigned to',
+  DIRECTORY_NAMESPACE_UNKNOWN:
+    'The organizational unit tree has no directory namespace (DC=…) to place the unit in',
 };
 
 export function mapOrganizationalUnitError(error: unknown): HttpException {

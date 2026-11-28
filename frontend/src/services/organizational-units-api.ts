@@ -54,6 +54,40 @@ export function deleteOrganizationalUnit(
   });
 }
 
+export type UpdateOrganizationalUnitInput = {
+  readonly name?: string;
+  readonly type?: string;
+  readonly parentId?: string | null;
+};
+
+export type OrganizationalUnitUpdateResponse = {
+  readonly id: string;
+  readonly name: string;
+  readonly type: string;
+  readonly ouPath: string;
+  readonly distinguishedName: string;
+  readonly parentId: string | null;
+};
+
+/**
+ * W2.37c: editing is a tree operation, exactly like deleting. The screen used to
+ * PATCH the manual-only catalogue row (`…/manual-catalog/:externalId`) and the
+ * server answered "this OU is not in the catalogue" for units the tree owned.
+ *
+ * Only name, parent and type go over the wire: the distinguished name is derived
+ * by the server from the parent, so the browser cannot send a DN that disagrees
+ * with the tree.
+ */
+export function updateOrganizationalUnit(
+  organizationalUnitId: string,
+  input: UpdateOrganizationalUnitInput,
+): Promise<OrganizationalUnitUpdateResponse> {
+  return apiRequest(`/organizational-units/${encodeURIComponent(organizationalUnitId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
 export function listOrganizationalUnitUsers(
   organizationalUnitId: string,
 ): Promise<readonly OrganizationalUnitUser[]> {

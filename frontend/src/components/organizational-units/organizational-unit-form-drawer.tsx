@@ -1,34 +1,33 @@
 import { useTranslation } from "react-i18next";
-import { OrganizationalUnitCatalogForm } from "@/components/organizational-units/organizational-unit-catalog-form";
 import { OrganizationalUnitTreeCreateForm } from "@/components/organizational-units/organizational-unit-tree-create-form";
+import { OrganizationalUnitTreeEditForm } from "@/components/organizational-units/organizational-unit-tree-edit-form";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import type { OrganizationalUnitFormMode } from "@/lib/directory/organizational-unit-form-mode";
+import type { CreateOrganizationalUnitFromTreeResponse } from "@/services/directory-sync-api";
 import type {
-  CreateOrganizationalUnitFromTreeResponse,
-  ManualDirectoryOrganizationalUnit,
-} from "@/services/directory-sync-api";
-import type { OrganizationalUnitTreeNode } from "@/services/organizational-units-api";
+  OrganizationalUnitTreeNode,
+  OrganizationalUnitUpdateResponse,
+} from "@/services/organizational-units-api";
 
 interface OrganizationalUnitFormDrawerProperties {
   readonly open: boolean;
   readonly mode: OrganizationalUnitFormMode;
-  readonly catalog: readonly ManualDirectoryOrganizationalUnit[];
-  readonly editingUnit: ManualDirectoryOrganizationalUnit | null;
-  /** W2.36c: the parent list of the create form is the real tree. */
+  /** W2.37c: the unit being edited is a tree node, not a catalogue row. */
+  readonly editingUnit: OrganizationalUnitTreeNode | null;
+  /** W2.36c: the parent list of both forms is the real tree. */
   readonly tree: readonly OrganizationalUnitTreeNode[];
   readonly onOpenChange: (open: boolean) => void;
-  readonly onSaved: (unit: ManualDirectoryOrganizationalUnit) => Promise<void>;
+  readonly onUpdated: (unit: OrganizationalUnitUpdateResponse) => Promise<void>;
   readonly onCreated: (created: CreateOrganizationalUnitFromTreeResponse) => Promise<void>;
 }
 
 export function OrganizationalUnitFormDrawer({
   open,
   mode,
-  catalog,
   editingUnit,
   tree,
   onOpenChange,
-  onSaved,
+  onUpdated,
   onCreated,
 }: OrganizationalUnitFormDrawerProperties) {
   const { t } = useTranslation();
@@ -55,19 +54,20 @@ export function OrganizationalUnitFormDrawer({
                 onOpenChange(false);
               }}
             />
-          ) : (
-            <OrganizationalUnitCatalogForm
-              key={editingUnit?.externalId ?? "edit"}
-              mode={mode}
-              catalog={catalog}
-              editingUnit={editingUnit}
+          ) : editingUnit !== null ? (
+            /* W2.37c: the edit form posts to the tree route; the server derives the
+               DN and realigns the catalogue mirror in the same transaction. */
+            <OrganizationalUnitTreeEditForm
+              key={editingUnit.id}
+              tree={tree}
+              unit={editingUnit}
               onCancel={() => onOpenChange(false)}
-              onSaved={async (unit) => {
-                await onSaved(unit);
+              onUpdated={async (unit) => {
+                await onUpdated(unit);
                 onOpenChange(false);
               }}
             />
-          )
+          ) : null
         ) : null}
       </SheetContent>
     </Sheet>

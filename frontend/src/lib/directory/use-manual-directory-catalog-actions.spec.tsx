@@ -63,6 +63,58 @@ describe("useManualDirectoryCatalogActions — delete (W2.37b)", () => {
     expect(reloadDirectory).toHaveBeenCalledTimes(1);
   });
 
+  it("edits through the tree route and never materializes the catalogue again", async () => {
+    const reloadDirectory = vi.fn().mockResolvedValue(undefined);
+    const { result } = renderHook(() =>
+      useManualDirectoryCatalogActions({ canManage: true, reloadDirectory }),
+    );
+    await waitFor(() =>
+      expect(directoryApi.listManualDirectoryOrganizationalUnits).toHaveBeenCalled(),
+    );
+
+    await act(async () =>
+      result.current.handleUpdated({
+        id: "ou-1",
+        name: "Poslovnica",
+        type: "BRANCH",
+        ouPath: "/Ogranak/Poslovnica",
+        distinguishedName: "OU=Poslovnica,OU=Ogranak,DC=local",
+        parentId: "ou-ogranak",
+      }),
+    );
+
+    // W2.37c: the server realigns the catalogue mirror inside the update
+    // transaction, so there is no "pending sync" step left to run.
+    expect(syncApi.syncManualDirectoryCatalog).not.toHaveBeenCalled();
+    expect(reloadDirectory).toHaveBeenCalled();
+    expect(result.current.catalogHint).toBe("directory.ouUpdatedHint");
+    expect(result.current.actionError).toBeNull();
+  });
+
+  it("reports a failed refresh as a refresh failure, not as a failed edit", async () => {
+    const reloadDirectory = vi.fn().mockRejectedValue(new Error("offline"));
+    const { result } = renderHook(() =>
+      useManualDirectoryCatalogActions({ canManage: true, reloadDirectory }),
+    );
+    await waitFor(() =>
+      expect(directoryApi.listManualDirectoryOrganizationalUnits).toHaveBeenCalled(),
+    );
+
+    await act(async () =>
+      result.current.handleUpdated({
+        id: "ou-1",
+        name: "Poslovnica",
+        type: "BRANCH",
+        ouPath: "/Ogranak/Poslovnica",
+        distinguishedName: "OU=Poslovnica,OU=Ogranak,DC=local",
+        parentId: "ou-ogranak",
+      }),
+    );
+
+    expect(result.current.catalogError).toBe("directory.ouUpdatedRefreshFailed");
+    expect(result.current.catalogHint).toBeNull();
+  });
+
   it("reports the removed role assignments from the delete response", async () => {
     unitsApi.deleteOrganizationalUnit.mockResolvedValue({
       warnings: [{ code: "ROLE_ASSIGNMENTS_REMOVED", count: 2 }],

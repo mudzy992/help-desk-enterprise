@@ -19,10 +19,8 @@ import { useDirectory } from "@/lib/directory/use-directory";
 import { useManualDirectoryCatalogActions } from "@/lib/directory/use-manual-directory-catalog-actions";
 import { roleKeys } from "@/lib/session/permission-keys";
 import { useSessionCapabilities } from "@/lib/session/use-session-capabilities";
-import type {
-  DirectorySyncStatus,
-  ManualDirectoryOrganizationalUnit,
-} from "@/services/directory-sync-api";
+import type { DirectorySyncStatus } from "@/services/directory-sync-api";
+import type { OrganizationalUnitTreeNode } from "@/services/organizational-units-api";
 
 interface OrganizationalUnitsPageProperties {
   readonly embedded?: boolean;
@@ -38,7 +36,7 @@ export function OrganizationalUnitsPage({ embedded = false }: OrganizationalUnit
   const [syncStatus, setSyncStatus] = useState<DirectorySyncStatus | null>(null);
   const [syncReloadToken, setSyncReloadToken] = useState(0);
   const [formMode, setFormMode] = useState<"create" | "edit">("create");
-  const [editingUnit, setEditingUnit] = useState<ManualDirectoryOrganizationalUnit | null>(null);
+  const [editingUnit, setEditingUnit] = useState<OrganizationalUnitTreeNode | null>(null);
   const catalogActions = useManualDirectoryCatalogActions({
     canManage,
     reloadDirectory: directory.reload,
@@ -117,14 +115,12 @@ export function OrganizationalUnitsPage({ embedded = false }: OrganizationalUnit
                 onSelect={(node) => setSelectedId(node.id)}
                 canManage={canManage}
                 onEdit={(node) => {
-                  // No request leaves the browser when the row is not in the
-                  // manual-only catalog — the alert under the row says why.
-                  const entry = catalogActions.resolveCatalogEntry(node);
-                  if (entry === null) {
-                    return;
-                  }
+                  // W2.37c: the tree is the authority for edits too. The dialog
+                  // opens on the node itself and PATCHes /organizational-units/:id,
+                  // so a missing (or drifted) catalogue row can no longer answer
+                  // "Ova OU nije u manual-only katalogu".
                   setFormMode("edit");
-                  setEditingUnit(entry);
+                  setEditingUnit(node);
                   setFormOpen(true);
                 }}
                 onDelete={(node) => void catalogActions.handleDelete(node)}
@@ -183,11 +179,10 @@ export function OrganizationalUnitsPage({ embedded = false }: OrganizationalUnit
         <OrganizationalUnitFormDrawer
           open={formOpen}
           mode={formMode}
-          catalog={catalogActions.catalog}
           editingUnit={editingUnit}
           tree={directory.tree}
           onOpenChange={setFormOpen}
-          onSaved={catalogActions.handleSaved}
+          onUpdated={catalogActions.handleUpdated}
           onCreated={catalogActions.handleCreated}
         />
       ) : null}
