@@ -2,6 +2,9 @@ import {
   bumpOrganizationalUnitCatalogRevision,
   invalidateOrganizationalUnitScopeCache,
 } from '../../common/cache/scope-catalog-cache';
+import { formatDistinguishedNameAttribute } from '../../common/ldap/rfc4514-distinguished-name';
+import type { OrganizationalUnitType } from '../../generated/prisma/enums';
+import type { Prisma } from '../../generated/prisma/client';
 import type { PrismaService } from '../../common/prisma/prisma.service';
 import type { PrincipalBatchInvalidationHook } from '../../common/principal-context/principal-context.types';
 import { auditLogActions } from '../audit-log/audit-log.constants';
@@ -28,6 +31,10 @@ import { recordOrganizationalUnitChange } from './record-organizational-unit-cha
 import { rewriteDescendantDistinguishedName } from './rewrite-descendant-distinguished-name';
 import { rewriteOrganizationalUnitPath } from './rewrite-organizational-unit-path';
 import { throwIfUniqueConstraintViolated } from './throw-if-unique-constraint-violated';
+import { OrganizationalUnitError } from './organizational-unit.error';
+import { ensureCatalogEntryForOrganizationalUnitId, ensureCatalogEntryForTreeUnit } from '../directory-sync/ensure-catalog-entry-for-tree-unit';
+import { recordManualDirectoryCatalogChange } from '../directory-sync/record-manual-directory-catalog-change';
+import { resolveDirectoryNamespaceSuffix } from '../directory-sync/resolve-directory-namespace-suffix';
 
 export async function updateOrganizationalUnit(
   prisma: PrismaService,
@@ -38,14 +45,18 @@ export async function updateOrganizationalUnit(
 ): Promise<OrganizationalUnitDetailResponse> {
   const current = await loadOrganizationalUnit(prisma, organizationalUnitId);
   const name = input.name === undefined ? current.name : normalizeOrganizationalUnitName(input.name);
-  const distinguishedName = input.distinguishedName === undefined
-    ? current.distinguishedName
-    : normalizeDistinguishedName(input.distinguishedName);
   const nextParentId = input.parentId === undefined ? current.parentId : input.parentId;
   if (nextParentId !== current.parentId) {
     await assertParentChangeIsValid(prisma, { organizationalUnitId, nextParentId });
   }
   const parent = await loadParentOrganizationalUnit(prisma, nextParentId);
+  const distinguishedName = await resolveNextDistinguishedName(prisma, {
+    currentDistinguishedName: current.distinguishedName,
+    identityChanged: name !== current.name || nextParentId !== current.parentId,
+    name,
+    parent,
+    explicitDistinguishedName: input.distinguishedName,
+  });
   assertDistinguishedNameMatchesParent({
     distinguishedName,
     parentDistinguishedName: parent?.distinguishedName ?? null,
@@ -127,6 +138,28 @@ export async function updateOrganizationalUnit(
           },
         });
       }
+      // W2.37c: the catalogue row is a mirror of this tree row, and an edit that
+      // only touched the tree left the mirror on the old name/path — the next
+      // directory read then answered DUPLICATE_PATH or, worse, "OU nije u
+      // manual-only katalogu" for the unit the operator had just renamed.
+      await syncCatalogMirror(transaction as unknown as Prisma.TransactionClient, {
+        previous: {
+          name: current.name,
+          type: current.type,
+          distinguishedName: current.distinguishedName,
+          ouPath: current.ouPath,
+          parentId: current.parentId,
+        },
+        next: {
+          id: organizationalUnitId,
+          name: nextUnit.name,
+          type: nextUnit.type,
+          distinguishedName: nextUnit.distinguishedName,
+          ouPath: nextUnit.ouPath,
+          parentId: nextUnit.parentId,
+        },
+        context,
+      });
       await recordOrganizationalUnitChange(
         transaction as unknown as AuditLogWriteClient,
         {
@@ -169,4 +202,182 @@ export async function updateOrganizationalUnit(
   }
   invalidateOrganizationalUnitScopeCache();
   return getOrganizationalUnit(prisma, organizationalUnitId);
+}
+
+/**
+ * W2.37c: the tree is the authority for edits, so the UI no longer sends a
+ * distinguished name — it only sends the name (and maybe a parent). Derived here
+ * and not in the browser: `OU=<name>,<parent DN>` is the one shape the directory
+ * reads accept, and a second place computing it is a second way to get it wrong.
+ *
+ * An explicit DN still wins (API callers and imported trees), and a request that
+ * changes neither name nor parent keeps the stored DN untouched — no subtree
+ * rewrite for a `type`/`company`-only edit.
+ */
+async function resolveNextDistinguishedName(
+  prisma: PrismaService,
+  input: {
+    readonly currentDistinguishedName: string;
+    readonly identityChanged: boolean;
+    readonly name: string;
+    readonly parent: { readonly distinguishedName: string } | null;
+    readonly explicitDistinguishedName: string | undefined;
+  },
+): Promise<string> {
+  if (input.explicitDistinguishedName !== undefined) {
+    return normalizeDistinguishedName(input.explicitDistinguishedName);
+  }
+  if (!input.identityChanged) {
+    return input.currentDistinguishedName;
+  }
+  // A child hangs directly under its parent's DN; a root unit needs the
+  // namespace the tree already uses, because there is no parent to take it from.
+  const parentSuffix =
+    input.parent === null
+      ? await resolveDirectoryNamespaceSuffix(prisma as unknown as Prisma.TransactionClient)
+      : input.parent.distinguishedName;
+  if (parentSuffix === null) {
+    throw new OrganizationalUnitError('DIRECTORY_NAMESPACE_UNKNOWN');
+  }
+  return normalizeDistinguishedName(
+    `${formatDistinguishedNameAttribute('OU', input.name)},${parentSuffix}`,
+  );
+}
+
+/**
+ * W2.37c: keeps `ManualDirectoryOrganizationalUnit` in step with the tree in the
+ * same transaction as the OU write. Two cases matter:
+ *
+ * - the row exists (created by an earlier read or by the install wizard): update
+ *   its name/path/DN and its children's, so the catalogue never points at a path
+ *   the tree no longer has;
+ * - the row does not exist (a unit that only ever lived in the tree): adopt it,
+ *   so the directory screen and the OU screen finally talk about the same units.
+ */
+async function syncCatalogMirror(
+  transaction: Prisma.TransactionClient,
+  input: {
+    readonly previous: {
+      readonly name: string;
+      readonly type: OrganizationalUnitType;
+      readonly distinguishedName: string;
+      readonly ouPath: string;
+      readonly parentId: string | null;
+    };
+    readonly next: {
+      readonly id: string;
+      readonly name: string;
+      readonly type: OrganizationalUnitType;
+      readonly distinguishedName: string;
+      readonly ouPath: string;
+      readonly parentId: string | null;
+    };
+    readonly context: OrganizationalUnitAuditContext;
+  },
+): Promise<void> {
+  const descendants = await transaction.manualDirectoryOrganizationalUnit.findMany({
+    where: { organizationalUnitPath: { startsWith: `${input.previous.ouPath}/` } },
+    select: { id: true, organizationalUnitPath: true, distinguishedName: true },
+  });
+  for (const descendant of descendants) {
+    await transaction.manualDirectoryOrganizationalUnit.update({
+      where: { id: descendant.id },
+      data: {
+        organizationalUnitPath: rewriteOrganizationalUnitPath({
+          currentPath: descendant.organizationalUnitPath,
+          oldAncestorPath: input.previous.ouPath,
+          newAncestorPath: input.next.ouPath,
+        }),
+        distinguishedName: rewriteDescendantDistinguishedName({
+          currentDistinguishedName: descendant.distinguishedName,
+          oldAncestorDistinguishedName: input.previous.distinguishedName,
+          newAncestorDistinguishedName: input.next.distinguishedName,
+        }),
+      },
+    });
+  }
+
+  const existing = await transaction.manualDirectoryOrganizationalUnit.findFirst({
+    where: {
+      OR: [
+        { organizationalUnitPath: input.previous.ouPath },
+        { distinguishedName: input.previous.distinguishedName },
+      ],
+    },
+    select: {
+      id: true,
+      displayName: true,
+      distinguishedName: true,
+      organizationalUnitPath: true,
+      parentExternalId: true,
+      type: true,
+    },
+  });
+
+  const parentExternalId =
+    input.next.parentId === null
+      ? null
+      : await ensureCatalogEntryForOrganizationalUnitId(transaction, input.next.parentId);
+
+  if (existing === null) {
+    await ensureCatalogEntryForTreeUnit(transaction, input.next);
+    await recordManualDirectoryCatalogChange(
+      transaction as unknown as AuditLogWriteClient,
+      {
+        action: auditLogActions.directoryCatalogUnitCreated,
+        entityId: input.next.id,
+        actorUserId: input.context.actorUserId,
+        requestId: input.context.requestId,
+        metadata: {
+          source: 'organizational_units',
+          after: {
+            name: input.next.name,
+            type: input.next.type,
+            distinguishedName: input.next.distinguishedName,
+            organizationalUnitPath: input.next.ouPath,
+            parentExternalId,
+          },
+        },
+      },
+    );
+    return;
+  }
+
+  await transaction.manualDirectoryOrganizationalUnit.update({
+    where: { id: existing.id },
+    data: {
+      displayName: input.next.name,
+      distinguishedName: input.next.distinguishedName,
+      organizationalUnitPath: input.next.ouPath,
+      parentExternalId,
+      type: input.next.type,
+    },
+  });
+  await recordManualDirectoryCatalogChange(
+    transaction as unknown as AuditLogWriteClient,
+    {
+      action: auditLogActions.directoryCatalogUnitUpdated,
+      entityId: existing.id,
+      actorUserId: input.context.actorUserId,
+      requestId: input.context.requestId,
+      metadata: {
+        source: 'organizational_units',
+        affectedDescendantCount: descendants.length,
+        before: {
+          name: existing.displayName,
+          type: existing.type,
+          distinguishedName: existing.distinguishedName,
+          organizationalUnitPath: existing.organizationalUnitPath,
+          parentExternalId: existing.parentExternalId,
+        },
+        after: {
+          name: input.next.name,
+          type: input.next.type,
+          distinguishedName: input.next.distinguishedName,
+          organizationalUnitPath: input.next.ouPath,
+          parentExternalId,
+        },
+      },
+    },
+  );
 }

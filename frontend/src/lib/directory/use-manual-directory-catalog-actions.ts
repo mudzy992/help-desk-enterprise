@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { directorySyncErrorKey } from "@/lib/directory/directory-sync-error-key";
 import { matchCatalogEntry } from "@/lib/directory/match-catalog-entry";
-import { syncManualDirectoryCatalog } from "@/lib/directory/sync-manual-directory-catalog";
 import { ApiError } from "@/services/api";
 import {
   listManualDirectoryOrganizationalUnits,
@@ -12,6 +10,7 @@ import {
 import {
   deleteOrganizationalUnit,
   type OrganizationalUnitTreeNode,
+  type OrganizationalUnitUpdateResponse,
 } from "@/services/organizational-units-api";
 
 const blockerErrorCodes = new Set([
@@ -125,45 +124,6 @@ export function useManualDirectoryCatalogActions(input: {
     void reloadCatalog();
   }, [reloadCatalog]);
 
-  const materializeCatalogUnit = async (
-    unit: Pick<
-      ManualDirectoryOrganizationalUnit,
-      "distinguishedName" | "organizationalUnitPath" | "parentExternalId"
-    >,
-  ) => {
-    await syncManualDirectoryCatalog({ focus: unit });
-    await input.reloadDirectory();
-    await reloadCatalog();
-    setCatalogHint(t("directory.catalogSynced"));
-  };
-
-  /**
-   * No request is made when the row cannot be aligned with the catalog: the
-   * answer is known locally, so the screen explains it immediately.
-   */
-  const resolveCatalogEntry = (node: OrganizationalUnitTreeNode) => {
-    const match = matchCatalogEntry(catalog, node);
-    if (match.kind === "missing") {
-      setActionError({
-        organizationalUnitId: node.id,
-        message: t("directory.ouNotInCatalog"),
-      });
-      return null;
-    }
-    if (match.kind === "path-mismatch") {
-      setActionError({
-        organizationalUnitId: node.id,
-        message: t("directory.ouPathMismatch", {
-          catalogPath: match.entry.organizationalUnitPath,
-          treePath: match.treePath,
-        }),
-      });
-      return null;
-    }
-    setActionError(null);
-    return match.entry;
-  };
-
   /**
    * W2.37b: deleting a unit no longer requires the manual-only catalogue. The
    * tree is the authority, so the request goes to `DELETE /organizational-units/:id`
@@ -214,21 +174,26 @@ export function useManualDirectoryCatalogActions(input: {
     }
   };
 
-  const handleSaved = async (unit: ManualDirectoryOrganizationalUnit) => {
-    setCatalogHint(t("directory.catalogPendingSync"));
+  /**
+   * W2.37c: the edit form posts to `PATCH /organizational-units/:id`, and the
+   * server realigns the catalogue mirror in the same transaction — so there is
+   * nothing to materialize afterwards and no "pending sync" state to explain.
+   * A failed refresh is reported as a failed refresh, not as a failed edit: the
+   * write has already committed.
+   */
+  const handleUpdated = async (updated: OrganizationalUnitUpdateResponse) => {
+    setActionError(null);
     setCatalogError(null);
+    setCatalogHint(null);
     try {
-      await materializeCatalogUnit(unit);
-    } catch (error) {
-      // W2.37b: never render the backend sentence — map the code to a key.
-      const message = t(directorySyncErrorKey(error));
-      // Both places: under the row when it has one, and above the tree so the
-      // failure is visible even when the row was never materialized.
-      setActionError({ organizationalUnitId: unit.externalId, message });
-      setCatalogError(message);
-      setCatalogHint(null);
+      await input.reloadDirectory();
+    } catch {
+      setCatalogError(t("directory.ouUpdatedRefreshFailed"));
       await reloadCatalog();
+      return;
     }
+    await reloadCatalog();
+    setCatalogHint(t("directory.ouUpdatedHint", { path: updated.ouPath }));
   };
 
   /**
@@ -261,8 +226,7 @@ export function useManualDirectoryCatalogActions(input: {
     catalogError,
     reloadCatalog,
     handleCreated,
-    resolveCatalogEntry,
     handleDelete,
-    handleSaved,
+    handleUpdated,
   };
 }

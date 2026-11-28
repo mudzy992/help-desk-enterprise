@@ -63,6 +63,7 @@ export function createInMemoryOrganizationalUnitPrisma(): {
   let users = new Map<string, InMemoryOrganizationalUnitUser>();
   const userRoles: { userId: string; organizationalUnitId: string | null }[] = [];
   let auditLogs: Array<Record<string, unknown>> = [];
+  let catalogRows = new Map<string, InMemoryCatalogRow>();
   let nextIdentifier = 1;
   let nextAuditIdentifier = 1;
   const catalogRevision = { value: 0n };
@@ -224,10 +225,63 @@ export function createInMemoryOrganizationalUnitPrisma(): {
     slaRule: { count: async () => 0 },
     reportSchedule: { count: async () => 0 },
     ticket: { count: async () => 0 },
+    // W2.37c: an OU edit realigns (or adopts) the catalogue mirror in the same
+    // transaction, so the write path touches `manualDirectoryOrganizationalUnit`
+    // even for units the test never put in the catalogue.
     manualDirectoryOrganizationalUnit: {
-      count: async () => 0,
-      findMany: async () => [],
-      delete: async () => ({}),
+      count: async () => catalogRows.size,
+      findMany: async ({ where }: { where?: CatalogWhere } = {}) =>
+        [...catalogRows.values()].filter((row) =>
+          matchesCatalogWhere(row, where),
+        ),
+      findFirst: async ({ where }: { where?: CatalogWhere } = {}) =>
+        [...catalogRows.values()].find((row) => matchesCatalogWhere(row, where)) ??
+        null,
+      findUnique: async ({ where }: { where: CatalogUniqueWhere }) => {
+        const rows = [...catalogRows.values()];
+        if (where.distinguishedName !== undefined) {
+          return rows.find((row) => row.distinguishedName === where.distinguishedName) ?? null;
+        }
+        if (where.organizationalUnitPath !== undefined) {
+          return rows.find((row) => row.organizationalUnitPath === where.organizationalUnitPath) ?? null;
+        }
+        return null;
+      },
+      create: async ({ data }: { data: Omit<InMemoryCatalogRow, 'id'> }) => {
+        const created: InMemoryCatalogRow = {
+          id: `catalog-${nextIdentifier++}`,
+          ...data,
+        };
+        catalogRows.set(created.id, created);
+        return created;
+      },
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: Partial<InMemoryCatalogRow>;
+      }) => {
+        const current = catalogRows.get(where.id);
+        if (current === undefined) {
+          throw new Error('catalogue row not found');
+        }
+        const next = { ...current, ...data };
+        catalogRows.set(next.id, next);
+        return next;
+      },
+      delete: async ({ where }: { where: { externalId?: string; id?: string } }) => {
+        for (const [id, row] of catalogRows) {
+          if (
+            (where.id !== undefined && where.id === id) ||
+            (where.externalId !== undefined && where.externalId === row.externalId)
+          ) {
+            catalogRows.delete(id);
+            return row;
+          }
+        }
+        return {};
+      },
     },
     manualDirectoryUser: { count: async () => 0 },
     manualDirectoryGroup: { count: async () => 0 },
@@ -283,9 +337,11 @@ export function createInMemoryOrganizationalUnitPrisma(): {
       const originalNextIdentifier = nextIdentifier;
       const originalNextAuditIdentifier = nextAuditIdentifier;
       const originalCatalogRevision = catalogRevision.value;
+      const originalCatalogRows = catalogRows;
       units = new Map(originalUnits);
       users = new Map(originalUsers);
       auditLogs = [...originalAuditLogs];
+      catalogRows = new Map(originalCatalogRows);
       try {
         return await callback(prisma);
       } catch (error) {
@@ -295,6 +351,7 @@ export function createInMemoryOrganizationalUnitPrisma(): {
         nextIdentifier = originalNextIdentifier;
         nextAuditIdentifier = originalNextAuditIdentifier;
         catalogRevision.value = originalCatalogRevision;
+        catalogRows = originalCatalogRows;
         throw error;
       }
     },
@@ -330,3 +387,57 @@ function assertUnique(
   }
 }
 
+type InMemoryCatalogRow = {
+  id: string;
+  externalId: string;
+  displayName: string;
+  distinguishedName: string;
+  organizationalUnitPath: string;
+  parentExternalId: string | null;
+  type: OrganizationalUnitType;
+};
+
+type CatalogUniqueWhere = {
+  distinguishedName?: string;
+  organizationalUnitPath?: string;
+};
+
+type CatalogWhere = {
+  organizationalUnitPath?: string | { startsWith?: string };
+  distinguishedName?: string;
+  id?: string;
+  OR?: readonly ({ organizationalUnitPath?: string; distinguishedName?: string })[];
+};
+
+function matchesCatalogWhere(
+  row: InMemoryCatalogRow,
+  where: CatalogWhere | undefined,
+): boolean {
+  if (where === undefined) {
+    return true;
+  }
+  if (where.id !== undefined && row.id !== where.id) {
+    return false;
+  }
+  if (where.distinguishedName !== undefined && row.distinguishedName !== where.distinguishedName) {
+    return false;
+  }
+  if (typeof where.organizationalUnitPath === 'string' && row.organizationalUnitPath !== where.organizationalUnitPath) {
+    return false;
+  }
+  if (
+    typeof where.organizationalUnitPath === 'object' &&
+    where.organizationalUnitPath?.startsWith !== undefined &&
+    !row.organizationalUnitPath.startsWith(where.organizationalUnitPath.startsWith)
+  ) {
+    return false;
+  }
+  if (where.OR !== undefined) {
+    return where.OR.some((clause) =>
+      clause.organizationalUnitPath !== undefined
+        ? clause.organizationalUnitPath === row.organizationalUnitPath
+        : clause.distinguishedName === row.distinguishedName,
+    );
+  }
+  return true;
+}

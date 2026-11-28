@@ -106,10 +106,13 @@ tags: [korisnici, organizacione-jedinice, grupe, ad-sync, uloge]
    o redu kojeg stablo nikad nije dobilo.
 3. Detalji jedinice prikazuju **Naziv (segment putanje)**, **ouPath (kanonski)**, **Distinguished Name (LDAP)** i
    broj **mapiranih korisnika**. Izmjena naziva ili parenta **prepisuje `ouPath` i DN cijele podgrane**.
-4. Ako red nije u ručnom katalogu (ili mu se `ouPath` razlikuje od kataloškog zapisa), poruka se prikazuje **odmah
-   ispod tog reda** i **nijedan zahtjev ne ide na server** — prvo pokrenite očitavanje kataloga. Ako očitavanje
-   ipak padne (npr. `INVALID_SCOPE`), poruka se sada prikazuje i **iznad stabla**, a ne ostaje samo „pokreće se
-   očitavanje…"; u režimu **Ručni katalog** se scope više ne mjeri AD baznim DN-ovima, nego katalogom.
+4. **Uredi** radi iz stabla, bez obzira na katalog: dijaloğ šalje **samo naziv, nadređenu jedinicu i tip**, a
+   server DN **izvodi** iz parenta i u **istoj transakciji** usklađuje kataloški zapis (ažurira ga ili, ako ga
+   nema, usvaja jedinicu u katalog). Zato izmjena više ne može pasti na „Ova OU nije u manual-only katalogu“ niti
+   ostaviti katalog na staroj putanji. U listi nadređenih jedinica **ne nude se jedinica sama ni njena podgrana**.
+   Promjena samo **tipa** ne dira DN ni putanju. Ako izmjena padne, poruka kaže **razlog** (dupla putanja,
+   nepostojeći parent, zabranjen naziv, isti roditelj/podgrana, imenski prostor) i šta dalje — na jeziku sučelja.
+   Ako osvježavanje prikaza padne nakon uspješne izmjene, poruka to kaže odvojeno (izmjena je već sačuvana).
 5. **Obriši** radi iz stabla, bez obzira na katalog: zahtjev ide na OJ rutu, a server u **jednoj transakciji**
    uklanja OJ i njen kataloški zapis (ako postoji). Prije toga se odbija ako postoje djeca, katalog
    korisnici/grupe ili žive veze; poruka navodi tip i broj svake blokirajuće veze. Korisnički nalozi se **nikad
@@ -186,6 +189,11 @@ lozinke, tokeni i MFA tajne se ne upisuju. Pri brisanju OJ audit bilježi broj u
 - **„Ne mogu obrisati OU.“** — Odgovor navodi vrste i broj veza koje blokiraju brisanje (npr. korisnički
   nalozi, grupe, tiketi, imovina ili pravila). Uklonite ili premjestite te veze pa pokušajte ponovo; nalozi se
   ovim putem nikad ne brišu.
+- **„Izmjena OU javlja da jedinica nije u katalogu.“** — To stanje više ne postoji: **Uredi** radi iz stabla i sam
+  usklađuje katalog. Ako poruku ipak vidite, osvježite stranicu (stara verzija ekrana) i prijavite grešku.
+- **„Ne mogu obrisati grupu.“** — Brisanje grupe je ranije vraćalo grešku servera za svaku grupu; sada radi, a
+  odbija se samo ako grupu koriste drugi zapisi (tada poruka navodi koje). Ako i dalje padne, prijavite grešku s
+  vremenom radnje.
 - **„Osigurač je aktiviran.“** — Probni prolaz je našao previše deaktivacija u odnosu na prag; provjerite bazni
   DN i filtere, pa ponovite probni prolaz.
 - **„Sve prijave su odjavljene nakon reset lozinke.“** — Tako je i predviđeno: reset lozinke prekida sve sesije.
