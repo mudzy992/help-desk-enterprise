@@ -1628,7 +1628,7 @@
     {
       "id": "BA-groups-04",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.39, [378](../implementation/378-w239-group-member-eligibility.md))",
       "source": "06-groups.md",
       "owner": "WS-A",
       "wave": 2

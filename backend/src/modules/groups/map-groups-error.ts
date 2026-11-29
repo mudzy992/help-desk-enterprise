@@ -18,6 +18,7 @@ const notFoundCodes: readonly GroupsErrorCode[] = [
 const conflictCodes: readonly GroupsErrorCode[] = [
   'DUPLICATE_KEY',
   'MEMBER_ALREADY_EXISTS',
+  'USER_NOT_ELIGIBLE',
   'HAS_DEPENDENCIES',
   'LAST_FALLBACK_GROUP',
   'FALLBACK_CONFLICT',
@@ -30,6 +31,8 @@ const messages: Record<GroupsErrorCode, string> = {
   INVALID_NAME: 'Group name is invalid',
   DUPLICATE_KEY: 'Group key already exists',
   MEMBER_ALREADY_EXISTS: 'User is already a member of this group',
+  USER_NOT_ELIGIBLE:
+    'An inactive, directory-deactivated or anonymized account cannot join a group',
   MEMBER_NOT_FOUND: 'User is not a member of this group',
   HAS_DEPENDENCIES:
     'Cannot delete a group that other records still depend on',

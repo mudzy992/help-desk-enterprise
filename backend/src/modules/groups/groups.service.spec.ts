@@ -34,6 +34,11 @@ describe('GroupsService', () => {
     id: 'user-1',
     displayName: 'Agent One',
     email: 'agent@example.com',
+    // W2.39: membership eligibility is fail-closed, so every fake user row must
+    // carry the lifecycle columns explicitly.
+    isActive: true,
+    anonymizedAt: null,
+    directoryDeactivatedAt: null,
   };
   const groupRecord = {
     id: 'group-1',
@@ -104,7 +109,14 @@ describe('GroupsService', () => {
       user: {
         findUnique: jest.fn().mockResolvedValue(user),
         // W2.25: the membership write bumps `authzVersion` inside its transaction.
-        update: jest.fn().mockResolvedValue({ authzVersion: 2 }),
+        // W2.39: the same statement returns the lifecycle columns, so the guard is
+        // evaluated on the row that was locked and written.
+        update: jest.fn().mockResolvedValue({
+          authzVersion: 2,
+          isActive: true,
+          anonymizedAt: null,
+          directoryDeactivatedAt: null,
+        }),
       },
       ticket: {
         count: jest.fn().mockResolvedValue(0),

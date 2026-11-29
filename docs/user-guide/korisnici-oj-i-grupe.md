@@ -136,7 +136,9 @@ tags: [korisnici, organizacione-jedinice, grupe, ad-sync, uloge]
 3. Oznaka **Fallback** stoji na kartici grupe; kartica prikazuje broj **Članova** i **routing pravila**.
 4. Klik na karticu otvara **desni panel** s dva taba: **Članovi** (odabir korisnika, **Dodaj člana**, **Ukloni**) i
    **Uredi** (naziv, OJ, Problem-grupa, CAB grupa). Promjena članstva odmah mijenja šta korisnik vidi u grupnom
-   inboxu. Panel se zatvara na **Escape**, klik izvan njega ili na **X**.
+   inboxu. Panel se zatvara na **Escape**, klik izvan njega ili na **X**. Član može biti samo **aktivan** račun:
+   deaktiviran, direktorijski deaktiviran ili anonimizovan korisnik se odbija uz poruku koji je razlog. Ako račun
+   kasnije bude reaktiviran, članstvo se **ne** vraća samo — dodajte ga ponovo, svjesno.
 5. Kod izmjene grupe mogu se uključiti **Problem-grupa** i **CAB grupa**:
    - Problem-grupa: „Agenti ovoj grupi predaju probleme; upravitelji problema u njoj ih preuzimaju i rješavaju.
      Modul problema je aktivan tek kad postoji bar jedna problem-grupa.“
@@ -169,7 +171,7 @@ lozinke, tokeni i MFA tajne se ne upisuju. Pri brisanju OJ audit bilježi broj u
 | Brisanje OU-a iz ručnog kataloga | bez djece, kataloških korisnika/grupa i drugih živih veza; svaka veza vraća tip i broj | `409` s `blockers`; samo neprepoznata FK restrikcija daje `409 RESOURCE_IN_USE` |
 | Grupa | naziv obavezan; `key` jedinstven (automatski) | `DUPLICATE_KEY` |
 | Fallback grupa | jedna po OU-u; posljednja se ne briše | `SOLE_FALLBACK_GROUP` |
-| Članstvo u grupi | korisnik mora postojati; bez duplikata | `MEMBER_ALREADY_EXISTS` / `MEMBER_NOT_FOUND` |
+| Članstvo u grupi | korisnik mora postojati i biti aktivan; bez duplikata | `MEMBER_ALREADY_EXISTS` / `MEMBER_NOT_FOUND`; `409 USER_NOT_ELIGIBLE` s `reason` (`inactive`, `directory_deactivated`, `anonymized`) |
 | LDAPS plan | probni prolaz + primjena u roku, bez osigurača | „Plan je istekao (važi 24 sata)…“ / „Plan je zaustavljen osiguračem…“ |
 
 ## Česta pitanja i greške

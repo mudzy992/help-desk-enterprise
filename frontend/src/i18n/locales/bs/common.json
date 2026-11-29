@@ -1628,6 +1628,7 @@
     "errorSoleFallback": "Ovo je jedina fallback grupa organizacione jedinice. Postavite drugu grupu kao fallback prije brisanja ili isključivanja oznake.",
     "errorActiveTickets": "Grupa još ima aktivne tikete i ne može se obrisati.",
     "errorMemberExists": "Korisnik je već član ove grupe.",
+      "errorMemberIneligible": "Neaktivan, direktorijski deaktiviran ili anonimizovan račun ne može biti član grupe.",
     "errorMemberMissing": "Korisnik nije član ove grupe.",
     "errorGeneric": "Operacija nad grupom nije uspjela.",
     "problemGroupBadge": "Problem-grupa",

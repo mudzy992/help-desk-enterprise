@@ -110,7 +110,16 @@ function listSpecSources(root, options = {}) {
   return options.sources ?? sources;
 }
 
-/** True when at least one occurrence of the route asserts a successful call. */
+/**
+ * True when at least one occurrence of the route asserts a successful call.
+ *
+ * - `requestJson` je dokaz uspjeha: helper baca na non-2xx.
+ * - `request(...)` je dokaz tek uz `200`/`201`/`204` u istoj ili narednoj provjeri.
+ * - `.catch(...)` odmah iza poziva je cleanup i ne računa se.
+ * - `rejects`/`4xx` **neposredno iza** poziva označava namjerno negativan test, pa
+ *   se pojava preskače (4xx iz neke druge provjere u istom testu ne poništava
+ *   uspješan poziv — zato se negativni signal gleda samo iza poziva).
+ */
 export function hasSuccessfulCall(sources, routePath) {
   for (const { source } of sources) {
     const pattern = routePattern(routePath);
@@ -120,8 +129,7 @@ export function hasSuccessfulCall(sources, routePath) {
       if (cleanupWindow.test(after.slice(0, 120))) {
         continue;
       }
-      const context = `${before}${after}`;
-      if (negativeWindow.test(context)) {
+      if (negativeWindow.test(after.slice(0, 160))) {
         continue;
       }
       if (successWindow.test(before) || successWindow.test(after)) {
