@@ -1,6 +1,7 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { GroupScopeRealtimeHub } from '../../common/admin-realtime/group-scope-realtime.hub';
 import { PrincipalContextInvalidator } from '../../common/principal-context/principal-context-invalidator.service';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TransactionalOutboxService } from '../../common/outbox/transactional-outbox.service';
 import { AuthorizationContextLoader } from '../authorization/authorization-context.loader';
@@ -53,6 +54,17 @@ export class GroupsService {
      */
     @Optional()
     private readonly outbox?: TransactionalOutboxService,
+    /**
+     * W2.43 (`BA-groups-08`): the durable half of membership invalidation. When
+     * present, every membership change commits one
+     * `cache.invalidate.authz.group-membership` message per affected user with the
+     * version it bumped, and `GroupMembershipInvalidationDispatcher` delivers it with
+     * retry/dead-letter. Optional only so unit constructions stay small: the
+     * dispatcher is a required provider, so production never runs without a
+     * delivery path.
+     */
+    @Optional()
+    private readonly cacheInvalidation?: CacheInvalidationService,
   ) {}
 
   /**
@@ -153,8 +165,19 @@ export class GroupsService {
     groupId: string,
     context: GroupAuditContext = emptyAuditContext,
   ): Promise<void> {
-    const outcome = await this.execute(() => deleteGroup(this.prisma, groupId, context));
-    await this.invalidateUsers(outcome.affectedUserIds);
+    const outcome = await this.execute(() =>
+      deleteGroup(this.prisma, groupId, context, {
+        cacheInvalidation: this.cacheInvalidation,
+      }),
+    );
+    /*
+      W2.43: the versions are already committed with the deletion, so the fast path
+      only moves pointers and drops sockets. If Redis is down the durable message is
+      still queued and the dispatcher retries it — this call can lose nothing.
+    */
+    for (const member of outcome.members) {
+      await this.invalidatePrincipal()(member.userId, member.authzVersion);
+    }
     this.publishScope(outcome.organizationalUnitId);
   }
 
@@ -164,7 +187,14 @@ export class GroupsService {
     context: GroupAuditContext = emptyAuditContext,
   ): Promise<GroupResponse> {
     const result = await this.execute(() =>
-      addGroupMember(this.prisma, groupId, userId, this.invalidatePrincipal(), context),
+      addGroupMember(
+        this.prisma,
+        groupId,
+        userId,
+        this.invalidatePrincipal(),
+        context,
+        this.cacheInvalidation,
+      ),
     );
     this.publishScope(result.organizationalUnitId);
     return result;
@@ -183,6 +213,7 @@ export class GroupsService {
         this.invalidatePrincipal(),
         context,
         this.outbox,
+        this.cacheInvalidation,
       ),
     );
     this.publishScope(result.organizationalUnitId);
@@ -191,17 +222,6 @@ export class GroupsService {
 
   private publishScope(organizationalUnitId: string): void {
     this.groupScopeRealtimeHub?.publish({ organizationalUnitId });
-  }
-
-  private async invalidateUsers(userIds: readonly string[]): Promise<void> {
-    if (userIds.length === 0) {
-      return;
-    }
-    try {
-      await this.principalContextInvalidator?.invalidateUsers(userIds);
-    } catch {
-      // The committed membership deletion is authoritative even if cache invalidation fails.
-    }
   }
 
   private async execute<T>(operation: () => Promise<T>): Promise<T> {

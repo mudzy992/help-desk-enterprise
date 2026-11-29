@@ -44,6 +44,11 @@ describe('deleteGroup audit policy (W2.37c)', () => {
         findFirst: jest.fn().mockResolvedValue(null),
         create: auditCreate,
       },
+      // W2.43: the delete bumps every member's `authzVersion` in its own transaction.
+      user: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findMany: jest.fn().mockResolvedValue([{ id: 'user-1', authzVersion: 4 }]),
+      },
     };
     return { prisma, auditCreate };
   }

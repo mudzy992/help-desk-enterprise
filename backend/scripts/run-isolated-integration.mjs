@@ -31,6 +31,7 @@ export const integrationSpecs = Object.freeze([
   "src/modules/groups/group-membership-revoke.integration.spec.ts",
   "src/modules/groups/group-conflict-concurrency.integration.spec.ts",
   "src/modules/groups/group-delete-assignment-race.integration.spec.ts",
+  "src/modules/groups/group-membership-invalidation.integration.spec.ts",
   "src/modules/users/user-provisioning.integration.spec.ts",
   "src/modules/problems/problem-ticket-unlink.integration.spec.ts",
   "src/modules/problems/problem-asset-scope.integration.spec.ts",
