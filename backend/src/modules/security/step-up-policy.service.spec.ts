@@ -33,6 +33,8 @@ describe('fail-closed step-up policy', () => {
     );
     await expect(service.assertConfirmed(request)).resolves.toBe('passkey');
     await expect(service.assertConfirmed(request)).rejects.toBeInstanceOf(UnauthorizedException);
+    // W2.49: the proof is consumed for the subject the policy just authorized.
+    expect(consumeFreshConfirmation).toHaveBeenCalledWith('sid-1', 'rate-limits-change', 'super-1');
   });
 
   it('treats an expired marker as absent and requires an enrolled factor', async () => {

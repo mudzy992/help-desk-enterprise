@@ -219,6 +219,8 @@ describe('BulkPasswordResetService', () => {
     expect(consumeFreshConfirmation).toHaveBeenCalledWith(
       'session-1',
       bulkPasswordResetStepUpPurpose,
+      // W2.49: subject-bound consumption.
+      'super-1',
     );
     expect(bulkPasswordResetStepUpPurpose).toBe('bulk-password-reset');
     expect(mfaVerify).not.toHaveBeenCalled();

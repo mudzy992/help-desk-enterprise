@@ -36,9 +36,12 @@ export class PrivacyIdentityConfirmer {
     // one confirmation, not a grace period.
     if (actor.sessionId !== null) {
       // W2.48 (`BA-security-04`): the purpose comes from the server registry, not from a literal.
+      // W2.49 (`BA-security-05`): consumption also checks that the marker still describes the
+      // caller's current credential and authzVersion.
       const confirmedByPasskey = await this.identityPasskeyService.consumeFreshConfirmation(
         actor.sessionId,
         stepUpPurposes.identity,
+        userId,
       );
       if (confirmedByPasskey) return 'passkey';
     }

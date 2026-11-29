@@ -16,7 +16,7 @@ import {
 } from '../authentication/security/passkey-challenge.store';
 import { PasskeyCredentialService } from '../authentication/security/passkey-credential.service';
 import { WebAuthnRpLoader } from '../authentication/security/webauthn-rp.loader';
-import { IdentityPasskeyService, PasskeyIdentityError } from './identity-passkey.service';
+import { IdentityPasskeyService, PasskeyIdentityError, passkeyStepUpMarkerTtlSeconds } from './identity-passkey.service';
 
 /*
   Paket 5.4.0-a (M1): the step-up flow for sensitive actions. Pinned here: no
@@ -26,11 +26,34 @@ import { IdentityPasskeyService, PasskeyIdentityError } from './identity-passkey
 
 const rp = { rpID: 'helpdesk.example', expectedOrigins: ['https://helpdesk.example'], rpName: 'Service Desk' };
 
-function identityService(credentialCount = 1) {
+/*
+  W2.49 (`BA-security-05`): consumption compares the marker with the current state, so the double
+  serves the subject's `authzVersion`/`isActive` and the credential row that signed the assertion.
+*/
+function identityService(credentialCount = 1, state: {
+  authzVersion?: number;
+  isActive?: boolean;
+  credentialMissing?: boolean;
+  credentialOwner?: string;
+} = {}) {
+  const current = {
+    authzVersion: state.authzVersion ?? 0,
+    isActive: state.isActive ?? true,
+    credentialMissing: state.credentialMissing ?? false,
+    credentialOwner: state.credentialOwner ?? 'u-1',
+  };
   const prisma = {
+    user: {
+      findUnique: jest.fn(async () => ({ id: 'u-1', authzVersion: current.authzVersion, isActive: current.isActive })),
+    },
     userPasskeyCredential: {
       findMany: jest.fn(async () =>
         Array.from({ length: credentialCount }, (_, index) => ({ credentialId: `cred-${index}` })),
+      ),
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+        current.credentialMissing
+          ? null
+          : { id: where.id, userId: current.credentialOwner },
       ),
     },
   } as never;
@@ -45,7 +68,7 @@ function identityService(credentialCount = 1) {
     passkeyCredentialService,
     webAuthnRpLoader,
   );
-  return { instance, store, passkeyCredentialService };
+  return { instance, store, passkeyCredentialService, current };
 }
 
 describe('IdentityPasskeyService', () => {
@@ -78,7 +101,7 @@ describe('IdentityPasskeyService', () => {
     await expect(store.store.peek('webauthn:step:session-1:anything-goes')).resolves.toBeNull();
     expect(passkeyCredentialService.verifyAssertion).not.toHaveBeenCalled();
     // An unregistered purpose has no marker to consume.
-    await expect(instance.consumeFreshConfirmation('session-1', 'anything-goes')).resolves.toBe(false);
+    await expect(instance.consumeFreshConfirmation('session-1', 'anything-goes', 'u-1')).resolves.toBe(false);
   });
 
   it('refuses to start when the account has no passkey', async () => {
@@ -92,9 +115,9 @@ describe('IdentityPasskeyService', () => {
     const { instance, store } = identityService();
     await instance.start('session-1', 'u-1', 'identity-confirmation');
     await instance.verify('session-1', 'u-1', 'identity-confirmation', { id: 'cred-0' }, '1.2.3.4');
-    await expect(instance.consumeFreshConfirmation('session-1', 'identity-confirmation')).resolves.toBe(true);
+    await expect(instance.consumeFreshConfirmation('session-1', 'identity-confirmation', 'u-1')).resolves.toBe(true);
     // Single-use: the second confirmation attempt finds nothing.
-    await expect(instance.consumeFreshConfirmation('session-1', 'identity-confirmation')).resolves.toBe(false);
+    await expect(instance.consumeFreshConfirmation('session-1', 'identity-confirmation', 'u-1')).resolves.toBe(false);
     await expect(store.store.peek('webauthn:step-ok:session-1:identity-confirmation')).resolves.toBeNull();
   });
 
@@ -105,14 +128,14 @@ describe('IdentityPasskeyService', () => {
     await expect(
       instance.verify('session-1', 'u-1', 'identity-confirmation', { id: 'cred-0' }, null),
     ).rejects.toThrow(new PasskeyIdentityError('IDENTITY_CONFIRMATION_FAILED'));
-    await expect(instance.consumeFreshConfirmation('session-1', 'identity-confirmation')).resolves.toBe(false);
+    await expect(instance.consumeFreshConfirmation('session-1', 'identity-confirmation', 'u-1')).resolves.toBe(false);
   });
 
   it('isolates purposes: a marker for one purpose never confirms another', async () => {
     const { instance } = identityService();
     await instance.start('session-1', 'u-1', 'identity-confirmation');
     await instance.verify('session-1', 'u-1', 'identity-confirmation', { id: 'cred-0' }, null);
-    await expect(instance.consumeFreshConfirmation('session-1', 'bulk-password-reset')).resolves.toBe(false);
+    await expect(instance.consumeFreshConfirmation('session-1', 'bulk-password-reset', 'u-1')).resolves.toBe(false);
   });
 
   it('binds the marker to the session that ran the ceremony', async () => {
@@ -121,8 +144,64 @@ describe('IdentityPasskeyService', () => {
     await instance.verify('session-1', 'u-1', 'identity-confirmation', { id: 'cred-0' }, null);
 
     // Another tab/session of the same account cannot spend it.
-    await expect(instance.consumeFreshConfirmation('session-2', 'identity-confirmation')).resolves.toBe(false);
-    await expect(instance.consumeFreshConfirmation('session-1', 'identity-confirmation')).resolves.toBe(true);
+    await expect(instance.consumeFreshConfirmation('session-2', 'identity-confirmation', 'u-1')).resolves.toBe(false);
+    await expect(instance.consumeFreshConfirmation('session-1', 'identity-confirmation', 'u-1')).resolves.toBe(true);
+  });
+
+  it('keeps the marker inside the state it proved: credential, role epoch and subject (W2.49)', async () => {
+    // Credential removed between verify and consume (e.g. the person deleted the passkey).
+    const removed = identityService();
+    await removed.instance.start('session-1', 'u-1', 'identity-confirmation');
+    await removed.instance.verify('session-1', 'u-1', 'identity-confirmation', { id: 'cred-0' }, null);
+    removed.current.credentialMissing = true;
+    await expect(
+      removed.instance.consumeFreshConfirmation('session-1', 'identity-confirmation', 'u-1'),
+    ).resolves.toBe(false);
+
+    // Role change: `authzVersion` moved after the assertion.
+    const promoted = identityService();
+    await promoted.instance.start('session-1', 'u-1', 'rate-limits-change');
+    await promoted.instance.verify('session-1', 'u-1', 'rate-limits-change', { id: 'cred-0' }, null);
+    promoted.current.authzVersion += 1;
+    await expect(
+      promoted.instance.consumeFreshConfirmation('session-1', 'rate-limits-change', 'u-1'),
+    ).resolves.toBe(false);
+
+    // Deactivated account.
+    const deactivated = identityService();
+    await deactivated.instance.start('session-1', 'u-1', 'identity-confirmation');
+    await deactivated.instance.verify('session-1', 'u-1', 'identity-confirmation', { id: 'cred-0' }, null);
+    deactivated.current.isActive = false;
+    await expect(
+      deactivated.instance.consumeFreshConfirmation('session-1', 'identity-confirmation', 'u-1'),
+    ).resolves.toBe(false);
+
+    // Credential that belongs to somebody else.
+    const foreign = identityService(1, { credentialOwner: 'u-2' });
+    await foreign.instance.start('session-1', 'u-1', 'identity-confirmation');
+    await foreign.instance.verify('session-1', 'u-1', 'identity-confirmation', { id: 'cred-0' }, null);
+    await expect(
+      foreign.instance.consumeFreshConfirmation('session-1', 'identity-confirmation', 'u-1'),
+    ).resolves.toBe(false);
+  });
+
+  it('does not accept a marker for another subject', async () => {
+    const { instance } = identityService();
+    await instance.start('session-1', 'u-1', 'identity-confirmation');
+    await instance.verify('session-1', 'u-1', 'identity-confirmation', { id: 'cred-0' }, null);
+    await expect(instance.consumeFreshConfirmation('session-1', 'identity-confirmation', 'u-2')).resolves.toBe(false);
+  });
+
+  it('treats the pre-W2.49 marker value (a bare hash) as no proof at all', async () => {
+    const { instance, store } = identityService();
+    await store.store.set(
+      'webauthn:step-ok:session-1:identity-confirmation',
+      'a'.repeat(64),
+      passkeyStepUpMarkerTtlSeconds,
+    );
+    await expect(
+      instance.consumeFreshConfirmation('session-1', 'identity-confirmation', 'u-1'),
+    ).resolves.toBe(false);
   });
 
   it('demands user verification from the shared assertion verifier', async () => {
@@ -152,6 +231,6 @@ describe('IdentityPasskeyService', () => {
     await expect(
       instance.verify('session-1', 'u-1', 'identity-confirmation', { id: 'cred-0' }, null),
     ).rejects.toThrow(new PasskeyIdentityError('IDENTITY_CONFIRMATION_FAILED'));
-    await expect(instance.consumeFreshConfirmation('session-1', 'identity-confirmation')).resolves.toBe(false);
+    await expect(instance.consumeFreshConfirmation('session-1', 'identity-confirmation', 'u-1')).resolves.toBe(false);
   });
 });

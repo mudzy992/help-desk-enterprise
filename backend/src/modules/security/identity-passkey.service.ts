@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { randomBytes, createHash } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 import { generateAuthenticationOptions } from '@simplewebauthn/server';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -13,6 +13,12 @@ import {
 } from '../authentication/security/passkey-challenge.store';
 import { WebAuthnRpLoader } from '../authentication/security/webauthn-rp.loader';
 import { isStepUpPurpose } from './step-up-purposes';
+import {
+  encodeStepUpMarker,
+  parseStepUpMarker,
+  stepUpMarkerStillValid,
+  stepUpMarkerVersion,
+} from './step-up-marker';
 
 /*
   Paket 5.4.0-a (M1): passkey step-up for sensitive actions. The privacy
@@ -42,13 +48,11 @@ function stepUpMarkerKey(sessionId: string, purpose: string): string {
   return `webauthn:step-ok:${sessionId}:${purpose}`;
 }
 
-/**
- * The marker value binds the confirmation to the verified credential row so a
- * replay of a captured marker (or a marker from another credential) is inert.
- */
-function markerValue(credentialRowId: string): string {
-  return createHash('sha256').update(`passkey-step-up:${credentialRowId}`).digest('hex');
-}
+/*
+  W2.49 (`BA-security-05`): the marker used to be `sha256("passkey-step-up:<row>")` and the
+  consumer only asked whether the key existed. It is now a structured record (subject, credential
+  row, authzVersion, issuedAt) that is re-checked against the current state on consumption.
+*/
 
 /*
   W2.48 (`BA-security-04`): the challenge/marker key contains the purpose, so an unregistered
@@ -123,9 +127,22 @@ export class IdentityPasskeyService {
         true,
         ip,
       );
+      const subject = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { authzVersion: true, isActive: true },
+      });
+      if (subject === null || !subject.isActive) {
+        throw new PasskeyIdentityError('IDENTITY_CONFIRMATION_FAILED');
+      }
       await this.markerStore().set(
         stepUpMarkerKey(sessionId, purpose),
-        markerValue(credentialRowId),
+        encodeStepUpMarker({
+          v: stepUpMarkerVersion,
+          subjectId: userId,
+          credentialRowId,
+          authzVersion: subject.authzVersion,
+          issuedAt: new Date().toISOString(),
+        }),
         passkeyStepUpMarkerTtlSeconds,
       );
     } catch {
@@ -135,15 +152,43 @@ export class IdentityPasskeyService {
   }
 
   /**
-   * Consumed by `PrivacyIdentityConfirmer`: a fresh passkey step-up counts as
-   * the proof of identity, without typing a TOTP code.
+   * Consumed by `PrivacyIdentityConfirmer` and `StepUpPolicyService`: a fresh passkey step-up
+   * counts as the proof of identity, without typing a TOTP code.
+   *
+   * W2.49 (`BA-security-05`): the marker is consumed **and** compared with the current state — the
+   * subject is still active, the credential row still exists and belongs to it, and `authzVersion`
+   * did not move (a role change or a deactivation bumps it). A marker that no longer describes the
+   * world is proof of nothing: `false` means "no proof" and the caller falls back to a TOTP code.
+   * Dependency errors are *not* turned into `false` — they propagate, so an ambiguous consume never
+   * silently falls through to another factor.
    */
-  async consumeFreshConfirmation(sessionId: string, purpose: string): Promise<boolean> {
+  async consumeFreshConfirmation(
+    sessionId: string,
+    purpose: string,
+    subjectId: string,
+  ): Promise<boolean> {
     // Only a registered purpose has a marker namespace; anything else is simply absent.
     if (!isStepUpPurpose(purpose)) return false;
-    const key = stepUpMarkerKey(sessionId, purpose);
-    const value = await this.markerStore().consume(key);
-    return value !== null;
+    const raw = await this.markerStore().consume(stepUpMarkerKey(sessionId, purpose));
+    const marker = parseStepUpMarker(raw);
+    if (marker === null || marker.subjectId !== subjectId) return false;
+    const [subject, credential] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: subjectId },
+        select: { id: true, authzVersion: true, isActive: true },
+      }),
+      this.prisma.userPasskeyCredential.findUnique({
+        where: { id: marker.credentialRowId },
+        select: { id: true, userId: true },
+      }),
+    ]);
+    return stepUpMarkerStillValid(marker, {
+      subjectId,
+      credentialRowId: credential?.id ?? null,
+      credentialSubjectId: credential?.userId ?? null,
+      authzVersion: subject?.authzVersion ?? -1,
+      isActive: subject?.isActive ?? false,
+    });
   }
 
   private markerStore(): PasskeyChallengeStore {

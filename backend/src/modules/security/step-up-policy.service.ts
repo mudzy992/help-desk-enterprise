@@ -38,7 +38,14 @@ export class StepUpPolicyService {
 
     if (input.caller.sessionId !== null) {
       try {
-        if (await this.identityPasskeyService.consumeFreshConfirmation(input.caller.sessionId, purpose)) {
+        if (
+          await this.identityPasskeyService.consumeFreshConfirmation(
+            input.caller.sessionId,
+            purpose,
+            // W2.49 (`BA-security-05`): the marker must belong to the caller we just authorized.
+            subject.id,
+          )
+        ) {
           return 'passkey';
         }
       } catch {
