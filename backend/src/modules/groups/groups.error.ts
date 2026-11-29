@@ -10,6 +10,8 @@ export type GroupsErrorCode =
   | 'HAS_DEPENDENCIES'
   | 'LAST_FALLBACK_GROUP'
   | 'FALLBACK_CONFLICT'
+  /** W2.40 (`BA-groups-05`): flag still carries work or is the last group of its kind. */
+  | 'FLAG_IN_USE'
   | 'FORBIDDEN';
 
 export class GroupsError extends Error {

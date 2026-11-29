@@ -101,6 +101,36 @@ test.describe('30 problem lifecycle', () => {
         expect((await reload()).ticketCount).toBe(2);
       });
 
+      await test.step('an open problem keeps the group flag on', async () => {
+        // W2.40 (`BA-groups-05`): `isProblemGroup` nije oznaka nego prekidač
+        // modula i uslov za handoff, pa gašenje dok na grupi visi živ problem
+        // mora biti **stabilan 409 sa impact countom**, a ne tiho prihvaćeno.
+        // Grupa je seedovana (nije naša), pa se u slučaju regresije odmah vraća.
+        const refused = await admin.request(`/groups/${group.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ isProblemGroup: false }),
+        });
+        const body = (await refused.clone().json()) as {
+          readonly code?: string;
+          readonly flag?: string;
+          readonly blockers?: ReadonlyArray<{ readonly kind: string; readonly count: number }>;
+        };
+        if (refused.ok) {
+          await admin.request(`/groups/${group.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ isProblemGroup: true }),
+          });
+        }
+        expect(refused.status, JSON.stringify(body)).toBe(409);
+        expect(body.code).toBe('FLAG_IN_USE');
+        expect(body.flag).toBe('problem');
+        expect(body.blockers).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ kind: 'openProblems', count: expect.any(Number) }),
+          ]),
+        );
+      });
+
       await test.step('a ticket belongs to one problem only', async () => {
         const other = await admin.request('/problems', {
           method: 'POST',

@@ -2,6 +2,7 @@ import type { PrismaService } from '../../common/prisma/prisma.service';
 import { auditLogActions } from '../audit-log/audit-log.constants';
 import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
 import { assertFallbackRemovalAllowed } from './assert-fallback-removal-allowed';
+import { assertGroupFlagCanBeCleared } from './group-flag-lifecycle';
 import { clearFallbackForOrganizationalUnit } from './clear-fallback-for-organizational-unit';
 import type { GroupAuditContext, GroupResponse, UpdateGroupInput } from './groups.types';
 import { loadGroupRecord } from './load-group-record';
@@ -9,6 +10,7 @@ import { normalizeGroupName } from './normalize-group-name';
 import { recordGroupChange } from './record-group-change';
 import { toGroupResponse } from './to-group-response';
 import { withGroupFallbackLock } from './with-group-fallback-lock';
+import { withGroupFlagLock } from './with-group-flag-lock';
 
 export async function updateGroup(
   prisma: PrismaService,
@@ -88,22 +90,48 @@ export async function updateGroup(
       }
     };
 
-    if (isFallback === current.isFallback) {
-      await updateInsideTransaction();
+    const writeWithFallbackPolicy = async (): Promise<void> => {
+      if (isFallback === current.isFallback) {
+        await updateInsideTransaction();
+        return;
+      }
+      // W2.13 (`BA-groups-03`): only a flag toggle touches the invariant, so only a
+      // toggle pays for the lock. Turning the flag on is a replace (the previous
+      // fallback is released in the same locked transaction); turning it off is
+      // refused when it would leave the unit without a fallback.
+      await withGroupFallbackLock(client, current.organizationalUnitId, async () => {
+        if (!isFallback) {
+          await assertFallbackRemovalAllowed(client, {
+            groupId,
+            organizationalUnitId: current.organizationalUnitId,
+          });
+        }
+        await updateInsideTransaction();
+      });
+    };
+
+    /*
+      W2.40 (`BA-groups-05`): `isProblemGroup` / `isCabGroup` nisu opis nego
+      prekidač modula, pa se gase samo pod preflight-om koji ima impact count.
+      Provjera ide **unutar** transakcije i pod lock-om za ovu grupu, jer je
+      gašenje read-count-write: bez lock-a dvije istovremene izmjene mogu obje
+      pročitati „postoji još jedna grupa iste oznake“ i onda je obje ugasiti —
+      nakon čega modul ostane bez ijedne eligible grupe.
+    */
+    const clearsProblemFlag = current.isProblemGroup && !isProblemGroup;
+    const clearsCabFlag = current.isCabGroup && !isCabGroup;
+    if (!clearsProblemFlag && !clearsCabFlag) {
+      await writeWithFallbackPolicy();
       return;
     }
-    // W2.13 (`BA-groups-03`): only a flag toggle touches the invariant, so only a
-    // toggle pays for the lock. Turning the flag on is a replace (the previous
-    // fallback is released in the same locked transaction); turning it off is
-    // refused when it would leave the unit without a fallback.
-    await withGroupFallbackLock(client, current.organizationalUnitId, async () => {
-      if (!isFallback) {
-        await assertFallbackRemovalAllowed(client, {
-          groupId,
-          organizationalUnitId: current.organizationalUnitId,
-        });
+    await withGroupFlagLock(client, groupId, async () => {
+      if (clearsProblemFlag) {
+        await assertGroupFlagCanBeCleared(client, { groupId, flag: 'problem' });
       }
-      await updateInsideTransaction();
+      if (clearsCabFlag) {
+        await assertGroupFlagCanBeCleared(client, { groupId, flag: 'cab' });
+      }
+      await writeWithFallbackPolicy();
     });
   });
   return toGroupResponse(await loadGroupRecord(prisma, groupId));

@@ -22,6 +22,7 @@ const conflictCodes: readonly GroupsErrorCode[] = [
   'HAS_DEPENDENCIES',
   'LAST_FALLBACK_GROUP',
   'FALLBACK_CONFLICT',
+  'FLAG_IN_USE',
 ];
 
 const messages: Record<GroupsErrorCode, string> = {
@@ -40,6 +41,8 @@ const messages: Record<GroupsErrorCode, string> = {
     'Cannot remove the only fallback group of this organizational unit; designate a replacement first',
   FALLBACK_CONFLICT:
     'Another fallback group for this organizational unit was set at the same time; retry the request',
+  FLAG_IN_USE:
+    'The flag cannot be cleared while the group still carries active records of that kind or is the last group of that kind',
   FORBIDDEN: 'Authorization failed',
 };
 

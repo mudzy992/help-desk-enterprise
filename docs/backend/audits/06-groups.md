@@ -238,7 +238,7 @@ Nijedan test nije proglašen prolaznim. Ovo je isti checkout reproducibility pro
 | BA-groups-02 | P1       | Membership revoke kasni do 30 s za HTTP i do 5 min za WebSocket group room        | zatvoreno (W2.25, [359](../implementation/359-w225-ba-groups-02-membership-revoke.md)) | L        |
 | BA-groups-03 | P1       | Fallback invariant dopušta nula ili više fallback grupa u istom OU-u              | zatvoreno (W2.13, [344](../implementation/344-w213-group-fallback-cardinality.md)) | L        |
 | BA-groups-04 | P2       | Inactive/directory-deactivated korisnik može dobiti latentno group članstvo       | zatvoreno (W2.39, [378](../implementation/378-w239-group-member-eligibility.md)) | M        |
-| BA-groups-05 | P2       | CAB/problem flagovi se gase bez dependency/lifecycle provjere                     | otvoreno | M        |
+| BA-groups-05 | P2       | CAB/problem flagovi se gase bez dependency/lifecycle provjere                     | zatvoreno (W2.40, [379](../implementation/379-w240-group-flag-lifecycle.md)) | M        |
 | BA-groups-06 | P2       | Concurrent key/member operacije mogu procuriti kao neobrađen Prisma konflikt      | otvoreno | M        |
 | BA-groups-07 | P2       | Active-ticket delete provjera ima TOCTOU prozor prema `SetNull` cascadeu          | otvoreno | M        |
 | BA-groups-08 | P2       | Post-commit invalidacija je optional/best-effort i nema durable revoke intent     | otvoreno | M        |
@@ -542,3 +542,25 @@ kaže više pogrešno „grupa ima zavisnosti“.
 **ne** oživljava odbijen grant (novi pokušaj je nov upis); nepostojeći korisnik i dalje **404**. Dokazi:
 `group-member-eligibility.spec.ts` (**11**), `e2e/tests/38-users-groups-rbac.spec.ts` (stvarni HTTP ugovor).
 Detalji: [378](../implementation/378-w239-group-member-eligibility.md).
+
+## 20. Implementacijski closeout — W2.40 (`isProblemGroup`/`isCabGroup` nisu oznake)
+
+**Zašto.** `PATCH /groups/:id` je slobodno gasio `isProblemGroup` i `isCabGroup`. To nisu oznake nego **prekidači
+modula**: `isProblemGroup` je uslov za problem modul, za ručnu dodjelu problema i za prijem handoff-a;
+`isCabGroup` je uslov za modul promjena, za kreiranje promjene sa tom CAB grupom i za pravo glasa. Gašenje je
+zato moglo (a) ostaviti živ problem/promjenu vezanu za grupu koja više nije eligible i (b) ugasiti **posljednju**
+problem/CAB grupu, čime se modul sam isključi i access fallback semantika promijeni — bez poruke i bez audita o
+posljedici.
+
+**Korekcija.** Novo `group-flag-lifecycle.ts`: čista odluka `groupFlagBlockers(flag, counts)` (redoslijed:
+`openProblems`/`pendingHandoffs`/`openChanges`, pa `lastProblemGroup`/`lastCabGroup`), brojanje koje čita samo
+relacije date oznake i `assertGroupFlagCanBeCleared` → **409 `FLAG_IN_USE`** sa `blockers` i `details.flag`.
+„Aktivan“ je jedan pojam: `terminalProblemStatuses`/`terminalChangeStatuses` iz `groups.constants`, koje sada
+dijele inventar brisanja (W2.12) i ovaj preflight. Provjera ide **unutar** transakcije, samo kad se oznaka
+stvarno gasi, pod novim `withGroupFlagLock` (`pg_advisory_xact_lock`, ključ `group-flag:<id>`) — bez njega dvije
+istovremene izmjene mogu obje pročitati „postoji još jedna“ i onda je obje ugasiti.
+
+**Acceptance.** Aktivni problem/handoff/promjena → 409 sa brojem; posljednja grupa iste oznake → 409
+(`count` = broj preostalih grupa); kad reference nema i druga grupa postoji → 200 uz audited `before/after`.
+Dokazi: `group-flag-lifecycle.spec.ts` (**15**), `e2e/tests/30-problem-lifecycle.spec.ts` (stvarni 409 kroz
+HTTP). Detalji: [379](../implementation/379-w240-group-flag-lifecycle.md).
