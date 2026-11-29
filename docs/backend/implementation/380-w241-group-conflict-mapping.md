@@ -70,6 +70,18 @@ Tijelo je sada `details: { ...details, blockers? }`, isto kao kod organizacionih
 Novi `map-groups-error.spec.ts` tvrdi oblik kroz `toStandardErrorResponse`, tj. ono što klijent stvarno vidi, pa
 ova klasa defekta više ne može proći kroz zeleni unit sloj.
 
+**Naučeno o E2E okruženju (važno za sljedeće pakete).** E2E posao ne testira kod grane: `E2E_BASE_URL` je
+varijabla repozitorija, a posao samo provjerava dostupnost tog **zajedničkog stacka**, koji se deploya iz
+`master`-a. Zato spec koji tvrdi **novo ponašanje** pada dok se paket ne spoji i deploya — prvi CI prolaz ovog
+paketa pao je upravo tako (spec `38`: `USER_NOT_ELIGIBLE` bez `reason`, jer je stack imao W2.39, a ne ovaj fix).
+Dva pravila koja iz toga slijede:
+
+1. **Oblik odgovora se tvrdi unit testom kroz `toStandardErrorResponse`** (kod grane), a E2E tvrdi **ponašanje**
+   (status + `code`) i čita detalj preko `e2e/helpers/error-details.ts`, koji prihvata i `details.<key>` i
+   staro mjesto na vrhu — pa spec prolazi i prije i poslije deploya.
+2. **Prava konkurentska matrica ne ide u E2E**, nego u Postgres integraciju (`test:integration`), jer taj posao
+   diže bazu iz koda grane. E2E bi na zajedničkom stacku mjerio prošli paket, ne ovaj.
+
 ### 2.4 Šta se ne dira
 
 - **Bez `upsert`-a nad članstvom.** Dodavanje člana koji već postoji je domenski konflikt, ne idempotentna
@@ -92,8 +104,9 @@ ova klasa defekta više ne može proći kroz zeleni unit sloj.
 ## 4. Dokazi lokalno
 
 - `prisma-group-error.spec.ts` **11**, `create-group-key-retry.spec.ts` **4**, `map-groups-error.spec.ts` **5**,
-  `groups.service.spec.ts` **17**.
-- `groups` **16 suite / 111 testova**; `groups|users|authorization|audit-log` **93 suite / 452 testa** zeleno.
-- `nest build` i ESLint čisti; E2E `tsc --noEmit` čist.
+  `groups.service.spec.ts` **17**, nova integracija **3** (skipped bez baze, kao i ostale).
+- `groups|users|authorization|audit-log` **94 suite / 457 testova** zeleno (9 suite skipped bez baze).
+- `nest build` i ESLint čisti; E2E `tsc --noEmit` čist; `run-isolated-integration` harness prolazi sa novim
+  spekom na listi.
 - Guardovi: `check-api-error-i18n` OK, `check-audit-policy-mocks` OK, `check-route-test-coverage` **142/350**
   (baseline **208**, bez promjene — `POST /groups` i `POST …/members/:userId` su već pokriveni uspjehom).

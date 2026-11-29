@@ -583,5 +583,7 @@ jer se piše unutar transakcije koja se ponavlja.
 **Acceptance.** Konkurentni same-name create → 2xx (retry) ili 409 `DUPLICATE_KEY`; dupli add → 409
 `MEMBER_ALREADY_EXISTS` bez drugog audita; konkurentno obrisano članstvo → 404 `MEMBER_NOT_FOUND`; nijedan put
 ne daje 500. Dokazi: `prisma-group-error.spec.ts` (**11**), `create-group-key-retry.spec.ts` (**4**),
-`groups.service.spec.ts` (**17**), E2E `63-groups-ou-lifecycle` (4 paralelna create + 2 paralelna add).
+`map-groups-error.spec.ts` (**5**), `groups.service.spec.ts` (**17**) i Postgres integracija
+`group-conflict-concurrency.integration.spec.ts` (**3**: 4 paralelna create, 2 paralelna add, 2 paralelna
+remove — svaki ishod je 2xx/409/404, nikad neobrađen Prisma kod).
 Detalji: [380](../implementation/380-w241-group-conflict-mapping.md).
