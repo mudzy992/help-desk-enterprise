@@ -8,7 +8,7 @@
 - **Migracije:** nema
 - **Promjena javnog API ugovora:** nema (nijedan kontroler, DTO ni error kod nije promijenjen)
 - **Dodani guardovi u CI:** `check-audit-policy-mocks` (+ test), `check-route-test-coverage` (+ test),
-  `e2e-spec-selection` test (postojeći test, sada u CI-ju)
+  `e2e-spec-selection` test (postojeći test + 2 nova slučaja, sada u CI-ju)
 
 ## 1. Zašto ovaj paket postoji
 
@@ -95,11 +95,21 @@ Novi E2E `e2e/tests/63-groups-ou-lifecycle.spec.ts` pokriva upravo te kritične 
 4. `POST /groups` pa `DELETE /groups/:id` — **204**, pa `GET` = **404** (put koji je vraćao 500);
 5. `DELETE /organizational-units/:id` — `{ warnings }` i 404; `finally` čisti sve što je ostalo.
 
-**Selekcija:** `scripts/e2e-spec-selection.mjs` je dobio pravila `groups → ['38','63']`,
+**Selekcija.** `scripts/e2e-spec-selection.mjs` je dobio pravila `groups → ['38','63']`,
 `organizational-units → ['38','63']`, `directory-sync → ['63']`, `audit-log → ['01','38','63']` i frontend
 `organizational-units → ['38','63']` (postavljena **poslije** užih pravila, tako da postojeća pobjeda ostaje), a
-`scripts/e2e-spec-selection.test.mjs` dobio je test koji ta pravila zaključava (**12/12**). Bez ovoga bi
-izmjena `delete-group.ts` i dalje pala na smoke set — dakle isti defekt bi ponovo prošao.
+`scripts/e2e-spec-selection.test.mjs` zaključava ta pravila. Dvije dodatne rupe su zatvorene istim paketom, jer
+su se pokazale **na ovom PR-u**:
+
+- **Fallback je preskakao `63`.** Kad god diff dodirne više od `maxMappedSpecs` spekova (širok refaktor — ili
+  samo izmjena `.github/workflows/ci.yml`), gate pada na smoke set `01,02,03,15,22,54`, koji ne dira ni brisanje
+  grupe ni izmjenu OU. Zato uveden `alwaysRunSpecs = ['63']`: fallback je sada
+  `01,02,03,15,22,54,63` — jedan spek više, a popravka se provjerava i u najširem diffu.
+- **Nekodovne izmjene su forsirale fallback.** `.github/`, `backend/content/` (ogledalo dokumenata) i `.md` više ne
+  ulaze u mapiranje, pa izmjena workflow-a ili dokumentacije pored izmjene `groups/delete-group.ts` daje `38,63`,
+  a ne smoke set.
+
+`scripts/e2e-spec-selection.test.mjs` je zato **14/14** (prije 12).
 
 ## 4. Kapija 3 — mirror invariant za create / update / delete
 
@@ -129,7 +139,8 @@ brisanja tvrdi da nijedan katalog red nije ostao).
 | Svaka mutirajuća ruta ima test koji tvrdi uspjeh, ili je u baseline-u sa razlogom | `check-route-test-coverage` **137/350** pokriveno, baseline **213**, kritične rute **6/6** pokrivene |
 | Brisanje grupe je dokazano **uspjehom** (204 → 404) | `e2e/tests/63-groups-ou-lifecycle.spec.ts` |
 | Izmjena OU radi kroz stablo bez kataloškog reda, DN se izvodi | isti spec (koraci 1–2) + `update-organizational-unit.mirror.spec.ts` |
-| Izmjena `groups/`, `organizational-units/`, `directory-sync/`, `audit-log/` pokreće `63` | `e2e-spec-selection.test.mjs` **12/12** |
+| Izmjena `groups/`, `organizational-units/`, `directory-sync/`, `audit-log/` pokreće `63` | `e2e-spec-selection.test.mjs` **14/14**; ovaj PR: fallback `01,02,03,15,22,54,`**`63`** |
+| `63` se vozi i kada je diff širi od `maxMappedSpecs` | `alwaysRunSpecs` + test „the lifecycle spec always runs, even when the diff is wide“ |
 | Katalog-mirror se ne razilazi ni na create, ni na update, ni na delete | `catalog-mirror-invariant.spec.ts` **7** + tvrdnje u tri lifecycle speka |
 | Nema novih migracija ni promjena javnog ugovora | nema izmjena u `prisma/`, kontrolerima, DTO-ima |
 
