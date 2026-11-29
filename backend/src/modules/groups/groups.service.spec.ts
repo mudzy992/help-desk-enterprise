@@ -79,6 +79,7 @@ describe('GroupsService', () => {
       user: { findUnique: jest.Mock; update: jest.Mock };
       ticket: { count: jest.Mock };
       $executeRaw: jest.Mock;
+      $queryRaw: jest.Mock;
       $transaction: jest.Mock;
     } = {
       organizationalUnit: {
@@ -124,6 +125,9 @@ describe('GroupsService', () => {
       // W2.13: fallback writes take a per-unit advisory lock inside the
       // transaction; the fake records that it ran and keeps going.
       $executeRaw: jest.fn().mockResolvedValue(0),
+      // W2.42 (`BA-groups-07`): the delete locks the group row with `FOR UPDATE`
+      // before it counts anything; a row means the group still exists.
+      $queryRaw: jest.fn().mockResolvedValue([{ id: groupRecord.id }]),
       $transaction: jest.fn(async (callback: (client: unknown) => Promise<unknown>) =>
         callback(prisma),
       ),
@@ -349,6 +353,48 @@ describe('GroupsService', () => {
     expect(impact.detached).toEqual([{ kind: 'closedTickets', count: 5 }]);
     expect(prisma.group.delete).not.toHaveBeenCalled();
     expect(recordGroupChange).not.toHaveBeenCalled();
+  });
+
+  it('locks the group row before it counts dependencies (W2.42)', async () => {
+    /*
+      W2.42 (`BA-groups-07`): `Ticket.assignedGroupId` is `SetNull`, so a count is
+      only meaningful once a concurrent assignment cannot commit any more. The lock
+      has to come **first**; the count after it sees whatever committed while the
+      delete waited.
+    */
+    const { service, prisma } = createService();
+    prisma.group.count.mockResolvedValue(2);
+
+    await service.delete(groupRecord.id);
+
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    const lockStatement = String(prisma.$queryRaw.mock.calls[0][0]);
+    expect(lockStatement).toContain('FOR UPDATE');
+    expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.ticket.count.mock.invocationCallOrder[0],
+    );
+    expect(prisma.group.delete).toHaveBeenCalledWith({ where: { id: groupRecord.id } });
+  });
+
+  it('refuses the delete when an assignment committed while the lock was awaited (W2.42)', async () => {
+    const { service, prisma } = createService();
+    prisma.group.count.mockResolvedValue(2);
+    // The ticket that was assigned while this transaction waited for the row lock.
+    prisma.$queryRaw.mockImplementation(async () => {
+      prisma.ticket.count.mockResolvedValue(1);
+      return [{ id: groupRecord.id }];
+    });
+
+    await expect(service.delete(groupRecord.id)).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.group.delete).not.toHaveBeenCalled();
+  });
+
+  it('answers not found when the group disappeared before the lock (W2.42)', async () => {
+    const { service, prisma } = createService();
+    prisma.$queryRaw.mockResolvedValue([]);
+
+    await expect(service.delete(groupRecord.id)).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.group.delete).not.toHaveBeenCalled();
   });
 
   it('invalidates every member after an audited group deletion', async () => {

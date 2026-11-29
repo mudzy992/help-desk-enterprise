@@ -255,6 +255,8 @@ describe('deleteGroup audits and refuses on dependencies (W2.12)', () => {
         count: (recorder.prisma as { group: { count: jest.Mock } }).group.count,
         delete: jest.fn().mockResolvedValue({}),
       },
+      // W2.42: `FOR UPDATE` on the group row runs before the inventory.
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'group-1' }]),
       $executeRaw: jest.fn().mockResolvedValue(0),
       _wheres: recorder.wheres,
     };

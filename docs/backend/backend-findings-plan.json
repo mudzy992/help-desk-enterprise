@@ -1652,7 +1652,7 @@
     {
       "id": "BA-groups-07",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.42, [381](../implementation/381-w242-group-delete-toctou.md))",
       "source": "06-groups.md",
       "owner": "WS-A",
       "wave": 2
