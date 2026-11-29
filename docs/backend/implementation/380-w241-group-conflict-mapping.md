@@ -58,7 +58,19 @@ creation audit“). Za fallback grupu ponavljanje je ionako isključeno — tamo
 Ako se i poslije tri pokušaja izgubi trka (tri različita klijenta u istoj milisekundi), greška izlazi kao
 `P2002` i `mapGroupsError` je prevodi u stabilan **409 `DUPLICATE_KEY`** — nikad 500.
 
-### 2.3 Šta se ne dira
+### 2.3 Tijelo greške: `details` je jedino mjesto koje preživi žicu
+
+Prvi CI prolaz ovog paketa (run `46280406309`) pao je na E2E specu `38` — i to na **W2.39** testu, ne na novom:
+`USER_NOT_ELIGIBLE` je stigao bez `reason`. Uzrok nije bio W2.39 nego `mapGroupsError`: `details` su se
+rasprostirala **na vrh** tijela, a `formatErrorResponse` propušta samo `{ code, message, details, requestId }`.
+Unit testovi to nisu vidjeli jer čitaju `exception.getResponse()`, a ne standardizovano tijelo. Isto je važilo za
+`blockers` (W2.12) i `flag` (W2.40) — klijent ih nikad nije dobio.
+
+Tijelo je sada `details: { ...details, blockers? }`, isto kao kod organizacionih jedinica (`details.blockers`).
+Novi `map-groups-error.spec.ts` tvrdi oblik kroz `toStandardErrorResponse`, tj. ono što klijent stvarno vidi, pa
+ova klasa defekta više ne može proći kroz zeleni unit sloj.
+
+### 2.4 Šta se ne dira
 
 - **Bez `upsert`-a nad članstvom.** Dodavanje člana koji već postoji je domenski konflikt, ne idempotentna
   radnja; `upsert` bi sakrio dupli klik i vratio 201 za nešto što se nije dogodilo.
@@ -75,10 +87,12 @@ Ako se i poslije tri pokušaja izgubi trka (tri različita klijenta u istoj mili
 | Bez duplog audita | retry test — tačno jedan `group.created` zapis, za grupu koja je commit-ovana |
 | Konkurentno obrisano članstvo/grupa nije 500 | P2025 → `MEMBER_NOT_FOUND` / `NOT_FOUND` (404), test na nivou mape |
 | Ne mapira se svaki P2002 | „leaves an unknown unique conflict untranslated on purpose“ |
+| Razlog konflikta stiže klijentu | `map-groups-error.spec.ts` — `details.reason`, `details.flag` i `details.blockers` kroz `toStandardErrorResponse` |
 
 ## 4. Dokazi lokalno
 
-- `prisma-group-error.spec.ts` **11**, `create-group-key-retry.spec.ts` **4**, `groups.service.spec.ts` **17**.
+- `prisma-group-error.spec.ts` **11**, `create-group-key-retry.spec.ts` **4**, `map-groups-error.spec.ts` **5**,
+  `groups.service.spec.ts` **17**.
 - `groups` **16 suite / 111 testova**; `groups|users|authorization|audit-log` **93 suite / 452 testa** zeleno.
 - `nest build` i ESLint čisti; E2E `tsc --noEmit` čist.
 - Guardovi: `check-api-error-i18n` OK, `check-audit-policy-mocks` OK, `check-route-test-coverage` **142/350**

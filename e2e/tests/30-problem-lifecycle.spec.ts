@@ -112,8 +112,10 @@ test.describe('30 problem lifecycle', () => {
         });
         const body = (await refused.clone().json()) as {
           readonly code?: string;
-          readonly flag?: string;
-          readonly blockers?: ReadonlyArray<{ readonly kind: string; readonly count: number }>;
+          readonly details?: {
+            readonly flag?: string;
+            readonly blockers?: ReadonlyArray<{ readonly kind: string; readonly count: number }>;
+          };
         };
         if (refused.ok) {
           await admin.request(`/groups/${group.id}`, {
@@ -123,8 +125,9 @@ test.describe('30 problem lifecycle', () => {
         }
         expect(refused.status, JSON.stringify(body)).toBe(409);
         expect(body.code).toBe('FLAG_IN_USE');
-        expect(body.flag).toBe('problem');
-        expect(body.blockers).toEqual(
+        // W2.41: `flag` and `blockers` live in `details` on the wire.
+        expect(body.details?.flag).toBe('problem');
+        expect(body.details?.blockers).toEqual(
           expect.arrayContaining([
             expect.objectContaining({ kind: 'openProblems', count: expect.any(Number) }),
           ]),

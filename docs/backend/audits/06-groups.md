@@ -554,7 +554,7 @@ posljedici.
 
 **Korekcija.** Novo `group-flag-lifecycle.ts`: čista odluka `groupFlagBlockers(flag, counts)` (redoslijed:
 `openProblems`/`pendingHandoffs`/`openChanges`, pa `lastProblemGroup`/`lastCabGroup`), brojanje koje čita samo
-relacije date oznake i `assertGroupFlagCanBeCleared` → **409 `FLAG_IN_USE`** sa `blockers` i `details.flag`.
+relacije date oznake i `assertGroupFlagCanBeCleared` → **409 `FLAG_IN_USE`** sa `details.blockers` i `details.flag`.
 „Aktivan“ je jedan pojam: `terminalProblemStatuses`/`terminalChangeStatuses` iz `groups.constants`, koje sada
 dijele inventar brisanja (W2.12) i ovaj preflight. Provjera ide **unutar** transakcije, samo kad se oznaka
 stvarno gasi, pod novim `withGroupFlagLock` (`pg_advisory_xact_lock`, ključ `group-flag:<id>`) — bez njega dvije

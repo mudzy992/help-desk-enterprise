@@ -59,11 +59,20 @@ export function mapGroupsError(error: unknown): HttpException {
   if (domainError === null) {
     throw error;
   }
+  /*
+    W2.41: the wire body is `{ code, message, details, requestId }` — `details` is
+    the only place a reason survives `format-error-response`. Spreading the fields
+    at the top level looked right in unit tests (they read `getResponse()`) and
+    silently dropped `reason`/`flag` on the wire; E2E spec 38 caught it. Blockers
+    follow the same convention as organizational units: `details.blockers`.
+  */
   const body = {
     code: domainError.code,
     message: messages[domainError.code],
-    ...(domainError.blockers.length > 0 ? { blockers: domainError.blockers } : {}),
-    ...domainError.details,
+    details: {
+      ...domainError.details,
+      ...(domainError.blockers.length > 0 ? { blockers: domainError.blockers } : {}),
+    },
   };
   if (notFoundCodes.includes(domainError.code)) {
     return new NotFoundException(body);

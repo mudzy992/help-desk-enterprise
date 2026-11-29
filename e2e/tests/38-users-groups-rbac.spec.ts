@@ -562,9 +562,11 @@ test.describe('38 users, groups, and RBAC (5.2.1 M3 B5–B7 / M4 B3–B5)', () =
         method: 'POST',
       });
       expect(refused.status).toBe(409);
+      // W2.41: the reason travels in `details` — the only place `formatErrorResponse`
+      // keeps extra fields; a top-level `reason` is dropped on the wire.
       expect(await responseFailure(refused)).toMatchObject({
         code: 'USER_NOT_ELIGIBLE',
-        reason: 'inactive',
+        details: { reason: 'inactive' },
       });
       const afterRefusal = await admin.requestJson<{ readonly members: readonly { readonly userId: string }[] }>(
         `/groups/${group.id}`,
