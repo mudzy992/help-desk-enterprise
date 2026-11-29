@@ -187,6 +187,16 @@ describeIfDatabase('group membership invalidation is durable (integration)', () 
       cacheInvalidation(),
     );
 
+    /*
+      `dispatchOne` claims the **oldest** message of the topic, and the other tests in
+      this file left theirs pending. Park them so this delivery is about our row.
+    */
+    const [ours] = await messagesFor(userId);
+    await database().outboxMessage.updateMany({
+      where: { topic, id: { not: ours.id }, status: { in: ['PENDING', 'PROCESSING'] } },
+      data: { status: 'SUCCEEDED', completedAt: new Date() },
+    });
+
     const unreachableRedis = {
       publishCommittedUserInvalidation: jest.fn(async () => {
         throw new Error('redis_down');
