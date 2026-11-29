@@ -176,7 +176,11 @@ test('group delete and OU rename work through the tree routes', async () => {
     const deleted = await admin.request(`/groups/${group.id}`, { method: 'DELETE' });
     expect(deleted.status).toBe(204);
     groupId = null;
-    expect((await admin.request(`/groups/${group.id}`)).status).toBe(404);
+    // Isto kao kod OU: poslije brisanja detalj ne vraća 404 nego **403** (guard
+    // provjerava scope prije nego handler vidi da red ne postoji), pa se
+    // „obrisano“ tvrdi listom, a ne statusom detalja.
+    const groups = await admin.requestJson<readonly { readonly id: string }[]>('/groups');
+    expect(groups.some((entry) => entry.id === group.id)).toBe(false);
 
     // 4. OU se briše iz stabla (katalog mirror se čisti u istoj transakciji).
     const removed = await admin.requestJson<{ warnings: readonly unknown[] }>(

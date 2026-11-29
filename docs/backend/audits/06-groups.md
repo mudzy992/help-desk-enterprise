@@ -514,5 +514,6 @@ speka grupa (`group-delete-dependencies`, `delete-group-scope`, `groups.service`
 **istom** greškom koju je korisnik vidio — iako ti spekovi ne tvrde ništa o auditu.
 
 **Pokrivenost rute.** `DELETE /groups/:groupId` je sada kritična ruta u `check-route-test-coverage` i pokrivena
-**uspjehom** u `e2e/tests/63-groups-ou-lifecycle.spec.ts` (**204**, pa **404**). Detalji:
+**uspjehom** u `e2e/tests/63-groups-ou-lifecycle.spec.ts` (**204**, pa grupa nije u `GET /groups`; detalj
+poslije brisanja vraća **403**, jer guard provjeri scope prije handlera). Detalji:
 [377](../implementation/377-w238-gate-integrity.md).
