@@ -78,8 +78,13 @@ PostgreSQL serijalizuje. `throw` unutar `$transaction` poništava **i** `groupMe
 ### 3.4 Error kod i mapa
 
 `USER_NOT_ELIGIBLE` je dodat u `GroupsErrorCode`, u `conflictCodes` (⇒ **409**) i u `messages`. `details` se u
-`mapGroupsError` rasprostiru u tijelo odgovora, pa `reason` stiže kao top-level polje — klijent razlikuje tri
-stanja bez parsiranja rečenice.
+`mapGroupsError` ih šalje u `details`, pa `reason` stiže kao `details.reason` — klijent razlikuje tri stanja bez
+parsiranja rečenice.
+
+> **Ispravka (W2.41).** Prva verzija je `details` rasprostirala na **vrh** tijela greške. Unit testovi čitaju
+> `getResponse()`, pa su vidjeli `reason`, ali `formatErrorResponse` na žici propušta samo
+> `{ code, message, details, requestId }` — pa je klijent dobijao `code` bez razloga. Uhvatio ga je E2E spec 38;
+> sada je oblik `details.reason` i to tvrdi `map-groups-error.spec.ts`.
 
 ## 4. Korekcija (frontend)
 

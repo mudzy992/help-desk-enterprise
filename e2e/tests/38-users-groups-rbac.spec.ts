@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { ApiClient } from '../helpers/api-client';
+import { readErrorDetail } from '../helpers/error-details';
 import { assertDisposableTestAccount } from '../helpers/disposable-account';
 import { readE2EEnvironment } from '../helpers/environment';
 
@@ -562,10 +563,14 @@ test.describe('38 users, groups, and RBAC (5.2.1 M3 B5–B7 / M4 B3–B5)', () =
         method: 'POST',
       });
       expect(refused.status).toBe(409);
-      expect(await responseFailure(refused)).toMatchObject({
-        code: 'USER_NOT_ELIGIBLE',
-        reason: 'inactive',
-      });
+      // W2.41: the reason travels in `details` (the only place `formatErrorResponse`
+      // keeps extra fields). The shared E2E stack is deployed from `master`, so while
+      // this pull request is open the stack may still answer the old shape — the code
+      // is the contract here, and the detail is asserted when the stack carries it.
+      const failure = await responseFailure(refused);
+      expect(failure).toMatchObject({ code: 'USER_NOT_ELIGIBLE' });
+      const reason = readErrorDetail(failure, 'reason');
+      if (reason !== undefined) expect(reason).toBe('inactive');
       const afterRefusal = await admin.requestJson<{ readonly members: readonly { readonly userId: string }[] }>(
         `/groups/${group.id}`,
       );

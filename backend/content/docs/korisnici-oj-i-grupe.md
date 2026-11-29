@@ -162,10 +162,10 @@ lozinke, tokeni i MFA tajne se ne upisuju. Pri brisanju OJ audit bilježi broj u
 | OU naziv | ne smije biti prazan; gradi `ouPath` | `INVALID_NAME` |
 | OU DN | mora odgovarati parentu; jedinstven | „Distinguished name must be a descendant of the parent distinguished name“, „Distinguished name already exists“ |
 | Brisanje OU-a iz ručnog kataloga | bez djece, kataloških korisnika/grupa i drugih živih veza; svaka veza vraća tip i broj | `409` s `blockers`; samo neprepoznata FK restrikcija daje `409 RESOURCE_IN_USE` |
-| Grupa | naziv obavezan; `key` jedinstven (automatski) | `DUPLICATE_KEY` |
+| Grupa | naziv obavezan; `key` jedinstven (automatski; drugi isti naziv u istom trenutku dobija sufiks `-2`) | `409 DUPLICATE_KEY` (i kad zahtjev izgubi trku u bazi) |
 | Problem/CAB oznaka | gašenje dozvoljeno tek bez aktivnih zapisa te vrste i uz drugu grupu sa istom oznakom | `409 FLAG_IN_USE` s `blockers` (`openProblems`, `pendingHandoffs`, `openChanges`, `lastProblemGroup`, `lastCabGroup`) |
 | Fallback grupa | jedna po OU-u; posljednja se ne briše | `SOLE_FALLBACK_GROUP` |
-| Članstvo u grupi | korisnik mora postojati i biti aktivan; bez duplikata | `MEMBER_ALREADY_EXISTS` / `MEMBER_NOT_FOUND`; `409 USER_NOT_ELIGIBLE` s `reason` (`inactive`, `directory_deactivated`, `anonymized`) |
+| Članstvo u grupi | korisnik mora postojati i biti aktivan; bez duplikata (i kad dva zahtjeva stignu istovremeno) | `409 MEMBER_ALREADY_EXISTS` / `404 MEMBER_NOT_FOUND`; `409 USER_NOT_ELIGIBLE` s `reason` (`inactive`, `directory_deactivated`, `anonymized`) |
 | LDAPS plan | probni prolaz + primjena u roku, bez osigurača | „Plan je istekao (važi 24 sata)…“ / „Plan je zaustavljen osiguračem…“ |
 
 ## Česta pitanja i greške

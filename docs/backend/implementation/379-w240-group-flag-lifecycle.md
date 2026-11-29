@@ -5,7 +5,7 @@
 - **Vrsta paketa:** BA nalaz (P2) — `BA-groups-05`
 - **Pogođeni moduni:** `groups` (write put), `problems` i `changes` (samo čitanje uslova)
 - **Migracije:** nema
-- **Novi kod:** `409 FLAG_IN_USE` sa `blockers` i `details.flag`
+- **Novi kod:** `409 FLAG_IN_USE` sa `details.blockers` i `details.flag`
 
 ## 1. Nalaz
 
@@ -66,10 +66,17 @@ ništa, jer se ništa nije promijenilo.
 {
   "code": "FLAG_IN_USE",
   "message": "The flag cannot be cleared while the group still carries active records of that kind or is the last group of that kind",
-  "blockers": [{ "kind": "openProblems", "count": 2 }],
-  "flag": "problem"
+  "details": {
+    "blockers": [{ "kind": "openProblems", "count": 2 }],
+    "flag": "problem"
+  },
+  "requestId": "…"
 }
 ```
+
+> **Ispravka (W2.41).** `blockers` i `flag` su prvobitno bili na vrhu tijela; `formatErrorResponse` ih je na žici
+> odbacio, pa ih je klijent dobijao kao prazan `details`. Sada su u `details`, isto kao kod organizacionih
+> jedinica, i to tvrdi `map-groups-error.spec.ts` kroz `toStandardErrorResponse`.
 
 Frontend: `FLAG_IN_USE → groups.errorFlagInUse` (bs/en). Bez toga bi 409 pao na `groups.errorDependencies` —
 „brisanje je blokirano zavisnim zapisima“ — rečenicu koja imenuje **pogrešnu radnju** u dijalogu koji ne briše
@@ -94,12 +101,12 @@ ništa.
 | Zahtjev iz nalaza | Dokaz |
 | --- | --- |
 | Gašenje uz aktivne reference → stabilan conflict | `group-flag-lifecycle.spec.ts` — `openProblems` 2 → 409, red nepromijenjen, audita nema |
-| … sa impact countom | isti test: `blockers === [{ kind: 'openProblems', count: 2 }]` |
+| … sa impact countom | isti test: `details.blockers === [{ kind: 'openProblems', count: 2 }]` |
 | Posljednja potrebna grupa → conflict | `lastProblemGroup` / `lastCabGroup` (count 1), i u `updateGroup` |
 | Dozvoljeno kad reference nema i druga grupa postoji | „clears the problem flag and audits the change once the work has moved“ |
 | Dvije istovremene izmjene ne mogu obje ugasiti oznaku | per-grupa lock; test tvrdi `pg_advisory_xact_lock` ključ `group-flag:<id>` |
 | UI kaže tačan razlog | `map-groups-error.spec.ts` — `FLAG_IN_USE` ≠ `errorDependencies` |
-| Kroz stvarni HTTP ugovor | `e2e/tests/30-problem-lifecycle.spec.ts` — PATCH `isProblemGroup:false` dok je problem `NEW` → 409 `FLAG_IN_USE`, `blockers` sadrži `openProblems` |
+| Kroz stvarni HTTP ugovor | `e2e/tests/30-problem-lifecycle.spec.ts` — PATCH `isProblemGroup:false` dok je problem `NEW` → 409 `FLAG_IN_USE`, `details.blockers` sadrži `openProblems` |
 
 ## 5. Dokazi lokalno
 

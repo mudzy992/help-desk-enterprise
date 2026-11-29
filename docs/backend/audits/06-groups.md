@@ -239,7 +239,7 @@ Nijedan test nije proglašen prolaznim. Ovo je isti checkout reproducibility pro
 | BA-groups-03 | P1       | Fallback invariant dopušta nula ili više fallback grupa u istom OU-u              | zatvoreno (W2.13, [344](../implementation/344-w213-group-fallback-cardinality.md)) | L        |
 | BA-groups-04 | P2       | Inactive/directory-deactivated korisnik može dobiti latentno group članstvo       | zatvoreno (W2.39, [378](../implementation/378-w239-group-member-eligibility.md)) | M        |
 | BA-groups-05 | P2       | CAB/problem flagovi se gase bez dependency/lifecycle provjere                     | zatvoreno (W2.40, [379](../implementation/379-w240-group-flag-lifecycle.md)) | M        |
-| BA-groups-06 | P2       | Concurrent key/member operacije mogu procuriti kao neobrađen Prisma konflikt      | otvoreno | M        |
+| BA-groups-06 | P2       | Concurrent key/member operacije mogu procuriti kao neobrađen Prisma konflikt      | zatvoreno (W2.41, [380](../implementation/380-w241-group-conflict-mapping.md)) | M        |
 | BA-groups-07 | P2       | Active-ticket delete provjera ima TOCTOU prozor prema `SetNull` cascadeu          | otvoreno | M        |
 | BA-groups-08 | P2       | Post-commit invalidacija je optional/best-effort i nema durable revoke intent     | otvoreno | M        |
 | BA-groups-09 | P3       | Collection/detail membership readovi nemaju paginaciju ni DB-level scope pushdown | otvoreno | M        |
@@ -554,7 +554,7 @@ posljedici.
 
 **Korekcija.** Novo `group-flag-lifecycle.ts`: čista odluka `groupFlagBlockers(flag, counts)` (redoslijed:
 `openProblems`/`pendingHandoffs`/`openChanges`, pa `lastProblemGroup`/`lastCabGroup`), brojanje koje čita samo
-relacije date oznake i `assertGroupFlagCanBeCleared` → **409 `FLAG_IN_USE`** sa `blockers` i `details.flag`.
+relacije date oznake i `assertGroupFlagCanBeCleared` → **409 `FLAG_IN_USE`** sa `details.blockers` i `details.flag`.
 „Aktivan“ je jedan pojam: `terminalProblemStatuses`/`terminalChangeStatuses` iz `groups.constants`, koje sada
 dijele inventar brisanja (W2.12) i ovaj preflight. Provjera ide **unutar** transakcije, samo kad se oznaka
 stvarno gasi, pod novim `withGroupFlagLock` (`pg_advisory_xact_lock`, ključ `group-flag:<id>`) — bez njega dvije
@@ -564,3 +564,26 @@ istovremene izmjene mogu obje pročitati „postoji još jedna“ i onda je obje
 (`count` = broj preostalih grupa); kad reference nema i druga grupa postoji → 200 uz audited `before/after`.
 Dokazi: `group-flag-lifecycle.spec.ts` (**15**), `e2e/tests/30-problem-lifecycle.spec.ts` (stvarni 409 kroz
 HTTP). Detalji: [379](../implementation/379-w240-group-flag-lifecycle.md).
+
+## 21. Implementacijski closeout — W2.41 (izgubljena trka je 409, ne 500)
+
+**Zašto.** `generateGroupKey` i provjera članstva rade read-before-write; u trci drugi zahtjev gubi unique indeks,
+ali `mapGroupsError` je propuštao nepoznate Prisma greške, pa je klijent dobijao **500** — i nije znao da li je
+grupa nastala, da li treba novi key ili da li je članstvo dodato.
+
+**Korekcija.** `prisma-group-error.ts` prevodi **samo** tri indeksa koja ovaj modul može izgubiti:
+`Group_key_key` → `DUPLICATE_KEY` (409), `GroupMember_groupId_userId_key` → `MEMBER_ALREADY_EXISTS` (409),
+`Group_fallback_per_organizational_unit_key` → `FALLBACK_CONFLICT` (409), a `P2025` po modelu —
+`GroupMember` → `MEMBER_NOT_FOUND` (404), `Group` → `NOT_FOUND` (404). Sve ostalo ostaje neprevedeno, da se prava
+greška ne maskira u „već postoji“. Mapiranje je u `mapGroupsError`, na jednom mjestu kroz koje prolaze sve
+servisne metode. `createGroup` uz to ponavlja **cijelu** transakciju (do 3 puta) kad izgubi baš key trku: svaki
+pokušaj preračuna slug, drugi vidi commit-ovan red i uzima `-2`, pa se operacija završi uspjehom; audit je jedan,
+jer se piše unutar transakcije koja se ponavlja.
+
+**Acceptance.** Konkurentni same-name create → 2xx (retry) ili 409 `DUPLICATE_KEY`; dupli add → 409
+`MEMBER_ALREADY_EXISTS` bez drugog audita; konkurentno obrisano članstvo → 404 `MEMBER_NOT_FOUND`; nijedan put
+ne daje 500. Dokazi: `prisma-group-error.spec.ts` (**11**), `create-group-key-retry.spec.ts` (**4**),
+`map-groups-error.spec.ts` (**5**), `groups.service.spec.ts` (**17**) i Postgres integracija
+`group-conflict-concurrency.integration.spec.ts` (**3**: 4 paralelna create, 2 paralelna add, 2 paralelna
+remove — svaki ishod je 2xx/409/404, nikad neobrađen Prisma kod).
+Detalji: [380](../implementation/380-w241-group-conflict-mapping.md).
