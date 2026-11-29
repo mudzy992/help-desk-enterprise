@@ -494,3 +494,28 @@ koju je korisnik vidio.
 **Šta ovaj paket ne tvrdi.** Ne mijenja skup blokirajućih zavisnosti niti `BA-groups-07` semantiku — mijenja se
 samo audit ugovor koji je bio uže postavljen od stvarnog payloada. Detalji:
 [376](../implementation/376-w237c-manual-ou-edit-and-group-delete-audit.md).
+
+## 18. Implementacijski closeout — W2.38 (audit politika se izvršava u svakom testu)
+
+**Zašto.** `W2.37c` je popravio `500 AUDIT_METADATA_FIELD_NOT_ALLOWED:group.deleted:dependencies`, ali je taj
+defekt prošao kroz zeleni CI jer su **svi** testovi grupa mock-ali `recordGroupChange` — politika nikad nije
+izvršena, pa je test mjerio „pozvao sam pisca“, a ne „payload je zakonit“.
+
+**Korekcija.** Novi `backend/src/test-support/audit-writer-double.ts` zamjenjuje `jest.fn()` tako što zove
+**stvarni** pisac nad lažnim transakcionim klijentom (`auditLog.findFirst → null`, `auditLog.create` pamti redove,
+`$executeRaw`, permissivan model-proxy), pa se u svakom speku izvršavaju `appendAuditLog` → `prepareAuditEntry`,
+registar akcija i allowlista metadata. Konvertovan je **71 spec**; `mockReset().mockResolvedValue(...)` i
+`mockImplementation` bez delegiranja zamijenjeni su `mockClear()`-om odnosno
+`getAuditWriterDouble(name).run(...)`. Guard `scripts/check-audit-policy-mocks.mjs` (**+ test 8**) to drži
+zatvorenim.
+
+**Dokaz da kapija hvati defekt.** Vraćanje allowliste na `schema(['before'])` sada obara **četiri** postojeća
+speka grupa (`group-delete-dependencies`, `delete-group-scope`, `groups.service`, `fallback-cardinality`) sa
+**istom** greškom koju je korisnik vidio — iako ti spekovi ne tvrde ništa o auditu.
+
+**Pokrivenost rute.** `DELETE /groups/:groupId` je sada kritična ruta u `check-route-test-coverage` i pokrivena
+**uspjehom** u `e2e/tests/63-groups-ou-lifecycle.spec.ts` (**204**, pa grupa nije u `GET /groups`; detalj
+poslije brisanja vraća **403**, jer guard provjeri scope prije handlera). Detalji:
+[377](../implementation/377-w238-gate-integrity.md).
+
+**Dokaz u CI-ju.** CI [`46213002015`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46213002015) **success** — 9 poslova zelenih, E2E **28/28** (27 smoke/RBAC + `63-groups-ou-lifecycle`); `DELETE /groups/:id` **204**, pa grupa nije u `GET /groups`.

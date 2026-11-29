@@ -1,6 +1,17 @@
 jest.mock('../../common/prisma/prisma.service', () => ({ PrismaService: class PrismaService {} }));
 jest.mock('../../common/cache/scope-catalog-cache', () => ({ invalidateActorGroupsCache: jest.fn() }));
-jest.mock('./record-group-change', () => ({ recordGroupChange: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('./record-group-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordGroupChange: jest.fn(
+      createAuditWriterDouble(
+        'recordGroupChange',
+        jest.requireActual('./record-group-change').recordGroupChange,
+      ).run,
+    ),
+  };
+});
 jest.mock('./load-group-record', () => ({ loadGroupRecord: jest.fn() }));
 
 import { recordGroupChange } from './record-group-change';

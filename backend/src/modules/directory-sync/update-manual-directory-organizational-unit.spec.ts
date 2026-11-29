@@ -8,9 +8,18 @@ jest.mock('../../generated/prisma/enums', () => ({
   },
 }), { virtual: true });
 
-jest.mock('./record-manual-directory-catalog-change', () => ({
-  recordManualDirectoryCatalogChange: jest.fn().mockResolvedValue(undefined),
-}));
+jest.mock('./record-manual-directory-catalog-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordManualDirectoryCatalogChange: jest.fn(
+      createAuditWriterDouble(
+        'recordManualDirectoryCatalogChange',
+        jest.requireActual('./record-manual-directory-catalog-change').recordManualDirectoryCatalogChange,
+      ).run,
+    ),
+  };
+});
 
 import { auditLogActions } from '../audit-log/audit-log.constants';
 import { recordManualDirectoryCatalogChange } from './record-manual-directory-catalog-change';

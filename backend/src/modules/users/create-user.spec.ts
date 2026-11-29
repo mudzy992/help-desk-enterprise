@@ -1,14 +1,24 @@
 import { auditLogActions } from '../audit-log/audit-log.constants';
 import { authorizationRoleKeys } from '../authorization/authorization.constants';
 import { recordUserChange } from './record-user-change';
+import { getAuditWriterDouble } from '../../test-support/audit-writer-double';
 import { createUser } from './create-user';
 import { prepareTemporaryPassword } from './issue-temporary-password-for-user';
 import { resolveTemporaryPasswordChannel } from './send-temporary-password-email';
 import { UsersError } from './users.error';
 
-jest.mock('./record-user-change', () => ({
-  recordUserChange: jest.fn().mockResolvedValue(undefined),
-}));
+jest.mock('./record-user-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordUserChange: jest.fn(
+      createAuditWriterDouble(
+        'recordUserChange',
+        jest.requireActual('./record-user-change').recordUserChange,
+      ).run,
+    ),
+  };
+});
 
 jest.mock('./issue-temporary-password-for-user', () => ({
   prepareTemporaryPassword: jest.fn().mockResolvedValue({
@@ -165,10 +175,12 @@ function harness(
     }
     return { temporaryPassword: 'TempPassword!23456', localPasswordHash: 'hash-1' };
   });
-  jest.mocked(recordUserChange).mockImplementation(async () => {
+  // W2.37d: the simulated failure stays, but the payload still goes through the
+  // real audit policy — a fake resolve here is what hid the group-delete defect.
+  jest.mocked(recordUserChange).mockImplementation(async (client, entry) => {
     if (options.failAudit === true) throw new Error('audit insert failed');
     track('audit.user');
-    return undefined;
+    await getAuditWriterDouble('recordUserChange')!.run(client, entry);
   });
 
   return {
@@ -202,8 +214,7 @@ const input = {
 
 describe('createUser (W2.26)', () => {
   beforeEach(() => {
-    jest.mocked(recordUserChange).mockReset();
-    jest.mocked(recordUserChange).mockResolvedValue(undefined);
+    jest.mocked(recordUserChange).mockClear();
     jest.mocked(prepareTemporaryPassword).mockClear();
     jest.mocked(resolveTemporaryPasswordChannel).mockClear();
   });

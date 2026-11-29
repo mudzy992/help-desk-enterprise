@@ -5,14 +5,34 @@ import type { OrganizationalUnitType } from '../../generated/prisma/enums';
 import { auditLogActions } from '../audit-log/audit-log.constants';
 import { recordManualDirectoryCatalogChange } from '../directory-sync/record-manual-directory-catalog-change';
 import { recordOrganizationalUnitChange } from './record-organizational-unit-change';
+import { assertCatalogMirrorMatchesTree } from '../../test-support/catalog-mirror-invariant';
 import { updateOrganizationalUnit } from './update-organizational-unit';
 
-jest.mock('./record-organizational-unit-change', () => ({
-  recordOrganizationalUnitChange: jest.fn().mockResolvedValue(undefined),
-}));
-jest.mock('../directory-sync/record-manual-directory-catalog-change', () => ({
-  recordManualDirectoryCatalogChange: jest.fn().mockResolvedValue(undefined),
-}));
+jest.mock('./record-organizational-unit-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordOrganizationalUnitChange: jest.fn(
+      createAuditWriterDouble(
+        'recordOrganizationalUnitChange',
+        jest.requireActual('./record-organizational-unit-change').recordOrganizationalUnitChange,
+      ).run,
+    ),
+  };
+});
+jest.mock('../directory-sync/record-manual-directory-catalog-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordManualDirectoryCatalogChange: jest.fn(
+      createAuditWriterDouble(
+        'recordManualDirectoryCatalogChange',
+        jest.requireActual('../directory-sync/record-manual-directory-catalog-change').recordManualDirectoryCatalogChange,
+      ).run,
+    ),
+  };
+});
+
 jest.mock('./get-organizational-unit', () => ({
   getOrganizationalUnit: jest.fn(async (_prisma: unknown, id: unknown) => ({ id })),
 }));
@@ -222,6 +242,7 @@ describe('updateOrganizationalUnit — tree edit and catalogue mirror (W2.37c)',
 
     return {
       prisma,
+      units: () => [...unitRows.values()],
       unitById: (id: string) => unitRows.get(id) ?? null,
       catalogRows: () => [...catalogRows.values()],
       catalogByPath: (path: string) =>
@@ -263,6 +284,17 @@ describe('updateOrganizationalUnit — tree edit and catalogue mirror (W2.37c)',
     jest.clearAllMocks();
   });
 
+  /*
+   * W2.37d: `links` spaja jedinicu sa njenim redom u katalogu preko `externalId`-a.
+   * Bez toga se poslije preimenovanja stari red (stari DN, stari put) i nova
+   * jedinica ne mogu spojiti, pa bi drift prošao kao „manual-only red".
+   */
+  const links = [
+    { organizationalUnitId: root.id, externalId: 'hash-korisnici' },
+    { organizationalUnitId: branch.id, externalId: 'hash-ogranak' },
+    { organizationalUnitId: team.id, externalId: 'hash-tim' },
+  ];
+
   it('renames a unit and rewrites the subtree in the tree and in the mirror', async () => {
     const fake = createPrisma([root, branch, team], baseCatalog);
 
@@ -294,6 +326,11 @@ describe('updateOrganizationalUnit — tree edit and catalogue mirror (W2.37c)',
       displayName: 'Tim',
       distinguishedName: 'OU=Tim,OU=Prodaja,OU=Korisnici,DC=local',
       parentExternalId: 'hash-ogranak',
+    });
+
+    // W2.37d: stablo je izvor istine — mirror mora imati isti DN i put za oba reda.
+    assertCatalogMirrorMatchesTree(fake.units() as never, fake.catalogRows() as never, {
+      links,
     });
 
     const catalogAudit = jest.mocked(recordManualDirectoryCatalogChange).mock.calls.at(0)?.[1];
@@ -338,6 +375,9 @@ describe('updateOrganizationalUnit — tree edit and catalogue mirror (W2.37c)',
       adoptedParent?.externalId,
     );
     expect(fake.catalogByPath('/Prodaja/Ogranak/Tim')?.parentExternalId).toBe('hash-ogranak');
+    assertCatalogMirrorMatchesTree(fake.units() as never, fake.catalogRows() as never, {
+      links,
+    });
   });
 
   it('edits a unit that exists only in the tree and adopts it into the mirror', async () => {
@@ -376,6 +416,8 @@ describe('updateOrganizationalUnit — tree edit and catalogue mirror (W2.37c)',
       action: auditLogActions.directoryCatalogUnitCreated,
       metadata: { source: 'organizational_units' },
     });
+    // Adopted row must not duplicate the tree's DN or path.
+    assertCatalogMirrorMatchesTree(fake.units() as never, fake.catalogRows() as never);
   });
 
   it('keeps the stored DN when only the type changes', async () => {

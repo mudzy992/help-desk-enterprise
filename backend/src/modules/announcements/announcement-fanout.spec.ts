@@ -1,5 +1,16 @@
 jest.mock('../../common/prisma/prisma.service', () => ({ PrismaService: class PrismaService {} }));
-jest.mock('../audit-log/record-audit-entry', () => ({ recordAuditEntry: jest.fn() }));
+jest.mock('../audit-log/record-audit-entry', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordAuditEntry: jest.fn(
+      createAuditWriterDouble(
+        'recordAuditEntry',
+        jest.requireActual('../audit-log/record-audit-entry').recordAuditEntry,
+      ).run,
+    ),
+  };
+});
 
 import type { PrismaService } from '../../common/prisma/prisma.service';
 import type { AuthorizationService } from '../authorization/authorization.service';

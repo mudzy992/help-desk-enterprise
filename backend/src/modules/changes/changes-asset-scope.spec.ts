@@ -4,7 +4,18 @@ import { ChangesService } from './changes.service';
 import { changeErrorCodes } from './changes.constants';
 
 jest.mock('../../common/principal-context/load-principal-context', () => ({ loadPrincipalContext: jest.fn() }));
-jest.mock('../audit-log/record-audit-entry', () => ({ recordAuditEntry: jest.fn(async () => undefined) }));
+jest.mock('../audit-log/record-audit-entry', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordAuditEntry: jest.fn(
+      createAuditWriterDouble(
+        'recordAuditEntry',
+        jest.requireActual('../audit-log/record-audit-entry').recordAuditEntry,
+      ).run,
+    ),
+  };
+});
 
 const insidePath = '/inside';
 const outsidePath = '/outside';

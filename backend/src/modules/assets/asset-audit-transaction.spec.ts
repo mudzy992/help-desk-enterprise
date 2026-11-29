@@ -2,7 +2,18 @@ import type { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { recordAuditEntry } from '../audit-log/record-audit-entry';
 import { recordAssetAuditEntry, withAssetAuditTransaction } from './asset-audit-transaction';
 
-jest.mock('../audit-log/record-audit-entry', () => ({ recordAuditEntry: jest.fn() }));
+jest.mock('../audit-log/record-audit-entry', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordAuditEntry: jest.fn(
+      createAuditWriterDouble(
+        'recordAuditEntry',
+        jest.requireActual('../audit-log/record-audit-entry').recordAuditEntry,
+      ).run,
+    ),
+  };
+});
 
 const recordAuditEntryMock = jest.mocked(recordAuditEntry);
 
@@ -33,7 +44,7 @@ const audit = (entityId: string) => ({
 
 describe('withAssetAuditTransaction', () => {
   beforeEach(() => {
-    recordAuditEntryMock.mockReset().mockResolvedValue(undefined);
+    recordAuditEntryMock.mockClear();
   });
 
   it('passes the active business transaction to the audit writer before commit', async () => {

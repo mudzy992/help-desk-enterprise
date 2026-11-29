@@ -3,9 +3,18 @@ import { auditLogActions } from '../audit-log/audit-log.constants';
 import { authorizationRoleKeys } from '../authorization/authorization.constants';
 import { assignUserRole } from './assign-user-role';
 
-jest.mock('../audit-log/append-audit-log', () => ({
-  appendAuditLog: jest.fn().mockResolvedValue(undefined),
-}));
+jest.mock('../audit-log/append-audit-log', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    appendAuditLog: jest.fn(
+      createAuditWriterDouble(
+        'appendAuditLog',
+        jest.requireActual('../audit-log/append-audit-log').appendAuditLog,
+      ).run,
+    ),
+  };
+});
 
 jest.mock('../../common/prisma/prisma.service', () => ({
   PrismaService: class PrismaService {},

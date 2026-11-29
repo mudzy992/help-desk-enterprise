@@ -27,7 +27,25 @@ export const defaultSmokeSpecs = Object.freeze(['01', '02', '03', '15', '22', '5
 /** More than this many mapped files is wider than the fallback, so the fallback is used. */
 export const maxMappedSpecs = 4;
 
-const docsPattern = /^(docs\/|\.cursor\/|perf\/results\/)|\.md$/;
+/*
+  W2.38: spekovi koji se **uvijek** voze, i kada se odabere fallback.
+
+  `W2.37c` je popravio brisanje grupe i izmjenu OU, a `63-groups-ou-lifecycle`
+  je jedini spek koji ta dva puta tvrdi **uspjehom**. Dok je fallback bio čist
+  smoke set (`01,02,03,15,22,54`), široka izmjena (refaktor, ili čak izmjena
+  `.github/workflows/ci.yml`) vraćala je gate na šest spekova koji ne diraju ni
+  brisanje grupe ni izmjenu OU — pa je popravka ponovo mogla proći neprovjerena.
+  Set je namjerno minimalan: cijena je jedan spek više u fallback prolazu.
+*/
+export const alwaysRunSpecs = Object.freeze(['63']);
+
+const fallbackSpecs = Object.freeze(
+  [...new Set([...defaultSmokeSpecs, ...alwaysRunSpecs])].sort((left, right) =>
+    left.localeCompare(right),
+  ),
+);
+
+const docsPattern = /^(docs\/|\.cursor\/|perf\/results\/|backend\/content\/|\.github\/)|\.md$/;
 
 /*
   Ordered: the first matching rule wins, so `tickets/approvals/` must come before
@@ -43,6 +61,30 @@ const rules = [
   { name: 'notifications', match: /^backend\/src\/modules\/notifications\//, specs: ['36', '04'] },
   { name: 'authentication', match: /^backend\/src\/modules\/authentication\//, specs: ['37', '39'] },
   { name: 'announcements', match: /^backend\/src\/modules\/announcements\//, specs: ['45'] },
+  /*
+    W2.37d: grupe, organizacione jedinice i directory-sync nisu imali nijedno
+    pravilo, pa je promjena u njima izvršavala fallback smoke set — koji ne dira
+    ni brisanje grupe ni izmjenu OU. `63-groups-ou-lifecycle` je spec koji ih
+    pokriva i tvrdi **uspjeh**, a `38` je postojeći RBAC/tree spec.
+  */
+  { name: 'groups', match: /^backend\/src\/modules\/groups\//, specs: ['63', '38'] },
+  {
+    name: 'organizational-units',
+    match: /^backend\/src\/modules\/organizational-units\//,
+    specs: ['63', '38'],
+  },
+  { name: 'directory-sync', match: /^backend\/src\/modules\/directory-sync\//, specs: ['63'] },
+  {
+    name: 'frontend-organizational-units',
+    match: /^frontend\/src\/(components\/organizational-units\/|lib\/directory\/|pages\/organizational-units-page\.)/,
+    specs: ['63', '38'],
+  },
+  /*
+    `audit-log` je cross-cutting: svaki write u sistemu prolazi kroz politiku
+    zapisa, pa promjena registra može oboriti brisanje grupe ili izmjenu OU bez
+    ijedne izmjene u tim modulima. Zato ovdje ide širi set (unutar `maxMappedSpecs`).
+  */
+  { name: 'audit-log', match: /^backend\/src\/modules\/audit-log\//, specs: ['01', '63', '38'] },
   { name: 'frontend-rbac', match: /^frontend\/src\/components\/rbac\//, specs: ['38'] },
   {
     name: 'frontend-shell',
@@ -119,24 +161,24 @@ export function selectE2eSpecs(files) {
     const shown = unmatched.slice(0, 3).join(', ');
     const more = unmatched.length > 3 ? ` +${unmatched.length - 3} more` : '';
     return {
-      specs: defaultSmokeSpecs,
+      specs: [...fallbackSpecs],
       fallback: true,
-      reason: `unmatched code path → full smoke set (${shown}${more})`,
+      reason: `unmatched code path → fallback set (${shown}${more})`,
     };
   }
   const uniqueReasons = [...new Set(reasons)].join(', ');
   if (mapped.size === 0) {
     return {
-      specs: defaultSmokeSpecs,
+      specs: [...fallbackSpecs],
       fallback: true,
-      reason: 'no mapped spec for this diff → full smoke set',
+      reason: 'no mapped spec for this diff → fallback set',
     };
   }
   if (mapped.size > maxMappedSpecs) {
     return {
-      specs: defaultSmokeSpecs,
+      specs: [...fallbackSpecs],
       fallback: true,
-      reason: `${mapped.size} mapped specs (> ${maxMappedSpecs}) → full smoke set`,
+      reason: `${mapped.size} mapped specs (> ${maxMappedSpecs}) → fallback set`,
     };
   }
   return {

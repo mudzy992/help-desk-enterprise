@@ -102,13 +102,15 @@ test('an unknown diff fails safe: every job runs with the full smoke set', () =>
   assert.equal(scope.scope, 'all');
 });
 
-test('an unmapped code change keeps the full smoke set', () => {
+test('an unmapped code change keeps the fallback set (smoke + always-run)', () => {
   const scope = resolveScope({
     files: ['backend/src/modules/users/users.service.ts'],
     deltaFiles: ['backend/src/modules/users/users.service.ts'],
     previousGreenSha: '',
   });
   assert.equal(scope.code, true);
-  assert.deepEqual(scope.specs, [...defaultSmokeSpecs]);
+  // W2.38: fallback = smoke set + `alwaysRunSpecs` (63-groups-ou-lifecycle), jer
+  // smoke set sam ne provjerava ni brisanje grupe ni izmjenu OU.
+  assert.deepEqual(scope.specs, [...defaultSmokeSpecs, '63']);
   assert.equal(scope.specsFallback, true);
 });

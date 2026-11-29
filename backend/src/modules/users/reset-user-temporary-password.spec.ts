@@ -20,9 +20,18 @@ jest.mock('./issue-temporary-password-for-user', () => ({
     temporaryPasswordDelivery: 'ui',
   }),
 }));
-jest.mock('./record-user-change', () => ({
-  recordUserChange: jest.fn().mockResolvedValue(undefined),
-}));
+jest.mock('./record-user-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordUserChange: jest.fn(
+      createAuditWriterDouble(
+        'recordUserChange',
+        jest.requireActual('./record-user-change').recordUserChange,
+      ).run,
+    ),
+  };
+});
 
 import { issueTemporaryPasswordForUser } from './issue-temporary-password-for-user';
 import { recordUserChange } from './record-user-change';

@@ -1,10 +1,22 @@
 jest.mock("../../common/prisma/prisma.service", () => ({ PrismaService: class PrismaService {} }));
-jest.mock("../service-catalog/record-service-catalog-change", () => ({
-  recordServiceCatalogChange: jest.fn(async () => undefined),
-  serviceDowntimeWindowChangeLogEntityType: jest.fn(
-    () => "service_downtime_window",
-  ),
-}));
+jest.mock("../service-catalog/record-service-catalog-change", () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual(
+    "../../test-support/audit-writer-double",
+  );
+  return {
+    recordServiceCatalogChange: jest.fn(
+      createAuditWriterDouble(
+        "recordServiceCatalogChange",
+        jest.requireActual("../service-catalog/record-service-catalog-change")
+          .recordServiceCatalogChange,
+      ).run,
+    ),
+    serviceDowntimeWindowChangeLogEntityType: jest.fn(
+      () => "service_downtime_window",
+    ),
+  };
+});
 
 import { recordServiceCatalogChange } from "../service-catalog/record-service-catalog-change";
 import { ChangeScheduleService } from "./change-schedule.service";

@@ -1,6 +1,17 @@
 jest.mock('../../../common/prisma/prisma.service', () => ({ PrismaService: class PrismaService {} }));
 jest.mock('../privacy-identity-confirmer', () => ({ PrivacyIdentityConfirmer: class PrivacyIdentityConfirmer {} }));
-jest.mock('../../audit-log/record-audit-entry', () => ({ recordAuditEntry: jest.fn(async () => undefined) }));
+jest.mock('../../audit-log/record-audit-entry', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../../test-support/audit-writer-double');
+  return {
+    recordAuditEntry: jest.fn(
+      createAuditWriterDouble(
+        'recordAuditEntry',
+        jest.requireActual('../../audit-log/record-audit-entry').recordAuditEntry,
+      ).run,
+    ),
+  };
+});
 jest.mock('./anonymization.service', () => ({ AnonymizationService: class AnonymizationService {} }));
 
 import { AnonymizationRequestService } from './anonymization-request.service';

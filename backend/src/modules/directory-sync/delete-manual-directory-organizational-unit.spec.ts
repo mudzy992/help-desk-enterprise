@@ -8,14 +8,31 @@ import { deleteManualDirectoryOrganizationalUnit } from './delete-manual-directo
 jest.mock('../organizational-units/delete-organizational-unit', () => ({
   deleteOrganizationalUnitInTransaction: jest.fn(),
 }));
-jest.mock('../organizational-units/record-organizational-unit-change', () => ({
-  recordOrganizationalUnitChange: jest.fn().mockResolvedValue(undefined),
-}));
+jest.mock('../organizational-units/record-organizational-unit-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordOrganizationalUnitChange: jest.fn(
+      createAuditWriterDouble(
+        'recordOrganizationalUnitChange',
+        jest.requireActual('../organizational-units/record-organizational-unit-change').recordOrganizationalUnitChange,
+      ).run,
+    ),
+  };
+});
 
-jest.mock('./record-manual-directory-catalog-change', () => ({
-  recordManualDirectoryCatalogChange: jest.fn().mockResolvedValue(undefined),
-}));
-
+jest.mock('./record-manual-directory-catalog-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordManualDirectoryCatalogChange: jest.fn(
+      createAuditWriterDouble(
+        'recordManualDirectoryCatalogChange',
+        jest.requireActual('./record-manual-directory-catalog-change').recordManualDirectoryCatalogChange,
+      ).run,
+    ),
+  };
+});
 describe('deleteManualDirectoryOrganizationalUnit', () => {
   const catalogUnit = {
     id: 'catalog-row-1',
@@ -55,8 +72,8 @@ describe('deleteManualDirectoryOrganizationalUnit', () => {
 
   beforeEach(() => {
     jest.mocked(deleteOrganizationalUnitInTransaction).mockReset();
-    jest.mocked(recordOrganizationalUnitChange).mockReset().mockResolvedValue(undefined);
-    jest.mocked(recordManualDirectoryCatalogChange).mockReset().mockResolvedValue(undefined);
+    jest.mocked(recordOrganizationalUnitChange).mockClear();
+    jest.mocked(recordManualDirectoryCatalogChange).mockClear();
   });
 
   it('rejects deletion when catalog children exist and reports the count', async () => {

@@ -497,3 +497,26 @@ uklonjeni, a greške izmjene su prevedene po kodu.
 **Šta ovaj paket ne tvrdi.** Ne mijenja `BA-organizational-units-03` (stale-snapshot rewrite traži lock) ni
 `-04` (DB case identitet traži migraciju); ne uvodi `company`/`department` u dijalog (DTO ih prima za API
 pozivaoce). Detalji: [376](../implementation/376-w237c-manual-ou-edit-and-group-delete-audit.md).
+
+## 20. Implementacijski closeout — W2.38 (mirror invariant i kapije)
+
+**Šta je mjereno.** `W2.37c` je izmjenu OU preselio na stablo, ali je svaki od tri puta (create, update, delete)
+provjeravao **svoju** kolonu u **svom** speku, pa nijedna tvrdnja nije glasila „katalog i stablo nisu razišli“.
+Novi `backend/src/test-support/catalog-mirror-invariant.ts` (`findCatalogMirrorDrift` / `assertCatalogMirrorMatchesTree`)
+tvrdi: isti `ouPath` za isti DN, bez duplih redova na DN-u ili putu, bez reda kataloga na putu jedinice sa drugim
+DN-om (miješani namespace iz W2.36c), eksplicitne `links` (jedinica ↔ `externalId`) poslije preimenovanja, i
+nijedan red na `deletedDistinguishedNames` poslije brisanja. Ručno unesen katalog red bez stabla ostaje legitiman.
+Helper ima **7** vlastitih testova koji dokazuju da hvata sva tri istorijska kvara.
+
+**Gdje se koristi.** `create-organizational-unit-from-tree.spec.ts` (dva uzastopna kreiranja + tvrdnja u
+postojećem testu, **8** ukupno), `update-organizational-unit.mirror.spec.ts` (rename, reparent, adopt — **5**) i
+`delete-organizational-unit.mirror.spec.ts` (novi test drži stanje u nizovima, pa poslije brisanja tvrdi da
+nijedan katalog red nije ostao — **5**).
+
+**Uz to.** `PATCH /organizational-units/:id` i `POST …/from-tree` su sada pokriveni i **uspjehom** u E2E
+(`e2e/tests/63-groups-ou-lifecycle.spec.ts`). Dvije stvari su se pokazale tek u CI-ju: `GET /organizational-units/tree`
+ne nosi `distinguishedName` (čita se sa detalja), a poslije brisanja OU detalj vraća **403**, ne 404 — pa se
+„obrisano“ tvrdi stablom (`unitIsInTree`). Selekcija E2E više ne pada na smoke set za `organizational-units/` i
+`directory-sync/`, a `63` se vozi i u fallbacku (`alwaysRunSpecs`). Detalji: [377](../implementation/377-w238-gate-integrity.md).
+
+**Dokaz u CI-ju.** CI [`46213002015`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46213002015) **success** — 9 poslova zelenih, E2E **28/28** (27 smoke/RBAC + `63-groups-ou-lifecycle`). Prva tri prolaza su pala na pretpostavkama samog speka (stablo ne nosi `distinguishedName`; poslije brisanja OU detalj vraća 403), što je kapiju i dokazalo — vidi tabelu u [377](../implementation/377-w238-gate-integrity.md#4a-kapija-je-uhvatila-sama-sebe-tri-ci-prolaza).

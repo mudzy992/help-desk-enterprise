@@ -2,9 +2,18 @@ import { auditLogActions } from '../audit-log/audit-log.constants';
 import { recordOrganizationalUnitChange } from './record-organizational-unit-change';
 import { deleteOrganizationalUnitInTransaction } from './delete-organizational-unit';
 
-jest.mock('./record-organizational-unit-change', () => ({
-  recordOrganizationalUnitChange: jest.fn().mockResolvedValue(undefined),
-}));
+jest.mock('./record-organizational-unit-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordOrganizationalUnitChange: jest.fn(
+      createAuditWriterDouble(
+        'recordOrganizationalUnitChange',
+        jest.requireActual('./record-organizational-unit-change').recordOrganizationalUnitChange,
+      ).run,
+    ),
+  };
+});
 
 describe('deleteOrganizationalUnitInTransaction', () => {
   const unit = {
