@@ -10,6 +10,7 @@ import {
 import { TicketsError } from './tickets.error';
 import type { TicketsErrorCode } from './tickets.error';
 import { ticketErrorMessages } from './ticket-error-messages';
+import { translateTicketGroupReferenceError } from './ticket-group-reference-error';
 
 const notFoundCodes: readonly TicketsErrorCode[] = [
   'NOT_FOUND',
@@ -88,51 +89,59 @@ const unavailableCodes: readonly TicketsErrorCode[] = [
 ];
 
 export function mapTicketError(error: unknown): HttpException {
-  if (!(error instanceof TicketsError)) {
+  /*
+    W2.42 (`BA-groups-07`): a concurrent group delete closes the FK under an
+    assignment, and the database answers P2003 on `assignedGroupId`. Only that
+    constraint is translated (to 404 `HANDLER_GROUP_NOT_FOUND`); everything else is
+    rethrown so a real bug is never disguised as „group not found“.
+  */
+  const dedicated =
+    error instanceof TicketsError ? error : translateTicketGroupReferenceError(error);
+  if (dedicated === null) {
     throw error;
   }
   const body =
-    error.details === undefined
-      ? { code: error.code, message: ticketErrorMessages[error.code] }
+    dedicated.details === undefined
+      ? { code: dedicated.code, message: ticketErrorMessages[dedicated.code] }
       : {
-          code: error.code,
-          message: ticketErrorMessages[error.code],
-          details: error.details,
+          code: dedicated.code,
+          message: ticketErrorMessages[dedicated.code],
+          details: dedicated.details,
         };
-  if (notFoundCodes.includes(error.code)) {
+  if (notFoundCodes.includes(dedicated.code)) {
     return new NotFoundException(body);
   }
-  if (forbiddenCodes.includes(error.code)) {
+  if (forbiddenCodes.includes(dedicated.code)) {
     return new ForbiddenException(body);
   }
-  if (unavailableCodes.includes(error.code)) {
+  if (unavailableCodes.includes(dedicated.code)) {
     return new ServiceUnavailableException(body);
   }
-  if (error.code === 'REMOTE_RATE_LIMITED') {
+  if (dedicated.code === 'REMOTE_RATE_LIMITED') {
     return new HttpException(body, HttpStatus.TOO_MANY_REQUESTS);
   }
   if (
-    error.code === 'OVERLAPPING_TIMER' ||
-    error.code === 'ACTIVE_TIMER_ELSEWHERE' ||
-    error.code === 'TIME_TRACKING_NOT_ALLOWED_IN_STATUS' ||
-    error.code === 'TIME_LOG_OVERLAP' ||
-    error.code === 'TIME_LOG_NOT_ACTIVE' ||
-    error.code === 'SAVED_VIEW_NAME_TAKEN' ||
-    error.code === 'DUPLICATE_TICKET_BLOCKED' ||
-    error.code === 'CSAT_ALREADY_SUBMITTED' ||
-    error.code === 'TICKET_NOT_CLAIMABLE' ||
-    error.code === 'FORWARD_NOT_ALLOWED_IN_STATUS' ||
-    error.code === 'TICKET_NOT_EDITABLE' ||
-    error.code === 'TICKET_MERGED' ||
-    error.code === 'TICKET_NOT_MERGED' ||
-    error.code === 'MERGE_PARENT_INVALID' ||
-    error.code === 'MERGE_CHILD_INVALID' ||
-    error.code === 'MERGE_CONFIDENTIAL_MISMATCH' ||
-    error.code === 'PLAYBOOK_REQUIRED_STEPS_OPEN' ||
-    error.code === 'FOLLOWER_LIMIT_REACHED' ||
-    error.code === 'LINK_DUPLICATE' ||
-    error.code === 'LINK_MERGED' ||
-    error.code === 'LINK_LIMIT_REACHED'
+    dedicated.code === 'OVERLAPPING_TIMER' ||
+    dedicated.code === 'ACTIVE_TIMER_ELSEWHERE' ||
+    dedicated.code === 'TIME_TRACKING_NOT_ALLOWED_IN_STATUS' ||
+    dedicated.code === 'TIME_LOG_OVERLAP' ||
+    dedicated.code === 'TIME_LOG_NOT_ACTIVE' ||
+    dedicated.code === 'SAVED_VIEW_NAME_TAKEN' ||
+    dedicated.code === 'DUPLICATE_TICKET_BLOCKED' ||
+    dedicated.code === 'CSAT_ALREADY_SUBMITTED' ||
+    dedicated.code === 'TICKET_NOT_CLAIMABLE' ||
+    dedicated.code === 'FORWARD_NOT_ALLOWED_IN_STATUS' ||
+    dedicated.code === 'TICKET_NOT_EDITABLE' ||
+    dedicated.code === 'TICKET_MERGED' ||
+    dedicated.code === 'TICKET_NOT_MERGED' ||
+    dedicated.code === 'MERGE_PARENT_INVALID' ||
+    dedicated.code === 'MERGE_CHILD_INVALID' ||
+    dedicated.code === 'MERGE_CONFIDENTIAL_MISMATCH' ||
+    dedicated.code === 'PLAYBOOK_REQUIRED_STEPS_OPEN' ||
+    dedicated.code === 'FOLLOWER_LIMIT_REACHED' ||
+    dedicated.code === 'LINK_DUPLICATE' ||
+    dedicated.code === 'LINK_MERGED' ||
+    dedicated.code === 'LINK_LIMIT_REACHED'
   ) {
     return new ConflictException(body);
   }

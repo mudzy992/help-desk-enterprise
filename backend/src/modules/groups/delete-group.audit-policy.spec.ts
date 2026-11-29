@@ -35,6 +35,7 @@ describe('deleteGroup audit policy (W2.37c)', () => {
     const prisma = {
       $transaction: async (run: (transaction: unknown) => Promise<unknown>) =>
         run(prisma),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'group-1' }]),
       $executeRaw: jest.fn().mockResolvedValue(1),
       group: {
         delete: jest.fn().mockResolvedValue(group),

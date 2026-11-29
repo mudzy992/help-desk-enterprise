@@ -5,6 +5,7 @@ import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
 import { recordGroupChange } from './record-group-change';
 import { assertGroupDeletable } from './assert-group-deletable';
 import { loadGroupRecord } from './load-group-record';
+import { lockGroupForDelete } from './lock-group-for-delete';
 import type { GroupAuditContext } from './groups.types';
 import type { GroupDeleteImpact } from './group-delete.types';
 import { withGroupFallbackLock } from './with-group-fallback-lock';
@@ -25,46 +26,54 @@ export async function deleteGroup(
   const outcome = await prisma.$transaction(async (transaction) => {
     const client = transaction as unknown as PrismaService;
     const group = await loadGroupRecord(client, groupId);
-    // W2.13 (`BA-groups-03`): the inventory counts fallback groups, so deleting a
-    // fallback group takes the same per-unit lock as setting one. Without it a
-    // concurrent `PATCH isFallback=false` and a delete could each see the other
-    // group and both proceed, leaving the unit with none.
-    const impact = await withGroupFallbackLock(client, group.organizationalUnitId, () =>
-      assertGroupDeletable(client, group),
-    );
-    const memberUserIds = group.members.map((member) => member.userId);
-    await recordGroupChange(transaction as unknown as AuditLogWriteClient, {
-      action: auditLogActions.groupDeleted,
-      entityId: group.id,
-      actorUserId: context.actorUserId,
-      requestId: context.requestId,
-      organizationalUnitId: group.organizationalUnitId,
-      metadata: {
-        before: {
-          name: group.name,
-          key: group.key,
-          organizationalUnitId: group.organizationalUnitId,
-          isFallback: group.isFallback,
-          isProblemGroup: group.isProblemGroup,
-          isCabGroup: group.isCabGroup,
-          memberCount: memberUserIds.length,
-          memberUserIds,
+    /*
+      W2.13: the inventory counts fallback groups, so a delete takes the same
+      per-unit lock as setting one. W2.42 (`BA-groups-07`): *inside* that lock the
+      group row is also locked before the inventory runs — the count alone does not
+      stop a concurrent assignment, and `Ticket.assignedGroupId` is `SetNull`. See
+      `lock-group-for-delete.ts`; the lock order stays OU (advisory) -> row, the same
+      one `updateGroup` uses.
+    */
+    return withGroupFallbackLock(client, group.organizationalUnitId, async () => {
+      await lockGroupForDelete(client, groupId);
+      // Read again after the lock: members and flags are what the audit records, and
+      // an assignment that committed while we waited must appear in the inventory.
+      const locked = await loadGroupRecord(client, groupId);
+      const impact = await assertGroupDeletable(client, locked);
+      const memberUserIds = locked.members.map((member) => member.userId);
+      await recordGroupChange(transaction as unknown as AuditLogWriteClient, {
+        action: auditLogActions.groupDeleted,
+        entityId: locked.id,
+        actorUserId: context.actorUserId,
+        requestId: context.requestId,
+        organizationalUnitId: locked.organizationalUnitId,
+        metadata: {
+          before: {
+            name: locked.name,
+            key: locked.key,
+            organizationalUnitId: locked.organizationalUnitId,
+            isFallback: locked.isFallback,
+            isProblemGroup: locked.isProblemGroup,
+            isCabGroup: locked.isCabGroup,
+            memberCount: memberUserIds.length,
+            memberUserIds,
+          },
+          // W2.12: the audit answers "what disappeared with this group?" without a
+          // database archaeology session afterwards.
+          dependencies: {
+            blocked: [] as readonly { kind: string; count: number }[],
+            detached: impact.detached,
+            cascaded: impact.cascaded,
+          },
         },
-        // W2.12: the audit answers "what disappeared with this group?" without a
-        // database archaeology session afterwards.
-        dependencies: {
-          blocked: [] as readonly { kind: string; count: number }[],
-          detached: impact.detached,
-          cascaded: impact.cascaded,
-        },
-      },
+      });
+      await transaction.group.delete({ where: { id: groupId } });
+      return {
+        affectedUserIds: memberUserIds,
+        organizationalUnitId: locked.organizationalUnitId,
+        impact,
+      };
     });
-    await transaction.group.delete({ where: { id: groupId } });
-    return {
-      affectedUserIds: memberUserIds,
-      organizationalUnitId: group.organizationalUnitId,
-      impact,
-    };
   });
   invalidateActorGroupsCache();
   return outcome;

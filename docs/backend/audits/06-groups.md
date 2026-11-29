@@ -240,7 +240,7 @@ Nijedan test nije proglašen prolaznim. Ovo je isti checkout reproducibility pro
 | BA-groups-04 | P2       | Inactive/directory-deactivated korisnik može dobiti latentno group članstvo       | zatvoreno (W2.39, [378](../implementation/378-w239-group-member-eligibility.md)) | M        |
 | BA-groups-05 | P2       | CAB/problem flagovi se gase bez dependency/lifecycle provjere                     | zatvoreno (W2.40, [379](../implementation/379-w240-group-flag-lifecycle.md)) | M        |
 | BA-groups-06 | P2       | Concurrent key/member operacije mogu procuriti kao neobrađen Prisma konflikt      | zatvoreno (W2.41, [380](../implementation/380-w241-group-conflict-mapping.md)) | M        |
-| BA-groups-07 | P2       | Active-ticket delete provjera ima TOCTOU prozor prema `SetNull` cascadeu          | otvoreno | M        |
+| BA-groups-07 | P2       | Active-ticket delete provjera ima TOCTOU prozor prema `SetNull` cascadeu          | zatvoreno (W2.42, [381](../implementation/381-w242-group-delete-toctou.md)) | M        |
 | BA-groups-08 | P2       | Post-commit invalidacija je optional/best-effort i nema durable revoke intent     | otvoreno | M        |
 | BA-groups-09 | P3       | Collection/detail membership readovi nemaju paginaciju ni DB-level scope pushdown | otvoreno | M        |
 | BA-groups-10 | P3       | No-op PATCH i dalje izvršava write i response reload                              | otvoreno | S        |
@@ -328,6 +328,10 @@ Nijedan test nije proglašen prolaznim. Ovo je isti checkout reproducibility pro
 - **Korekcija:** group lifecycle state (`DELETING`) provjeravana u assignment transakciji ili odgovarajući lock/revision protokol; finalni blocker check neposredno uz delete.
 - **Acceptance:** parallel assign/delete završava ili validnim assignmentom i odbijenim deleteom ili deleteom i odbijenim assignmentom, nikad tihim set-nullom.
 - **Owner:** groups + tickets owner.
+- **Ispravka (W2.42):** brisanje sada uzima `FOR UPDATE` na redu grupe prije inventara (`lock-group-for-delete.ts`), pa
+  assignment koji je već upisao tiket drži `KEY SHARE` i brisanje čeka, a assignment koji krene poslije lock-a pada na FK-u;
+  grupa koja nestane prije lock-a vraća `404 NOT_FOUND`, a `P2003` na `assignedGroupId` se prevodi u `404
+  HANDLER_GROUP_NOT_FOUND`. Vidi [381](../implementation/381-w242-group-delete-toctou.md).
 
 ### BA-groups-08 — Invalidation nije durable
 
@@ -587,3 +591,33 @@ ne daje 500. Dokazi: `prisma-group-error.spec.ts` (**11**), `create-group-key-re
 `group-conflict-concurrency.integration.spec.ts` (**3**: 4 paralelna create, 2 paralelna add, 2 paralelna
 remove — svaki ishod je 2xx/409/404, nikad neobrađen Prisma kod).
 Detalji: [380](../implementation/380-w241-group-conflict-mapping.md).
+
+## 22. Implementacijski closeout — W2.42 (brisanje grupe vs. assignment)
+
+**Zašto.** `assertGroupDeletable` je brojao aktivne tikete unutar transakcije, ali `count` ne
+zaključava **buduće** assignmente. `Ticket.assignedGroupId` je `onDelete: SetNull`, pa je prozor bio
+stvaran: brisanje pročita nulu, paralelna transakcija dodijeli tiket grupi, brisanje prođe — i tiket
+tiho ostane bez grupe, uprkos zaštitnom pravilu. Niko ne dobija grešku; izgubi se handler.
+
+**Korekcija.** `lock-group-for-delete.ts` uzima `SELECT "id" FROM "Group" … FOR UPDATE` unutar iste
+transakcije i **prije** inventara. Pošto PostgreSQL pri svakom FK upisu djeteta uzima `FOR KEY SHARE`
+na redu roditelja, trka se razrješava u oba smjera: assignment koji je već upisao tiket drži lock, pa
+brisanje **čeka** i poslije ponovnog inventara vidi tiket (`409 HAS_DEPENDENCIES`); assignment koji
+krene poslije našeg lock-a **čeka** nas, pa kad brisanje commit-uje padne na FK provjeri i bude
+odbijen. Lock ide unutar `withGroupFallbackLock` (OJ advisory → red), istim redoslijedom kao
+`updateGroup`, da dvije staze ne mogu jedna drugu zaglaviti. Grupa koja nestane prije lock-a vraća
+`404 NOT_FOUND`, ne `P2025`/500. Grupa se poslije lock-a čita **ponovo**, pa audit `before`, broj
+članova i `impact` opisuju stanje koje je stvarno obrisano.
+
+Druga strana trke: kad brisanje pobijedi, `POST /tickets` pada na `P2003` na `assignedGroupId`.
+`mapTicketError` bi to prijavio kao `409 RESOURCE_IN_USE` — poruku koja opisuje brisanje, dok
+korisnik kreira tiket. Novi `ticket-group-reference-error.ts` prepoznaje **samo** FK prekršaj na tom
+polju i prevodi ga u postojeći `404 HANDLER_GROUP_NOT_FOUND`; svaki drugi `P2003` ostaje nepreveden.
+
+**Acceptance.** Paralelni assign/delete završava ili validnim assignmentom i odbijenim deleteom ili
+deleteom i odbijenim assignmentom — nikad tihim `SetNull`-om. Dokazi: Postgres integracija
+`group-delete-assignment-race.integration.spec.ts` (**2**, oba smjera na stvarnoj bazi, sa finalnim
+stanjem u bazi), `groups.service.spec.ts` (**20**, tri nova `W2.42` testa: lock prije `count` kroz
+`invocationCallOrder`, assignment commit-ovan dok delete čeka, grupa nestala prije lock-a) i
+`ticket-group-reference-error.spec.ts` (**5**). Detalji:
+[381](../implementation/381-w242-group-delete-toctou.md).
