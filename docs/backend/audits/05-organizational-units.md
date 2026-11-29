@@ -518,3 +518,5 @@ nijedan katalog red nije ostao — **5**).
 ne nosi `distinguishedName` (čita se sa detalja), a poslije brisanja OU detalj vraća **403**, ne 404 — pa se
 „obrisano“ tvrdi stablom (`unitIsInTree`). Selekcija E2E više ne pada na smoke set za `organizational-units/` i
 `directory-sync/`, a `63` se vozi i u fallbacku (`alwaysRunSpecs`). Detalji: [377](../implementation/377-w238-gate-integrity.md).
+
+**Dokaz u CI-ju.** CI [`46213002015`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46213002015) **success** — 9 poslova zelenih, E2E **28/28** (27 smoke/RBAC + `63-groups-ou-lifecycle`). Prva tri prolaza su pala na pretpostavkama samog speka (stablo ne nosi `distinguishedName`; poslije brisanja OU detalj vraća 403), što je kapiju i dokazalo — vidi tabelu u [377](../implementation/377-w238-gate-integrity.md#4a-kapija-je-uhvatila-sama-sebe-tri-ci-prolaza).

@@ -134,6 +134,18 @@ uzastopna kreiranja + tvrdnja u postojećem), `update-organizational-unit.mirror
 adopt) i `delete-organizational-unit.mirror.spec.ts` (novi test koji drži **stanje** u nizovima, pa poslije
 brisanja tvrdi da nijedan katalog red nije ostao).
 
+## 4a. Kapija je uhvatila sama sebe (tri CI prolaza)
+
+Kapija nije „dokazana“ tvrdnjom nego time što je prvi put **pala** na svom speku:
+
+| Prolaz | Rezultat | Šta je kapija našla |
+| --- | --- | --- |
+| [`46205810421`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46205810421) | success | 27/27, ali **bez** `63`: diff je dodirnuo `.github/workflows/ci.yml`, pa je selekcija pala na smoke set — dakle popravka nije bila provjerena |
+| [`46207881706`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46207881706) | failure | `63` je ušao u set (`alwaysRunSpecs`) i pao: `GET /organizational-units/tree` ne vraća `distinguishedName` |
+| [`46209217097`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46209217097) | failure | sljedeća pretpostavka: poslije brisanja detalj vraća **403**, ne 404 |
+| [`46211144797`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46211144797) | failure | isto i za grupu: `GET /groups/:id` poslije brisanja vraća **403** |
+| [`46213002015`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46213002015) | **success** | E2E **28/28**, `63` prolazi; 9 poslova zelenih |
+
 ## 5. Acceptance (provjereno)
 
 | Zahtjev | Dokaz |
@@ -195,6 +207,8 @@ Guardovi: `check-audit-policy-mocks` **OK** (71 spek), `check-route-test-coverag
 zatvoreno / 332 otvoreno), `check-docs-content` (**32** stranice, **8** prevoda) — zeleni.
 `node --test scripts/check-audit-policy-mocks.test.mjs` **8/8**, `scripts/check-route-test-coverage.test.mjs`
 **9/9**, `scripts/e2e-spec-selection.test.mjs` **12/12**.
+
+CI [`46213002015`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46213002015) **success** — 9 poslova zelenih, E2E **28/28** (27 smoke/RBAC + `63-groups-ou-lifecycle`).
 
 `npx tsc -p tsconfig.json --noEmit` u ovom okruženju **OOM-uje** (~1.9 GB heap) — tipovi su provjereni kroz
 `ts-jest` u svakom pokrenutom speku i kroz `nest build` u CI-ju; `src/test-support` je zato isključen iz

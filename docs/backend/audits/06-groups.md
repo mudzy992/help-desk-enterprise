@@ -517,3 +517,5 @@ speka grupa (`group-delete-dependencies`, `delete-group-scope`, `groups.service`
 **uspjehom** u `e2e/tests/63-groups-ou-lifecycle.spec.ts` (**204**, pa grupa nije u `GET /groups`; detalj
 poslije brisanja vraća **403**, jer guard provjeri scope prije handlera). Detalji:
 [377](../implementation/377-w238-gate-integrity.md).
+
+**Dokaz u CI-ju.** CI [`46213002015`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46213002015) **success** — 9 poslova zelenih, E2E **28/28** (27 smoke/RBAC + `63-groups-ou-lifecycle`); `DELETE /groups/:id` **204**, pa grupa nije u `GET /groups`.
