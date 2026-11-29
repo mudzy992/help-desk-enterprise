@@ -15,6 +15,8 @@ jest.mock('./record-user-change', () => {
 });
 
 import { recordUserChange } from './record-user-change';
+import { userDeleteRestrictiveRelations } from './user-delete-dependencies';
+import { UsersError } from './users.error';
 
 describe('deleteUser', () => {
   beforeEach(() => jest.mocked(recordUserChange).mockClear());
@@ -31,6 +33,8 @@ describe('deleteUser', () => {
     };
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      // W2.46: the total requested-ticket count comes from its own query.
+      ticket: { count: jest.fn().mockResolvedValue(0) },
       userRole: { findFirst: jest.fn().mockResolvedValue(null) },
       knowledgeFeedback: { findMany: jest.fn().mockResolvedValue([]) },
       user: {
@@ -76,6 +80,8 @@ describe('deleteUser', () => {
     const auditFailure = new Error('audit insert failed');
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      // W2.46: the total requested-ticket count comes from its own query.
+      ticket: { count: jest.fn().mockResolvedValue(0) },
       userRole: { findFirst: jest.fn().mockResolvedValue(null) },
       knowledgeFeedback: { findMany: jest.fn().mockResolvedValue([]) },
       user: {
@@ -105,6 +111,8 @@ describe('deleteUser', () => {
   it('repairs the rating totals of the articles the removed votes no longer rate', async () => {
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      // W2.46: the total requested-ticket count comes from its own query.
+      ticket: { count: jest.fn().mockResolvedValue(0) },
       userRole: { findFirst: jest.fn().mockResolvedValue(null) },
       // W7.81: only rated votes change `ratingCount`/`ratingSum`; thumbs-only votes are not collected.
       knowledgeFeedback: {
@@ -174,6 +182,8 @@ describe('deleteUser', () => {
       .mockResolvedValueOnce(null);
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      // W2.46: the total requested-ticket count comes from its own query.
+      ticket: { count: jest.fn().mockResolvedValue(0) },
       userRole: { findFirst: roleFindFirst },
       knowledgeFeedback: { findMany: jest.fn().mockResolvedValue([]) },
       user: {
@@ -203,6 +213,8 @@ describe('deleteUser', () => {
   it('does not audit or delete a user with open tickets', async () => {
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      // W2.46: the total requested-ticket count comes from its own query.
+      ticket: { count: jest.fn().mockResolvedValue(0) },
       userRole: { findFirst: jest.fn().mockResolvedValue(null) },
       knowledgeFeedback: { findMany: jest.fn().mockResolvedValue([]) },
       user: {
@@ -221,5 +233,90 @@ describe('deleteUser', () => {
     });
     expect(recordUserChange).not.toHaveBeenCalled();
     expect(transaction.user.delete).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * W2.46 (`BA-users-08`): every relation PostgreSQL would refuse the delete through gets a fixture.
+ * Each case asserts the domain 409 `DELETE_RESTRICTED` with its count, and that nothing was written
+ * — no audit entry, no version bump and no delete — so the operator never sees a half-applied
+ * removal or a raw `P2003`.
+ */
+describe('deleteUser restrictive relations (W2.46)', () => {
+  beforeEach(() => jest.mocked(recordUserChange).mockClear());
+
+  it.each(
+    userDeleteRestrictiveRelations.map((relation) => [relation.model, relation.userField, relation.kind] as const),
+  )('refuses the delete when %s holds rows', async (_model, userField, kind) => {
+    const user = {
+      id: 'user-1',
+      displayName: 'Historical Agent',
+      email: 'history@example.com',
+      isActive: true,
+      isLocalOnly: false,
+      organizationalUnitId: 'ou-1',
+      _count: {
+        assignedTickets: 0,
+        requestedTickets: 0,
+        // `requestedTickets` is counted separately, so it must not be set here.
+        ...(kind === 'requestedTickets' ? {} : { [userField]: 2 }),
+      },
+    };
+    const transaction = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      // W2.46: the total requested-ticket count comes from its own query.
+      ticket: { count: jest.fn().mockResolvedValue(0) },
+      userRole: { findFirst: jest.fn().mockResolvedValue(null) },
+      knowledgeFeedback: { findMany: jest.fn().mockResolvedValue([]) },
+      user: {
+        findUnique: jest.fn().mockResolvedValue(user),
+        update: jest.fn().mockResolvedValue({ authzVersion: 2 }),
+        delete: jest.fn().mockResolvedValue(user),
+      },
+    };
+    transaction.ticket.count.mockResolvedValue(kind === 'requestedTickets' ? 2 : 0);
+    const prisma = {
+      $transaction: jest.fn(async (callback: (client: unknown) => Promise<void>) => callback(transaction)),
+    };
+
+    await expect(deleteUser(prisma as never, 'user-1')).rejects.toMatchObject({
+      code: 'DELETE_RESTRICTED',
+      details: { blockers: [{ kind, count: 2 }] },
+    });
+
+    expect(recordUserChange).not.toHaveBeenCalled();
+    expect(transaction.user.update).not.toHaveBeenCalled();
+    expect(transaction.user.delete).not.toHaveBeenCalled();
+  });
+
+  it('keeps the actionable open-ticket code when open tickets are the reason', async () => {
+    const user = {
+      id: 'user-1',
+      displayName: 'Busy Agent',
+      email: 'busy@example.com',
+      isActive: true,
+      isLocalOnly: false,
+      organizationalUnitId: 'ou-1',
+      _count: { assignedTickets: 1, requestedTickets: 0 },
+    };
+    const transaction = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      // W2.46: the total requested-ticket count comes from its own query.
+      ticket: { count: jest.fn().mockResolvedValue(0) },
+      userRole: { findFirst: jest.fn().mockResolvedValue(null) },
+      knowledgeFeedback: { findMany: jest.fn().mockResolvedValue([]) },
+      user: {
+        findUnique: jest.fn().mockResolvedValue(user),
+        update: jest.fn(),
+        delete: jest.fn(),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn(async (callback: (client: unknown) => Promise<void>) => callback(transaction)),
+    };
+
+    await expect(deleteUser(prisma as never, 'user-1')).rejects.toBeInstanceOf(UsersError);
+    await expect(deleteUser(prisma as never, 'user-1')).rejects.toMatchObject({ code: 'HAS_OPEN_TICKETS' });
+    expect(recordUserChange).not.toHaveBeenCalled();
   });
 });

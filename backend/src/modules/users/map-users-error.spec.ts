@@ -1,4 +1,5 @@
 import { ConflictException } from '@nestjs/common';
+import { toStandardErrorResponse } from '../../common/request-context/format-error-response';
 import { mapUsersError } from './map-users-error';
 import { UsersError } from './users.error';
 
@@ -55,5 +56,31 @@ describe('mapUsersError', () => {
         code: 'DIRECTORY_ACCOUNT_NOT_LOCAL',
       });
     }
+  });
+});
+
+describe('mapUsersError delete inventory (W2.46)', () => {
+  it('keeps the blockers where the wire actually carries them', () => {
+    /*
+      W2.41 showed the failure mode: `details` spread on top of the body is dropped by
+      `formatErrorResponse`, so the client gets a bare code. Assert the shape through the function
+      that serialises it instead of through `getResponse()`.
+    */
+    let mapped: ConflictException | undefined;
+    try {
+      mapUsersError(
+        new UsersError('DELETE_RESTRICTED', {
+          blockers: [{ kind: 'timeLogs', count: 3 }],
+        }),
+      );
+    } catch (error) {
+      mapped = error as ConflictException;
+    }
+
+    expect(mapped?.getStatus()).toBe(409);
+    expect(toStandardErrorResponse(mapped!, 'req-1')).toMatchObject({
+      code: 'DELETE_RESTRICTED',
+      details: { blockers: [{ kind: 'timeLogs', count: 3 }] },
+    });
   });
 });
