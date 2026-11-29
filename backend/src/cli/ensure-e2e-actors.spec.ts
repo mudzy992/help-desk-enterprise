@@ -408,17 +408,30 @@ describe('ensure-e2e-actors: aligning', () => {
     expect(outcome?.notes.join(' ')).toMatch(
       /reactivated.*organizational_unit.*password.*must_change_password_cleared.*role_assigned=AGENT/,
     );
-    expect(state.updates).toEqual([
-      {
-        id: existingId,
-        data: expect.objectContaining({
-          isActive: true,
-          organizationalUnitId: 'ou-root',
-          localPasswordHash: `hashed:${password}`,
-          mustChangePassword: false,
-        }),
-      },
-    ]);
+    /*
+      W2.44 (`BA-users-06`): `assignUserRole` now commits the account's
+      `authzVersion` bump with the grant, so the recorded writes contain that
+      statement as well. Kept as two assertions: the profile write is what this test
+      is about, and the bump is asserted once, wherever it lands in the order.
+    */
+    const passwordWrite = state.updates.find(
+      (entry) => 'localPasswordHash' in (entry.data as Record<string, unknown>),
+    );
+    expect(passwordWrite).toEqual({
+      id: existingId,
+      data: expect.objectContaining({
+        isActive: true,
+        organizationalUnitId: 'ou-root',
+        localPasswordHash: `hashed:${password}`,
+        mustChangePassword: false,
+      }),
+    });
+    expect(
+      state.updates.filter(
+        (entry) =>
+          (entry.data as { authzVersion?: unknown }).authzVersion !== undefined,
+      ),
+    ).toHaveLength(1);
     expect(state.userRoles).toEqual([expect.objectContaining({ userId: existingId, roleKey: 'AGENT' })]);
     expect(state.invalidated).toContain(existingId);
   });
