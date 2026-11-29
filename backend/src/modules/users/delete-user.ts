@@ -10,6 +10,10 @@ import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
 import type { UserAuditContext, PrincipalInvalidationHook } from './users.types';
 import { recordUserChange } from './record-user-change';
 import {
+  userDeleteBlockers,
+  userDeleteDependencyCountSelect,
+} from './user-delete-dependencies';
+import {
   bumpUserAuthzVersion,
   scheduleUserPrincipalInvalidation,
 } from './user-principal-invalidation';
@@ -46,6 +50,12 @@ export async function deleteUser(
           select: {
             assignedTickets: { where: { status: { notIn: [...closedTicketStatuses] } } },
             requestedTickets: { where: { status: { notIn: [...closedTicketStatuses] } } },
+            /*
+              W2.46 (`BA-users-08`): every `Restrict` relation is counted in the same read, so the
+              refusal is a domain answer with a per-relation inventory instead of a raw FK error
+              halfway through the transaction.
+            */
+            ...userDeleteDependencyCountSelect(),
           },
         },
       },
@@ -55,6 +65,25 @@ export async function deleteUser(
     }
     if (existing._count.assignedTickets > 0 || existing._count.requestedTickets > 0) {
       throw new UsersError('HAS_OPEN_TICKETS');
+    }
+    /*
+      W2.46: open tickets are the actionable case and keep their own code; everything else that the
+      database would refuse is reported the same way, before any write and before the audit entry.
+    */
+    /*
+      W2.46: `Ticket.requesterId` is already counted (with a status filter) for the open-ticket
+      check, so its total comes from its own query. Merging it here keeps one inventory while the
+      two questions stay separate.
+    */
+    const totalRequestedTickets = await transaction.ticket.count({
+      where: { requesterId: userId },
+    });
+    const blockers = userDeleteBlockers({
+      ...existing._count,
+      requestedTickets: totalRequestedTickets,
+    });
+    if (blockers.length > 0) {
+      throw new UsersError('DELETE_RESTRICTED', { blockers });
     }
     if (
       existing.isActive &&

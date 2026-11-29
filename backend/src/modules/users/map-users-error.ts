@@ -51,7 +51,16 @@ export function mapUsersError(error: unknown): never {
   if (error.code === 'HAS_OPEN_TICKETS' || error.code === 'DELETE_RESTRICTED') {
     throw new ConflictException({
       code: error.code,
-      message: 'User cannot be deleted while open tickets or relations remain',
+      message:
+        error.code === 'DELETE_RESTRICTED'
+          ? 'User cannot be deleted while historical records still reference it'
+          : 'User cannot be deleted while it has open tickets',
+      /*
+        W2.46 (`BA-users-08`): `formatErrorResponse` keeps only `code/message/details/requestId`, so
+        the inventory has to live under `details` or the client never sees it (W2.41 learned this
+        the hard way).
+      */
+      ...(Object.keys(error.details).length > 0 ? { details: { ...error.details } } : {}),
     });
   }
   if (

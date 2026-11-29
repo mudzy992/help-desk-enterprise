@@ -181,7 +181,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-users-05 | P2       | Role scope model dopušta besmislene dual-scope i lažno scoped SuperAdmin zapise           | zatvoreno | M        |
 | BA-users-06 | P2       | Post-commit principal invalidacija nije durable ni fail-closed                            | zatvoreno (W2.44, [383](../implementation/383-w244-user-principal-invalidation.md)) | M        |
 | BA-users-07 | P2       | Security controller koristi UUID pipe iako `User.id` nije UUID ugovor                     | zatvoreno (W2.45, [384](../implementation/384-w245-user-id-param-contract.md)) | S        |
-| BA-users-08 | P2       | Hard delete preflight ne pokriva historijske reference i može završiti sirovom FK greškom | otvoreno | M        |
+| BA-users-08 | P2       | Hard delete preflight ne pokriva historijske reference i može završiti sirovom FK greškom | zatvoreno (W2.46, [385](../implementation/385-w246-user-delete-dependencies.md)) | M        |
 | BA-users-09 | P2       | User delete audit trajno kopira e-mail bez eksplicitne privacy/redaction politike         | otvoreno | M        |
 | BA-users-10 | P1       | Opcionalna DI zavisnost uvezena kao `import type` tiho isključuje OU scope liste korisnika | zatvoreno (W2.10b, [346](../implementation/346-w210b-users-list-scope-di.md)) | S        |
 
@@ -293,6 +293,11 @@ U granicama W2.1 `BA-users-04` i `BA-users-05` ostali su **otvoreni**: tadašnja
 - **Korekcija:** preferirati deactivate/anonymize lifecycle; ako hard delete ostaje, centralni dependency preflight i stabilni conflict kodovi moraju pokriti sve restriktivne relacije.
 - **Acceptance:** fixture za svaku restriktivnu relaciju daje dokumentovan 409, bez 500 i bez parcijalnog audit zapisa.
 - **Owner:** users + privacy/data owner.
+- **Ispravka (W2.46):** centralni inventar `user-delete-dependencies.ts` pokriva svih sedam `Restrict` relacija prema
+  `User` (`Ticket.requesterId`, `TicketTimeLog.userId`, `TicketAttachment.uploadedByUserId`, `TicketCsat.submittedByUserId`,
+  `TicketConfidentialGrant.grantedByUserId`, `ProblemResolutionRun.actorUserId`, `BreakGlassEvent.actorUserId`), delete
+  vraća `409 DELETE_RESTRICTED` sa `details.blockers`, a schema-drift test obara build ako se doda nova restriktivna
+  relacija. Vidi [385](../implementation/385-w246-user-delete-dependencies.md).
 
 ### BA-users-09 — Delete audit kopira direktni identifikator
 
@@ -471,3 +476,22 @@ sadrži `CuidParamPipe`, a ne `ParseUUIDPipe`, pa vraćanje UUID parsera pada u 
 **Acceptance.** Isti stvarni id prolazi svaku od pet ruta; malformisan/predugačak id daje kontrolisan `400
 INVALID_ID`. Dokazi: `user-id-param.contract.spec.ts` (**8**), `users|notifications|validation|authentication`
 **130 suite / 844 testa**. Detalji: [384](../implementation/384-w245-user-id-param-contract.md).
+
+## 18. Implementacijski closeout — W2.46 (hard delete ima ugovor)
+
+**Zašto.** Preflight je provjeravao samo otvorene tikete, a `User` učestvuje u sedam relacija sa `onDelete: Restrict`
+(`Ticket.requesterId`, `TicketTimeLog.userId`, `TicketAttachment.uploadedByUserId`, `TicketCsat.submittedByUserId`,
+`TicketConfidentialGrant.grantedByUserId`, `ProblemResolutionRun.actorUserId`, `BreakGlassEvent.actorUserId`). Historijski
+račun je zato padao na sirovom `P2003` (500) unutar transakcije, poslije audit zapisa, bez inventara i bez objašnjenja; koje
+relacije blokiraju bilo je implicitno u schemi, pa je novi model tiho mijenjao ponašanje.
+
+**Korekcija.** `user-delete-dependencies.ts` je jedini izvor istine (lista relacija, `userDeleteBlockers`, `_count` select
+koji hrani isti `findUnique`). `deleteUser` zadržava `HAS_OPEN_TICKETS` za otvorene tikete, a za sve ostalo vraća **`409
+DELETE_RESTRICTED`** sa `details.blockers` prije ijednog upisa. `Ticket.requesterId` se broji odvojenim upitom, jer isti
+`_count` ključ već nosi filtrirani broj otvorenih tiketa. `UsersError` nosi `details`, a `mapUsersError` ih stavlja pod
+`details` (provjereno kroz `toStandardErrorResponse`). Novi schema-drift test čita `prisma/schema/*.prisma` i poredi
+izračunat set restriktivnih relacija sa deklarisanim — nova relacija obara test sa imenom, ne vraća 500 u produkciji.
+
+**Acceptance.** Fixture za svaku restriktivnu relaciju daje dokumentovan 409, bez 500 i bez parcijalnog audit zapisa.
+Dokazi: `user-delete-dependencies.spec.ts` (**10**), `delete-user.spec.ts` (**13**), `map-users-error.spec.ts` (**5**),
+`users` **31 suite / 170 testa**. Detalji: [385](../implementation/385-w246-user-delete-dependencies.md).

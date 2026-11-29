@@ -23,7 +23,14 @@ export type UsersErrorCode =
   | 'TEMPORARY_PASSWORD_GENERATION_FAILED';
 
 export class UsersError extends Error {
-  constructor(readonly code: UsersErrorCode) {
+  constructor(
+    readonly code: UsersErrorCode,
+    /**
+     * W2.46 (`BA-users-08`): a refused delete carries its per-relation inventory so the caller can
+     * act on it (`details.blockers`) instead of reading a generic „cannot delete“.
+     */
+    readonly details: Readonly<Record<string, unknown>> = {},
+  ) {
     super(code);
     this.name = 'UsersError';
   }

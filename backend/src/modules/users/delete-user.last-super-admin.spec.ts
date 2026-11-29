@@ -22,6 +22,8 @@ describe('deleteUser SuperAdmin invariant (5.2.1 M3 B5)', () => {
     const deleteUserRow = jest.fn();
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      // W2.46: total requested-ticket count is its own query (0 keeps this case focused).
+      ticket: { count: jest.fn().mockResolvedValue(0) },
       userRole: {
         findFirst: jest
           .fn()
