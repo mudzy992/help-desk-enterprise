@@ -46,7 +46,9 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
     'restricted',
   ),
   [auditLogActions.userUpdated]: schema(['after', 'before', 'directoryIdentityLinked', 'directoryKind', 'displayName', 'email'], 'restricted'),
-  [auditLogActions.userDeleted]: schema(['before'], 'restricted'),
+  // W2.47 (`BA-users-09`): the deletion entry states the subject as a keyed fingerprint and the
+  // retention contract; the direct identifiers it used to name are no longer accepted (v2).
+  [auditLogActions.userDeleted]: schema(['before', 'retention', 'subject'], 'restricted', 2),
   [auditLogActions.userPasswordReset]: schema(['mustChangePassword', 'reason'], 'restricted'),
   [auditLogActions.userPasswordResetRejected]: schema(['isLocalOnly', 'reason'], 'restricted'),
   [auditLogActions.userDirectoryUnlinked]: schema(['after', 'before', 'directoryKind'], 'restricted'),

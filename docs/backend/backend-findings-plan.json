@@ -5212,7 +5212,7 @@
     {
       "id": "BA-users-09",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.47, [386](../implementation/386-w247-user-delete-audit-identity.md))",
       "source": "04-users.md",
       "owner": "WS-A",
       "wave": 2

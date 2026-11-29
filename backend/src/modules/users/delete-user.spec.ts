@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { auditLogActions } from '../audit-log/audit-log.constants';
 import { deleteUser } from './delete-user';
 
@@ -15,11 +16,16 @@ jest.mock('./record-user-change', () => {
 });
 
 import { recordUserChange } from './record-user-change';
+import { recordedAuditRows, resetAuditWriterDoubles } from '../../test-support/audit-writer-double';
 import { userDeleteRestrictiveRelations } from './user-delete-dependencies';
 import { UsersError } from './users.error';
 
 describe('deleteUser', () => {
-  beforeEach(() => jest.mocked(recordUserChange).mockClear());
+  beforeEach(() => {
+    jest.mocked(recordUserChange).mockClear();
+    // The double accumulates the rows the real writer would have committed.
+    resetAuditWriterDoubles();
+  });
 
   it('audits user removal in the deletion transaction without password fields', async () => {
     const user = {
@@ -60,20 +66,81 @@ describe('deleteUser', () => {
       actorUserId: 'admin-1',
       requestId: 'req-1',
       organizationalUnitId: 'ou-1',
+      // W2.47 (`BA-users-09`): no name and no e-mail in the deletion entry.
       metadata: {
         before: {
-          displayName: 'Agent One',
-          email: 'agent@example.com',
           isActive: true,
           isLocalOnly: false,
           organizationalUnitId: 'ou-1',
         },
+        subject: {
+          fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
+          scheme: expect.stringMatching(/^(hmac-sha256:privacy-tombstone:v2|sha256:user-id)$/),
+        },
+        retention: {
+          category: 'audit',
+          directIdentifiers: 'excluded',
+          legalBasis: 'zzlp-6-1-c-account-administration',
+          redaction: 'privacy_erasure',
+        },
       },
     }));
     expect(JSON.stringify(jest.mocked(recordUserChange).mock.calls)).not.toContain('passwordHash');
+    /*
+      The double runs the real writer, so these are the rows that would be committed: the identity
+      of the deleted account is present only as a pseudonym, and the name never reaches the chain.
+    */
+    const [deletionRow] = recordedAuditRows('recordUserChange');
+    const persisted = JSON.stringify(deletionRow.metadata);
+    expect(persisted).not.toContain('agent@example.com');
+    expect(persisted).not.toContain('Agent One');
+    expect(persisted).not.toContain('[PSEUDONYMIZED]');
+    expect(deletionRow.action).toBe('user.deleted');
     expect(transaction.user.delete).toHaveBeenCalledWith({ where: { id: 'user-1' } });
     // W2.44: the committed version travels with the hook call.
     expect(invalidatePrincipal).toHaveBeenCalledWith('user-1', 2);
+  });
+
+  it('writes the erasure fingerprint (not the e-mail) when the privacy key is configured', async () => {
+    const previous = process.env.PRIVACY_TOMBSTONE_KEY;
+    process.env.PRIVACY_TOMBSTONE_KEY = 'w247-delete-audit-test-key';
+    try {
+      const user = {
+        id: 'user-1',
+        email: 'Agent.One@Example.com',
+        isActive: true,
+        isLocalOnly: false,
+        organizationalUnitId: 'ou-1',
+        _count: { assignedTickets: 0, requestedTickets: 0 },
+      };
+      const transaction = {
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        ticket: { count: jest.fn().mockResolvedValue(0) },
+        userRole: { findFirst: jest.fn().mockResolvedValue(null) },
+        knowledgeFeedback: { findMany: jest.fn().mockResolvedValue([]) },
+        user: {
+          findUnique: jest.fn().mockResolvedValue(user),
+          update: jest.fn().mockResolvedValue({ authzVersion: 2 }),
+          delete: jest.fn().mockResolvedValue(user),
+        },
+      };
+      const prisma = {
+        $transaction: jest.fn(async (callback: (client: unknown) => Promise<void>) => callback(transaction)),
+      };
+      await deleteUser(prisma as never, 'user-1');
+      const [row] = recordedAuditRows('recordUserChange');
+      // Same HMAC the privacy erasure writes as the e-mail tombstone.
+      const tombstone = createHmac('sha256', Buffer.from('w247-delete-audit-test-key', 'utf8'))
+        .update('email:agent.one@example.com')
+        .digest('hex');
+      expect(row.metadata).toMatchObject({
+        subject: { fingerprint: tombstone, scheme: 'hmac-sha256:privacy-tombstone:v2' },
+      });
+      expect(JSON.stringify(row.metadata)).not.toContain('agent.one');
+    } finally {
+      if (previous === undefined) delete process.env.PRIVACY_TOMBSTONE_KEY;
+      else process.env.PRIVACY_TOMBSTONE_KEY = previous;
+    }
   });
 
   it('does not delete or invalidate a user when the audit insert fails', async () => {
@@ -243,7 +310,11 @@ describe('deleteUser', () => {
  * removal or a raw `P2003`.
  */
 describe('deleteUser restrictive relations (W2.46)', () => {
-  beforeEach(() => jest.mocked(recordUserChange).mockClear());
+  beforeEach(() => {
+    jest.mocked(recordUserChange).mockClear();
+    // The double accumulates the rows the real writer would have committed.
+    resetAuditWriterDoubles();
+  });
 
   it.each(
     userDeleteRestrictiveRelations.map((relation) => [relation.model, relation.userField, relation.kind] as const),
