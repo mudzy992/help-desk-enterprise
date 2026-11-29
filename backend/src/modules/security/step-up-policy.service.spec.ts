@@ -54,8 +54,16 @@ describe('fail-closed step-up policy', () => {
     expect(verify).not.toHaveBeenCalled();
   });
 
+  it('accepts only registered purposes as proof namespaces (W2.48)', async () => {
+    const { service, consumeFreshConfirmation } = world({ marker: true });
+    await expect(
+      service.assertConfirmed({ ...request, purpose: 'made-up-purpose' as never }),
+    ).rejects.toMatchObject({ response: { code: 'IDENTITY_CONFIRMATION_FAILED' } });
+    expect(consumeFreshConfirmation).not.toHaveBeenCalled();
+  });
+
   it('rejects caller-controlled malformed purposes', async () => {
     const { service } = world({ marker: true });
-    await expect(service.assertConfirmed({ ...request, purpose: '../admin' })).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(service.assertConfirmed({ ...request, purpose: '../admin' as never })).rejects.toBeInstanceOf(UnauthorizedException);
   });
 });

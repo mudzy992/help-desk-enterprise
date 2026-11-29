@@ -162,7 +162,7 @@ Korisnik je potvrdio prolaz kompletne aktuelne CI/Playwright kolekcije 01–56. 
 | BA-security-01 | P1       | MFA-disabled SuperAdmin mijenja rate limite bez step-upa   | zatvoreno |
 | BA-security-02 | P1       | Bulk reset ostavlja aktivne sesije nakon parcijalnog kvara | zatvoreno (W2.23) |
 | BA-security-03 | P1       | Privilegovani auth audit je best-effort i može nestati     | zatvoreno (W2.24) |
-| BA-security-04 | P2       | Klijent sam mintuje capability purpose                     | otvoreno |
+| BA-security-04 | P2       | Klijent sam mintuje capability purpose                     | zatvoreno (W2.48, [387](../implementation/387-w248-step-up-purpose-registry.md)) |
 | BA-security-05 | P2       | Marker nije vezan za credential/authorization epoch        | otvoreno |
 | BA-security-06 | P2       | Bulk eligibility ima TOCTOU sa role/identity promjenom     | otvoreno |
 | BA-security-07 | P2       | Bulk nema durable operation/retry manifest                 | otvoreno |
@@ -251,7 +251,7 @@ Preostali durable bulk operation, audit atomarnost, authorization epoch, TOCTOU,
 
 ### BA-security-04 — Klijent sam mintuje capability purpose
 
-**Severity/status:** P2, otvoreno.  
+**Severity/status:** P2, zatvoreno (W2.48, [387](../implementation/387-w248-step-up-purpose-registry.md)).  
 **Dokaz:** oba identity DTO-a prihvataju proizvoljan trimovan string do 64 znaka; nema server-side enum/intent issuance.  
 **Uticaj/root cause:** svaki session može unaprijed mintovati marker za interni privilegovani action purpose; consumer guard trenutno sprječava neposredan bypass, ali capability nije izdat nakon authorization provjere i postaje opasan uz role promjenu ili novi consumer.  
 **Korekcija:** server-owned purpose enum i action-specific start endpoint/ticket koji provjerava permission prije challengea.  
@@ -434,3 +434,30 @@ Pretpostavke:
 - Redis challenge store atomic `consume` je potvrđen pregledom adaptera; distributed failover/eviction nije lokalno integracijski izvršen.
 - Korisnikov potvrđeni CI/Playwright prolaz važi za postojeću kolekciju, ne za nove acceptance scenarije.
 - Webhook status privacy je pregledan na security read granici; delivery, SSRF, signing, retry i secret lifecycle ocjenjuje modul 10 — `security-audit-webhook`.
+
+## 17. Implementacijski closeout — W2.48 (namjena step-upa je vlasništvo servera)
+
+**Zašto.** `POST /security/identity/passkey/start` i `…/verify` primali su proizvoljan trimovan string
+do 64 znaka i pod tim ključem ostavljali challenge i marker (`webauthn:step-ok:<session>:<purpose>`).
+Marker jeste bio vezan za sesiju i namjenu, ali je **namjenu birao klijent**: privilegovane namjene
+(`bulk-password-reset`, `rate-limits-change`) mogu se koristiti samo na `SUPER_ADMIN` rutama, a
+marker se mogao mintovati bez provjere role. Consumer guard je sprječavao trenutni bypass, ali je
+capability postajao važeći onog trenutka kad akter dobije rolu — bez nove potvrde identiteta. Uz to je
+svaka buduća namjena imala već “javni” ključ.
+
+**Korekcija.** Zatvoreni registar `step-up-purposes.ts` (tri namjene, svaka sa rolama koje traži akcija
+koja je troši); `StepUpPurposeService.resolveForSubject` provjerava registar **i** role prije ijednog
+Redis upisa — `400 STEP_UP_PURPOSE_UNKNOWN` za nepoznatu namjenu, `403 STEP_UP_PURPOSE_FORBIDDEN` za
+nedozvoljenu rolu ili neaktivan subjekt. `IdentityPasskeyService` odbija neregistrovanu namjenu i u
+`start`/`verify`, a `consumeFreshConfirmation` za nju vraća `false`; `StepUpPolicyService` prima
+`StepUpPurpose` (tip + runtime provjera), pa consumer ne može prihvatiti namjenu izvan registra.
+Konstante potrošača i privacy confirmer čitaju registar umjesto literala, a test čita
+`frontend/src/services/security-api.ts` i poredi skupove. Nema migracije; Redis format ključa je isti.
+
+**Acceptance.** Nepoznata namjena i privilegovana namjena bez aktuelne role odbijene su **prije**
+ceremonije (u spec-u: `start`/`verify` nijednom pozvani), a consumer prihvata samo registrovanu
+namjenu. Dokazi: `step-up-purposes.spec` (**4**), `step-up-purpose.service.spec` (**5**),
+`security-identity.controller.spec` (**5**), `identity-passkey.service.spec` i
+`step-up-policy.service.spec` (+1 svaki), `security` **13 suite / 104 testa**,
+`privacy|authentication|app.module|worker.module` **72 suite / 528**.
+Detalji: [387](../implementation/387-w248-step-up-purpose-registry.md).

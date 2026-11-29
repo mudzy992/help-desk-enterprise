@@ -13,6 +13,7 @@ import { mapSettingsError } from '../settings/map-settings-error';
 import { SettingsService } from '../settings/settings.service';
 import { settingKeys } from '../settings/setting-keys';
 import { StepUpPolicyService } from './step-up-policy.service';
+import { stepUpPurposes } from './step-up-purposes';
 
 /*
   Paket 5.4.0-b (M2): reading and retuning the login rate limits. SUPER_ADMIN
@@ -22,7 +23,8 @@ import { StepUpPolicyService } from './step-up-policy.service';
   settings mutation, and the limiter picks it up on the next request.
 */
 
-export const rateLimitsStepUpPurpose = 'rate-limits-change';
+// W2.48 (`BA-security-04`): the purpose is defined once, in the server registry.
+export const rateLimitsStepUpPurpose = stepUpPurposes.rateLimitsChange;
 
 export type SecurityRateLimitsUpdateInput = {
   readonly config: SecurityRateLimitConfig;

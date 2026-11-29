@@ -13,6 +13,7 @@ import { SecurityRateLimitsController } from './security-rate-limits.controller'
 import { IdentityPasskeyService } from './identity-passkey.service';
 import { SecurityRateLimitsService } from './security-rate-limits.service';
 import { StepUpPolicyService } from './step-up-policy.service';
+import { StepUpPurposeService } from './step-up-purpose.service';
 
 /**
  * Paket 5.4.0-a: the security module grows wave by wave — 5.4.0-a ships the
@@ -33,7 +34,14 @@ import { StepUpPolicyService } from './step-up-policy.service';
     SecurityAuditLogController,
     SecurityMetricsController,
   ],
-  providers: [IdentityPasskeyService, StepUpPolicyService, SecurityRateLimitsService, BulkPasswordResetService],
+  providers: [
+    IdentityPasskeyService,
+    StepUpPolicyService,
+    // W2.48 (`BA-security-04`): the server-side purpose registry gate for marker issuance.
+    StepUpPurposeService,
+    SecurityRateLimitsService,
+    BulkPasswordResetService,
+  ],
   exports: [IdentityPasskeyService],
 })
 export class SecurityModule {}

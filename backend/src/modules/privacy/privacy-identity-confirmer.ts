@@ -3,6 +3,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { AccountSecurityError, mapAccountSecurityError } from '../authentication/security/account-security.error';
 import { MfaService } from '../authentication/security/mfa.service';
 import { IdentityPasskeyService } from '../security/identity-passkey.service';
+import { stepUpPurposes } from '../security/step-up-purposes';
 import type { PrivacyActor } from './privacy-actor';
 import { privacyErrorCodes, privacyLimits } from './privacy.constants';
 import { PrivacyError } from './privacy.error';
@@ -34,9 +35,10 @@ export class PrivacyIdentityConfirmer {
     // Consumed even if the caller's action fails afterwards — a marker is
     // one confirmation, not a grace period.
     if (actor.sessionId !== null) {
+      // W2.48 (`BA-security-04`): the purpose comes from the server registry, not from a literal.
       const confirmedByPasskey = await this.identityPasskeyService.consumeFreshConfirmation(
         actor.sessionId,
-        'identity-confirmation',
+        stepUpPurposes.identity,
       );
       if (confirmedByPasskey) return 'passkey';
     }
