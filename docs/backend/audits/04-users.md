@@ -180,7 +180,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-users-04 | P2       | Concurrent ordinary role assignment može kreirati duplikate                               | zatvoreno | M        |
 | BA-users-05 | P2       | Role scope model dopušta besmislene dual-scope i lažno scoped SuperAdmin zapise           | zatvoreno | M        |
 | BA-users-06 | P2       | Post-commit principal invalidacija nije durable ni fail-closed                            | zatvoreno (W2.44, [383](../implementation/383-w244-user-principal-invalidation.md)) | M        |
-| BA-users-07 | P2       | Security controller koristi UUID pipe iako `User.id` nije UUID ugovor                     | otvoreno | S        |
+| BA-users-07 | P2       | Security controller koristi UUID pipe iako `User.id` nije UUID ugovor                     | zatvoreno (W2.45, [384](../implementation/384-w245-user-id-param-contract.md)) | S        |
 | BA-users-08 | P2       | Hard delete preflight ne pokriva historijske reference i može završiti sirovom FK greškom | otvoreno | M        |
 | BA-users-09 | P2       | User delete audit trajno kopira e-mail bez eksplicitne privacy/redaction politike         | otvoreno | M        |
 | BA-users-10 | P1       | Opcionalna DI zavisnost uvezena kao `import type` tiho isključuje OU scope liste korisnika | zatvoreno (W2.10b, [346](../implementation/346-w210b-users-list-scope-di.md)) | S        |
@@ -282,6 +282,9 @@ U granicama W2.1 `BA-users-04` i `BA-users-05` ostali su **otvoreni**: tadašnja
 - **Korekcija:** jedinstveni `UserIdPipe`/DTO usklađen sa Prisma generatorom i bounded string validacijom na svim rutama.
 - **Acceptance:** isti stvarni user ID prolazi svaki users endpoint; malformed/oversized ID daje kontrolisan 400.
 - **Owner:** users API owner.
+- **Ispravka (W2.45):** svih pet ruta (`/users/:userId/security`, `/sessions/revoke-all`, `/mfa/reset` i dvije
+  notification-preference rute) sada koristi `CuidParamPipe('userId')`; `user-id-param.contract.spec.ts` čita
+  metadata ruta i pada ako se UUID parser vrati. Vidi [384](../implementation/384-w245-user-id-param-contract.md).
 
 ### BA-users-08 — Hard delete nema kompletan dependency contract
 
@@ -451,3 +454,20 @@ bumpa.
 **Acceptance.** Redis/cache ispad neposredno nakon revoke/deaktivacije ne dozvoljava stari grant i ostavlja vidljiv
 retry/dead-letter signal. Dokazi: `user-principal-invalidation.spec.ts` (**5**), dispečer spec (**5**), `users`
 **31 suite / 152 testa**. Detalji: [383](../implementation/383-w244-user-principal-invalidation.md).
+
+## 17. Implementacijski closeout — W2.45 (`:userId` je cuid, ne UUID)
+
+**Zašto.** `User.id` je `@default(cuid())`, a pet ruta je `:userId` parsiralo kao UUID: `GET /users/:userId/security`,
+`POST /users/:userId/sessions/revoke-all`, `POST /users/:userId/mfa/reset` i `GET`/`DELETE
+/users/:userId/notification-preferences`. Svaki id koji API sam vrati padao je na tim rutama sa `400` **prije**
+`OuAccessGuard`-a i provjere vlasništva — admin nije mogao pregledati sigurnost računa, prekinuti sesije ni
+resetovati MFA. `W2.17` je isti defekt zatvorio za `:sessionId`, ali ne i za `:userId`.
+
+**Korekcija.** Sve pet ruta koriste postojeći `CuidParamPipe('userId')` (bounded `c` + base36, stabilan `400
+INVALID_ID`, imenovan parametar). Nema novog pipe-a: isti ugovor za svaki Prisma cuid u putanji. Novi
+`common/validation/user-id-param.contract.spec.ts` čita `ROUTE_ARGS_METADATA` za svaku rutu i tvrdi da pipe lista
+sadrži `CuidParamPipe`, a ne `ParseUUIDPipe`, pa vraćanje UUID parsera pada u unit sloju.
+
+**Acceptance.** Isti stvarni id prolazi svaku od pet ruta; malformisan/predugačak id daje kontrolisan `400
+INVALID_ID`. Dokazi: `user-id-param.contract.spec.ts` (**8**), `users|notifications|validation|authentication`
+**130 suite / 844 testa**. Detalji: [384](../implementation/384-w245-user-id-param-contract.md).

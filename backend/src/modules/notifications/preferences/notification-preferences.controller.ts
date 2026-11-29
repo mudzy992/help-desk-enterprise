@@ -12,7 +12,6 @@ import {
   NotFoundException,
   Optional,
   Param,
-  ParseUUIDPipe,
   Post,
   Put,
   Req,
@@ -45,6 +44,7 @@ import {
 import { SessionAuthenticationGuard } from '../../authentication/session-authentication.guard';
 import { authorizationRoleKeys } from '../../authorization/authorization.constants';
 import { AuthorizationContextLoader } from '../../authorization/authorization-context.loader';
+import { CuidParamPipe } from '../../../common/validation/cuid-param.pipe';
 import { assertCanManageTargetUser } from '../../users/assert-can-manage-target-user';
 import { highestRoleRank, notificationEmailModes } from './notification-preference-catalog';
 import { NotificationDigestService } from './notification-digest.service';
@@ -190,7 +190,7 @@ export class NotificationPreferencesController {
 
   @Get(':userId/notification-preferences')
   async summary(
-    @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Param('userId', new CuidParamPipe('userId')) userId: string,
     @Req() request: AuthenticatedHttpRequest,
   ): Promise<NotificationPreferencesSummary> {
     await this.assertAdminOver(request, userId);
@@ -200,7 +200,7 @@ export class NotificationPreferencesController {
   @Delete(':userId/notification-preferences')
   @HttpCode(204)
   async resetForUser(
-    @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Param('userId', new CuidParamPipe('userId')) userId: string,
     @Req() request: AuthenticatedHttpRequest,
   ): Promise<void> {
     const actorUserId = await this.assertAdminOver(request, userId);
