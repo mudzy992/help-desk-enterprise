@@ -93,7 +93,10 @@ Novi E2E `e2e/tests/63-groups-ou-lifecycle.spec.ts` pokriva upravo te kritične 
 3. `POST …/from-tree` — dijete dobija DN iz stabla, a katalog-mirror red nastaje u istoj transakciji i vidi se
    na `GET …/manual-catalog/organizational-units`;
 4. `POST /groups` pa `DELETE /groups/:id` — **204**, pa `GET` = **404** (put koji je vraćao 500);
-5. `DELETE /organizational-units/:id` — `{ warnings }` i 404; `finally` čisti sve što je ostalo.
+5. `DELETE /organizational-units/:id` — `{ warnings }`, a „obrisano“ se tvrdi **stablom**
+   (`unitIsInTree` = `false`), ne statusom detalja: poslije brisanja `GET /organizational-units/:id`
+   vraća **403** (`OuAccessGuard`/scope odbiju prije handlera), pa je prvi prolaz speca pao na `403 ≠ 404`.
+   Isto važi i za pod-Jedinicu kreiranu kroz `from-tree`; katalog red nestaje u istoj transakciji.
 
 **Selekcija.** `scripts/e2e-spec-selection.mjs` je dobio pravila `groups → ['38','63']`,
 `organizational-units → ['38','63']`, `directory-sync → ['63']`, `audit-log → ['01','38','63']` i frontend
@@ -138,6 +141,7 @@ brisanja tvrdi da nijedan katalog red nije ostao).
 | Vraćanje stare allowliste obara testove (kapija hvata defekt) | ručna proba: `schema(['before'])` ⇒ 4 speka grupa padaju sa `AUDIT_METADATA_FIELD_NOT_ALLOWED:group.deleted:dependencies` |
 | Svaka mutirajuća ruta ima test koji tvrdi uspjeh, ili je u baseline-u sa razlogom | `check-route-test-coverage` **137/350** pokriveno, baseline **213**, kritične rute **6/6** pokrivene |
 | Brisanje grupe je dokazano **uspjehom** (204 → 404) | `e2e/tests/63-groups-ou-lifecycle.spec.ts` |
+| Brisanje OU je dokazano **uspjehom** (`{warnings}`, nestaje iz stabla, katalog red očišćen) | isti spec (`unitIsInTree`) |
 | Izmjena OU radi kroz stablo bez kataloškog reda, DN se izvodi | isti spec (koraci 1–2) + `update-organizational-unit.mirror.spec.ts` |
 | Izmjena `groups/`, `organizational-units/`, `directory-sync/`, `audit-log/` pokreće `63` | `e2e-spec-selection.test.mjs` **14/14**; ovaj PR: fallback `01,02,03,15,22,54,`**`63`** |
 | `63` se vozi i kada je diff širi od `maxMappedSpecs` | `alwaysRunSpecs` + test „the lifecycle spec always runs, even when the diff is wide“ |

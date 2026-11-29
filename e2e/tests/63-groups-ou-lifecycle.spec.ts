@@ -60,6 +60,25 @@ function firstNode(nodes: readonly UnitNode[]): UnitNode | null {
   return null;
 }
 
+/*
+ * Poslije brisanja OU, `GET /organizational-units/:id` ne vraća 404 nego **403**:
+ * `OuAccessGuard` + `RequireOrganizationalUnitScope` odbiju zahtjev prije handlera
+ * jer jedinica više ne postoji u scope-u. Zato se „obrisano“ tvrdi stablom, a ne
+ * statusom detalja — prvi prolaz ovog speca je pao upravo na tome (403 ≠ 404).
+ */
+async function unitIsInTree(admin: ApiClient, unitId: string): Promise<boolean> {
+  const tree = await admin.requestJson<readonly UnitNode[] | UnitNode>('/organizational-units/tree');
+  const pending: UnitNode[] = Array.isArray(tree) ? [...tree] : [tree];
+  while (pending.length > 0) {
+    const node = pending.pop()!;
+    if (node.id === unitId) {
+      return true;
+    }
+    pending.push(...(node.children ?? []));
+  }
+  return false;
+}
+
 test('group delete and OU rename work through the tree routes', async () => {
   const env = readE2EEnvironment();
   const admin = new ApiClient();
@@ -131,16 +150,20 @@ test('group delete and OU rename work through the tree routes', async () => {
     expect(
       catalog.some((entry) => entry.externalId === fromTree.catalogEntry.externalId),
     ).toBe(true);
+    const deletedChild = await admin.request(
+      `/organizational-units/${fromTree.organizationalUnit.id}`,
+      { method: 'DELETE' },
+    );
+    expect(deletedChild.status).toBe(200);
+    expect(await unitIsInTree(admin, fromTree.organizationalUnit.id)).toBe(false);
+    // Katalog-mirror red je otišao u istoj transakciji.
     expect(
       (
-        await admin.request(`/organizational-units/${fromTree.organizationalUnit.id}`, {
-          method: 'DELETE',
-        })
-      ).status,
-    ).toBe(200);
-    expect(
-      (await admin.request(`/organizational-units/${fromTree.organizationalUnit.id}`)).status,
-    ).toBe(404);
+        await admin.requestJson<readonly { readonly externalId: string }[]>(
+          '/directory-sync/manual-catalog/organizational-units',
+        )
+      ).some((entry) => entry.externalId === fromTree.catalogEntry.externalId),
+    ).toBe(false);
 
     // 3. Grupa u novoj OU, pa **uspješno** brisanje (204) — put na kojem je
     //    audit politika padala unutar transakcije.
@@ -162,7 +185,7 @@ test('group delete and OU rename work through the tree routes', async () => {
     );
     expect(Array.isArray(removed.warnings)).toBe(true);
     unitId = null;
-    expect((await admin.request(`/organizational-units/${unit.id}`)).status).toBe(404);
+    expect(await unitIsInTree(admin, unit.id)).toBe(false);
   } finally {
     if (groupId !== null) {
       await admin.request(`/groups/${groupId}`, { method: 'DELETE' }).catch(() => undefined);

@@ -514,5 +514,7 @@ postojećem testu, **8** ukupno), `update-organizational-unit.mirror.spec.ts` (r
 nijedan katalog red nije ostao — **5**).
 
 **Uz to.** `PATCH /organizational-units/:id` i `POST …/from-tree` su sada pokriveni i **uspjehom** u E2E
-(`e2e/tests/63-groups-ou-lifecycle.spec.ts`), a selekcija E2E više ne pada na smoke set za `organizational-units/`
-i `directory-sync/`. Detalji: [377](../implementation/377-w238-gate-integrity.md).
+(`e2e/tests/63-groups-ou-lifecycle.spec.ts`). Dvije stvari su se pokazale tek u CI-ju: `GET /organizational-units/tree`
+ne nosi `distinguishedName` (čita se sa detalja), a poslije brisanja OU detalj vraća **403**, ne 404 — pa se
+„obrisano“ tvrdi stablom (`unitIsInTree`). Selekcija E2E više ne pada na smoke set za `organizational-units/` i
+`directory-sync/`, a `63` se vozi i u fallbacku (`alwaysRunSpecs`). Detalji: [377](../implementation/377-w238-gate-integrity.md).
