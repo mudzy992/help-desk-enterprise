@@ -1619,6 +1619,7 @@
     "errorSoleFallback": "This is the only fallback group of the organizational unit. Designate another group as the fallback before removing it or clearing the flag.",
     "errorActiveTickets": "The group still has active tickets assigned and cannot be deleted.",
     "errorMemberExists": "This user is already a member of the group.",
+      "errorMemberIneligible": "An inactive, directory-deactivated or anonymized account cannot join a group.",
     "errorMemberMissing": "This user is not a member of the group.",
     "errorGeneric": "Group operation failed.",
     "problemGroupBadge": "Problem group",

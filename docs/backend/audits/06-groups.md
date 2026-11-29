@@ -237,7 +237,7 @@ Nijedan test nije proglašen prolaznim. Ovo je isti checkout reproducibility pro
 | BA-groups-01 | P1       | Group delete može tiho cascade obrisati/odvezati kritične cross-module resurse    | zatvoreno (W2.12, [343](../implementation/343-w212-group-delete-dependencies.md)) | L        |
 | BA-groups-02 | P1       | Membership revoke kasni do 30 s za HTTP i do 5 min za WebSocket group room        | zatvoreno (W2.25, [359](../implementation/359-w225-ba-groups-02-membership-revoke.md)) | L        |
 | BA-groups-03 | P1       | Fallback invariant dopušta nula ili više fallback grupa u istom OU-u              | zatvoreno (W2.13, [344](../implementation/344-w213-group-fallback-cardinality.md)) | L        |
-| BA-groups-04 | P2       | Inactive/directory-deactivated korisnik može dobiti latentno group članstvo       | otvoreno | M        |
+| BA-groups-04 | P2       | Inactive/directory-deactivated korisnik može dobiti latentno group članstvo       | zatvoreno (W2.39, [378](../implementation/378-w239-group-member-eligibility.md)) | M        |
 | BA-groups-05 | P2       | CAB/problem flagovi se gase bez dependency/lifecycle provjere                     | otvoreno | M        |
 | BA-groups-06 | P2       | Concurrent key/member operacije mogu procuriti kao neobrađen Prisma konflikt      | otvoreno | M        |
 | BA-groups-07 | P2       | Active-ticket delete provjera ima TOCTOU prozor prema `SetNull` cascadeu          | otvoreno | M        |
@@ -519,3 +519,26 @@ poslije brisanja vraća **403**, jer guard provjeri scope prije handlera). Detal
 [377](../implementation/377-w238-gate-integrity.md).
 
 **Dokaz u CI-ju.** CI [`46213002015`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46213002015) **success** — 9 poslova zelenih, E2E **28/28** (27 smoke/RBAC + `63-groups-ou-lifecycle`); `DELETE /groups/:id` **204**, pa grupa nije u `GET /groups`.
+
+## 19. Implementacijski closeout — W2.39 (članstvo samo za račune koji ga mogu koristiti)
+
+**Zašto.** `addMember` je korisnika učitavao sa `select: { id: true }`, pa je grupa mogla dobiti člana koji u
+tom trenutku **ne može da se prijavi** (`isActive: false`, `directoryDeactivatedAt` ili `anonymizedAt`). Grupa nije kozmetika — nosi dozvole, CAB eligibility, KB scope i obavještenja — pa takav
+red nije „mrtav zapis“ nego **unaprijed plaćen grant**: prava se pojave u trenutku reaktivacije, koju radi
+direktorijska sinhronizacija, bez ijedne nove membership odluke i bez ijednog novog audita.
+
+**Korekcija.** Novo pravilo `backend/src/modules/groups/group-member-eligibility.ts`:
+`anonymized` > `directory_deactivated` > `inactive` (anonimizacija je nepovratna pa ima prednost; direktorijska
+deaktivacija je specifičnija od ručnog `isActive`), **fail-closed** za red bez eksplicitnog `isActive: true`.
+Provjera ide dvaput: prije transakcije (jasna **409** bez ijednog upisa) i **unutar** nje, na redu koji `UPDATE`
+`authzVersion`-a upravo vraća — deaktivacija i dodavanje u grupu diraju isti `User` red, pa PostgreSQL
+serijalizuje te dvije radnje i TOCTOU završava rollbackom (`groupMember.create`, audit i bump se poništavaju
+zajedno). Odluka je **odbijanje**, ne „suspendovano članstvo“: novo stanje bi tražilo migraciju i reviziju svih
+čitača članstva, a ishod je isti — nema reda, nema granta, reaktivacija ne otključava ništa. Novi kod
+`USER_NOT_ELIGIBLE` (**409**, `details.reason`) ima bs/en prijevod (`groups.errorMemberIneligible`), pa UI ne
+kaže više pogrešno „grupa ima zavisnosti“.
+
+**Acceptance.** Neaktivan račun → 409 bez člana; deaktivacija između čitanja i upisa → rollback; reaktivacija
+**ne** oživljava odbijen grant (novi pokušaj je nov upis); nepostojeći korisnik i dalje **404**. Dokazi:
+`group-member-eligibility.spec.ts` (**11**), `e2e/tests/38-users-groups-rbac.spec.ts` (stvarni HTTP ugovor).
+Detalji: [378](../implementation/378-w239-group-member-eligibility.md).

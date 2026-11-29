@@ -10,6 +10,7 @@ export type GroupsErrorKey =
   | "groups.errorSoleFallback"
   | "groups.errorActiveTickets"
   | "groups.errorMemberExists"
+  | "groups.errorMemberIneligible"
   | "groups.errorMemberMissing"
   | "groups.errorGeneric";
 
@@ -26,6 +27,10 @@ const codeKeys: Partial<Record<string, GroupsErrorKey>> = {
   LAST_FALLBACK_GROUP: "groups.errorSoleFallback",
   FALLBACK_CONFLICT: "groups.errorFallbackConflict",
   MEMBER_ALREADY_EXISTS: "groups.errorMemberExists",
+  // W2.39 (`BA-groups-04`): an inactive, directory-deactivated or anonymized
+  // account cannot receive membership, because a group is a latent permission
+  // grant that would activate on reactivation.
+  USER_NOT_ELIGIBLE: "groups.errorMemberIneligible",
   MEMBER_NOT_FOUND: "groups.errorMemberMissing",
 };
 

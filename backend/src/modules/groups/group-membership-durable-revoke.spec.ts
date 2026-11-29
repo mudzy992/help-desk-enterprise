@@ -63,7 +63,14 @@ function harness(options: { failAudit?: boolean; failMembership?: boolean; exist
       update: jest.fn(async ({ data }: { data: { authzVersion: { increment: number } } }) => {
         calls.push('authz-version');
         committedVersion = 3 + data.authzVersion.increment;
-        return { authzVersion: committedVersion };
+        // W2.39: the guarded update returns the lifecycle columns as stored after
+        // the write; the fake user is an active account.
+        return {
+          authzVersion: committedVersion,
+          isActive: true,
+          anonymizedAt: null,
+          directoryDeactivatedAt: null,
+        };
       }),
     },
   };
@@ -88,7 +95,14 @@ function harness(options: { failAudit?: boolean; failMembership?: boolean; exist
     groupMember: {
       findUnique: jest.fn(async () => (options.existing === false ? null : { id: 'member-1' })),
     },
-    user: { findUnique: jest.fn(async () => ({ id: 'user-1' })) },
+    user: {
+      findUnique: jest.fn(async () => ({
+        id: 'user-1',
+        isActive: true,
+        anonymizedAt: null,
+        directoryDeactivatedAt: null,
+      })),
+    },
     $executeRaw: jest.fn(async () => 1),
     $transaction: jest.fn(async (run: (client: unknown) => Promise<unknown>) => {
       const before = [...calls];

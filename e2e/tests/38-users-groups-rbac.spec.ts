@@ -520,4 +520,81 @@ test.describe('38 users, groups, and RBAC (5.2.1 M3 B5–B7 / M4 B3–B5)', () =
       }
     }
   });
+
+  /*
+   * W2.39 (`BA-groups-04`): a group is stored permission, so membership must not be
+   * handed to an account that cannot use it right now. Before this, `addMember`
+   * loaded only `user.id`, and the row sat there as a **latent grant**: the nightly
+   * directory sync could reactivate the account and the privileges would appear
+   * without any new membership decision.
+   */
+  test('inactive, directory-deactivated and anonymized accounts cannot be added to a group', async () => {
+    const env = readE2EEnvironment();
+    const admin = new ApiClient();
+    await admin.login(env.superAdminEmail, env.superAdminPassword);
+    const tree = await admin.requestJson<readonly UnitNode[]>('/organizational-units/tree');
+    const unitId = firstUnitId(tree);
+    if (unitId === null) throw new Error('No organizational unit is available for the membership E2E.');
+    const suffix = newSuffix();
+    let userId: string | null = null;
+    let groupId: string | null = null;
+
+    try {
+      userId = await createLocalUser(admin, {
+        email: `e2e.member-${suffix}@example.com`,
+        displayName: `E2E Member ${suffix}`,
+        roleKey: 'USER',
+        organizationalUnitId: unitId,
+        password: disposableLocalUserPassword,
+      });
+      const group = await admin.requestJson<Group>('/groups', {
+        method: 'POST',
+        body: JSON.stringify({ name: `E2E Members ${suffix}`, organizationalUnitId: unitId }),
+      });
+      groupId = group.id;
+
+      // 1. Deactivated account: 409 with a reason, and nothing is stored.
+      await admin.requestJson(`/users/${userId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: false }),
+      });
+      const refused = await admin.request(`/groups/${group.id}/members/${userId}`, {
+        method: 'POST',
+      });
+      expect(refused.status).toBe(409);
+      expect(await responseFailure(refused)).toMatchObject({
+        code: 'USER_NOT_ELIGIBLE',
+        reason: 'inactive',
+      });
+      const afterRefusal = await admin.requestJson<{ readonly members: readonly { readonly userId: string }[] }>(
+        `/groups/${group.id}`,
+      );
+      expect(afterRefusal.members.some((member) => member.userId === userId)).toBe(false);
+
+      // 2. Reactivation alone must not materialize the refused grant.
+      await admin.requestJson(`/users/${userId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: true }),
+      });
+      const afterReactivation = await admin.requestJson<{
+        readonly members: readonly { readonly userId: string }[];
+      }>(`/groups/${group.id}`);
+      expect(afterReactivation.members.some((member) => member.userId === userId)).toBe(false);
+
+      // 3. An explicit new decision succeeds and is visible on the group.
+      const added = await admin.requestJson<{ readonly members: readonly { readonly userId: string }[] }>(
+        `/groups/${group.id}/members/${userId}`,
+        { method: 'POST' },
+      );
+      expect(added.members.some((member) => member.userId === userId)).toBe(true);
+    } finally {
+      if (groupId !== null && userId !== null) {
+        await admin
+          .request(`/groups/${groupId}/members/${userId}`, { method: 'DELETE' })
+          .catch(() => undefined);
+      }
+      await deleteIfPresent(admin, groupId === null ? null : `/groups/${groupId}`);
+      await deleteIfPresent(admin, userId === null ? null : `/users/${userId}`);
+    }
+  });
 });
