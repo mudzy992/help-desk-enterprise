@@ -6,13 +6,30 @@ import { OrganizationalUnitsService } from './organizational-units.service';
 jest.mock('../../common/prisma/prisma.service', () => ({
   PrismaService: class PrismaService {},
 }));
-jest.mock('../users/record-user-change', () => ({
-  recordUserChange: jest.fn().mockResolvedValue(undefined),
-}));
-jest.mock('./record-organizational-unit-change', () => ({
-  recordOrganizationalUnitChange: jest.fn().mockResolvedValue(undefined),
-}));
-
+jest.mock('../users/record-user-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordUserChange: jest.fn(
+      createAuditWriterDouble(
+        'recordUserChange',
+        jest.requireActual('../users/record-user-change').recordUserChange,
+      ).run,
+    ),
+  };
+});
+jest.mock('./record-organizational-unit-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordOrganizationalUnitChange: jest.fn(
+      createAuditWriterDouble(
+        'recordOrganizationalUnitChange',
+        jest.requireActual('./record-organizational-unit-change').recordOrganizationalUnitChange,
+      ).run,
+    ),
+  };
+});
 /*
   W2.36 (`BA-organizational-units-06`). `GET /organizational-units/tree` used to
   answer every role with the full `OrganizationalUnitResponse`: DN, `ouPath`,

@@ -607,6 +607,18 @@ jobs:
         run: node ../scripts/check-api-error-i18n.mjs
       - name: Test the API-error i18n guard itself
         run: node --test ../scripts/check-api-error-i18n.test.mjs
+      # W2.37d — defence in depth: mjeri se da testovi izvršavaju stvarnu audit
+      # politiku i da svaka mutirajuća ruta ima test koji tvrdi **uspjeh**.
+      - name: Check audit-writer mocks exercise the real audit policy (W2.37d)
+        run: node ../scripts/check-audit-policy-mocks.mjs
+      - name: Test the audit-policy mock guard itself
+        run: node --test ../scripts/check-audit-policy-mocks.test.mjs
+      - name: Check mutating routes have a test that asserts success (W2.37d)
+        run: node ../scripts/check-route-test-coverage.mjs
+      - name: Test the route-coverage guard itself
+        run: node --test ../scripts/check-route-test-coverage.test.mjs
+      - name: Check the E2E spec-selection map (W2.37d)
+        run: node --test ../scripts/e2e-spec-selection.test.mjs
       - name: Check i18n keys and the Pulse design system
         run: npm run i18n:check
       - name: Check theme contrast (WCAG AA — konstitucija §22.1 i §22.3)

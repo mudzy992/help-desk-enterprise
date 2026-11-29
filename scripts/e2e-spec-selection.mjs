@@ -43,6 +43,30 @@ const rules = [
   { name: 'notifications', match: /^backend\/src\/modules\/notifications\//, specs: ['36', '04'] },
   { name: 'authentication', match: /^backend\/src\/modules\/authentication\//, specs: ['37', '39'] },
   { name: 'announcements', match: /^backend\/src\/modules\/announcements\//, specs: ['45'] },
+  /*
+    W2.37d: grupe, organizacione jedinice i directory-sync nisu imali nijedno
+    pravilo, pa je promjena u njima izvršavala fallback smoke set — koji ne dira
+    ni brisanje grupe ni izmjenu OU. `63-groups-ou-lifecycle` je spec koji ih
+    pokriva i tvrdi **uspjeh**, a `38` je postojeći RBAC/tree spec.
+  */
+  { name: 'groups', match: /^backend\/src\/modules\/groups\//, specs: ['63', '38'] },
+  {
+    name: 'organizational-units',
+    match: /^backend\/src\/modules\/organizational-units\//,
+    specs: ['63', '38'],
+  },
+  { name: 'directory-sync', match: /^backend\/src\/modules\/directory-sync\//, specs: ['63'] },
+  {
+    name: 'frontend-organizational-units',
+    match: /^frontend\/src\/(components\/organizational-units\/|lib\/directory\/|pages\/organizational-units-page\.)/,
+    specs: ['63', '38'],
+  },
+  /*
+    `audit-log` je cross-cutting: svaki write u sistemu prolazi kroz politiku
+    zapisa, pa promjena registra može oboriti brisanje grupe ili izmjenu OU bez
+    ijedne izmjene u tim modulima. Zato ovdje ide širi set (unutar `maxMappedSpecs`).
+  */
+  { name: 'audit-log', match: /^backend\/src\/modules\/audit-log\//, specs: ['01', '63', '38'] },
   { name: 'frontend-rbac', match: /^frontend\/src\/components\/rbac\//, specs: ['38'] },
   {
     name: 'frontend-shell',

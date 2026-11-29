@@ -5,7 +5,18 @@ jest.mock('../inbound-email/inbound-email-configuration', () => ({
   loadInboundEmailConfiguration: jest.fn(async () => ({ enabled: true })),
   inboundMailboxKey: jest.fn(() => 'imap:helpdesk@example.com'),
 }));
-jest.mock('../audit-log/record-audit-entry', () => ({ recordAuditEntry: jest.fn(async () => undefined) }));
+jest.mock('../audit-log/record-audit-entry', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordAuditEntry: jest.fn(
+      createAuditWriterDouble(
+        'recordAuditEntry',
+        jest.requireActual('../audit-log/record-audit-entry').recordAuditEntry,
+      ).run,
+    ),
+  };
+});
 
 import { NotFoundException } from '@nestjs/common';
 import { recordAuditEntry } from '../audit-log/record-audit-entry';

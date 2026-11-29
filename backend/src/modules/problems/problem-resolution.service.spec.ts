@@ -20,7 +20,18 @@ jest.mock('./problem-ticket-visibility', () => ({ problemTicketVisibility: jest.
 
 jest.mock('../tickets/load-accessible-ticket', () => ({ loadAccessibleTicket: jest.fn() }));
 jest.mock('../knowledge-base/create-knowledge-article', () => ({ createKnowledgeArticle: jest.fn() }));
-jest.mock('../audit-log/record-audit-entry', () => ({ recordAuditEntry: jest.fn() }));
+jest.mock('../audit-log/record-audit-entry', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordAuditEntry: jest.fn(
+      createAuditWriterDouble(
+        'recordAuditEntry',
+        jest.requireActual('../audit-log/record-audit-entry').recordAuditEntry,
+      ).run,
+    ),
+  };
+});
 
 const loadTicket = loadAccessibleTicket as jest.MockedFunction<typeof loadAccessibleTicket>;
 const createArticle = createKnowledgeArticle as jest.MockedFunction<typeof createKnowledgeArticle>;

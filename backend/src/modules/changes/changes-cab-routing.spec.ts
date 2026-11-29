@@ -2,11 +2,23 @@ import { loadPrincipalContext } from '../../common/principal-context/load-princi
 import { recordAuditEntry } from '../audit-log/record-audit-entry';
 import { auditLogActions } from '../audit-log/audit-log.constants';
 import { permissionKeys } from '../authorization/authorization.constants';
+import { getAuditWriterDouble } from '../../test-support/audit-writer-double';
 import { ChangesService } from './changes.service';
 import { changeErrorCodes } from './changes.constants';
 
 jest.mock('../../common/principal-context/load-principal-context', () => ({ loadPrincipalContext: jest.fn() }));
-jest.mock('../audit-log/record-audit-entry', () => ({ recordAuditEntry: jest.fn(async () => undefined) }));
+jest.mock('../audit-log/record-audit-entry', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordAuditEntry: jest.fn(
+      createAuditWriterDouble(
+        'recordAuditEntry',
+        jest.requireActual('../audit-log/record-audit-entry').recordAuditEntry,
+      ).run,
+    ),
+  };
+});
 
 const changeViewer = { userId: 'user-1', isSuperAdmin: false, homeOrganizationalUnitId: null, grants: [] };
 const scope = { all: false as const, paths: ['/Skupina/Regija/Site'] };
@@ -152,9 +164,11 @@ function buildService(cabGroupsByOuPath: Record<string, readonly string[]>, outs
   jest.spyOn(service as unknown as { editScopeFor: () => Promise<'none'> }, 'editScopeFor').mockResolvedValue('none');
   jest.spyOn(service as unknown as { allowedActions: () => Promise<never[]> }, 'allowedActions').mockResolvedValue([]);
   // `recordAuditEntry(client, entry)` - the first argument is the transaction.
+  // W2.37d: capture **and** validate — the spy must not replace the audit policy.
   (recordAuditEntry as jest.Mock).mockImplementation(
-    async (_client: unknown, entry: Record<string, unknown>) => {
+    async (client: unknown, entry: Record<string, unknown>) => {
       auditCalls.push(entry);
+      await getAuditWriterDouble('recordAuditEntry')!.run(client, entry as never);
     },
   );
   return { prisma, access, service, created, auditCalls };

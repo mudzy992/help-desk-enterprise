@@ -8,9 +8,18 @@ jest.mock('../authentication/hash-local-password', () => ({
   hashLocalPassword: jest.fn().mockResolvedValue('$2b$04$issued-hash'),
 }));
 
-jest.mock('./record-user-change', () => ({
-  recordUserChange: jest.fn().mockResolvedValue(undefined),
-}));
+jest.mock('./record-user-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordUserChange: jest.fn(
+      createAuditWriterDouble(
+        'recordUserChange',
+        jest.requireActual('./record-user-change').recordUserChange,
+      ).run,
+    ),
+  };
+});
 
 jest.mock('./send-temporary-password-email', () => ({
   sendTemporaryPasswordEmail: jest.fn().mockResolvedValue(false),

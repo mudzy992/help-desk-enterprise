@@ -4,9 +4,18 @@ import { authenticationConstants } from '../authentication/authentication.consta
 import { linkUserDirectoryIdentity } from './link-user-directory-identity';
 import { UsersError } from './users.error';
 
-jest.mock('./record-user-change', () => ({
-  recordUserChange: jest.fn().mockResolvedValue(undefined),
-}));
+jest.mock('./record-user-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordUserChange: jest.fn(
+      createAuditWriterDouble(
+        'recordUserChange',
+        jest.requireActual('./record-user-change').recordUserChange,
+      ).run,
+    ),
+  };
+});
 
 jest.mock('./list-users-summary', () => ({
   listUsersSummary: jest.fn().mockResolvedValue([

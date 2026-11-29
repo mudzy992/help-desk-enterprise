@@ -6,7 +6,18 @@ import type { OnCallViewer } from './on-call-viewer';
 
 jest.mock('../../common/prisma/prisma.service', () => ({ PrismaService: class PrismaService {} }));
 jest.mock('../settings/settings.service', () => ({ SettingsService: class SettingsService {} }));
-jest.mock('../audit-log/append-audit-log', () => ({ appendAuditLog: jest.fn() }));
+jest.mock('../audit-log/append-audit-log', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    appendAuditLog: jest.fn(
+      createAuditWriterDouble(
+        'appendAuditLog',
+        jest.requireActual('../audit-log/append-audit-log').appendAuditLog,
+      ).run,
+    ),
+  };
+});
 
 const originalRevision = new Date('2026-10-29T12:00:00.000Z');
 const viewer: OnCallViewer = {

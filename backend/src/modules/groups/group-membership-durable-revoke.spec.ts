@@ -3,7 +3,18 @@ import { recordGroupChange } from './record-group-change';
 import { removeGroupMember } from './remove-group-member';
 import { groupRoomRevokeTopic } from './group-room-revoke.outbox';
 
-jest.mock('./record-group-change', () => ({ recordGroupChange: jest.fn(async () => undefined) }));
+jest.mock('./record-group-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordGroupChange: jest.fn(
+      createAuditWriterDouble(
+        'recordGroupChange',
+        jest.requireActual('./record-group-change').recordGroupChange,
+      ).run,
+    ),
+  };
+});
 
 /*
   W2.25 (`BA-groups-02`): what a membership write must do **inside its own

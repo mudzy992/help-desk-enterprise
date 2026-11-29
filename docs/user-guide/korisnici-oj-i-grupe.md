@@ -208,6 +208,17 @@ lozinke, tokeni i MFA tajne se ne upisuju. Pri brisanju OJ audit bilježi broj u
   za nastavak. Rezultati se ne odsijecaju tiho na 500.
 - **Manager iz AD-a se ne sinhronizuje**; polje postoji, ali mapiranja iz direktorija nema.
 
+## Šta je provjereno nakon prijava iz novembra 2025.
+
+- **Brisanje grupe** je provjereno kroz cijeli tok: grupa se kreira, obriše (**204**) i odmah nestane iz liste i
+  iz detalja (**404**). Ako brisanje padne, poruka sada imenuje zapise koji je drže.
+- **Izmjena OU** je provjerena bez kataloškog reda: dovoljni su ime, parent i tip; sistem sam izvodi DN i putanju
+  i uskladi katalog. Provjereno je i dodavanje pod-Jedinice iz stabla, i brisanje te pod-Jedinice (nestaje i iz
+  kataloga).
+- **Nove automatske provjere** (ne vide se u ekranu): svaki test koji dira audit sada prolazi kroz stvarnu audit
+  politiku, svaka ruta koja mijenja podatke mora imati test koji dokazuje **uspjeh**, a promjena u grupama, OU ili
+  imeniku automatski pokreće E2E scenario koji kreira, preimenuje i briše OU i grupu.
+
 ## Povezani moduli
 
 - **Prijava i MFA** (`prijava-i-mfa.md`) — prisilna promjena lozinke nakon reseta, potvrda u dva koraka.
@@ -219,4 +230,4 @@ lozinke, tokeni i MFA tajne se ne upisuju. Pri brisanju OJ audit bilježi broj u
 
 ---
 
-*Ažurirano: 2026-10-07 · Moduli: korisnici, organizacione jedinice, grupe (M3)*
+*Ažurirano: 2026-12-01 · Moduli: korisnici, organizacione jedinice, grupe (M3)*

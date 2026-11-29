@@ -10,14 +10,18 @@ jest.mock('../../common/prisma/prisma.service', () => ({
 jest.mock('../settings/settings.service', () => ({
   SettingsService: class SettingsService {},
 }));
-jest.mock('../audit-log/append-audit-log', () => ({
-  // Validate metadata against the real audit policy, then no-op the write:
-  // a blind mock hid the onCallOverrideCreated allowlist break for years.
-  appendAuditLog: jest.fn(async (_client: unknown, input: unknown) => {
-    const { prepareAuditEntry } = jest.requireActual('../audit-log/audit-event-policy') as typeof import('../audit-log/audit-event-policy');
-    prepareAuditEntry(input as never);
-  }),
-}));
+jest.mock('../audit-log/append-audit-log', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    appendAuditLog: jest.fn(
+      createAuditWriterDouble(
+        'appendAuditLog',
+        jest.requireActual('../audit-log/append-audit-log').appendAuditLog,
+      ).run,
+    ),
+  };
+});
 
 type MemberRow = {
   readonly userId: string;

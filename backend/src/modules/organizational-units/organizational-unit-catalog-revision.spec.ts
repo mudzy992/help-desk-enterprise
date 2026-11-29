@@ -7,12 +7,31 @@ import {
   testOrganizationalUnitAdminContext,
 } from './create-test-organizational-unit-scope';
 
-jest.mock('./record-organizational-unit-change', () => ({
-  recordOrganizationalUnitChange: jest.fn().mockResolvedValue(undefined),
-}));
-jest.mock('../users/record-user-change', () => ({
-  recordUserChange: jest.fn().mockResolvedValue(undefined),
-}));
+jest.mock('./record-organizational-unit-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordOrganizationalUnitChange: jest.fn(
+      createAuditWriterDouble(
+        'recordOrganizationalUnitChange',
+        jest.requireActual('./record-organizational-unit-change').recordOrganizationalUnitChange,
+      ).run,
+    ),
+  };
+});
+jest.mock('../users/record-user-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordUserChange: jest.fn(
+      createAuditWriterDouble(
+        'recordUserChange',
+        jest.requireActual('../users/record-user-change').recordUserChange,
+      ).run,
+    ),
+  };
+});
+
 jest.mock('../../common/prisma/prisma.service', () => ({
   PrismaService: class PrismaService {},
 }));
@@ -41,7 +60,6 @@ describe('organizational unit catalogue revision (W2.11)', () => {
   beforeEach(() => {
     jest.mocked(recordOrganizationalUnitChange).mockClear();
     jest.mocked(recordUserChange).mockClear();
-    jest.mocked(recordOrganizationalUnitChange).mockResolvedValue(undefined);
   });
 
   it('bumps the revision in the same transaction as the create', async () => {

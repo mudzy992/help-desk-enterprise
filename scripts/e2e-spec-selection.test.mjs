@@ -51,6 +51,33 @@ test('approvals are narrower than tickets: the approvals spec wins', () => {
   ]);
 });
 
+test('W2.37d: group, OU, directory-sync and audit-log code runs the lifecycle spec', () => {
+  // Prije ovog pravila promjena u ovim modulima je padala na fallback smoke set
+  // (`01,02,03,15,22,54`), koji ne dira ni brisanje grupe ni izmjenu OU — zato su
+  // dva defekta iz W2.37c prošla kroz zeleni CI.
+  assert.deepEqual(selectE2eSpecs(['backend/src/modules/groups/delete-group.ts']).specs, [
+    '38',
+    '63',
+  ]);
+  assert.deepEqual(
+    selectE2eSpecs(['backend/src/modules/organizational-units/update-organizational-unit.ts']).specs,
+    ['38', '63'],
+  );
+  assert.deepEqual(selectE2eSpecs(['backend/src/modules/directory-sync/manual-catalog.ts']).specs, [
+    '63',
+  ]);
+  assert.deepEqual(selectE2eSpecs(['backend/src/modules/audit-log/audit-action-schema-registry.ts']).specs, [
+    '01',
+    '38',
+    '63',
+  ]);
+  assert.deepEqual(
+    selectE2eSpecs(['frontend/src/components/organizational-units/organizational-unit-tree-edit-form.tsx'])
+      .specs,
+    ['38', '63'],
+  );
+});
+
 test('a changed spec always runs itself', () => {
   assert.deepEqual(selectE2eSpecs(['e2e/tests/54-dashboard.spec.ts']).specs, ['54']);
   assert.deepEqual(selectE2eSpecs(['e2e/tests/38-users-groups-rbac.spec.ts']).specs, ['38']);

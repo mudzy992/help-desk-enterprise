@@ -16,7 +16,18 @@ jest.mock('./problem-target', () => ({
   isTargetOverdue: jest.fn(() => false),
   isTargetRunning: jest.fn(() => true),
 }));
-jest.mock('../audit-log/record-audit-entry', () => ({ recordAuditEntry: jest.fn(async () => undefined) }));
+jest.mock('../audit-log/record-audit-entry', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordAuditEntry: jest.fn(
+      createAuditWriterDouble(
+        'recordAuditEntry',
+        jest.requireActual('../audit-log/record-audit-entry').recordAuditEntry,
+      ).run,
+    ),
+  };
+});
 
 const viewer = { userId: 'u1' } as never;
 const date = new Date('2026-11-17T09:00:00Z');

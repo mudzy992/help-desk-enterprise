@@ -1,5 +1,16 @@
 jest.mock('../../common/prisma/prisma.service', () => ({ PrismaService: class PrismaService {} }));
-jest.mock('./record-group-change', () => ({ recordGroupChange: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('./record-group-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordGroupChange: jest.fn(
+      createAuditWriterDouble(
+        'recordGroupChange',
+        jest.requireActual('./record-group-change').recordGroupChange,
+      ).run,
+    ),
+  };
+});
 
 import { recordGroupChange } from './record-group-change';
 import { createGroup } from './create-group';

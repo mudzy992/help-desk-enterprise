@@ -497,3 +497,22 @@ uklonjeni, a greške izmjene su prevedene po kodu.
 **Šta ovaj paket ne tvrdi.** Ne mijenja `BA-organizational-units-03` (stale-snapshot rewrite traži lock) ni
 `-04` (DB case identitet traži migraciju); ne uvodi `company`/`department` u dijalog (DTO ih prima za API
 pozivaoce). Detalji: [376](../implementation/376-w237c-manual-ou-edit-and-group-delete-audit.md).
+
+## 20. Implementacijski closeout — W2.38 (mirror invariant i kapije)
+
+**Šta je mjereno.** `W2.37c` je izmjenu OU preselio na stablo, ali je svaki od tri puta (create, update, delete)
+provjeravao **svoju** kolonu u **svom** speku, pa nijedna tvrdnja nije glasila „katalog i stablo nisu razišli“.
+Novi `backend/src/test-support/catalog-mirror-invariant.ts` (`findCatalogMirrorDrift` / `assertCatalogMirrorMatchesTree`)
+tvrdi: isti `ouPath` za isti DN, bez duplih redova na DN-u ili putu, bez reda kataloga na putu jedinice sa drugim
+DN-om (miješani namespace iz W2.36c), eksplicitne `links` (jedinica ↔ `externalId`) poslije preimenovanja, i
+nijedan red na `deletedDistinguishedNames` poslije brisanja. Ručno unesen katalog red bez stabla ostaje legitiman.
+Helper ima **7** vlastitih testova koji dokazuju da hvata sva tri istorijska kvara.
+
+**Gdje se koristi.** `create-organizational-unit-from-tree.spec.ts` (dva uzastopna kreiranja + tvrdnja u
+postojećem testu, **8** ukupno), `update-organizational-unit.mirror.spec.ts` (rename, reparent, adopt — **5**) i
+`delete-organizational-unit.mirror.spec.ts` (novi test drži stanje u nizovima, pa poslije brisanja tvrdi da
+nijedan katalog red nije ostao — **5**).
+
+**Uz to.** `PATCH /organizational-units/:id` i `POST …/from-tree` su sada pokriveni i **uspjehom** u E2E
+(`e2e/tests/63-groups-ou-lifecycle.spec.ts`), a selekcija E2E više ne pada na smoke set za `organizational-units/`
+i `directory-sync/`. Detalji: [377](../implementation/377-w238-gate-integrity.md).

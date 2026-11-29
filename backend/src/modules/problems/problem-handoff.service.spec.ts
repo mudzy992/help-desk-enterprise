@@ -5,7 +5,18 @@ import { auditLogActions } from '../audit-log/audit-log.constants';
 import { prepareAuditEntry } from '../audit-log/audit-event-policy';
 import { recordAuditEntry } from '../audit-log/record-audit-entry';
 
-jest.mock('../audit-log/record-audit-entry', () => ({ recordAuditEntry: jest.fn() }));
+jest.mock('../audit-log/record-audit-entry', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordAuditEntry: jest.fn(
+      createAuditWriterDouble(
+        'recordAuditEntry',
+        jest.requireActual('../audit-log/record-audit-entry').recordAuditEntry,
+      ).run,
+    ),
+  };
+});
 
 const audit = recordAuditEntry as jest.MockedFunction<typeof recordAuditEntry>;
 

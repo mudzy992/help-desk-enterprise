@@ -8,6 +8,7 @@
     "dist",
     "test",
     "**/*spec.ts",
+    "src/test-support",
     "**/create-in-memory-organizational-unit-prisma.ts",
     "**/match-in-memory-organizational-unit.ts",
     "**/create-in-memory-policy-pack-prisma.ts",

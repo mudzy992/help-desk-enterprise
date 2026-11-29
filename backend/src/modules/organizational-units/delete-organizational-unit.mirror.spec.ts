@@ -1,17 +1,35 @@
 import { auditLogActions } from '../audit-log/audit-log.constants';
 import { recordManualDirectoryCatalogChange } from '../directory-sync/record-manual-directory-catalog-change';
 import { recordOrganizationalUnitChange } from './record-organizational-unit-change';
+import { assertCatalogMirrorMatchesTree } from '../../test-support/catalog-mirror-invariant';
 import { deleteOrganizationalUnitInTransaction } from './delete-organizational-unit';
 import { OrganizationalUnitError } from './organizational-unit.error';
 
-jest.mock('./record-organizational-unit-change', () => ({
-  recordOrganizationalUnitChange: jest.fn().mockResolvedValue(undefined),
-}));
+jest.mock('./record-organizational-unit-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordOrganizationalUnitChange: jest.fn(
+      createAuditWriterDouble(
+        'recordOrganizationalUnitChange',
+        jest.requireActual('./record-organizational-unit-change').recordOrganizationalUnitChange,
+      ).run,
+    ),
+  };
+});
 
-jest.mock('../directory-sync/record-manual-directory-catalog-change', () => ({
-  recordManualDirectoryCatalogChange: jest.fn().mockResolvedValue(undefined),
-}));
-
+jest.mock('../directory-sync/record-manual-directory-catalog-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordManualDirectoryCatalogChange: jest.fn(
+      createAuditWriterDouble(
+        'recordManualDirectoryCatalogChange',
+        jest.requireActual('../directory-sync/record-manual-directory-catalog-change').recordManualDirectoryCatalogChange,
+      ).run,
+    ),
+  };
+});
 /**
  * W2.37b: a unit that exists in the tree and in the manual-only catalogue has to
  * lose both rows in one commit. Before this the tree row disappeared, the
@@ -159,5 +177,47 @@ describe('deleteOrganizationalUnitInTransaction — manual catalogue mirror (W2.
       blockers: [expect.objectContaining({ kind: 'directoryUsers', count: 3 })],
     });
     expect(deleteUnit).not.toHaveBeenCalled();
+  });
+
+  /*
+   * W2.37d: delete je treći put kojim stablo i katalog mogu da se raziđu — stablo
+   * red nestane, a katalog red ostane kao sablasni opseg. Ovaj test drži **stanje**
+   * (nizove) umjesto `jest.fn()`, pa se poslije poziva može tvrditi zajednički
+   * invariant, a ne samo „delete je pozvan".
+   */
+  it('leaves no catalogue row behind and keeps the rest of the mirror aligned', async () => {
+    const units = [{ ...unit }];
+    const catalog = [{ ...catalogRow }];
+    const base = createTransaction();
+
+    const transaction = {
+      ...base.transaction,
+      organizationalUnit: {
+        ...base.transaction.organizationalUnit,
+        delete: jest.fn(async ({ where }: { where: { id: string } }) => {
+          const index = units.findIndex((row) => row.id === where.id);
+          return units.splice(index, 1)[0];
+        }),
+      },
+      manualDirectoryOrganizationalUnit: {
+        ...base.transaction.manualDirectoryOrganizationalUnit,
+        delete: jest.fn(async ({ where }: { where: { externalId: string } }) => {
+          const index = catalog.findIndex((row) => row.externalId === where.externalId);
+          return catalog.splice(index, 1)[0];
+        }),
+      },
+    };
+
+    await deleteOrganizationalUnitInTransaction(transaction as never, unit.id, {
+      actorUserId: 'admin-1',
+      requestId: 'req-1',
+    });
+
+    expect(units).toHaveLength(0);
+    expect(catalog).toHaveLength(0);
+    assertCatalogMirrorMatchesTree(units as never, catalog as never, {
+      deletedDistinguishedNames: [unit.distinguishedName],
+      links: [{ organizationalUnitId: unit.id, externalId: catalogRow.externalId }],
+    });
   });
 });

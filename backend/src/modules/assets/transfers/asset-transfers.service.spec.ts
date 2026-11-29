@@ -9,7 +9,18 @@ import type { AssetViewer } from '../asset-viewer';
 import { AssetTransfersService } from './asset-transfers.service';
 import { buildDefaultTransferTemplate } from './transfer-document';
 
-jest.mock('../../audit-log/record-audit-entry', () => ({ recordAuditEntry: jest.fn() }));
+jest.mock('../../audit-log/record-audit-entry', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../../test-support/audit-writer-double');
+  return {
+    recordAuditEntry: jest.fn(
+      createAuditWriterDouble(
+        'recordAuditEntry',
+        jest.requireActual('../../audit-log/record-audit-entry').recordAuditEntry,
+      ).run,
+    ),
+  };
+});
 jest.mock('../../tickets/attachments/scan-attachment-with-clamav', () => ({
   scanAttachmentWithClamav: jest.fn().mockResolvedValue(undefined),
 }));
@@ -80,7 +91,7 @@ function setup(options: { settings?: Record<string, unknown>; assets?: ReturnTyp
     assetEvent: { create: jest.fn().mockResolvedValue({}) },
   };
   let transactionCommitted = false;
-  recordAuditEntryMock.mockReset().mockResolvedValue(undefined);
+  recordAuditEntryMock.mockClear();
   const prisma = {
     asset: { findMany: jest.fn().mockResolvedValue(options.assets ?? [asset('a1')]), findUnique: jest.fn() },
     assetTransfer: { findMany: jest.fn().mockResolvedValue([]) },

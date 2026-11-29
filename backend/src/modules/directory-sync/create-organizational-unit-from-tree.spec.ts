@@ -1,4 +1,5 @@
 import type { PrismaService } from '../../common/prisma/prisma.service';
+import { assertCatalogMirrorMatchesTree } from '../../test-support/catalog-mirror-invariant';
 import { createOrganizationalUnitFromTree } from './create-organizational-unit-from-tree';
 import { ManualDirectoryCatalogError } from './manual-directory-catalog.error';
 
@@ -124,6 +125,9 @@ describe('createOrganizationalUnitFromTree (W2.36c)', () => {
     // One transaction, and both audit entries (OU-scoped + catalogue-level).
     expect(harness.transaction).toHaveBeenCalledTimes(1);
     expect(harness.audit.create).toHaveBeenCalledTimes(2);
+    // W2.37d: jedan invariant za sve tri putanje — stablo i mirror se ne smiju
+    // razići ni u DN-u ni u putu.
+    assertCatalogMirrorMatchesTree(harness.tree as never, harness.catalog as never);
   });
 
   it('creates a root unit in the namespace the tree already uses', async () => {
@@ -139,6 +143,24 @@ describe('createOrganizationalUnitFromTree (W2.36c)', () => {
       parentId: null,
       type: 'DIRECTORATE',
     });
+  });
+
+  it('keeps the mirror aligned for both the tree-parent and the root create', async () => {
+    const harness = createHarness({ tree: [rootUnit] });
+
+    await createOrganizationalUnitFromTree(harness.prisma, {
+      displayName: 'Podružnica Zenica',
+      parentOrganizationalUnitId: 'ou-korisnici',
+      type: 'BRANCH',
+    });
+    await createOrganizationalUnitFromTree(harness.prisma, {
+      displayName: 'Sektor podrške',
+    });
+
+    // W2.37d: dva uzastopna kreiranja u istom stablu i katalogu — mirror mora
+    // pratiti oba, bez duplih redova na istom putu.
+    assertCatalogMirrorMatchesTree(harness.tree as never, harness.catalog as never);
+    expect(harness.catalog).toHaveLength(3);
   });
 
   it('refuses a name a distinguished name cannot carry, and says which rule broke', async () => {
