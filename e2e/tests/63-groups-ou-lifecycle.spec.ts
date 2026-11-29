@@ -42,12 +42,17 @@ type Group = { readonly id: string; readonly name: string };
 
 const newSuffix = () => `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
 
-function firstUnit(nodes: readonly UnitNode[]): UnitNode | null {
+/*
+ * `GET /organizational-units/tree` vraća čvorove za navigaciju (`id`, `name`,
+ * `children`) — **ne** i `distinguishedName`. Prvi prolaz ovog speca je zato padao
+ * na „No unit with a distinguished name is available“; DN se čita sa detalja.
+ */
+function firstNode(nodes: readonly UnitNode[]): UnitNode | null {
   for (const node of nodes) {
-    if (typeof node.distinguishedName === 'string' && node.distinguishedName.length > 0) {
+    if (typeof node.id === 'string' && node.id.length > 0) {
       return node;
     }
-    const nested = firstUnit(node.children ?? []);
+    const nested = firstNode(node.children ?? []);
     if (nested !== null) {
       return nested;
     }
@@ -61,9 +66,13 @@ test('group delete and OU rename work through the tree routes', async () => {
   await admin.login(env.superAdminEmail, env.superAdminPassword);
 
   const tree = await admin.requestJson<readonly UnitNode[] | UnitNode>('/organizational-units/tree');
-  const root = firstUnit(Array.isArray(tree) ? tree : [tree]);
-  if (root === null || typeof root.distinguishedName !== 'string') {
-    throw new Error('No unit with a distinguished name is available for the lifecycle E2E.');
+  const rootNode = firstNode(Array.isArray(tree) ? tree : [tree]);
+  if (rootNode === null) {
+    throw new Error('No organizational unit is available for the lifecycle E2E.');
+  }
+  const root = await admin.requestJson<UnitDetail>(`/organizational-units/${rootNode.id}`);
+  if (typeof root.distinguishedName !== 'string' || root.distinguishedName.length === 0) {
+    throw new Error('The root organizational unit has no distinguished name to build on.');
   }
 
   const suffix = newSuffix();
