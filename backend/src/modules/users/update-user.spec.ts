@@ -92,6 +92,10 @@ describe('updateUser', () => {
         const transaction = {
           user: {
             update: jest.fn(async ({ data }: { data: Partial<typeof user> }) => {
+              // W2.44: the second call is the committed `authzVersion` bump.
+              if (data !== undefined && 'authzVersion' in data) {
+                return { ...staged, authzVersion: 2 };
+              }
               staged = { ...staged, ...data };
               return staged;
             }),
@@ -125,7 +129,12 @@ describe('updateUser', () => {
   });
 
   it('invalidates cached authorization after the audited active/unit mutation', async () => {
-    const update = jest.fn().mockResolvedValue({});
+    // W2.44: the mutation bumps `authzVersion` in the same transaction and hands the
+    // committed version to the hook, so the fast path cannot bump again.
+    const update = jest
+      .fn()
+      .mockResolvedValueOnce({ id: 'user-1' })
+      .mockResolvedValueOnce({ authzVersion: 2 });
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
       user: {
@@ -147,7 +156,12 @@ describe('updateUser', () => {
     );
     expect(update).toHaveBeenCalledWith({ where: { id: 'user-1' }, data: { isActive: false } });
     expect(recordUserChange).toHaveBeenCalledTimes(1);
-    expect(invalidatePrincipal).toHaveBeenCalledWith('user-1');
+    expect(update).toHaveBeenLastCalledWith({
+      where: { id: 'user-1' },
+      data: { authzVersion: { increment: 1 } },
+      select: { authzVersion: true },
+    });
+    expect(invalidatePrincipal).toHaveBeenCalledWith('user-1', 2);
   });
 
   it('blocks deactivation of the last active SuperAdmin inside the transaction', async () => {

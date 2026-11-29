@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TransactionalOutboxService } from '../../common/outbox/transactional-outbox.service';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import { DirectorySyncService } from '../directory-sync/directory-sync.service';
 import { PrincipalContextInvalidator } from '../../common/principal-context/principal-context-invalidator.service';
 import { HibpPasswordChecker } from '../authentication/security/hibp-password-checker';
@@ -23,6 +24,7 @@ import { listUsersSummary, listUsersSummaryPage } from './list-users-summary';
 import { resolveUserListScope } from './resolve-user-list-scope';
 import { readDisabledPolicyPackKeys } from '../policy-packs/read-disabled-policy-pack-keys';
 import { mapUsersError } from './map-users-error';
+import type { PrincipalInvalidationHook } from '../../common/principal-context/principal-context.types';
 import { removeUserRole } from './remove-user-role';
 import type { ListUsersSummaryOptions } from './list-users-summary';
 import { resetUserTemporaryPassword } from './reset-user-temporary-password';
@@ -80,13 +82,35 @@ export class UsersService {
     // and without it creation degrades to handing the secret back to the caller.
     @Optional()
     private readonly outbox?: TransactionalOutboxService,
+    /*
+      W2.44 (`BA-users-06`): the durable half of principal invalidation. When
+      present, every grant/revoke/deactivate/delete commits one
+      `cache.invalidate.authz.user` message with the version it bumped, and
+      `UserPrincipalInvalidationDispatcher` (a required provider) delivers it with
+      retry and dead-letter. Optional only so unit constructions stay small.
+    */
+    @Optional()
+    private readonly cacheInvalidation?: CacheInvalidationService,
   ) {}
 
   /** Phase 2.2: hands the mutation functions the authorization cache hook. */
-  private invalidatePrincipal(): (userId: string) => Promise<unknown> {
-    return (userId) =>
-      this.principalContextInvalidator?.invalidateUser(userId) ??
-      Promise.resolve(null);
+  private invalidatePrincipal(): PrincipalInvalidationHook {
+    return (userId, committedAuthzVersion) => {
+      if (this.principalContextInvalidator === undefined) {
+        return Promise.resolve(null);
+      }
+      /*
+        W2.44: the mutation already committed the version, so this must not bump a
+        second time — it publishes the committed one (`notifyUserChanged`). It is
+        only the fast path; the durable message is already in the outbox.
+      */
+      return typeof committedAuthzVersion === 'number'
+        ? this.principalContextInvalidator.notifyUserChanged(
+            userId,
+            committedAuthzVersion,
+          )
+        : this.principalContextInvalidator.invalidateUser(userId);
+    };
   }
 
   /**
@@ -253,7 +277,14 @@ export class UsersService {
     context: UserAuditContext = emptyAuditContext,
   ): Promise<UserSummaryResponse> {
     return this.execute(() =>
-      updateUser(this.prisma, input, this.invalidatePrincipal(), context, this.securityBoundary),
+      updateUser(
+        this.prisma,
+        input,
+        this.invalidatePrincipal(),
+        context,
+        this.securityBoundary,
+        this.cacheInvalidation,
+      ),
     );
   }
 
@@ -262,7 +293,13 @@ export class UsersService {
     context: UserAuditContext = emptyAuditContext,
   ): Promise<void> {
     return this.execute(() =>
-      deleteUser(this.prisma, userId, this.invalidatePrincipal(), context),
+      deleteUser(
+        this.prisma,
+        userId,
+        this.invalidatePrincipal(),
+        context,
+        this.cacheInvalidation,
+      ),
     );
   }
 
@@ -272,13 +309,23 @@ export class UsersService {
 
   assignRole(input: AssignUserRoleInput): Promise<UserRoleResponse> {
     return this.execute(() =>
-      assignUserRole(this.prisma, input, this.invalidatePrincipal()),
+      assignUserRole(
+        this.prisma,
+        input,
+        this.invalidatePrincipal(),
+        this.cacheInvalidation,
+      ),
     );
   }
 
   removeRole(input: RemoveUserRoleInput): Promise<void> {
     return this.execute(() =>
-      removeUserRole(this.prisma, input, this.invalidatePrincipal()),
+      removeUserRole(
+        this.prisma,
+        input,
+        this.invalidatePrincipal(),
+        this.cacheInvalidation,
+      ),
     );
   }
 

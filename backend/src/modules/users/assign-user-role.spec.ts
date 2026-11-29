@@ -45,7 +45,11 @@ describe('assignUserRole SuperAdmin identity invariant', () => {
     };
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
-      user: { findUnique: jest.fn().mockResolvedValue(eligibleUser) },
+      user: {
+        findUnique: jest.fn().mockResolvedValue(eligibleUser),
+        // W2.44: the grant bumps the account's `authzVersion` in its own transaction.
+        update: jest.fn().mockResolvedValue({ authzVersion: 6 }),
+      },
       userRole: {
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue(createdRole),
@@ -127,6 +131,7 @@ describe('assignUserRole SuperAdmin identity invariant', () => {
       actorUserId: 'admin-1',
       requestId: 'req-1',
     }));
-    expect(invalidatePrincipal).toHaveBeenCalledWith('user-1');
+    // W2.44: committed version, not a second bump.
+    expect(invalidatePrincipal).toHaveBeenCalledWith('user-1', 6);
   });
 });

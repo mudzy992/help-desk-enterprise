@@ -1,4 +1,5 @@
 import type { PrismaService } from '../../common/prisma/prisma.service';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import { auditLogActions } from '../audit-log/audit-log.constants';
 import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
 import type { JsonValue } from '../change-log/change-log.types';
@@ -7,6 +8,10 @@ import type { AccountSecurityBoundaryPort, AccountSecurityCut } from '../authent
 import { recordUserChange } from './record-user-change';
 import { UsersError } from './users.error';
 import { listUsersSummary } from './list-users-summary';
+import {
+  bumpUserAuthzVersion,
+  scheduleUserPrincipalInvalidation,
+} from './user-principal-invalidation';
 import {
   assertAnotherActiveSuperAdminExists,
   hasActiveSuperAdminRole,
@@ -41,6 +46,8 @@ export async function updateUser(
    * the profile fields) the deactivation is unchanged; `UsersService` always wires it.
    */
   securityBoundary?: AccountSecurityBoundaryPort,
+  /** W2.44 (`BA-users-06`): durable principal invalidation, committed with the change. */
+  cacheInvalidation?: Pick<CacheInvalidationService, 'schedule'>,
 ): Promise<UserSummaryResponse> {
   const existing = await prisma.user.findUnique({
     where: { id: input.userId },
@@ -66,6 +73,7 @@ export async function updateUser(
       changedFields.map((field) => [field, existing[field]]),
     ) as JsonValue;
     let securityCut: AccountSecurityCut | null = null;
+    let committedAuthzVersion: number | null = null;
     await prisma.$transaction(async (transaction) => {
       if (changedData.isActive === false && existing.isActive) {
         await lockActiveSuperAdminInvariant(transaction);
@@ -101,6 +109,17 @@ export async function updateUser(
             : existing.organizationalUnitId,
         metadata: { before, after: changedData as JsonValue },
       });
+      /*
+        W2.44 (`BA-users-06`): a deactivation (or a unit change) is only final once
+        the version the cached payload carries is gone. It used to be bumped after
+        the commit, in a call that swallowed failures — a crash in between left the
+        old grant valid. Now the bump and the durable message are part of the write.
+      */
+      committedAuthzVersion = await bumpUserAuthzVersion(transaction, input.userId);
+      await scheduleUserPrincipalInvalidation(cacheInvalidation, transaction, {
+        userId: input.userId,
+        authzVersion: committedAuthzVersion ?? 1,
+      });
     });
     if (securityCut !== null) {
       await securityBoundary?.afterCommit({
@@ -109,8 +128,9 @@ export async function updateUser(
         cut: securityCut,
       });
     }
-    // Cached authorization includes the user's unit and active state.
-    await invalidatePrincipal(input.userId);
+    // Cached authorization includes the user's unit and active state. The version
+    // was committed above, so this is only the fast path (no second bump).
+    await invalidatePrincipal(input.userId, committedAuthzVersion ?? undefined);
   }
   const summaries = await listUsersSummary(prisma, { ids: [input.userId] });
   const summary = summaries.find((user) => user.id === input.userId);

@@ -179,7 +179,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-users-03 | P1       | Deactivate i identity transitioni ne opozivaju sesije/MFA lifecycle                       | zatvoreno (W2.22) | L        |
 | BA-users-04 | P2       | Concurrent ordinary role assignment može kreirati duplikate                               | zatvoreno | M        |
 | BA-users-05 | P2       | Role scope model dopušta besmislene dual-scope i lažno scoped SuperAdmin zapise           | zatvoreno | M        |
-| BA-users-06 | P2       | Post-commit principal invalidacija nije durable ni fail-closed                            | otvoreno | M        |
+| BA-users-06 | P2       | Post-commit principal invalidacija nije durable ni fail-closed                            | zatvoreno (W2.44, [383](../implementation/383-w244-user-principal-invalidation.md)) | M        |
 | BA-users-07 | P2       | Security controller koristi UUID pipe iako `User.id` nije UUID ugovor                     | otvoreno | S        |
 | BA-users-08 | P2       | Hard delete preflight ne pokriva historijske reference i može završiti sirovom FK greškom | otvoreno | M        |
 | BA-users-09 | P2       | User delete audit trajno kopira e-mail bez eksplicitne privacy/redaction politike         | otvoreno | M        |
@@ -270,6 +270,10 @@ U granicama W2.1 `BA-users-04` i `BA-users-05` ostali su **otvoreni**: tadašnja
 - **Acceptance:** Redis/cache fault neposredno nakon revoke/deactivate ne dozvoljava stari grant.
 - **Owner:** users + authorization/platform owner.
 - **Veza:** specijalizacija `BA-authorization-01`.
+- **Ispravka (W2.44):** grant/revoke/deaktivacija/brisanje sada bumpaju `authzVersion` u **svojoj transakciji** i zakažu
+  `cache.invalidate.authz.user` poruku po računu; obavezni `UserPrincipalInvalidationDispatcher` dostavlja kroz strogi
+  publish, pa neuspjeh Redis-a ostaje `PENDING` pa `DEAD_LETTER` umjesto da nestane. Vidi
+  [383](../implementation/383-w244-user-principal-invalidation.md).
 
 ### BA-users-07 — UUID parser nije usklađen sa User ID ugovorom
 
@@ -429,3 +433,21 @@ Najveći rizik je retroaktivno sužavanje ADMIN ponašanja: postojeće instalaci
 - HIBP fail-open je trenutno dokumentovana sistemska politika, ne zaseban users nalaz; konačna procjena pripada authentication/settings cross-cutting analizi.
 - Stvarna FK ponašanja hard deletea zahtijevaju integracijski fixture sa kompletnom generisanom Prisma shemom.
 - Korisnik je ranije potvrdio da kompletna CI/Playwright kolekcija 01–56 prolazi, ali to nije zamjena za nedostajuće negativne users-scope/session scenarije.
+
+## 16. Implementacijski closeout — W2.44 (korisnička invalidacija je durable)
+
+**Zašto.** Grant, revoke i deaktivacija su commitovali red, a tek **poslije** commita tražili od `@Optional()`
+invalidatora da bumpa `authzVersion`, pomjeri pokazivač i obavijesti sockete — uz sve greške pojedene u tom pozivu i bez
+outboxa. Pad ili Redis ispad u tom prozoru ostavljao je stari grant dohvatljivim cijeli TTL, dok je API već odgovorio
+2xx. Kod brisanja bump nije bio moguć poslije `DELETE`-a, pa je pokazivač zavisio isključivo od gayenog poziva.
+
+**Korekcija.** `user-principal-invalidation.ts` uvodi namespace `authz.user` i `revision` = commitovana verzija.
+`assignUserRole`, `removeUserRole`, `updateUser` i `deleteUser` bumpaju `authzVersion` **u svojoj transakciji** i zakažu
+poruku po računu (kod brisanja bump ide prije `DELETE`-a). Obavezni `UserPrincipalInvalidationDispatcher` dostavlja kroz
+strogi `publishCommittedUserInvalidation` — Redis nedostupan → retry, na kraju `DEAD_LETTER` — a obrisan račun dobija
+`null` (skidanje pokazivača). Verzija se čita na dostavi; brza putanja samo objavljuje commitovanu verziju, bez drugog
+bumpa.
+
+**Acceptance.** Redis/cache ispad neposredno nakon revoke/deaktivacije ne dozvoljava stari grant i ostavlja vidljiv
+retry/dead-letter signal. Dokazi: `user-principal-invalidation.spec.ts` (**5**), dispečer spec (**5**), `users`
+**31 suite / 152 testa**. Detalji: [383](../implementation/383-w244-user-principal-invalidation.md).
