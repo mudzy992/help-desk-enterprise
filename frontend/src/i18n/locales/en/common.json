@@ -291,11 +291,8 @@
             "organizational_unit_created": "Organizational unit — created",
             "organizational_unit_updated": "Organizational unit — updated",
             "organizational_unit_deleted": "Organizational unit — deleted",
-
             "directory_catalog_organizational_unit_created": "User directory — organizational unit row created",
-
             "directory_catalog_organizational_unit_updated": "User directory — organizational unit row updated",
-
             "directory_catalog_organizational_unit_deleted": "User directory — organizational unit row deleted",
             "group_created": "Group — created",
             "group_updated": "Group — updated",
@@ -466,7 +463,6 @@
             "organizational_unit": "Organizational unit",
             "group": "Group",
             "directory_sync_run": "Directory-sync run",
-
             "directory_catalog_entry": "User directory catalog entry",
             "report_trends": "Report trends",
             "report_schedule": "Report schedule",
@@ -1619,7 +1615,7 @@
     "errorSoleFallback": "This is the only fallback group of the organizational unit. Designate another group as the fallback before removing it or clearing the flag.",
     "errorActiveTickets": "The group still has active tickets assigned and cannot be deleted.",
     "errorMemberExists": "This user is already a member of the group.",
-      "errorMemberIneligible": "An inactive, directory-deactivated or anonymized account cannot join a group.",
+    "errorMemberIneligible": "An inactive, directory-deactivated or anonymized account cannot join a group.",
     "errorMemberMissing": "This user is not a member of the group.",
     "errorGeneric": "Group operation failed.",
     "problemGroupBadge": "Problem group",
@@ -1657,7 +1653,8 @@
       "notifications": "{{count}} notification row",
       "unknown": "{{count}} records of an unknown dependency kind ({{kind}})"
     },
-    "errorFallbackConflict": "Another fallback change for this unit was saved at the same time. Reload and try again."
+    "errorFallbackConflict": "Another fallback change for this unit was saved at the same time. Reload and try again.",
+    "errorFlagInUse": "The flag cannot be cleared while the group still carries active records of that kind or is the last problem/CAB group. Move them or designate another group."
   },
   "permissions": {
     "title": "Role permissions",

@@ -144,6 +144,9 @@ tags: [korisnici, organizacione-jedinice, grupe, ad-sync, uloge]
      Modul problema je aktivan tek kad postoji bar jedna problem-grupa.“
    - CAB grupa: „Članovi s dozvolom `change.approve` glasaju o promjenama. Modul promjena je aktivan tek kad
      postoji bar jedna CAB grupa.“
+   Oznaka se **ne može isključiti** dok grupa nosi posao te vrste (otvoreni problem, handoff koji čeka odluku,
+   promjena koja nije zatvorena) ili dok je **posljednja** problem/CAB grupa — modul bi se time sam isključio.
+   Poruka kaže koliko zapisa stoji na putu; premjestite ih na drugu grupu pa pokušajte ponovo.
 6. **Obriši** otvara **jednu** potvrdu u kojoj piše naziv grupe i broj članova; brisanje je blokirano ako grupa ima
    tikete koji nisu zatvoreni.
 
@@ -170,6 +173,7 @@ lozinke, tokeni i MFA tajne se ne upisuju. Pri brisanju OJ audit bilježi broj u
 | OU DN | mora odgovarati parentu; jedinstven | „Distinguished name must be a descendant of the parent distinguished name“, „Distinguished name already exists“ |
 | Brisanje OU-a iz ručnog kataloga | bez djece, kataloških korisnika/grupa i drugih živih veza; svaka veza vraća tip i broj | `409` s `blockers`; samo neprepoznata FK restrikcija daje `409 RESOURCE_IN_USE` |
 | Grupa | naziv obavezan; `key` jedinstven (automatski) | `DUPLICATE_KEY` |
+| Problem/CAB oznaka | gašenje dozvoljeno tek bez aktivnih zapisa te vrste i uz drugu grupu sa istom oznakom | `409 FLAG_IN_USE` s `blockers` (`openProblems`, `pendingHandoffs`, `openChanges`, `lastProblemGroup`, `lastCabGroup`) |
 | Fallback grupa | jedna po OU-u; posljednja se ne briše | `SOLE_FALLBACK_GROUP` |
 | Članstvo u grupi | korisnik mora postojati i biti aktivan; bez duplikata | `MEMBER_ALREADY_EXISTS` / `MEMBER_NOT_FOUND`; `409 USER_NOT_ELIGIBLE` s `reason` (`inactive`, `directory_deactivated`, `anonymized`) |
 | LDAPS plan | probni prolaz + primjena u roku, bez osigurača | „Plan je istekao (važi 24 sata)…“ / „Plan je zaustavljen osiguračem…“ |

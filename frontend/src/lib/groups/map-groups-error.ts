@@ -7,6 +7,7 @@ export type GroupsErrorKey =
   | "groups.errorValidation"
   | "groups.errorDependencies"
   | "groups.errorFallbackConflict"
+  | "groups.errorFlagInUse"
   | "groups.errorSoleFallback"
   | "groups.errorActiveTickets"
   | "groups.errorMemberExists"
@@ -26,6 +27,8 @@ const codeKeys: Partial<Record<string, GroupsErrorKey>> = {
   HAS_DEPENDENCIES: "groups.errorDependencies",
   LAST_FALLBACK_GROUP: "groups.errorSoleFallback",
   FALLBACK_CONFLICT: "groups.errorFallbackConflict",
+  // W2.40 (`BA-groups-05`): the problem/CAB flag is a module switch, not a label.
+  FLAG_IN_USE: "groups.errorFlagInUse",
   MEMBER_ALREADY_EXISTS: "groups.errorMemberExists",
   // W2.39 (`BA-groups-04`): an inactive, directory-deactivated or anonymized
   // account cannot receive membership, because a group is a latent permission

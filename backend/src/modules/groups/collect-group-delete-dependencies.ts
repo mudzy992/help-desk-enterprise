@@ -1,5 +1,9 @@
 import type { PrismaService } from '../../common/prisma/prisma.service';
-import { closedGroupTicketStatuses } from './groups.constants';
+import {
+  closedGroupTicketStatuses,
+  terminalChangeStatuses,
+  terminalProblemStatuses,
+} from './groups.constants';
 import type {
   GroupDeleteBlocker,
   GroupDeleteCascaded,
@@ -24,9 +28,6 @@ import type {
  * `openChanges` use "not in a terminal status", so a closed record does not block
  * a delete that only detaches it.
  */
-const terminalProblemStatuses = ['RESOLVED', 'CLOSED', 'CANCELLED'] as const;
-const terminalChangeStatuses = ['CLOSED', 'REJECTED', 'CANCELLED'] as const;
-
 export async function collectGroupDeleteDependencies(
   prisma: PrismaService,
   input: {
