@@ -145,6 +145,7 @@ Kapija nije „dokazana“ tvrdnjom nego time što je prvi put **pala** na svom 
 | [`46209217097`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46209217097) | failure | sljedeća pretpostavka: poslije brisanja detalj vraća **403**, ne 404 |
 | [`46211144797`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46211144797) | failure | isto i za grupu: `GET /groups/:id` poslije brisanja vraća **403** |
 | [`46213002015`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46213002015) | **success** | E2E **28/28**, `63` prolazi; 9 poslova zelenih |
+| [`46214597058`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46214597058) | **success** | ponovljeni prolaz poslije izmjena dokumentacije: E2E **28/28**, svi poslovi zeleni |
 
 ## 5. Acceptance (provjereno)
 
