@@ -1644,7 +1644,7 @@
     {
       "id": "BA-groups-06",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.41, [380](../implementation/380-w241-group-conflict-mapping.md))",
       "source": "06-groups.md",
       "owner": "WS-A",
       "wave": 2

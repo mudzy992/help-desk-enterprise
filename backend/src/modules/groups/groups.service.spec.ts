@@ -468,6 +468,75 @@ describe('GroupsService', () => {
     expect(notifyUserChanged).not.toHaveBeenCalled();
   });
 
+  it('maps a lost membership-add race to a stable 409, not a 500 (W2.41)', async () => {
+    /*
+      W2.41 (`BA-groups-06`): the existence check is read-before-write, so two
+      concurrent adds both see "no membership" and the second one loses the unique
+      index. The client must get the same 409 as a plain duplicate — not a 500 it
+      cannot interpret, and not a second audit row (the transaction rolled back).
+    */
+    const { service, prisma, notifyUserChanged } = createService();
+    prisma.group.findUnique.mockResolvedValue(groupRecord);
+    prisma.groupMember.findUnique.mockResolvedValue(null);
+    prisma.groupMember.create.mockRejectedValueOnce(
+      Object.assign(new Error('Unique constraint failed on the fields: (`groupId`,`userId`)'), {
+        code: 'P2002',
+        meta: { target: ['groupId', 'userId'], modelName: 'GroupMember' },
+      }),
+    );
+
+    const error = await service
+      .addMember(groupRecord.id, user.id, { actorUserId: 'admin-1', requestId: 'req-1' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({
+      code: 'MEMBER_ALREADY_EXISTS',
+    });
+    expect(recordGroupChange).not.toHaveBeenCalled();
+    expect(notifyUserChanged).not.toHaveBeenCalled();
+  });
+
+  it('maps a concurrently deleted membership to 404, not a 500 (W2.41)', async () => {
+    const { service, prisma } = createService();
+    prisma.group.findUnique.mockResolvedValue(groupRecord);
+    prisma.groupMember.findUnique.mockResolvedValue({ id: 'member-1' });
+    prisma.groupMember.delete.mockRejectedValueOnce(
+      Object.assign(new Error('An operation failed because it depends on one or more records that were required but not found.'), {
+        code: 'P2025',
+        meta: { modelName: 'GroupMember' },
+      }),
+    );
+
+    const error = await service
+      .removeMember(groupRecord.id, user.id, { actorUserId: 'admin-1', requestId: 'req-1' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(NotFoundException);
+    expect((error as NotFoundException).getResponse()).toMatchObject({ code: 'MEMBER_NOT_FOUND' });
+    expect(recordGroupChange).not.toHaveBeenCalled();
+  });
+
+  it('maps a lost group-key race on create to 409 DUPLICATE_KEY (W2.41)', async () => {
+    const { service, prisma } = createService();
+    // Every attempt loses the key race, so the bounded retry is exhausted and the
+    // domain mapping has to produce the stable conflict instead of a 500.
+    prisma.group.findUnique.mockResolvedValue(null);
+    prisma.group.create.mockRejectedValue(
+      Object.assign(new Error('Unique constraint failed on the fields: (`key`)'), {
+        code: 'P2002',
+        meta: { target: ['key'], modelName: 'Group' },
+      }),
+    );
+
+    const error = await service
+      .create({ name: 'IT Support', organizationalUnitId: unit.id })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({ code: 'DUPLICATE_KEY' });
+  });
+
   it('maps missing groups to not found', async () => {
     const { service, prisma } = createService();
     prisma.group.findUnique.mockResolvedValue(null);
