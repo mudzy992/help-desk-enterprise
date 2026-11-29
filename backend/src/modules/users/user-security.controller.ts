@@ -6,7 +6,6 @@ import {
   HttpCode,
   NotFoundException,
   Param,
-  ParseUUIDPipe,
   Post,
   Req,
   UseGuards,
@@ -28,6 +27,7 @@ import { OuAccessGuard } from '../authorization/ou-access.guard';
 import { RequireOrganizationalUnitScope } from '../authorization/require-organizational-unit-scope.decorator';
 import { RequirePermissions } from '../authorization/require-permissions.decorator';
 import { RoleGuard } from '../authorization/role.guard';
+import { CuidParamPipe } from '../../common/validation/cuid-param.pipe';
 import { assertCanManageTargetUser } from './assert-can-manage-target-user';
 
 export type UserSecurityResponse = {
@@ -66,7 +66,7 @@ export class UserSecurityController {
   @UseGuards(OuAccessGuard)
   @RequireOrganizationalUnitScope({ field: 'userId', resource: 'user' })
   async security(
-    @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Param('userId', new CuidParamPipe('userId')) userId: string,
     @Req() request: AuthenticatedHttpRequest,
   ): Promise<UserSecurityResponse> {
     await this.assertCanManage(request, userId, { allowSelf: true });
@@ -86,7 +86,7 @@ export class UserSecurityController {
   @UseGuards(OuAccessGuard)
   @RequireOrganizationalUnitScope({ field: 'userId', resource: 'user' })
   async revokeAll(
-    @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Param('userId', new CuidParamPipe('userId')) userId: string,
     @Req() request: AuthenticatedHttpRequest,
   ): Promise<{ revoked: number }> {
     const actorUserId = await this.assertCanManage(request, userId, { allowSelf: false });
@@ -99,7 +99,7 @@ export class UserSecurityController {
   @RequireOrganizationalUnitScope({ field: 'userId', resource: 'user' })
   @HttpCode(204)
   async resetMfa(
-    @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Param('userId', new CuidParamPipe('userId')) userId: string,
     @Body() body: AdminSecurityReasonDto,
     @Req() request: AuthenticatedHttpRequest,
   ): Promise<void> {
