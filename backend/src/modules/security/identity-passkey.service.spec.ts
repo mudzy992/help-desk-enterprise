@@ -66,6 +66,21 @@ describe('IdentityPasskeyService', () => {
     expect(options.challenge).toBe('step-challenge');
   });
 
+  it('refuses to start or verify a purpose that is not in the server registry (W2.48)', async () => {
+    const { instance, store, passkeyCredentialService } = identityService();
+    await expect(instance.start('session-1', 'u-1', 'anything-goes')).rejects.toThrow(
+      new PasskeyIdentityError('IDENTITY_CONFIRMATION_FAILED'),
+    );
+    await expect(
+      instance.verify('session-1', 'u-1', 'anything-goes', { id: 'cred-0' }, null),
+    ).rejects.toThrow(new PasskeyIdentityError('IDENTITY_CONFIRMATION_FAILED'));
+    // Nothing was written under a client-chosen namespace.
+    await expect(store.store.peek('webauthn:step:session-1:anything-goes')).resolves.toBeNull();
+    expect(passkeyCredentialService.verifyAssertion).not.toHaveBeenCalled();
+    // An unregistered purpose has no marker to consume.
+    await expect(instance.consumeFreshConfirmation('session-1', 'anything-goes')).resolves.toBe(false);
+  });
+
   it('refuses to start when the account has no passkey', async () => {
     const { instance } = identityService(0);
     await expect(instance.start('session-1', 'u-1', 'identity-confirmation')).rejects.toThrow(

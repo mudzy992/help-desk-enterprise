@@ -6,6 +6,7 @@ import { authorizationRoleKeys } from '../authorization/authorization.constants'
 import { SessionRegistryService } from '../authentication/security/session-registry.service';
 import { auditLogActions, auditLogEntityTypes } from '../audit-log/audit-log.constants';
 import { PrivilegedAuditService } from '../../common/privileged-audit/privileged-audit.service';
+import { stepUpPurposes } from './step-up-purposes';
 import { StepUpPolicyService } from './step-up-policy.service';
 
 /*
@@ -36,7 +37,8 @@ import { StepUpPolicyService } from './step-up-policy.service';
 */
 
 /** Purpose-scoped step-up marker: a rate-limit marker can never be replayed here. */
-export const bulkPasswordResetStepUpPurpose = 'bulk-password-reset';
+// W2.48 (`BA-security-04`): the purpose is defined once, in the server registry.
+export const bulkPasswordResetStepUpPurpose = stepUpPurposes.bulkPasswordReset;
 
 /**
  * `COMPLETE` — every target is durably blocked *and* its accelerator ran.

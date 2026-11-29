@@ -12,6 +12,7 @@ import {
   type PasskeyChallengeStore,
 } from '../authentication/security/passkey-challenge.store';
 import { WebAuthnRpLoader } from '../authentication/security/webauthn-rp.loader';
+import { isStepUpPurpose } from './step-up-purposes';
 
 /*
   Paket 5.4.0-a (M1): passkey step-up for sensitive actions. The privacy
@@ -49,6 +50,15 @@ function markerValue(credentialRowId: string): string {
   return createHash('sha256').update(`passkey-step-up:${credentialRowId}`).digest('hex');
 }
 
+/*
+  W2.48 (`BA-security-04`): the challenge/marker key contains the purpose, so an unregistered
+  purpose would create a namespace nobody owns — and, before this package, one the client chose.
+  The registry is the only source of purposes; an unknown value never reaches Redis.
+*/
+function assertRegisteredPurpose(purpose: string): void {
+  if (!isStepUpPurpose(purpose)) throw new PasskeyIdentityError('IDENTITY_CONFIRMATION_FAILED');
+}
+
 export class PasskeyIdentityError extends Error {
   constructor(readonly code: 'IDENTITY_CONFIRMATION_REQUIRED' | 'IDENTITY_CONFIRMATION_FAILED') {
     super(code);
@@ -70,6 +80,7 @@ export class IdentityPasskeyService {
     userId: string,
     purpose: string,
   ): Promise<{ options: Record<string, unknown> }> {
+    assertRegisteredPurpose(purpose);
     const credentials = await this.prisma.userPasskeyCredential.findMany({
       where: { userId },
       select: { credentialId: true },
@@ -100,6 +111,7 @@ export class IdentityPasskeyService {
     assertion: Record<string, unknown>,
     ip: string | null,
   ): Promise<void> {
+    assertRegisteredPurpose(purpose);
     const rp = this.webAuthnRpLoader.load();
     if (rp === null) throw new PasskeyIdentityError('IDENTITY_CONFIRMATION_FAILED');
     try {
@@ -127,6 +139,8 @@ export class IdentityPasskeyService {
    * the proof of identity, without typing a TOTP code.
    */
   async consumeFreshConfirmation(sessionId: string, purpose: string): Promise<boolean> {
+    // Only a registered purpose has a marker namespace; anything else is simply absent.
+    if (!isStepUpPurpose(purpose)) return false;
     const key = stepUpMarkerKey(sessionId, purpose);
     const value = await this.markerStore().consume(key);
     return value !== null;
