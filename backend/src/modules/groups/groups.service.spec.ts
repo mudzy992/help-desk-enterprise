@@ -59,6 +59,7 @@ describe('GroupsService', () => {
     invalidateUser = jest.fn().mockResolvedValue(1),
     invalidateUsers = jest.fn().mockResolvedValue(undefined),
     publishScope = jest.fn(),
+    cacheInvalidation = { schedule: jest.fn().mockResolvedValue({ id: 'outbox-1', created: true }) },
   ) => {
     const prisma: {
       organizationalUnit: { findUnique: jest.Mock };
@@ -76,7 +77,12 @@ describe('GroupsService', () => {
         create: jest.Mock;
         delete: jest.Mock;
       };
-      user: { findUnique: jest.Mock; update: jest.Mock };
+      user: {
+        findUnique: jest.Mock;
+        update: jest.Mock;
+        updateMany: jest.Mock;
+        findMany: jest.Mock;
+      };
       ticket: { count: jest.Mock };
       $executeRaw: jest.Mock;
       $queryRaw: jest.Mock;
@@ -109,6 +115,16 @@ describe('GroupsService', () => {
       },
       user: {
         findUnique: jest.fn().mockResolvedValue(user),
+        /*
+          W2.43: the delete bumps every member's version inside its transaction and
+          reads the committed rows back, so the fake answers with a version that
+          depends on the id (10 for the first, 11 for the second, ...).
+        */
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findMany: jest.fn(
+          async ({ where }: { where: { id: { in: string[] } } }) =>
+            where.id.in.map((id, index) => ({ id, authzVersion: 10 + index })),
+        ),
         // W2.25: the membership write bumps `authzVersion` inside its transaction.
         // W2.39: the same statement returns the lifecycle columns, so the guard is
         // evaluated on the row that was locked and written.
@@ -179,6 +195,8 @@ describe('GroupsService', () => {
         { load: async () => { throw new Error('not used'); } } as never,
         { invalidateUser, invalidateUsers, notifyUserChanged } as never,
         { publish: publishScope } as never,
+        undefined,
+        cacheInvalidation as never,
       ),
       prisma,
       authorizationContextLoader,
@@ -186,6 +204,7 @@ describe('GroupsService', () => {
       notifyUserChanged,
       invalidateUsers,
       publishScope,
+      cacheInvalidation,
     };
   };
 
@@ -397,9 +416,12 @@ describe('GroupsService', () => {
     expect(prisma.group.delete).not.toHaveBeenCalled();
   });
 
-  it('invalidates every member after an audited group deletion', async () => {
+  it('invalidates every member after an audited group deletion (W2.43: with the committed version)', async () => {
     const invalidateUsers = jest.fn().mockResolvedValue(undefined);
-    const { service, prisma } = createService(jest.fn(), invalidateUsers);
+    const { service, prisma, notifyUserChanged, cacheInvalidation } = createService(
+      jest.fn(),
+      invalidateUsers,
+    );
     prisma.group.count.mockResolvedValue(2);
     prisma.group.findUnique.mockResolvedValue({
       ...groupRecord,
@@ -416,7 +438,31 @@ describe('GroupsService', () => {
       entityId: groupRecord.id,
       metadata: expect.objectContaining({ before: expect.objectContaining({ memberCount: 2 }) }),
     }));
-    expect(invalidateUsers).toHaveBeenCalledWith(['user-1', 'user-2']);
+    /*
+      W2.43: the versions were bumped by the delete's own transaction, so the fast
+      path publishes those versions instead of bumping a second time, and nothing
+      depends on it: one durable message per member was committed with the delete.
+    */
+    expect(notifyUserChanged).toHaveBeenNthCalledWith(1, 'user-1', 10);
+    expect(notifyUserChanged).toHaveBeenNthCalledWith(2, 'user-2', 11);
+    expect(invalidateUsers).not.toHaveBeenCalled();
+    expect(prisma.user.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['user-1', 'user-2'] } },
+      data: { authzVersion: { increment: 1 } },
+    });
+    expect(cacheInvalidation.schedule).toHaveBeenCalledTimes(2);
+    expect(cacheInvalidation.schedule).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({
+        namespace: 'authz.group-membership',
+        key: 'user:user-1',
+        revision: 10,
+      }),
+    );
+    expect(cacheInvalidation.schedule).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({ key: 'user:user-2', revision: 11 }),
+    );
   });
 
   it('adds and removes a group member', async () => {
@@ -462,6 +508,57 @@ describe('GroupsService', () => {
       entityId: groupRecord.id,
       metadata: { userId: user.id, membership: 'removed' },
     }));
+  });
+
+  it('commits a durable invalidation with the membership it grants (W2.43)', async () => {
+    /*
+      W2.43 (`BA-groups-08`): the fast `notifyUserChanged` call can be lost (Redis
+      down, process restart, swallowed error). The message that actually guarantees
+      delivery is scheduled **inside** the transaction that bumped the version, so a
+      rollback takes the intent with it and a crash cannot leave it unqueued.
+    */
+    const { service, prisma, cacheInvalidation } = createService();
+    prisma.groupMember.findUnique.mockResolvedValueOnce(null);
+
+    await service.addMember(groupRecord.id, user.id);
+
+    expect(cacheInvalidation.schedule).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({
+        namespace: 'authz.group-membership',
+        key: `user:${user.id}`,
+        revision: 2,
+      }),
+    );
+  });
+
+  it('commits a durable invalidation with the membership it revokes (W2.43)', async () => {
+    const { service, prisma, cacheInvalidation } = createService();
+    prisma.groupMember.findUnique.mockResolvedValueOnce({ id: 'member-1' });
+
+    await service.removeMember(groupRecord.id, user.id);
+
+    expect(cacheInvalidation.schedule).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({
+        namespace: 'authz.group-membership',
+        key: `user:${user.id}`,
+        revision: 2,
+      }),
+    );
+  });
+
+  it('does not schedule an invalidation for a rejected membership change (W2.43)', async () => {
+    const { service, prisma, cacheInvalidation } = createService();
+    // The membership already exists: the add is a 409 and writes nothing.
+    prisma.groupMember.findUnique.mockResolvedValueOnce({ id: 'member-1' });
+
+    await expect(service.addMember(groupRecord.id, user.id)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+
+    expect(cacheInvalidation.schedule).not.toHaveBeenCalled();
+    expect(prisma.user.update).not.toHaveBeenCalled();
   });
 
   it('drops the cached authorization data of the member whose access changed', async () => {

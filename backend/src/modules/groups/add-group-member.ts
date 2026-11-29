@@ -1,4 +1,5 @@
 import { invalidateActorGroupsCache } from '../../common/cache/scope-catalog-cache';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import type { PrismaService } from '../../common/prisma/prisma.service';
 import { auditLogActions } from '../audit-log/audit-log.constants';
 import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
@@ -10,6 +11,7 @@ import { GroupsError } from './groups.error';
 import type { GroupAuditContext, PrincipalInvalidationHook } from './groups.types';
 import { loadGroupRecord } from './load-group-record';
 import { recordGroupChange } from './record-group-change';
+import { scheduleGroupMembershipInvalidation } from './group-membership-invalidation';
 import type { GroupResponse } from './groups.types';
 import { toGroupResponse } from './to-group-response';
 
@@ -19,6 +21,11 @@ export async function addGroupMember(
   userId: string,
   invalidatePrincipal: PrincipalInvalidationHook = async () => {},
   context: GroupAuditContext = { actorUserId: null, requestId: null },
+  /**
+   * W2.43 (`BA-groups-08`): when present, the durable notice for this member
+   * commits with the membership row instead of riding a best-effort call.
+   */
+  cacheInvalidation?: Pick<CacheInvalidationService, 'schedule'>,
 ): Promise<GroupResponse> {
   const group = await loadGroupRecord(prisma, groupId);
   /*
@@ -95,6 +102,15 @@ export async function addGroupMember(
         reason: committedReason,
       });
     }
+    /*
+      W2.43: the new grant is only final if every instance stops trusting the old
+      payload. The message carries the version this transaction just committed, and
+      rolls back with it if the transaction does.
+    */
+    await scheduleGroupMembershipInvalidation(cacheInvalidation, transaction, {
+      userId,
+      authzVersion: updated.authzVersion,
+    });
     return { authzVersion: updated.authzVersion };
   });
   invalidateActorGroupsCache();

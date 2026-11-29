@@ -42,6 +42,11 @@ describe('group deletion scope for a future scoped invalidation', () => {
       // W2.42: the delete locks the group row before counting (`FOR UPDATE`).
       $queryRaw: jest.fn().mockResolvedValue([{ id: 'group-1' }]),
       $executeRaw: jest.fn().mockResolvedValue(0),
+      // W2.43: the delete bumps every member's `authzVersion` in its own transaction.
+      user: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findMany: jest.fn().mockResolvedValue([{ id: 'user-1', authzVersion: 4 }]),
+      },
     };
     const prisma = { $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(transaction)) };
     const outcome = await deleteGroup(prisma as never, 'group-1');
@@ -51,6 +56,7 @@ describe('group deletion scope for a future scoped invalidation', () => {
       affectedUserIds: ['user-1'],
       organizationalUnitId: 'ou-trusted',
       impact: { blockers: [], detached: [], cascaded: [] },
+      members: [{ userId: 'user-1', authzVersion: 4 }],
     });
     expect(invalidateActorGroupsCache).toHaveBeenCalledTimes(1);
   });
@@ -61,6 +67,11 @@ describe('group deletion scope for a future scoped invalidation', () => {
       // W2.42: the delete locks the group row before counting (`FOR UPDATE`).
       $queryRaw: jest.fn().mockResolvedValue([{ id: 'group-1' }]),
       $executeRaw: jest.fn().mockResolvedValue(0),
+      // W2.43: the delete bumps every member's `authzVersion` in its own transaction.
+      user: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findMany: jest.fn().mockResolvedValue([{ id: 'user-1', authzVersion: 4 }]),
+      },
     };
     const prisma = { $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
       await fn(transaction);

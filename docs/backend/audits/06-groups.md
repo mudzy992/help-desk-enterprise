@@ -241,7 +241,7 @@ Nijedan test nije proglašen prolaznim. Ovo je isti checkout reproducibility pro
 | BA-groups-05 | P2       | CAB/problem flagovi se gase bez dependency/lifecycle provjere                     | zatvoreno (W2.40, [379](../implementation/379-w240-group-flag-lifecycle.md)) | M        |
 | BA-groups-06 | P2       | Concurrent key/member operacije mogu procuriti kao neobrađen Prisma konflikt      | zatvoreno (W2.41, [380](../implementation/380-w241-group-conflict-mapping.md)) | M        |
 | BA-groups-07 | P2       | Active-ticket delete provjera ima TOCTOU prozor prema `SetNull` cascadeu          | zatvoreno (W2.42, [381](../implementation/381-w242-group-delete-toctou.md)) | M        |
-| BA-groups-08 | P2       | Post-commit invalidacija je optional/best-effort i nema durable revoke intent     | otvoreno | M        |
+| BA-groups-08 | P2       | Post-commit invalidacija je optional/best-effort i nema durable revoke intent     | zatvoreno (W2.43, [382](../implementation/382-w243-group-membership-invalidation.md)) | M        |
 | BA-groups-09 | P3       | Collection/detail membership readovi nemaju paginaciju ni DB-level scope pushdown | otvoreno | M        |
 | BA-groups-10 | P3       | No-op PATCH i dalje izvršava write i response reload                              | otvoreno | S        |
 
@@ -344,6 +344,11 @@ Nijedan test nije proglašen prolaznim. Ovo je isti checkout reproducibility pro
 - **Napomena (W2.25):** durable dio ovog nalaza za članstvo je isporučen — ciljani group-room revoke je outbox
   događaj sa retryjem i dead-letter signalom (`groups.membership-revoke`). Nalaz ostaje otvoren za ostale
   invalidacione putanje (principal/socket invalidator van membership toka).
+- **Ispravka (W2.43):** sve tri membership putanje (add/remove/delete) sada u **istoj transakciji** bumpaju
+  `authzVersion` i zakažu `cache.invalidate.authz.group-membership` poruku po subjektu; obavezni
+  `GroupMembershipInvalidationDispatcher` je dostavlja kroz strogi publish (`publishCommittedUserInvalidation`),
+  pa neuspjeh Redis-a ostaje `PENDING` sa `lastError` i na kraju `DEAD_LETTER`, umjesto da nestane u `catch {}`-u.
+  Vidi [382](../implementation/382-w243-group-membership-invalidation.md).
 
 ### BA-groups-09 — Neograničeni read i post-filter
 
@@ -621,3 +626,31 @@ stanjem u bazi), `groups.service.spec.ts` (**20**, tri nova `W2.42` testa: lock 
 `invocationCallOrder`, assignment commit-ovan dok delete čeka, grupa nestala prije lock-a) i
 `ticket-group-reference-error.spec.ts` (**5**). Detalji:
 [381](../implementation/381-w242-group-delete-toctou.md).
+
+## 23. Implementacijski closeout — W2.43 (invalidacija članstva je durable)
+
+**Zašto.** Tri stvari su bile istinite istovremeno: `PrincipalContextInvalidator` je `@Optional()`, njegov
+`invalidateUsers` je gutaо **cijelu** batch grešku i zvao se tek poslije commita, a bump `authzVersion`-a kod
+**brisanja grupe** je bio dio tog istog gayenog poziva. Posljedica nije bila „kasnije“, nego „nikad“: Redis
+padne ili se proces restartuje između commita i obavijesti, i niko ne zna da članstvo nije propagirano. Kod
+brisanja je to i sigurnosna rupa — članovi bi zadržali važeći keširani kontekst uz membership koji više ne
+postoji.
+
+**Korekcija.** `addGroupMember`, `removeGroupMember` i `deleteGroup` sada u **istoj transakciji** bumpaju
+`authzVersion` i zakažu poruku `cache.invalidate.authz.group-membership` po subjektu (`key = user:<id>`,
+`revision` = commitovana verzija, pa dedupe pokriva re-add → remove slijed). Kod brisanja je bump preseljen iz
+post-commit poziva u transakciju brisanja (`bumpMemberAuthzVersions`). Obavezni
+`GroupMembershipInvalidationDispatcher` (registrovan u `GroupsModule`, bez `@Optional()`) drenira namespace
+kroz `CacheInvalidationService.dispatchOne` i koristi novi strogi
+`PrincipalContextInvalidator.publishCommittedUserInvalidation`: Redis nije spreman → **baca**, pa outbox
+pamti `attempts`/`lastError`/`nextAttemptAt`, i na kraju `DEAD_LETTER` — vidljiv signal operatoru. Brza
+putanja poslije commita ostaje (kad je invalidator prisutan), ali više ne može ništa izgubiti jer je ista
+namjera već red. Verzija se čita na dostavi, ne vjeruje se payloadu.
+
+**Acceptance.** Redis/invalidator/event-bus fault ne ostavlja prethodno članstvo efektivnim i proizvodi
+vidljiv retry/dead-letter signal. Dokazi: `group-membership-invalidation.spec.ts` (**7**),
+`group-membership-invalidation.dispatcher.spec.ts` (**5**),
+`principal-context-invalidator.committed-publish.spec.ts` (**4**), `groups.service.spec.ts` (**23**), i
+Postgres integracija `group-membership-invalidation.integration.spec.ts` (**3**: poruka commitovana uz grant
+sa tačnom verzijom, odbijena promjena ne ostavlja poruku, neuspjela dostava → `PENDING` pa `DEAD_LETTER`).
+Detalji: [382](../implementation/382-w243-group-membership-invalidation.md).

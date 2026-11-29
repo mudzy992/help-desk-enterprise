@@ -222,6 +222,41 @@ export class PrincipalContextInvalidator {
     return userIds.length;
   }
 
+  /**
+   * W2.43 (`BA-groups-08`): publishes a membership change whose `authzVersion`
+   * bump was committed with the row, and **throws** when Redis cannot be told
+   * about it.
+   *
+   * `notifyUserChanged` is the request-path version of this: it swallows
+   * everything, because a mutation must not fail after it committed. The durable
+   * caller is the outbox dispatcher, which owns the retry, so a silent failure
+   * there would be a lost revoke instead of a delayed one. A user that no longer
+   * exists is not an error — there is nothing cached to drop.
+   */
+  async publishCommittedUserInvalidation(
+    userId: string,
+    authzVersion: number | null,
+  ): Promise<void> {
+    const id = userId.trim();
+    if (id.length === 0) return;
+    const client = await this.requireCacheClient();
+    await tombstoneStrict(client, id, authzVersion);
+    /*
+      The socket notice is part of the same promise: an API instance that keeps a
+      live `group:<id>` room for a removed member for another TTL is exactly the
+      stale access this package is about. Pub/Sub is still best effort by nature,
+      but an unavailable channel now fails the delivery and is retried.
+    */
+    const published = await publishSocketSessionInvalidation(this.redis, {
+      version: 1,
+      kind: 'users',
+      subjectIds: [id],
+    });
+    if (!published) {
+      throw new Error('socket_invalidation_publish_unavailable');
+    }
+  }
+
   /** Like `cacheClient`, but an unreachable Redis is an error, not a miss. */
   private async requireCacheClient(): Promise<PrincipalContextCacheClient> {
     if (this.redis.status === 'wait') {

@@ -1,6 +1,8 @@
 import { invalidateActorGroupsCache } from '../../common/cache/scope-catalog-cache';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import type { TransactionalOutboxService } from '../../common/outbox/transactional-outbox.service';
 import { enqueueGroupRoomRevoke } from './group-room-revoke.outbox';
+import { scheduleGroupMembershipInvalidation } from './group-membership-invalidation';
 import type { PrismaService } from '../../common/prisma/prisma.service';
 import { auditLogActions } from '../audit-log/audit-log.constants';
 import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
@@ -22,6 +24,8 @@ export async function removeGroupMember(
    * every socket instance is committed **with** the deletion (durable, retried).
    */
   outbox?: Pick<TransactionalOutboxService, 'enqueue'>,
+  /** W2.43: durable principal/socket invalidation, committed with the deletion. */
+  cacheInvalidation?: Pick<CacheInvalidationService, 'schedule'>,
 ): Promise<GroupResponse> {
   const group = await loadGroupRecord(prisma, groupId);
   const existing = await prisma.groupMember.findUnique({
@@ -57,6 +61,16 @@ export async function removeGroupMember(
       subjectId: userId,
       groupId,
       revision: updated.authzVersion,
+    });
+    /*
+      W2.43: two durable intents, two different losses. The room message above drops
+      the `group:<id>` subscription; this one moves the shared principal pointer and
+      invalidates the user's live sockets, so an unreachable Redis delays both
+      instead of losing them.
+    */
+    await scheduleGroupMembershipInvalidation(cacheInvalidation, transaction, {
+      userId,
+      authzVersion: updated.authzVersion,
     });
     return { authzVersion: updated.authzVersion };
   });

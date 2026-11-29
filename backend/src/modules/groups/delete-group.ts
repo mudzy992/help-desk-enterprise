@@ -1,4 +1,5 @@
 import { invalidateActorGroupsCache } from '../../common/cache/scope-catalog-cache';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import type { PrismaService } from '../../common/prisma/prisma.service';
 import { auditLogActions } from '../audit-log/audit-log.constants';
 import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
@@ -9,6 +10,11 @@ import { lockGroupForDelete } from './lock-group-for-delete';
 import type { GroupAuditContext } from './groups.types';
 import type { GroupDeleteImpact } from './group-delete.types';
 import { withGroupFallbackLock } from './with-group-fallback-lock';
+import {
+  bumpMemberAuthzVersions,
+  scheduleGroupMembershipInvalidation,
+  type GroupMembershipInvalidationInput,
+} from './group-membership-invalidation';
 
 export type GroupDeleteOutcome = {
   readonly affectedUserIds: readonly string[];
@@ -16,12 +22,27 @@ export type GroupDeleteOutcome = {
   readonly organizationalUnitId: string;
   /** W2.12: what the delete detached or cascade-deleted, for the audit trail. */
   readonly impact: GroupDeleteImpact;
+  /**
+   * W2.43 (`BA-groups-08`): the versions this transaction committed for every
+   * member, so the request path can notify them without bumping a second time.
+   */
+  readonly members: readonly GroupMembershipInvalidationInput[];
+};
+
+export type GroupDeleteDependencies = {
+  /**
+   * W2.43: when present, one durable `cache.invalidate.authz.group-membership`
+   * message per member commits **with** the deletion. Optional for scripts and
+   * unit constructions; production always injects it.
+   */
+  readonly cacheInvalidation?: Pick<CacheInvalidationService, 'schedule'>;
 };
 
 export async function deleteGroup(
   prisma: PrismaService,
   groupId: string,
   context: GroupAuditContext = { actorUserId: null, requestId: null },
+  dependencies: GroupDeleteDependencies = {},
 ): Promise<GroupDeleteOutcome> {
   const outcome = await prisma.$transaction(async (transaction) => {
     const client = transaction as unknown as PrismaService;
@@ -67,11 +88,29 @@ export async function deleteGroup(
           },
         },
       });
+      /*
+        W2.43 (`BA-groups-08`): the members lose access here, so the version bump
+        that makes that loss final belongs to **this** transaction. Previously it
+        happened after the commit, in a swallowed batch call: a crash between the
+        two left every member's cached context valid and the membership gone. The
+        durable message per member is scheduled with the same revision, so an
+        unreachable Redis delays the pointer move and the socket notice instead of
+        losing them.
+      */
+      const members = await bumpMemberAuthzVersions(transaction, memberUserIds);
+      for (const member of members) {
+        await scheduleGroupMembershipInvalidation(
+          dependencies.cacheInvalidation,
+          transaction,
+          member,
+        );
+      }
       await transaction.group.delete({ where: { id: groupId } });
       return {
         affectedUserIds: memberUserIds,
         organizationalUnitId: locked.organizationalUnitId,
         impact,
+        members,
       };
     });
   });

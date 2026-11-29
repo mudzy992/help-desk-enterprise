@@ -258,6 +258,11 @@ describe('deleteGroup audits and refuses on dependencies (W2.12)', () => {
       // W2.42: `FOR UPDATE` on the group row runs before the inventory.
       $queryRaw: jest.fn().mockResolvedValue([{ id: 'group-1' }]),
       $executeRaw: jest.fn().mockResolvedValue(0),
+      // W2.43: the delete bumps every member's `authzVersion` in its own transaction.
+      user: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findMany: jest.fn().mockResolvedValue([{ id: 'user-1', authzVersion: 4 }]),
+      },
       _wheres: recorder.wheres,
     };
   }
@@ -300,6 +305,7 @@ describe('deleteGroup audits and refuses on dependencies (W2.12)', () => {
         detached: [{ kind: 'ticketParticipants', count: 2 }],
         cascaded: [{ kind: 'notifications', count: 3 }],
       },
+      members: [{ userId: 'user-1', authzVersion: 4 }],
     });
   });
 });

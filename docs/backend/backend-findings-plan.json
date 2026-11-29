@@ -1660,7 +1660,7 @@
     {
       "id": "BA-groups-08",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.43, [382](../implementation/382-w243-group-membership-invalidation.md))",
       "source": "06-groups.md",
       "owner": "WS-A",
       "wave": 2
