@@ -1,4 +1,5 @@
 import type { PrismaService } from '../../common/prisma/prisma.service';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import {
   collectRatedArticleIdsOfUser,
   reconcileKnowledgeArticleRatings,
@@ -8,6 +9,10 @@ import { auditLogActions } from '../audit-log/audit-log.constants';
 import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
 import type { UserAuditContext, PrincipalInvalidationHook } from './users.types';
 import { recordUserChange } from './record-user-change';
+import {
+  bumpUserAuthzVersion,
+  scheduleUserPrincipalInvalidation,
+} from './user-principal-invalidation';
 import { UsersError } from './users.error';
 import {
   assertAnotherActiveSuperAdminExists,
@@ -22,7 +27,10 @@ export async function deleteUser(
   userId: string,
   invalidatePrincipal: PrincipalInvalidationHook = async () => {},
   context: UserAuditContext = { actorUserId: null, requestId: null },
+  /** W2.44 (`BA-users-06`): durable principal invalidation, committed with the delete. */
+  cacheInvalidation?: Pick<CacheInvalidationService, 'schedule'>,
 ): Promise<void> {
+  let committedAuthzVersion: number | null = null;
   await prisma.$transaction(async (transaction) => {
     await lockActiveSuperAdminInvariant(transaction);
     const existing = await transaction.user.findUnique({
@@ -78,13 +86,23 @@ export async function deleteUser(
       transaction as unknown as KnowledgeFeedbackClient,
       userId,
     );
+    /*
+      W2.44 (`BA-users-06`): after the delete there is no row left to bump, so the
+      version moves **first** and the message is committed with it. The dispatcher
+      then publishes `null` (the account is gone), which drops the cache pointer.
+    */
+    committedAuthzVersion = await bumpUserAuthzVersion(transaction, userId);
+    await scheduleUserPrincipalInvalidation(cacheInvalidation, transaction, {
+      userId,
+      authzVersion: committedAuthzVersion ?? 1,
+    });
     await transaction.user.delete({ where: { id: userId } });
     await reconcileKnowledgeArticleRatings(
       transaction as unknown as KnowledgeFeedbackClient,
       ratedArticleIds,
     );
   });
-  // The row is gone, so the version cannot be bumped; dropping the principal
-  // cache pointer still makes any old session stop resolving to this account.
-  await invalidatePrincipal(userId);
+  // The row is gone, so the version cannot be bumped any more; the committed
+  // message is what guarantees the pointer eventually goes, even if Redis is down.
+  await invalidatePrincipal(userId, committedAuthzVersion ?? undefined);
 }

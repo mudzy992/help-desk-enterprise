@@ -1,4 +1,5 @@
 import type { PrismaService } from '../../common/prisma/prisma.service';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import { appendAuditLog } from '../audit-log/append-audit-log';
 import {
   auditLogActions,
@@ -16,15 +17,21 @@ import {
   lockActiveSuperAdminInvariant,
 } from './super-admin-invariant';
 import { authorizationRoleKeys } from '../authorization/authorization.constants';
+import {
+  bumpUserAuthzVersion,
+  scheduleUserPrincipalInvalidation,
+} from './user-principal-invalidation';
 
 export async function removeUserRole(
   prisma: PrismaService,
   input: RemoveUserRoleInput,
   invalidatePrincipal: PrincipalInvalidationHook = async () => {},
+  /** W2.44: durable principal invalidation, committed with the removal. */
+  cacheInvalidation?: Pick<CacheInvalidationService, 'schedule'>,
 ): Promise<void> {
   const userId = input.userId.trim();
   const userRoleId = input.userRoleId.trim();
-  await prisma.$transaction(async (transaction) => {
+  const authzVersion = await prisma.$transaction(async (transaction) => {
     // Serializes this removal with deactivation and deletion before the count.
     await lockActiveSuperAdminInvariant(transaction);
     const existing = await transaction.userRole.findFirst({
@@ -71,7 +78,18 @@ export async function removeUserRole(
       actorUserId: input.actorUserId,
       requestId: input.requestId,
     });
+    /*
+      W2.44 (`BA-users-06`): the fence and the intent commit with the removal. A
+      crash after this commit can no longer leave the old grant reachable: the
+      version moved, and the message that moves the pointer is a row.
+    */
+    const version = await bumpUserAuthzVersion(transaction, userId);
+    await scheduleUserPrincipalInvalidation(cacheInvalidation, transaction, {
+      userId,
+      authzVersion: version ?? 1,
+    });
+    return version;
   });
   // The role is gone; so is the cached decision that granted it.
-  await invalidatePrincipal(userId);
+  await invalidatePrincipal(userId, authzVersion ?? undefined);
 }

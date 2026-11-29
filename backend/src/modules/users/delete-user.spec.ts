@@ -35,6 +35,8 @@ describe('deleteUser', () => {
       knowledgeFeedback: { findMany: jest.fn().mockResolvedValue([]) },
       user: {
         findUnique: jest.fn().mockResolvedValue(user),
+        // W2.44: the version is bumped before the row goes (nothing to bump after).
+        update: jest.fn().mockResolvedValue({ authzVersion: 2 }),
         delete: jest.fn().mockResolvedValue(user),
       },
     };
@@ -66,7 +68,8 @@ describe('deleteUser', () => {
     }));
     expect(JSON.stringify(jest.mocked(recordUserChange).mock.calls)).not.toContain('passwordHash');
     expect(transaction.user.delete).toHaveBeenCalledWith({ where: { id: 'user-1' } });
-    expect(invalidatePrincipal).toHaveBeenCalledWith('user-1');
+    // W2.44: the committed version travels with the hook call.
+    expect(invalidatePrincipal).toHaveBeenCalledWith('user-1', 2);
   });
 
   it('does not delete or invalidate a user when the audit insert fails', async () => {
@@ -131,6 +134,8 @@ describe('deleteUser', () => {
           organizationalUnitId: null,
           _count: { assignedTickets: 0, requestedTickets: 0 },
         }),
+        // W2.44: the version is bumped before the row goes (nothing to bump after).
+        update: jest.fn().mockResolvedValue({ authzVersion: 2 }),
         delete: jest.fn().mockResolvedValue(undefined),
       },
     };

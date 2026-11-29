@@ -1,4 +1,5 @@
 import type { PrismaService } from '../../common/prisma/prisma.service';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import { authorizationRoleKeys } from '../authorization/authorization.constants';
 import { assertCanAssignRole } from './assert-can-assign-role';
 import { mapUserRoleResponse } from './map-user-role-response';
@@ -9,6 +10,10 @@ import type {
 } from './users.types';
 import { UsersError } from './users.error';
 import {
+  bumpUserAuthzVersion,
+  scheduleUserPrincipalInvalidation,
+} from './user-principal-invalidation';
+import {
   createUserRoleWithinTransaction,
   isEligibleSuperAdminIdentity,
   userRoleInclude,
@@ -18,6 +23,8 @@ export async function assignUserRole(
   prisma: PrismaService,
   input: AssignUserRoleInput,
   invalidatePrincipal: PrincipalInvalidationHook = async () => {},
+  /** W2.44: durable principal invalidation, committed with the grant. */
+  cacheInvalidation?: Pick<CacheInvalidationService, 'schedule'>,
 ): Promise<UserRoleResponse> {
   const userId = input.userId.trim();
   const roleKey = input.roleKey.trim();
@@ -81,19 +88,32 @@ export async function assignUserRole(
     `createUser` can commit the user, the credential and this grant together. The
     public path keeps its own transaction (and the post-commit invalidation) unchanged.
   */
-  const { response, created } = await prisma.$transaction((transaction) =>
-    createUserRoleWithinTransaction(transaction, {
-      userId,
-      role,
-      organizationalUnitId,
-      serviceId,
-      actorUserId: input.actorUserId,
-      requestId: input.requestId,
-    }),
+  const { response, created, authzVersion } = await prisma.$transaction(
+    async (transaction) => {
+      const result = await createUserRoleWithinTransaction(transaction, {
+        userId,
+        role,
+        organizationalUnitId,
+        serviceId,
+        actorUserId: input.actorUserId,
+        requestId: input.requestId,
+      });
+      if (!result.created) return { ...result, authzVersion: null };
+      /*
+        W2.44 (`BA-users-06`): a new grant is only live once every instance stops
+        trusting the old payload. The bump and the message commit with the grant.
+      */
+      const version = await bumpUserAuthzVersion(transaction, userId);
+      await scheduleUserPrincipalInvalidation(cacheInvalidation, transaction, {
+        userId,
+        authzVersion: version ?? 1,
+      });
+      return { ...result, authzVersion: version };
+    },
   );
   if (created) {
     // A new role changes what this user may do: drop the cached principal context.
-    await invalidatePrincipal(userId);
+    await invalidatePrincipal(userId, authzVersion ?? undefined);
   }
   return response;
 }

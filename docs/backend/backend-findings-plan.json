@@ -5188,7 +5188,7 @@
     {
       "id": "BA-users-06",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.44, [383](../implementation/383-w244-user-principal-invalidation.md))",
       "source": "04-users.md",
       "owner": "WS-A",
       "wave": 2
