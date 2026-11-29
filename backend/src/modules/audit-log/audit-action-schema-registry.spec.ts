@@ -16,6 +16,9 @@ const bumpedSchemaVersions = new Map<string, number>([
   [auditLogActions.changeCreated, 2],
   // W7.83 (BA-knowledge-base-09): a category update may carry its before/after snapshot.
   [auditLogActions.knowledgeCategoryUpdated, 2],
+  // W2.47 (BA-users-09): the deletion entry names the subject as a fingerprint plus the
+  // retention contract; the shape that carried `before.displayName`/`before.email` is gone.
+  [auditLogActions.userDeleted, 2],
 ]);
 
 describe('audit action schema registry', () => {

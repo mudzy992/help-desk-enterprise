@@ -9,6 +9,7 @@ import { auditLogActions } from '../audit-log/audit-log.constants';
 import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
 import type { UserAuditContext, PrincipalInvalidationHook } from './users.types';
 import { recordUserChange } from './record-user-change';
+import { userDeletedAuditMetadata } from './user-delete-audit';
 import {
   userDeleteBlockers,
   userDeleteDependencyCountSelect,
@@ -41,7 +42,7 @@ export async function deleteUser(
       where: { id: userId },
       select: {
         id: true,
-        displayName: true,
+        // W2.47: only the fingerprint input; the name is not read on the delete path any more.
         email: true,
         isActive: true,
         isLocalOnly: true,
@@ -97,15 +98,18 @@ export async function deleteUser(
       actorUserId: context.actorUserId,
       requestId: context.requestId,
       organizationalUnitId: existing.organizationalUnitId,
-      metadata: {
-        before: {
-          displayName: existing.displayName,
-          email: existing.email,
-          isActive: existing.isActive,
-          isLocalOnly: existing.isLocalOnly,
-          organizationalUnitId: existing.organizationalUnitId,
-        },
-      },
+      /*
+        W2.47 (`BA-users-09`): the deletion entry carries a keyed pseudonym instead of the name
+        and the e-mail, plus the retention contract it falls under. `email` is read above only to
+        compute the fingerprint — the value itself never reaches the audit chain.
+      */
+      metadata: userDeletedAuditMetadata({
+        userId: existing.id,
+        email: existing.email,
+        isActive: existing.isActive,
+        isLocalOnly: existing.isLocalOnly,
+        organizationalUnitId: existing.organizationalUnitId,
+      }),
     });
     // W7.81 (`BA-knowledge-base-07`): `KnowledgeFeedback.userId` is `onDelete: Cascade`, so the votes of this
     // account leave with it and the articles they rated would keep the removed ratings in `ratingCount` and

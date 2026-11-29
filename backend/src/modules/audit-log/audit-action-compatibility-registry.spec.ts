@@ -11,6 +11,8 @@ const bumpedSchemaVersions = new Map<string, number>([
   [auditLogActions.changeCreated, 2],
   // W7.83 (BA-knowledge-base-09): schema v2 — the category update carries before/after.
   [auditLogActions.knowledgeCategoryUpdated, 2],
+  // W2.47 (BA-users-09): schema v2 — subject fingerprint and retention instead of identifiers.
+  [auditLogActions.userDeleted, 2],
 ]);
 
 describe('closed audit action/entity/schema compatibility registry', () => {

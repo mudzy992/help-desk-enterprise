@@ -345,6 +345,16 @@ export class AnonymizationService {
         deleteOwnAttachments: erasure.deleteOwnAttachments,
       });
       const scope = await this.executor.ticketScope(erasure.userId);
+      /*
+        W2.47 (`BA-users-09`): the tombstones are computed **before** the audit redaction, because
+        the redaction now looks for them too. The deletion entry for this person carries the keyed
+        e-mail fingerprint instead of the e-mail; without this list the erasure would never find it.
+      */
+      const tombstones = computeTombstones(key, {
+        email: subject.email,
+        directoryObjectGuid: subject.directoryObjectGuid,
+        entraObjectId: subject.entraObjectId,
+      });
       const audit = await redactAuditForSubject(this.prisma, {
         userId: erasure.userId,
         email: subject.email,
@@ -352,11 +362,7 @@ export class AnonymizationService {
         scrubber,
         erasureId,
         actorUserId: erasure.requestedByUserId,
-      });
-      const tombstones = computeTombstones(key, {
-        email: subject.email,
-        directoryObjectGuid: subject.directoryObjectGuid,
-        entraObjectId: subject.entraObjectId,
+        fingerprints: tombstones,
       });
       const report = { ...counts, auditRedacted: audit.redacted, auditSealed: audit.sealed };
       const assetTransferScrub = await this.finalizeUser(

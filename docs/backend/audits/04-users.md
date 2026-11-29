@@ -182,7 +182,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-users-06 | P2       | Post-commit principal invalidacija nije durable ni fail-closed                            | zatvoreno (W2.44, [383](../implementation/383-w244-user-principal-invalidation.md)) | M        |
 | BA-users-07 | P2       | Security controller koristi UUID pipe iako `User.id` nije UUID ugovor                     | zatvoreno (W2.45, [384](../implementation/384-w245-user-id-param-contract.md)) | S        |
 | BA-users-08 | P2       | Hard delete preflight ne pokriva historijske reference i može završiti sirovom FK greškom | zatvoreno (W2.46, [385](../implementation/385-w246-user-delete-dependencies.md)) | M        |
-| BA-users-09 | P2       | User delete audit trajno kopira e-mail bez eksplicitne privacy/redaction politike         | otvoreno | M        |
+| BA-users-09 | P2       | User delete audit trajno kopira e-mail bez eksplicitne privacy/redaction politike         | zatvoreno (W2.47, [386](../implementation/386-w247-user-delete-audit-identity.md)) | M        |
 | BA-users-10 | P1       | Opcionalna DI zavisnost uvezena kao `import type` tiho isključuje OU scope liste korisnika | zatvoreno (W2.10b, [346](../implementation/346-w210b-users-list-scope-di.md)) | S        |
 
 ## 10. Detaljni nalazi
@@ -300,6 +300,13 @@ U granicama W2.1 `BA-users-04` i `BA-users-05` ostali su **otvoreni**: tadašnja
   relacija. Vidi [385](../implementation/385-w246-user-delete-dependencies.md).
 
 ### BA-users-09 — Delete audit kopira direktni identifikator
+
+> **Ispravka dokaza (W2.47, 2026-12-07).** Provjera na stvarnom putu upisa pokazala je da plaintext e-mail nije
+> dolazio u lanac: generički sanitizer (`audit-event-policy.ts`, `directIdentifierKey`) pretvara svaku vrijednost
+> ispod ključa `email`/`displayName` u `[PSEUDONYMIZED]`. Defekt je ostao na drugoj adresi — zapis je izgubio
+> forenzičku vrijednost (dva brisanja izgledaju identično), brisanje je predavalo identifikatore sanitizeru kao
+> jedinu odbranu (promjena allowliste ili regexa tiho upisuje PII u append-only lanac), a metadata nije nosila
+> retention/redaction ugovor ni vezu sa privacy workflowom. Zatvoreno u §19.
 
 - **Dokaz:** `userDeleted` metadata sadrži puni `email` i display name. Nema retention/redaction oznake ni veze sa privacy anonymization workflowom.
 - **Uticaj:** pokušaj brisanja korisnika može ostaviti novu trajnu kopiju PII-a u append-only auditu i biti u konfliktu s erasure/retention namjerom.
@@ -495,3 +502,29 @@ izračunat set restriktivnih relacija sa deklarisanim — nova relacija obara te
 **Acceptance.** Fixture za svaku restriktivnu relaciju daje dokumentovan 409, bez 500 i bez parcijalnog audit zapisa.
 Dokazi: `user-delete-dependencies.spec.ts` (**10**), `delete-user.spec.ts` (**13**), `map-users-error.spec.ts` (**5**),
 `users` **31 suite / 170 testa**. Detalji: [385](../implementation/385-w246-user-delete-dependencies.md).
+
+## 19. Implementacijski closeout — W2.47 (brisanje ostavlja pseudonim, ne identitet)
+
+**Zašto.** `user.deleted` je u `before` nosio ime i e-mail. Sanitizer audita ih je maskirao u `[PSEUDONYMIZED]`,
+pa PII nije završavao u lancu — ali je zapis postao slijepa točka: `entityId` pokazuje na red koji više ne
+postoji, a dva obrisana računa se ne razlikuju. Uz to je jedina odbrana bio regex politike audita (brisanje je
+identifikatore **predavalo** sanitizeru), a metadata nije govorila pod kojom se kategorijom čuva ni kako je
+erasure obrađuje — `redactAuditForSubject` nije imao po čemu da zapis o brisanju pronađe.
+
+**Korekcija.** `user-delete-audit.ts` gradi metadata kao `{ before: { isActive, isLocalOnly, organizationalUnitId },
+subject: { fingerprint, scheme }, retention: { category: 'audit', directIdentifiers: 'excluded', legalBasis,
+redaction: 'privacy_erasure' } }`. `fingerprint` je
+`HMAC-SHA256(PRIVACY_TOMBSTONE_KEY, "email:<normalized>")` — isti izraz koji privacy modul već upisuje kao
+tombstone — pa se zapis pronalazi iz zahtjeva za brisanje bez ijednog plaintext identifikatora; bez ključa
+(samo test/dev) koristi se `sha256:user-id`, nikad plaintext. `deleteUser` ne čita više `displayName`, a `email`
+koristi isključivo kao ulaz u HMAC. Allowlista akcije je verzionisana na **v2** (`before`, `retention`,
+`subject`); `redactAuditForSubject` prima `fingerprints`, traži ih kroz `metadata::text LIKE ANY(...)`, i red koji
+nosi fingerprint markira `redactedAt` čak i kad scrubber nema šta zamijeniti; `anonymization.service` računa
+tombstone-ove **prije** redakcije i predaje ih.
+
+**Acceptance.** Privacy erasure test potvrđuje da audit ostaje forenzički upotrebljiv bez direktnog e-maila i
+imena: perzistirani red (`createAuditWriterDouble` izvršava stvarnu politiku) nema ni `agent@example.com`, ni
+`Agent One`, ni `[PSEUDONYMIZED]`, a ima HMAC tombstone; red sa fingerprintom (aktor i entity su druga osoba)
+biva redigovan. Dokazi: `user-delete-audit.spec.ts` (**6**), `delete-user.spec.ts` (**14**),
+`audit-redaction.fingerprint.spec.ts` (**3**), `users` **35 suite / 178 testa** (2 preskočena),
+`users|privacy|audit-log` **80 suite / 397**. Detalji: [386](../implementation/386-w247-user-delete-audit-identity.md).

@@ -26,34 +26,73 @@ export async function redactAuditForSubject(
     readonly scrubber: TextScrubber;
     readonly erasureId: string;
     readonly actorUserId: string | null;
+    /**
+     * W2.47 (`BA-users-09`): keyed pseudonyms of the subject's identifiers (the erasure
+     * tombstones). A row that carries a fingerprint names this person without naming them, so
+     * the erasure has to find it — that is what a deletion entry written after the account was
+     * hard-deleted leaves behind.
+     */
+    readonly fingerprints?: readonly string[];
   },
 ): Promise<AuditRedactionResult> {
   return prisma.$transaction(async (transaction) => {
     await transaction.$executeRaw`SELECT pg_advisory_xact_lock(${auditLogMaintenanceLockKey})`;
     const needle = input.email.toLowerCase();
     const entityIds = [input.userId, ...input.ticketIds];
+    // Hex fingerprints only, so a LIKE pattern needs no escaping.
+    const fingerprintPatterns = (input.fingerprints ?? [])
+      .filter((value) => /^[0-9a-f]{32,64}$/i.test(value))
+      .map((value) => `%${value}%`);
     const redactedAt = new Date();
     const entries: { id: string; hash: string; v: number }[] = [];
     let redacted = 0;
     let sealed = 0;
     let cursor = '';
+    type ScanRow = { id: string; hash: string; hashVersion: number; metadata: unknown; actorUserId: string | null; entityId: string };
+    /*
+      The fingerprint clause is only added when there is something to look for: an empty array is a
+      useless round-trip through `ANY(...)` and would silently widen the predicate if it ever became
+      `LIKE %%`.
+    */
+    const scan = (fromCursor: string): Promise<ScanRow[]> =>
+      fingerprintPatterns.length === 0
+        ? transaction.$queryRaw<ScanRow[]>`
+            SELECT "id", "hash", "hashVersion", "metadata", "actorUserId", "entityId"
+            FROM "AuditLog"
+            WHERE "id" > ${fromCursor}
+              AND "metadata" IS NOT NULL
+              AND (
+                "actorUserId" = ${input.userId}
+                OR "entityId" = ANY(${entityIds}::text[])
+                OR position(${needle} in lower("metadata"::text)) > 0
+              )
+            ORDER BY "id"
+            LIMIT ${batch}`
+        : transaction.$queryRaw<ScanRow[]>`
+            SELECT "id", "hash", "hashVersion", "metadata", "actorUserId", "entityId"
+            FROM "AuditLog"
+            WHERE "id" > ${fromCursor}
+              AND "metadata" IS NOT NULL
+              AND (
+                "actorUserId" = ${input.userId}
+                OR "entityId" = ANY(${entityIds}::text[])
+                OR position(${needle} in lower("metadata"::text)) > 0
+                OR "metadata"::text LIKE ANY(${fingerprintPatterns}::text[])
+              )
+            ORDER BY "id"
+            LIMIT ${batch}`;
     for (;;) {
-      const rows = await transaction.$queryRaw<{ id: string; hash: string; hashVersion: number; metadata: unknown; actorUserId: string | null; entityId: string }[]>`
-        SELECT "id", "hash", "hashVersion", "metadata", "actorUserId", "entityId"
-        FROM "AuditLog"
-        WHERE "id" > ${cursor}
-          AND "metadata" IS NOT NULL
-          AND (
-            "actorUserId" = ${input.userId}
-            OR "entityId" = ANY(${entityIds}::text[])
-            OR position(${needle} in lower("metadata"::text)) > 0
-          )
-        ORDER BY "id"
-        LIMIT ${batch}`;
+      const rows = await scan(cursor);
       if (rows.length === 0) break;
       for (const row of rows) {
         const result = input.scrubber.scrubJson(row.metadata);
-        const directlyRelated = row.actorUserId === input.userId || entityIds.includes(row.entityId);
+        const carriesFingerprint = fingerprintPatterns.some((pattern) =>
+          JSON.stringify(row.metadata ?? '').includes(pattern.slice(1, -1)),
+        );
+        const directlyRelated =
+          row.actorUserId === input.userId ||
+          entityIds.includes(row.entityId) ||
+          carriesFingerprint;
         if (result.count === 0 && !directlyRelated) continue;
         await transaction.auditLog.update({
           where: { id: row.id },

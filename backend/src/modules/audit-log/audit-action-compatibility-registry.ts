@@ -29,7 +29,7 @@ export const auditActionCompatibilityRegistry: Readonly<Record<string, AuditActi
   [auditLogActions.userRoleRemove]: compatibility([auditLogEntityTypes.userRole]),
   [auditLogActions.userCreated]: compatibility([auditLogEntityTypes.user]),
   [auditLogActions.userUpdated]: compatibility([auditLogEntityTypes.user]),
-  [auditLogActions.userDeleted]: compatibility([auditLogEntityTypes.user]),
+  [auditLogActions.userDeleted]: compatibility([auditLogEntityTypes.user], 2),
   [auditLogActions.userPasswordReset]: compatibility([auditLogEntityTypes.user]),
   [auditLogActions.userPasswordResetRejected]: compatibility([auditLogEntityTypes.user]),
   [auditLogActions.userDirectoryUnlinked]: compatibility([auditLogEntityTypes.user]),
