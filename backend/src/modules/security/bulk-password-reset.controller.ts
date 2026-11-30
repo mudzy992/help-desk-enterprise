@@ -1,7 +1,10 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
+  NotFoundException,
+  Param,
   Post,
   Req,
   Res,
@@ -22,6 +25,7 @@ import { RequireRoles } from '../authorization/require-roles.decorator';
 import { RoleGuard } from '../authorization/role.guard';
 import {
   BulkPasswordResetService,
+  type BulkPasswordResetOperation,
   type BulkPasswordResetResult,
 } from './bulk-password-reset.service';
 
@@ -41,6 +45,12 @@ import {
 
 /** Minimal response surface: only the status line is set, Nest still serializes. */
 type StatusResponse = { status(code: number): unknown };
+
+/*
+  W2.51 (`BA-security-07`): a `cuid()` as Prisma generates it. The parameter is validated before it
+  reaches a query, so a malformed or hostile id is a plain `404` and never a database round-trip.
+*/
+const operationIdPattern = /^[a-z0-9]{20,40}$/i;
 
 export class BulkPasswordResetDto {
   /** Current TOTP code; omit it when a fresh passkey step-up was used. */
@@ -82,5 +92,28 @@ export class BulkPasswordResetController {
     );
     if (result.status !== 'COMPLETE') response.status(202);
     return result;
+  }
+
+  /*
+    W2.51 (`BA-security-07`): the operator's read side. The response of a run can be lost (a
+    proxy timeout, a restarted process), and the durable manifest is then the only place the
+    outcome exists — so it is readable, PII-free and independent of the response that started it.
+  */
+  @Get()
+  async operations(): Promise<{ readonly operations: readonly Omit<BulkPasswordResetOperation, 'targets'>[] }> {
+    return { operations: await this.bulkPasswordResetService.recentOperations() };
+  }
+
+  @Get(':operationId')
+  async operation(@Param('operationId') operationId: string): Promise<BulkPasswordResetOperation> {
+    const id = operationId.trim();
+    const operation = operationIdPattern.test(id)
+      ? await this.bulkPasswordResetService.operation(id)
+      : null;
+    if (operation === null) {
+      // Same answer for "never existed" and "not readable": an id is not an oracle.
+      throw new NotFoundException({ code: 'BULK_RESET_OPERATION_NOT_FOUND' });
+    }
+    return operation;
   }
 }

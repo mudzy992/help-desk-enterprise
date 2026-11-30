@@ -78,6 +78,8 @@ describeIfDatabase('bulk password reset (integration)', () => {
 
   afterAll(async () => {
     await prisma.auditLog.deleteMany({ where: { entityId: actorUserId } }).catch(() => undefined);
+    // W2.51: the manifest rows are the operation's memory; the fixtures they describe are gone.
+    await prisma.bulkPasswordResetRun.deleteMany({ where: { actorUserId } }).catch(() => undefined);
     await prisma.user.delete({ where: { id: actorUserId } }).catch(() => undefined);
     await prisma.$disconnect();
   });
@@ -275,6 +277,9 @@ describeIfDatabase('bulk password reset (integration)', () => {
     */
     const faulty = {
       user: prisma.user,
+      // W2.51: the manifest is written and read outside the faulted transaction too.
+      bulkPasswordResetRun: prisma.bulkPasswordResetRun,
+      bulkPasswordResetTarget: prisma.bulkPasswordResetTarget,
       // The outbox is not what this case faults: only `userSession` throws.
       outboxMessage: prisma.outboxMessage,
       $transaction: (run: (client: unknown) => Promise<unknown>) =>

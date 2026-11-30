@@ -1,7 +1,12 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { recordAuditEntry } from '../audit-log/record-audit-entry';
 import { AccountSecurityError } from '../authentication/security/account-security.error';
-import { BulkPasswordResetService, bulkPasswordResetStepUpPurpose } from './bulk-password-reset.service';
+import {
+  BulkPasswordResetService,
+  bulkPasswordResetStepUpPurpose,
+  bulkResetBackoffMs,
+  bulkResetSubjectHash,
+} from './bulk-password-reset.service';
 import { StepUpPolicyService } from './step-up-policy.service';
 
 /*
@@ -35,6 +40,61 @@ function candidate(
 ): Candidate {
   return { id, mustChangePassword, userRoles: [{ role: { key: roleKey } }] };
 }
+
+/**
+ * W2.51: one row of the durable manifest as a crashed worker leaves it behind. Defaults describe a
+ * target claimed but not finished; every field a spec cares about can be overridden.
+ */
+function crashedTarget(overrides: Partial<ManifestTarget> & Pick<ManifestTarget, 'id' | 'userId' | 'subjectHash' | 'status'>): ManifestTarget {
+  return {
+    runId: 'runcrashed0000000000001',
+    attempts: 1,
+    nextAttemptAt: new Date(0),
+    lastError: null,
+    flagged: false,
+    sessions: 0,
+    acceleratorPending: false,
+    acceleratorAttempts: 0,
+    blockedAt: null,
+    finishedAt: null,
+    updatedAt: new Date(),
+    ...overrides,
+  };
+}
+
+type ManifestTarget = {
+  id: string;
+  runId: string;
+  userId: string;
+  subjectHash: string;
+  status: string;
+  attempts: number;
+  nextAttemptAt: Date;
+  lastError: string | null;
+  flagged: boolean;
+  sessions: number;
+  acceleratorPending: boolean;
+  acceleratorAttempts: number;
+  blockedAt: Date | null;
+  finishedAt: Date | null;
+  updatedAt: Date;
+};
+
+type ManifestRun = {
+  id: string;
+  status: string;
+  actorUserId: string;
+  stepUpMethod: string | null;
+  eligibleUsers: number;
+  changedUsers: number;
+  revokedSessions: number;
+  failedUsers: number;
+  pendingUsers: number;
+  skippedUsers: number;
+  createdAt: Date;
+  updatedAt: Date;
+  completedAt: Date | null;
+};
 
 type FlagWrite = { where: Record<string, unknown>; data: Record<string, unknown> };
 
@@ -76,6 +136,165 @@ describe('BulkPasswordResetService', () => {
     },
   };
 
+  /*
+    W2.51 (`BA-security-07`): the durable operation manifest. The fake is a small in-memory table
+    pair with the same observable behaviour as PostgreSQL for the statements the service issues —
+    a claim is a conditional `updateMany` that only wins for a row that still matches, and the
+    counters are derived from the rows, never accumulated. That is what lets the specs below prove
+    "a restart continues the work" instead of "the call went through once".
+  */
+  const manifestRuns: ManifestRun[] = [];
+  const manifestTargets: ManifestTarget[] = [];
+  let manifestSequence = 0;
+
+  function manifestId(prefix: string): string {
+    manifestSequence += 1;
+    return `${prefix}${String(manifestSequence).padStart(22, '0')}`;
+  }
+
+  function applyTargetData(target: ManifestTarget, data: Record<string, unknown>): void {
+    for (const [key, value] of Object.entries(data)) {
+      if (key === 'attempts' || key === 'acceleratorAttempts') {
+        const increment = (value as { readonly increment: number }).increment;
+        target[key] = target[key] + increment;
+        continue;
+      }
+      (target as unknown as Record<string, unknown>)[key] = value;
+    }
+    target.updatedAt = new Date();
+  }
+
+  function matchesTarget(target: ManifestTarget, where: Record<string, unknown>): boolean {
+    if (typeof where.id === 'string' && target.id !== where.id) return false;
+    if (typeof where.runId === 'string' && target.runId !== where.runId) return false;
+    if (where.acceleratorPending !== undefined && target.acceleratorPending !== where.acceleratorPending) {
+      return false;
+    }
+    if (typeof where.status === 'string' && target.status !== where.status) return false;
+    const status = where.status as { readonly in?: readonly string[] } | undefined;
+    if (status !== undefined && typeof status === 'object' && !status.in?.includes(target.status)) {
+      return false;
+    }
+    const nextAttemptAt = where.nextAttemptAt as { readonly lte?: Date } | undefined;
+    if (nextAttemptAt?.lte !== undefined && target.nextAttemptAt.getTime() > nextAttemptAt.lte.getTime()) {
+      return false;
+    }
+    return true;
+  }
+
+  const bulkPasswordResetTarget = {
+    createMany: jest.fn(async ({ data }: { data: readonly Record<string, unknown>[] }) => {
+      for (const row of data) {
+        manifestTargets.push({
+          id: manifestId('target'),
+          runId: String(row.runId),
+          userId: String(row.userId),
+          subjectHash: String(row.subjectHash),
+          status: String(row.status),
+          attempts: 0,
+          // Due immediately: a freshly committed manifest is work to do, not work to wait for.
+          nextAttemptAt: new Date(0),
+          lastError: null,
+          flagged: false,
+          sessions: 0,
+          acceleratorPending: false,
+          acceleratorAttempts: 0,
+          blockedAt: null,
+          finishedAt: null,
+          updatedAt: new Date(),
+        });
+      }
+      return { count: data.length };
+    }),
+    findMany: jest.fn(
+      async ({ where, take }: { where: Record<string, unknown>; take?: number }) => {
+        const rows = manifestTargets.filter((target) => matchesTarget(target, where));
+        return (take === undefined ? rows : rows.slice(0, take)).map((target) => ({ ...target }));
+      },
+    ),
+    update: jest.fn(
+      async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const target = manifestTargets.find((row) => row.id === where.id);
+        if (target === undefined) throw new Error('MANIFEST_TARGET_NOT_FOUND');
+        applyTargetData(target, data);
+        return { ...target };
+      },
+    ),
+    // The claim: only rows that still match are taken, which is exactly what makes two workers
+    // unable to process one target.
+    updateMany: jest.fn(
+      async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        const rows = manifestTargets.filter((target) => matchesTarget(target, where));
+        for (const row of rows) applyTargetData(row, data);
+        return { count: rows.length };
+      },
+    ),
+  };
+
+  const bulkPasswordResetRun = {
+    create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      const run: ManifestRun = {
+        id: manifestId('run'),
+        status: String(data.status),
+        actorUserId: String(data.actorUserId),
+        stepUpMethod: (data.stepUpMethod as string | null | undefined) ?? null,
+        eligibleUsers: Number(data.eligibleUsers ?? 0),
+        changedUsers: 0,
+        revokedSessions: 0,
+        failedUsers: 0,
+        pendingUsers: 0,
+        skippedUsers: 0,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        completedAt: null,
+      };
+      manifestRuns.push(run);
+      return { ...run };
+    }),
+    findUnique: jest.fn(
+      async ({ where, select }: { where: { id: string }; select?: Record<string, unknown> }) => {
+        const run = manifestRuns.find((row) => row.id === where.id);
+        if (run === undefined) return null;
+        if (select?.targets === undefined) return { ...run };
+        // The read side embeds the per-target state, ordered by the PII-free handle.
+        return {
+          ...run,
+          targets: manifestTargets
+            .filter((target) => target.runId === run.id)
+            .sort((left, right) => left.subjectHash.localeCompare(right.subjectHash))
+            .map((target) => ({
+              subjectHash: target.subjectHash,
+              status: target.status,
+              attempts: target.attempts,
+              lastError: target.lastError,
+            })),
+        };
+      },
+    ),
+    update: jest.fn(
+      async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const run = manifestRuns.find((row) => row.id === where.id);
+        if (run === undefined) throw new Error('MANIFEST_RUN_NOT_FOUND');
+        Object.assign(run, data);
+        run.updatedAt = new Date();
+        return { ...run };
+      },
+    ),
+    findMany: jest.fn(
+      async (args: { where?: Record<string, unknown>; take?: number } = {}) => {
+        let rows = [...manifestRuns];
+        if (typeof args.where?.status === 'string') {
+          rows = rows.filter((row) => row.status === args.where!.status);
+        }
+        const updatedAt = args.where?.updatedAt as { readonly lte?: Date } | undefined;
+        if (updatedAt?.lte !== undefined) {
+          rows = rows.filter((row) => row.updatedAt.getTime() <= updatedAt.lte!.getTime());
+        }
+        return (args.take === undefined ? rows : rows.slice(0, args.take)).map((row) => ({ ...row }));
+      },
+    ),
+  };
+
   /**
    * The transaction client the service must use for the durable half. Every model
    * the block touches is here, and so is the factor deletion it must never call.
@@ -96,6 +315,8 @@ describe('BulkPasswordResetService', () => {
   const transactionClient = {
     $executeRaw: jest.fn(async () => 1),
     $queryRaw: queryRaw,
+    bulkPasswordResetRun,
+    bulkPasswordResetTarget,
     user: { updateMany, findFirst: userFindFirst },
     userSession: { updateMany: userSessionUpdateMany },
     userMfa: { deleteMany: factorDelete },
@@ -109,6 +330,8 @@ describe('BulkPasswordResetService', () => {
 
   const prisma = {
     user: { findMany, updateMany },
+    bulkPasswordResetRun,
+    bulkPasswordResetTarget,
     $transaction: async (run: (client: unknown) => Promise<unknown>) => {
       const client =
         failingTargets.size === 0
@@ -256,6 +479,8 @@ describe('BulkPasswordResetService', () => {
     factorDelete.mockReset().mockResolvedValue({ count: 0 });
     invalidateUsers.mockReset().mockResolvedValue(undefined);
     failingTargets = new Set();
+    manifestRuns.length = 0;
+    manifestTargets.length = 0;
     auditRows.length = 0;
     pendingAuditIntents.length = 0;
     auditOutage = false;
@@ -284,6 +509,8 @@ describe('BulkPasswordResetService', () => {
       pendingUsers: 0,
       skippedUsers: 0,
       status: 'COMPLETE',
+      // W2.51: the durable operation the caller can read back by id.
+      operationId: expect.any(String),
     });
   });
 
@@ -404,6 +631,8 @@ describe('BulkPasswordResetService', () => {
       pendingUsers: 0,
       skippedUsers: 0,
       status: 'COMPLETE',
+      // W2.51: the durable operation the caller can read back by id.
+      operationId: expect.any(String),
     });
   });
 
@@ -428,6 +657,8 @@ describe('BulkPasswordResetService', () => {
       pendingUsers: 2,
       skippedUsers: 0,
       status: 'PARTIAL',
+      // W2.51: the durable operation the caller can read back by id.
+      operationId: expect.any(String),
     });
     expect(auditRows[0]!.metadata).toMatchObject({ pendingUsers: 2, status: 'PARTIAL' });
   });
@@ -447,12 +678,188 @@ describe('BulkPasswordResetService', () => {
       pendingUsers: 0,
       skippedUsers: 0,
       status: 'PARTIAL',
+      // W2.51: the durable operation the caller can read back by id.
+      operationId: expect.any(String),
     });
     // The failed target is never "accelerated": it keeps working until a repeat run
     // commits its block, so pretending its session was revoked would be a lie.
     expect(revokeAll.mock.calls.map((call) => call[0].userId)).toEqual(['user-1', 'user-3']);
     expect(invalidateUsers).toHaveBeenCalledWith(['user-1', 'user-3']);
+    /*
+      W2.51 (`BA-security-07`): the failure is now durable state, not a log line. The target keeps
+      its own attempt count and a coded reason, its next attempt is scheduled, and the operation is
+      explicitly *not* closed — a run that still has a retry in front of it must not look finished.
+    */
+    const failed = manifestTargets.find((target) => target.userId === 'user-2')!;
+    expect(failed).toMatchObject({ status: 'FAILED', attempts: 1, lastError: 'BLOCK_FAILED' });
+    expect(failed.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
+    expect(manifestRuns[0]!.status).toBe('RUNNING');
+    expect(auditRows).toHaveLength(0);
+  });
+
+  /*
+    W2.51 (`BA-security-07`): the manifest is committed *before* the first block, keyed per run, and
+    the handle an operator sees is a digest of the account id — correlatable with a ticket for this
+    one operation, useless outside it.
+  */
+  it('commits the manifest before the first block, with a per-run hash instead of an account id', async () => {
+    consumeFreshConfirmation.mockResolvedValue(true);
+
+    const result = await createService().execute(caller, {});
+
+    expect(bulkPasswordResetRun.create.mock.invocationCallOrder[0]!).toBeLessThan(
+      updateMany.mock.invocationCallOrder[0]!,
+    );
+    expect(manifestRuns).toHaveLength(1);
+    expect(manifestRuns[0]).toMatchObject({
+      actorUserId: 'super-1',
+      // A fresh passkey confirmation is the method that was used, and it is recorded as such.
+      stepUpMethod: 'passkey',
+      status: 'COMPLETE',
+    });
+    expect(manifestTargets.map((target) => target.userId)).toEqual(['user-1', 'user-2']);
+    for (const target of manifestTargets) {
+      expect(target.subjectHash).toBe(bulkResetSubjectHash(result.operationId, target.userId));
+      expect(target.subjectHash).toMatch(/^[a-f0-9]{64}$/);
+    }
+    // The same account in a second operation is not correlatable through the manifest.
+    const second = await createService().execute(caller, {});
+    expect(second.operationId).not.toBe(result.operationId);
+    const repeated = manifestTargets.find(
+      (target) => target.runId === second.operationId && target.userId === 'user-1',
+    )!;
+    expect(repeated.subjectHash).not.toBe(
+      manifestTargets.find((target) => target.runId === result.operationId && target.userId === 'user-1')!
+        .subjectHash,
+    );
+  });
+
+  it('retries a failed block with a backoff and dead-letters it after three attempts', async () => {
+    consumeFreshConfirmation.mockResolvedValue(true);
+    setCandidates([candidate('user-1'), candidate('user-2')]);
+    failingTargets = new Set(['user-2']);
+    const service = createService();
+
+    const result = await service.execute(caller, {});
+    const runId = result.operationId;
+
+    // The first backoff is the ladder's first rung, so the retry is not a busy loop.
+    const target = (): ManifestTarget => manifestTargets.find((row) => row.userId === 'user-2')!;
+    const firstWait = target().nextAttemptAt.getTime() - Date.now();
+    expect(firstWait).toBeGreaterThan(0);
+    expect(firstWait).toBeLessThanOrEqual(bulkResetBackoffMs(1));
+
+    for (const expectedAttempts of [2, 3]) {
+      // The dispatcher waits for `nextAttemptAt`; the spec just moves the clock forward.
+      for (const row of manifestTargets) row.nextAttemptAt = new Date(0);
+      await service.processRun(runId);
+      expect(target().attempts).toBe(expectedAttempts);
+    }
+
+    expect(target()).toMatchObject({
+      status: 'DEAD_LETTER',
+      lastError: 'BLOCK_EXHAUSTED',
+    });
+    expect(target().finishedAt).not.toBeNull();
+    const operation = await service.operation(runId);
+    expect(operation).toMatchObject({
+      status: 'PARTIAL',
+      counts: { failedUsers: 1, changedUsers: 1, status: 'PARTIAL' },
+    });
+    // Three passes over the same operation, exactly one journal entry, and it is PII-free.
+    expect(auditRows).toHaveLength(1);
     expect(auditRows[0]!.metadata).toMatchObject({ failedUsers: 1, status: 'PARTIAL' });
+    expect(JSON.stringify(operation)).not.toContain('user-2');
+  });
+
+  /*
+    The acceptance sentence: *a restart mid-operation continues the work and the operator sees a
+    terminal status without PII leakage*. The fixture below is exactly the row set a process that
+    died between two targets leaves behind — one target blocked with its accelerator still pending,
+    one claimed (`RUNNING`, lease held), the run still `RUNNING`.
+  */
+  it('finishes an operation a crashed worker left behind, and journals it once', async () => {
+    consumeFreshConfirmation.mockResolvedValue(true);
+    const service = createService();
+    const stale = new Date(Date.now() - 60_000);
+    manifestRuns.push({
+      id: 'runcrashed0000000000001',
+      status: 'RUNNING',
+      actorUserId: 'super-1',
+      stepUpMethod: 'passkey',
+      eligibleUsers: 2,
+      changedUsers: 0,
+      revokedSessions: 0,
+      failedUsers: 0,
+      pendingUsers: 0,
+      skippedUsers: 0,
+      createdAt: stale,
+      updatedAt: stale,
+      completedAt: null,
+    });
+    manifestTargets.push(
+      crashedTarget({
+        id: 'targetcrashed000000001',
+        userId: 'user-1',
+        subjectHash: bulkResetSubjectHash('runcrashed0000000000001', 'user-1'),
+        status: 'BLOCKED',
+        attempts: 1,
+        flagged: true,
+        sessions: 1,
+        acceleratorPending: true,
+        blockedAt: stale,
+        finishedAt: stale,
+      }),
+      // The claim of this one is a lease: its worker died holding it, and the lease has expired.
+      crashedTarget({
+        id: 'targetcrashed000000002',
+        userId: 'user-2',
+        subjectHash: bulkResetSubjectHash('runcrashed0000000000001', 'user-2'),
+        status: 'RUNNING',
+        attempts: 1,
+        nextAttemptAt: stale,
+      }),
+    );
+    // A second operation started moments ago must not be touched by this pass.
+    manifestRuns.push({
+      ...manifestRuns[0]!,
+      id: 'runfresh000000000000001',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    expect(await service.resumePending()).toBe(1);
+
+    const resumed = manifestRuns.find((run) => run.id === 'runcrashed0000000000001')!;
+    expect(resumed).toMatchObject({
+      status: 'COMPLETE',
+      changedUsers: 1,
+      // One session revoked by the crashed pass, one by the resumed one.
+      revokedSessions: 2,
+      failedUsers: 0,
+      pendingUsers: 0,
+    });
+    expect(resumed.completedAt).not.toBeNull();
+    // The interrupted target is claimed again after its lease and finished; both accelerators ran.
+    expect(manifestTargets.filter((target) => target.runId === resumed.id)).toEqual([
+      expect.objectContaining({ status: 'BLOCKED', acceleratorPending: false, flagged: true }),
+      expect.objectContaining({ status: 'BLOCKED', acceleratorPending: false, flagged: false }),
+    ]);
+    // The fresh operation still belongs to its own (living) worker.
+    expect(manifestRuns.find((run) => run.id === 'runfresh000000000000001')!.status).toBe('RUNNING');
+    // One journal entry, and the operator's view carries hashes and codes only.
+    expect(auditRows).toHaveLength(1);
+    const operation = await service.operation('runcrashed0000000000001');
+    expect(operation).toMatchObject({ status: 'COMPLETE', counts: { changedUsers: 1 } });
+    expect(operation!.targets.map((target) => target.status)).toEqual(['BLOCKED', 'BLOCKED']);
+    const serialized = JSON.stringify(operation);
+    expect(serialized).not.toContain('user-1');
+    expect(serialized).not.toContain('user-2');
+    expect(serialized).not.toContain('@');
+    // Listing is how an operator finds the run whose response was lost: newest first, counts only.
+    const recent = await service.recentOperations();
+    expect(recent.map((run) => run.operationId)).toContain('runcrashed0000000000001');
+    expect(JSON.stringify(recent)).not.toContain('user-1');
   });
 
   it('is idempotent and converging: a repeat run re-asserts the cutoff, changes nothing, revokes the rest', async () => {
@@ -473,6 +880,8 @@ describe('BulkPasswordResetService', () => {
       pendingUsers: 0,
       skippedUsers: 0,
       status: 'COMPLETE',
+      // W2.51: the durable operation the caller can read back by id.
+      operationId: expect.any(String),
     });
   });
 
