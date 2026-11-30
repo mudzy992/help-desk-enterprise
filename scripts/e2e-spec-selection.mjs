@@ -6,12 +6,25 @@
   while every one of those packages touched RBAC code that none of the six specs
   exercises (`38-users-groups-rbac` was never in the set).
 
-  This module maps a changed file to the specs that can actually observe it. The
-  rules are deliberately narrow and the fallback is deliberately wide:
+  This module maps a changed file to the specs that can actually observe it.
+
+  W2.56a (2026-12-01) corrected a claim this file used to make: "an unknown change
+  can only cost time, never coverage". That was false, and measurably so — the map
+  covered 13 of the 61 spec files, so 30 of 41 backend modules fell back to
+  `01,02,03,15,22,54,63`, which for `security` and `sla` contains **no spec that
+  touches the module at all**. Seventeen already-closed packages (W2.23–24,
+  W2.44–53 and W2.56) ran a browser gate that could not observe them.
+
+  The rules now cover every module that has a browser spec, and the modules that do
+  not are listed in `moduleRuleExemptions` with a reason. `e2e-spec-selection.test.mjs`
+  compares both lists against `docs/backend/backend-wiring-manifest.json`, so a new
+  backend module cannot silently join the fallback again.
+
+  The remaining rules:
 
   * a file that matches no rule — or a run that would need more than
-    `maxMappedSpecs` files — falls back to the full smoke set, so an unknown
-    change can only cost time, never coverage;
+    `maxMappedSpecs` files — falls back to the full smoke set; the fallback is a
+    floor for *unrecognised* paths, not a substitute for the map;
   * `e2e/tests/<number>-*.spec.ts` selects exactly that spec, so editing a spec
     always runs it;
   * documentation selects nothing, because the caller only asks for specs when
@@ -97,7 +110,92 @@ const rules = [
     match: /^(frontend\/src\/components\/dashboard\/|frontend\/src\/pages\/dashboard-page\.)/,
     specs: ['54'],
   },
+  /*
+    W2.56a: the rest of the fleet. Each pair was measured, not guessed: the spec is
+    the one whose code actually calls the module's routes (`e2e/tests/*.spec.ts`
+    literals), and the `maxMappedSpecs` ceiling keeps every pair at four or fewer so
+    a single module never falls back on its own.
+  */
+  { name: 'users', match: /^backend\/src\/modules\/users\//, specs: ['38', '41'] },
+  { name: 'security', match: /^backend\/src\/modules\/security\//, specs: ['37', '47'] },
+  { name: 'reports', match: /^backend\/src\/modules\/reports\//, specs: ['12', '17', '18', '55'] },
+  { name: 'sla', match: /^backend\/src\/modules\/sla\//, specs: ['07', '42', '50'] },
+  { name: 'problems', match: /^backend\/src\/modules\/problems\//, specs: ['29', '30'] },
+  { name: 'changes', match: /^backend\/src\/modules\/changes\//, specs: ['31', '32'] },
+  { name: 'assets', match: /^backend\/src\/modules\/assets\//, specs: ['23', '24', '28'] },
+  { name: 'privacy', match: /^backend\/src\/modules\/privacy\//, specs: ['20', '43'] },
+  { name: 'status-page', match: /^backend\/src\/modules\/status-page\//, specs: ['21'] },
+  { name: 'on-call', match: /^backend\/src\/modules\/on-call\//, specs: ['44'] },
+  { name: 'knowledge-base', match: /^backend\/src\/modules\/knowledge-base\//, specs: ['34'] },
+  { name: 'search', match: /^backend\/src\/modules\/search\//, specs: ['60'] },
+  { name: 'templates', match: /^backend\/src\/modules\/templates\//, specs: ['16'] },
+  { name: 'service-catalog', match: /^backend\/src\/modules\/service-catalog\//, specs: ['42', '01'] },
+  { name: 'service-onboarding', match: /^backend\/src\/modules\/service-onboarding\//, specs: ['42'] },
+  { name: 'settings', match: /^backend\/src\/modules\/settings\//, specs: ['42', '43'] },
+  { name: 'config-versioning', match: /^backend\/src\/modules\/config-versioning\//, specs: ['09'] },
+  { name: 'ops-health', match: /^backend\/src\/modules\/ops-health\//, specs: ['35'] },
+  { name: 'teams', match: /^backend\/src\/modules\/teams\//, specs: ['33'] },
+  { name: 'integration-queue', match: /^backend\/src\/modules\/integration-queue\//, specs: ['57'] },
+  { name: 'docs', match: /^backend\/src\/modules\/docs\//, specs: ['49'] },
 ];
+
+/*
+  Modules with routes but no browser spec to point at, with the reason. Every entry
+  is checked by `e2e-spec-selection.test.mjs`: the directory must exist, it must have
+  routes in the wiring manifest, and no rule may cover it (a stale exemption is a lie
+  that hides a real mapping).
+
+  `kind` is what the reader needs to act on:
+  * `separate-job` — the browser coverage exists, in a workflow job this selector
+    does not drive (install wizard, 51/52/53);
+  * `infra` — no user-facing flow exists to observe (liveness probe, ops tool);
+  * `separate-surface` — the surface is not a web page (browser extension);
+  * `inactive-spec` — a spec exists but skips itself without an external fixture;
+  * `no-spec-yet` — a real gap: routes with no browser proof at all.
+*/
+export const moduleRuleExemptions = Object.freeze([
+  {
+    module: 'install',
+    kind: 'separate-job',
+    reason:
+      'specs 51/52/53 walk the install wizard and run in `e2e-install-wizard`; the shared job refuses them on purpose',
+  },
+  {
+    module: 'setup-checklist',
+    kind: 'separate-job',
+    reason: 'only the wizard specs (51/53) touch `/setup-checklist`, i.e. the install job',
+  },
+  {
+    module: 'health',
+    kind: 'infra',
+    reason: '`/health*` is the liveness probe: Preflight and the post-merge deploy gate call it, no browser does',
+  },
+  {
+    module: 'observability',
+    kind: 'infra',
+    reason: '`/support-bundle` is an operator download, not a page flow',
+  },
+  {
+    module: 'edge-extension',
+    kind: 'separate-surface',
+    reason: 'the browser extension talks to these routes; there is no web spec for the extension',
+  },
+  {
+    module: 'branding',
+    kind: 'covered-indirectly',
+    reason: '`/branding` is read by the shell; specs 16 and 54 assert the rendered result, not the route',
+  },
+  {
+    module: 'inbound-email',
+    kind: 'inactive-spec',
+    reason: 'spec 58 exists but skips itself without `E2E_VAL6_INBOUND=1` and a disposable mailbox',
+  },
+  {
+    module: 'policy-packs',
+    kind: 'no-spec-yet',
+    reason: '5 routes (`/policy-packs*`) with no browser or API spec — tracked backlog, not a silent exemption',
+  },
+]);
 
 const specFilePattern = /^e2e\/tests\/(\d{2})-[^/]*\.spec\.ts$/;
 

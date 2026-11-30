@@ -304,7 +304,7 @@ provajdera.
 | Tačka | Prije | Sada | Dokaz |
 |---|---|---|---|
 | Obim posla za PR | diff `origin/base..HEAD` (cijeli PR) | `scripts/ci-change-scope.mjs`: posao se preskače **samo** kad je sve od zadnjeg **zelenog** PR runa dokumentacija; inače sve ide | 9 testova u `scripts/ci-change-scope.test.mjs` |
-| E2E skup na PR-u | fiksno `01,02,03,15,22,54` | `scripts/e2e-spec-selection.mjs`: putanja → spec, fallback na istih šest za sve nepoznato i kad unija pređe 4 fajla | 11 testova u `scripts/e2e-spec-selection.test.mjs` (uključujući provjeru da svaki broj postoji u `e2e/tests`) |
+| E2E skup na PR-u | fiksno `01,02,03,15,22,54` | `scripts/e2e-spec-selection.mjs`: putanja → spec; fallback na šest za **nepoznato** i kad unija pređe 4 fajla. Od `W2.56a` mapa pokriva **41** spec broj i **30** modula, sa censusom koji pada ako modul sa rutama nema ni pravilo ni izuzetak (§17) | 19 testova u `scripts/e2e-spec-selection.test.mjs` (uključujući census ⇄ `backend-wiring-manifest.json`) |
 | Preklapanje runova | workflow `concurrency` sa `cancel-in-progress` samo na PR | **nepromijenjeno** — `group: ci-${{ github.workflow }}-${{ github.ref }}`, `cancel-in-progress` na PR; master run se ne otkazuje jer je zapis | `.github/workflows/ci.yml` (postavljeno 2026-10-06) |
 | E-mail u PR smoke runu | `E2E_ALLOW_EMAIL_SEND` čuva samo eksplicitni send u specu 18; `01/02/03` šalju mimo njega | `E2E_DISABLE_EMAIL_CHANNEL=1` na PR-u: suite zatvori kanal kroz settings API i vrati ga u teardownu; noćni run ga ostavlja otvorenog | `e2e/helpers/outbound-email-gate.ts` + 9 unit testova |
 
@@ -325,8 +325,9 @@ Iznad toga, korak **„Report the outbound e-mail gate"** (`if: always()`) čita
 `::notice` check-run annotaciju — pa je iz samog runa (bez loga i bez artefakta) vidljivo je li kanal za PR
 zatvoren i je li poslije vraćen; ako fajl ne postoji, annotacija to kaže eksplicitno umjesto da prećuti.
 
-**Šta ovo ne tvrdi.** Mapiranje ne dokazuje da je odabrani spec dovoljan za svaku izmjenu — dokazuje da nepoznata
-izmjena ne može ostati bez browsera. Zato je fallback širi od mapiranog skupa, a ne obrnuto.
+**Šta ovo ne tvrdi.** Mapiranje ne dokazuje da je odabrani spec dovoljan za svaku izmjenu, a fallback **nije**
+garancija pokrivenosti: šestorka pokriva tickets/routing/groups/OU/dashboard/a11y, ne „bilo koji modul". Za
+`security` i `sla` fallback ne dira modul uopšte — izmjereno i ispravljeno u `W2.56a` (§17).
 
 **Ishod prvog dana (2026-11-27/28).**
 
@@ -515,3 +516,46 @@ okruženja je informacija, ne šum koji treba sakriti.
 **Zašto ne dispatch poslije svakog mergea.** Dispatch je ručni korak koji se zaboravi; gate je vezan za
 događaj koji ga opravdava (merge) i sam čeka deploy. Isto pravilo vrijedi i za `master`: gate se **ne** vrti
 na push u Arena branch — tu stack ne sadrži branch, pa bi mjerenje bilo lažno (zato `github.ref` uslov).
+
+## 17. `W2.56a` — mapa specova je tvrdila pokrivenost koju nije imala
+
+**Nalaz (2026-12-01, na zahtjev vlasnika).** Komentar u `scripts/e2e-spec-selection.mjs` tvrdio je: *„an unknown
+change can only cost time, never coverage"*. Izmjereno stanje: mapa je pokrivala **13 od 61** spec fajla, pa je
+**30 od 41** backend modula padalo na `01,02,03,15,22,54,63`. Za dva modula taj fallback ne sadrži **nijedan**
+spec koji dira modul:
+
+| Modul | Fallback dira modul? | Spec koji ga stvarno pokriva |
+| --- | --- | --- |
+| `security` | **ne** (ni jedan od 7) | 37 (auth security), 47 (rate limits) |
+| `sla` | **ne** (ni jedan od 7) | 07, 50, 55 |
+| `users` | samo 22 (a11y) | 38, 41 |
+| `reports` | 15 i 22 | 12, 17, 18, 55 |
+
+Posljedica: **17 već zatvorenih paketa** (`W2.23`, `W2.24`, `W2.44`–`W2.53`, `W2.56`) imalo je browser kapiju koja
+ih nije mogla vidjeti, iako su specovi postojali. Njihov dokaz je bio unit + real-Postgres integracija (za
+`W2.56` i to je jedini ispravan nivo), ali **browser sloj je bio nula za `security` i `sla`**, a dokumentacija je
+tvrdila suprotno.
+
+**Korekcija.**
+
+1. **Mapa je dopunjena za 21 modul**, po mjerenju (spec je onaj čiji kod stvarno poziva rute modula): `users →
+   38,41`, `security → 37,47`, `reports → 12,17,18,55`, `sla → 07,42,50`, `problems → 29,30`, `changes →
+   31,32`, `assets → 23,24,28`, `privacy → 20,43`, `status-page → 21`, `on-call → 44`, `knowledge-base → 34`,
+   `search → 60`, `templates → 16`, `service-catalog → 42,01`, `service-onboarding → 42`, `settings → 42,43`,
+   `config-versioning → 09`, `ops-health → 35`, `teams → 33`, `integration-queue → 57`, `docs → 49`. Nijedno
+   pravilo ne prelazi `maxMappedSpecs` (4).
+2. **`moduleRuleExemptions`**: 8 modula bez browser speca, svaki sa razlogom i vrstom —
+   `separate-job` (install, setup-checklist: 51/52/53 u svom jobu), `infra` (health, observability),
+   `separate-surface` (edge-extension), `covered-indirectly` (branding), `inactive-spec` (inbound-email: spec 58
+   se preskače bez `E2E_VAL6_INBOUND=1`), `no-spec-yet` (**policy-packs**: 5 ruta, prava rupa u backlogu).
+3. **Census guard** (`e2e-spec-selection.test.mjs`, 5 novih testova): svaki modul sa rutama u
+   `backend-wiring-manifest.json` mora imati pravilo **ili** izuzetak; izuzetak koji više nije tačan (modul
+   dobije pravilo) ruši build; `51/52/53` se ne smiju mapirati; unija dva modula ne smije pasti na fallback.
+
+**Dokaz.** `node --test scripts/*.test.mjs` **141/141** (19 u modulu selektora, sa 5 novih census testova);
+mapirani brojevi **13 → 41**, izuzetaka **8**.
+
+**Šta ovo ne rješava.** `policy-packs` ostaje bez browser dokaza (`no-spec-yet`, 5 ruta) — sada je **vidljivo** u
+kodu i testu, a ne prećutano fallbackom. `inbound-email` ima spec koji se preskače bez vanjskog fixtura. Retro
+dokaz za 17 pogođenih paketa radi se odvojeno (dispatch nad trenutnim `master`-om), jer mapa popravlja **buduće**
+runove, ne prošle.
