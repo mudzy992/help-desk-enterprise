@@ -1,7 +1,7 @@
 import type { PoolConfig } from 'pg';
 
 export const expectedSchemaMigration =
-  '20271202160000_w230_rbac_preview_claim';
+  '20271202170000_w251_bulk_reset_manifest';
 
 export function assertDatabaseTransport(
   connectionString: string,

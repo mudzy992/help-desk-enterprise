@@ -2,15 +2,15 @@
   "schemaVersion": 2,
   "generatedFrom": "backend/src/**/*.controller.ts + explicit guards + backend/route-policy-overrides.json + app.module.ts + worker.module.ts",
   "controllerFiles": 99,
-  "routeCount": 635,
+  "routeCount": 637,
   "classificationCounts": {
     "worker": 1,
-    "authenticated": 615,
+    "authenticated": 617,
     "public": 19,
     "webhook": 1
   },
   "guardBoundaryCounts": {
-    "explicit": 615,
+    "explicit": 617,
     "inherited-or-public": 20
   },
   "routes": [
@@ -6752,9 +6752,41 @@
     {
       "source": "backend/src/modules/security/bulk-password-reset.controller.ts",
       "controller": "BulkPasswordResetController",
+      "handler": "operations",
+      "method": "GET",
+      "path": "/security/bulk-password-reset",
+      "classGuards": [
+        "SessionAuthenticationGuard",
+        "RoleGuard"
+      ],
+      "methodGuards": [],
+      "guardBoundary": "explicit",
+      "classification": "authenticated",
+      "policyOwner": "security",
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
+    },
+    {
+      "source": "backend/src/modules/security/bulk-password-reset.controller.ts",
+      "controller": "BulkPasswordResetController",
       "handler": "execute",
       "method": "POST",
       "path": "/security/bulk-password-reset",
+      "classGuards": [
+        "SessionAuthenticationGuard",
+        "RoleGuard"
+      ],
+      "methodGuards": [],
+      "guardBoundary": "explicit",
+      "classification": "authenticated",
+      "policyOwner": "security",
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
+    },
+    {
+      "source": "backend/src/modules/security/bulk-password-reset.controller.ts",
+      "controller": "BulkPasswordResetController",
+      "handler": "operation",
+      "method": "GET",
+      "path": "/security/bulk-password-reset/:operationId",
       "classGuards": [
         "SessionAuthenticationGuard",
         "RoleGuard"

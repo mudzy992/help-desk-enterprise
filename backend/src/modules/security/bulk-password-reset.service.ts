@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { PrincipalContextInvalidator } from '../../common/principal-context/principal-context-invalidator.service';
@@ -44,6 +45,42 @@ import { StepUpPolicyService } from './step-up-policy.service';
 // W2.48 (`BA-security-04`): the purpose is defined once, in the server registry.
 export const bulkPasswordResetStepUpPurpose = stepUpPurposes.bulkPasswordReset;
 
+/*
+  W2.51 (`BA-security-07`): the manifest is the operation's memory, so the retry policy is a
+  constant of the contract, not a loop guard buried in code.
+*/
+/** Attempts for one durable block before the target is a dead letter. */
+export const bulkResetTargetMaxAttempts = 3;
+/** Accelerator (Redis revocation) attempts before it is given up on — the cutoff already holds. */
+export const bulkResetAcceleratorMaxAttempts = 5;
+/** How long a claimed target stays claimed; a crash is recovered after the lease expires. */
+export const bulkResetClaimLeaseMs = 2 * 60 * 1000;
+/** Reasons a target is not done, as codes only (never a message, an id or an address). */
+export const bulkResetTargetErrors = {
+  blockFailed: 'BLOCK_FAILED',
+  blockExhausted: 'BLOCK_EXHAUSTED',
+  acceleratorExhausted: 'ACCELERATOR_EXHAUSTED',
+} as const;
+export const bulkResetTargetStatuses = {
+  pending: 'PENDING',
+  running: 'RUNNING',
+  blocked: 'BLOCKED',
+  skipped: 'SKIPPED',
+  failed: 'FAILED',
+  deadLetter: 'DEAD_LETTER',
+} as const;
+
+/** Backoff before a failed block is retried: 15 s, 60 s, then 5 min (the last step repeats). */
+export function bulkResetBackoffMs(attempt: number): number {
+  const ladder = [15_000, 60_000, 300_000];
+  return ladder[Math.min(Math.max(attempt - 1, 0), ladder.length - 1)]!;
+}
+
+/** PII-free handle an operator sees instead of the account id. */
+export function bulkResetSubjectHash(runId: string, userId: string): string {
+  return createHash('sha256').update(`bulk-reset:${runId}:${userId}`).digest('hex');
+}
+
 /**
  * `COMPLETE` — every target is durably blocked *and* its accelerator ran.
  * `PARTIAL` — at least one target needs a repeat run; the HTTP answer is `202`.
@@ -76,6 +113,26 @@ export type BulkPasswordResetResult = {
    */
   readonly pendingUsers: number;
   readonly status: BulkPasswordResetStatus;
+  /** W2.51: the durable operation this call started (or continued). */
+  readonly operationId: string;
+};
+
+/**
+ * W2.51 (`BA-security-07`): what an operator reads. `subjectHash` is a per-run digest of the
+ * account id — enough to correlate with a ticket, never enough to be PII.
+ */
+export type BulkPasswordResetOperation = {
+  readonly operationId: string;
+  readonly status: BulkPasswordResetStatus | 'RUNNING';
+  readonly createdAt: Date;
+  readonly completedAt: Date | null;
+  readonly counts: BulkPasswordResetResult;
+  readonly targets: readonly {
+    readonly subjectHash: string;
+    readonly status: string;
+    readonly attempts: number;
+    readonly lastError: string | null;
+  }[];
 };
 
 @Injectable()
@@ -94,7 +151,7 @@ export class BulkPasswordResetService {
     caller: { readonly subjectId: string; readonly sessionId: string | null },
     input: { readonly code?: string },
   ): Promise<BulkPasswordResetResult> {
-    await this.stepUpPolicy.assertConfirmed({
+    const stepUpMethod = await this.stepUpPolicy.assertConfirmed({
       caller,
       purpose: bulkPasswordResetStepUpPurpose,
       code: input.code,
@@ -104,94 +161,390 @@ export class BulkPasswordResetService {
     const targets = await this.listEligibleUsers();
 
     /*
-      Phase 1 — the enforcement half, per target, in its own transaction. This is
-      the order the finding asks for: the boundary moves before any registry
-      cleanup, so an injected registry outage can only leave the *accelerator*
-      behind, never a usable session.
+      W2.51 (`BA-security-07`): the manifest is committed **before** the first block. From here on
+      the operation survives a restart, a lost response or a crashed worker: the run row is
+      `RUNNING`, every target is `PENDING`, and the resume dispatcher finishes whatever this call
+      does not.
     */
-    let changedUsers = 0;
-    let revokedSessions = 0;
-    let failedUsers = 0;
-    let skippedUsers = 0;
-    const blocked: string[] = [];
-    for (const target of targets) {
-      try {
-        const block = await this.prisma.$transaction((transaction) =>
-          this.blockWithinTransaction(transaction, target.id, caller.subjectId),
-        );
-        if (!block.eligible) {
-          /*
-            W2.50 (`BA-security-06`): the account left the eligible set between the list and its
-            block. Touching it would be exactly the TOCTOU the finding describes, so it is counted
-            and left alone.
-          */
-          skippedUsers += 1;
-          this.logger.warn(
-            'bulk password reset: one target stopped being eligible before its block and was left untouched',
-          );
-          continue;
-        }
-        changedUsers += block.flagged ? 1 : 0;
-        revokedSessions += block.sessions;
-        blocked.push(target.id);
-      } catch {
-        // The transaction rolled back whole: no half-blocked account, and the
-        // target keeps working exactly as before — which is why it is counted
-        // separately from a failed accelerator.
-        failedUsers += 1;
-        this.logger.warn(
-          'bulk password reset: durable block failed for one account and was rolled back; it stays usable until a repeat run',
-        );
-      }
-    }
+    const runId = await this.createRun(caller.subjectId, stepUpMethod, targets);
+    return this.processRun(runId);
+  }
 
-    /*
-      Phase 2 — the volatile half. `revokeAll` re-asserts the cutoff in Redis and
-      marks the subject there; it is an accelerator on top of the committed state
-      and its failure is counted, never thrown.
-    */
-    let pendingUsers = 0;
-    for (const userId of blocked) {
-      try {
-        await this.sessionRegistry.revokeAll({
-          userId,
-          reason: 'admin',
-          actorUserId: caller.subjectId,
+  /**
+   * Writes the run and its per-target rows in one transaction. The hash is derived from the run id,
+   * so two runs of the same account are not correlatable through the manifest.
+   */
+  private async createRun(
+    actorUserId: string,
+    stepUpMethod: string | null,
+    targets: readonly { readonly id: string }[],
+  ): Promise<string> {
+    return this.prisma.$transaction(async (transaction) => {
+      const run = await transaction.bulkPasswordResetRun.create({
+        data: {
+          status: 'RUNNING',
+          actorUserId,
+          stepUpMethod: stepUpMethod ?? null,
+          eligibleUsers: targets.length,
+        },
+        select: { id: true },
+      });
+      if (targets.length > 0) {
+        await transaction.bulkPasswordResetTarget.createMany({
+          data: targets.map((target) => ({
+            runId: run.id,
+            userId: target.id,
+            subjectHash: bulkResetSubjectHash(run.id, target.id),
+            status: bulkResetTargetStatuses.pending,
+          })),
         });
-      } catch {
-        pendingUsers += 1;
-        this.logger.warn(
-          'bulk password reset: accelerated revocation failed for one account; its durable cutoff already denies every token',
-        );
       }
+      return run.id;
+    });
+  }
+
+  /**
+   * Drives one operation to a terminal state. Every step is idempotent: a target is claimed with a
+   * conditional update (so two workers cannot both process it), the durable block is conditional
+   * on the current state, and the run's counters are recomputed from the target rows rather than
+   * accumulated — a resumed run therefore reports the same numbers as an uninterrupted one.
+   */
+  async processRun(runId: string): Promise<BulkPasswordResetResult> {
+    const run = await this.prisma.bulkPasswordResetRun.findUnique({
+      where: { id: runId },
+      select: { id: true, actorUserId: true },
+    });
+    if (run === null) {
+      throw new Error('BULK_RESET_OPERATION_NOT_FOUND');
     }
 
-    // Best effort and never throwing: a stale authorization cache must not keep
-    // a blocked account working, but a cache outage must not fail the action.
+    for (;;) {
+      const now = new Date();
+      const due = await this.prisma.bulkPasswordResetTarget.findMany({
+        where: {
+          runId: run.id,
+          nextAttemptAt: { lte: now },
+          status: {
+            in: [
+              bulkResetTargetStatuses.pending,
+              bulkResetTargetStatuses.failed,
+              bulkResetTargetStatuses.running,
+            ],
+          },
+        },
+        orderBy: { id: 'asc' },
+        take: 50,
+        select: { id: true, userId: true, attempts: true },
+      });
+      if (due.length === 0) break;
+      let progressed = false;
+      for (const target of due) {
+        const claimed = await this.prisma.bulkPasswordResetTarget.updateMany({
+          where: {
+            id: target.id,
+            nextAttemptAt: { lte: now },
+            status: {
+              in: [
+                bulkResetTargetStatuses.pending,
+                bulkResetTargetStatuses.failed,
+                bulkResetTargetStatuses.running,
+              ],
+            },
+          },
+          data: {
+            status: bulkResetTargetStatuses.running,
+            attempts: { increment: 1 },
+            // The claim is a lease: a worker that dies leaves the row claimable again.
+            nextAttemptAt: new Date(Date.now() + bulkResetClaimLeaseMs),
+          },
+        });
+        if (claimed.count === 0) continue;
+        progressed = true;
+        await this.blockTarget(run.id, target.id, target.userId, target.attempts + 1);
+      }
+      if (!progressed) break;
+    }
+
+    await this.runAccelerators(run.id, run.actorUserId);
+    return this.finalize(run.id);
+  }
+
+  /** One durable block, with its outcome written to the manifest in the same breath. */
+  private async blockTarget(
+    runId: string,
+    targetId: string,
+    userId: string,
+    attempt: number,
+  ): Promise<void> {
+    const run = await this.prisma.bulkPasswordResetRun.findUnique({
+      where: { id: runId },
+      select: { actorUserId: true },
+    });
+    if (run === null) return;
     try {
-      await this.principalContextInvalidator.invalidateUsers(blocked);
+      const block = await this.prisma.$transaction((transaction) =>
+        this.blockWithinTransaction(transaction, userId, run.actorUserId),
+      );
+      if (!block.eligible) {
+        /*
+          W2.50 (`BA-security-06`): the account left the eligible set between the listing and its
+          block. Touching it would be exactly the TOCTOU the finding describes.
+        */
+        await this.prisma.bulkPasswordResetTarget.update({
+          where: { id: targetId },
+          data: { status: bulkResetTargetStatuses.skipped, finishedAt: new Date(), lastError: null },
+        });
+        this.logger.warn(
+          'bulk password reset: one target stopped being eligible before its block and was left untouched',
+        );
+        return;
+      }
+      await this.prisma.bulkPasswordResetTarget.update({
+        where: { id: targetId },
+        data: {
+          status: bulkResetTargetStatuses.blocked,
+          blockedAt: new Date(),
+          finishedAt: new Date(),
+          sessions: block.sessions,
+          flagged: block.flagged,
+          lastError: null,
+          acceleratorPending: true,
+        },
+      });
     } catch {
+      /*
+        The transaction rolled back whole: no half-blocked account, and the target keeps working
+        exactly as before. It is retried with a backoff and becomes a dead letter — visible to the
+        operator — instead of disappearing into a log line.
+      */
+      const dead = attempt >= bulkResetTargetMaxAttempts;
+      await this.prisma.bulkPasswordResetTarget.update({
+        where: { id: targetId },
+        data: {
+          status: dead ? bulkResetTargetStatuses.deadLetter : bulkResetTargetStatuses.failed,
+          lastError: dead ? bulkResetTargetErrors.blockExhausted : bulkResetTargetErrors.blockFailed,
+          nextAttemptAt: dead ? new Date() : new Date(Date.now() + bulkResetBackoffMs(attempt)),
+          ...(dead ? { finishedAt: new Date() } : {}),
+        },
+      });
       this.logger.warn(
-        'bulk password reset: authorization cache invalidation failed; the durable cutoff is already committed',
+        `bulk password reset: durable block failed for one account attempt=${attempt} dead=${dead}`,
       );
     }
+  }
 
-    // Honest terminal state: anything that needs a repeat run is `PARTIAL`, and the
-    // controller answers 202 for it. Only a run where every target is blocked and
-    // every accelerator ran is a `COMPLETE` (200).
-    const status: BulkPasswordResetStatus =
-      failedUsers === 0 && pendingUsers === 0 ? 'COMPLETE' : 'PARTIAL';
-    const result: BulkPasswordResetResult = {
-      eligibleUsers: targets.length,
-      changedUsers,
-      revokedSessions,
-      failedUsers,
-      skippedUsers,
-      pendingUsers,
-      status,
+  /**
+   * The volatile half. `revokeAll` re-asserts the cutoff in Redis and marks the subject there; it is
+   * an accelerator on top of committed state, so its failure is counted and retried, never thrown.
+   */
+  private async runAccelerators(runId: string, actorUserId: string): Promise<void> {
+    const pending = await this.prisma.bulkPasswordResetTarget.findMany({
+      where: { runId, status: bulkResetTargetStatuses.blocked, acceleratorPending: true },
+      select: { id: true, userId: true, acceleratorAttempts: true },
+      take: 50,
+    });
+    const accelerated: string[] = [];
+    for (const target of pending) {
+      try {
+        await this.sessionRegistry.revokeAll({
+          userId: target.userId,
+          reason: 'admin',
+          actorUserId,
+        });
+        await this.prisma.bulkPasswordResetTarget.update({
+          where: { id: target.id },
+          data: { acceleratorPending: false, acceleratorAttempts: { increment: 1 } },
+        });
+        accelerated.push(target.userId);
+      } catch {
+        const exhausted = target.acceleratorAttempts + 1 >= bulkResetAcceleratorMaxAttempts;
+        await this.prisma.bulkPasswordResetTarget.update({
+          where: { id: target.id },
+          data: {
+            acceleratorAttempts: { increment: 1 },
+            acceleratorPending: !exhausted,
+            lastError: exhausted ? bulkResetTargetErrors.acceleratorExhausted : null,
+          },
+        });
+        this.logger.warn(
+          `bulk password reset: accelerated revocation failed for one account attempt=${target.acceleratorAttempts + 1} exhausted=${exhausted}`,
+        );
+      }
+    }
+    // Best effort and never throwing: a stale authorization cache must not keep a blocked account
+    // working, but a cache outage must not fail the action.
+    if (accelerated.length > 0) {
+      try {
+        await this.principalContextInvalidator.invalidateUsers(accelerated);
+      } catch {
+        this.logger.warn(
+          'bulk password reset: authorization cache invalidation failed; the durable cutoff is already committed',
+        );
+      }
+    }
+  }
+
+  /**
+   * Recomputes the counters from the target rows (so a resumed run converges to the same numbers)
+   * and settles the status. The audit entry is written once — on the transition to a terminal
+   * state — and a terminal run is never rewritten.
+   */
+  private async finalize(runId: string): Promise<BulkPasswordResetResult> {
+    // One read, one shape: every counter below is a function of these rows, so a resumed run and an
+    // uninterrupted one cannot disagree about what happened.
+    const rows = await this.prisma.bulkPasswordResetTarget.findMany({
+      where: { runId },
+      select: { status: true, flagged: true, sessions: true, acceleratorPending: true },
+    });
+    const countOf = (...statuses: string[]): number =>
+      rows.filter((row) => statuses.includes(row.status)).length;
+    const counts = {
+      eligibleUsers: rows.length,
+      changedUsers: rows.filter((row) => row.flagged).length,
+      revokedSessions: rows.reduce((sum, row) => sum + row.sessions, 0),
+      failedUsers: countOf(bulkResetTargetStatuses.failed, bulkResetTargetStatuses.deadLetter),
+      skippedUsers: countOf(bulkResetTargetStatuses.skipped),
+      pendingUsers: rows.filter((row) => row.acceleratorPending).length,
     };
-    await this.audit(caller.subjectId, result);
-    return result;
+    const unfinished = rows.some(
+      (row) =>
+        row.status === bulkResetTargetStatuses.pending ||
+        row.status === bulkResetTargetStatuses.running ||
+        row.status === bulkResetTargetStatuses.failed,
+    );
+    const status: BulkPasswordResetStatus | 'RUNNING' = unfinished
+      ? 'RUNNING'
+      : counts.failedUsers > 0 || counts.pendingUsers > 0
+        ? 'PARTIAL'
+        : 'COMPLETE';
+
+    const run = await this.prisma.bulkPasswordResetRun.findUnique({
+      where: { id: runId },
+      select: { completedAt: true, status: true, actorUserId: true },
+    });
+    if (run !== null && run.completedAt === null && status !== 'RUNNING') {
+      await this.prisma.bulkPasswordResetRun.update({
+        where: { id: runId },
+        data: { ...counts, status, completedAt: new Date() },
+      });
+      // One terminal entry per operation — a resumed run does not write a second one.
+      await this.audit(runId, run.actorUserId, { ...counts, status });
+    } else if (run !== null && run.completedAt === null) {
+      await this.prisma.bulkPasswordResetRun.update({
+        where: { id: runId },
+        data: { ...counts, status },
+      });
+    }
+
+    return { ...counts, status: status === 'RUNNING' ? 'PARTIAL' : status, operationId: runId };
+  }
+
+  /**
+   * W2.51: the status an operator reads. PII-free by construction — no account id, no address, no
+   * message text, only the per-run hash, a status and an attempt count.
+   */
+  async operation(operationId: string): Promise<BulkPasswordResetOperation | null> {
+    const run = await this.prisma.bulkPasswordResetRun.findUnique({
+      where: { id: operationId },
+      select: {
+        id: true,
+        status: true,
+        createdAt: true,
+        completedAt: true,
+        eligibleUsers: true,
+        changedUsers: true,
+        revokedSessions: true,
+        failedUsers: true,
+        pendingUsers: true,
+        skippedUsers: true,
+        targets: {
+          orderBy: { subjectHash: 'asc' },
+          select: { subjectHash: true, status: true, attempts: true, lastError: true },
+        },
+      },
+    });
+    if (run === null) return null;
+    return {
+      operationId: run.id,
+      status: run.status as BulkPasswordResetStatus | 'RUNNING',
+      createdAt: run.createdAt,
+      completedAt: run.completedAt,
+      counts: {
+        eligibleUsers: run.eligibleUsers,
+        changedUsers: run.changedUsers,
+        revokedSessions: run.revokedSessions,
+        failedUsers: run.failedUsers,
+        pendingUsers: run.pendingUsers,
+        skippedUsers: run.skippedUsers,
+        status: run.status === 'COMPLETE' ? 'COMPLETE' : 'PARTIAL',
+        operationId: run.id,
+      },
+      targets: run.targets,
+    };
+  }
+
+  /** Recent operations, newest first — how an operator finds the run whose response was lost. */
+  async recentOperations(limit = 10): Promise<readonly Omit<BulkPasswordResetOperation, 'targets'>[]> {
+    const runs = await this.prisma.bulkPasswordResetRun.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: Math.min(Math.max(limit, 1), 50),
+      select: {
+        id: true,
+        status: true,
+        createdAt: true,
+        completedAt: true,
+        eligibleUsers: true,
+        changedUsers: true,
+        revokedSessions: true,
+        failedUsers: true,
+        pendingUsers: true,
+        skippedUsers: true,
+      },
+    });
+    return runs.map((run) => ({
+      operationId: run.id,
+      status: run.status as BulkPasswordResetStatus | 'RUNNING',
+      createdAt: run.createdAt,
+      completedAt: run.completedAt,
+      counts: {
+        eligibleUsers: run.eligibleUsers,
+        changedUsers: run.changedUsers,
+        revokedSessions: run.revokedSessions,
+        failedUsers: run.failedUsers,
+        pendingUsers: run.pendingUsers,
+        skippedUsers: run.skippedUsers,
+        status: run.status === 'COMPLETE' ? 'COMPLETE' : 'PARTIAL',
+        operationId: run.id,
+      },
+    }));
+  }
+
+  /**
+   * Called by the resume dispatcher. A run whose worker died stays `RUNNING`; its targets are
+   * claimed again after the lease expires, so the operation finishes on its own.
+   */
+  async resumePending(limit = 5): Promise<number> {
+    const staleBefore = new Date(Date.now() - 30_000);
+    const runs = await this.prisma.bulkPasswordResetRun.findMany({
+      where: { status: 'RUNNING', updatedAt: { lte: staleBefore } },
+      orderBy: [{ createdAt: 'asc' }],
+      take: Math.min(Math.max(limit, 1), 20),
+      select: { id: true },
+    });
+    // `resumed` counts the operations this tick drove forward — an operation that still needs
+    // another tick (a target inside its backoff window) is picked up again, not reported as done.
+    let resumed = 0;
+    for (const run of runs) {
+      try {
+        await this.processRun(run.id);
+        resumed += 1;
+      } catch (error) {
+        this.logger.warn(
+          `bulk password reset: resume failed for one operation reason=${error instanceof Error ? error.name : 'unknown'}`,
+        );
+      }
+    }
+    return resumed;
   }
 
   /**
@@ -271,8 +624,9 @@ export class BulkPasswordResetService {
    * list, an e-mail, an IP, a directory identifier, a TOTP code or an assertion.
    */
   private async audit(
+    operationId: string,
     actorUserId: string,
-    counts: Omit<BulkPasswordResetResult, 'eligibleUsers'> & {
+    counts: Omit<BulkPasswordResetResult, 'eligibleUsers' | 'operationId'> & {
       readonly eligibleUsers: number;
     },
   ): Promise<void> {
@@ -297,10 +651,12 @@ export class BulkPasswordResetService {
         pendingUsers: counts.pendingUsers,
         status: counts.status,
       } as never,
-      // One run = one event; a repeat is a new run with its own numbers.
-      dedupeKey: `bulk-password-reset:${actorUserId}:${Date.now().toString(36)}:${Math.random()
-        .toString(36)
-        .slice(2, 10)}`,
+      /*
+        W2.51: the operation id is the dedupe key, so a resumed run that reaches its terminal state
+        after a crash still leaves exactly one aggregate entry — and a second one cannot be written
+        even if two workers finalize at the same moment.
+      */
+      dedupeKey: `bulk-password-reset:${operationId}`,
     });
     if (outcome !== 'delivered') {
       this.logger.warn(

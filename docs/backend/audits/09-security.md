@@ -165,7 +165,7 @@ Korisnik je potvrdio prolaz kompletne aktuelne CI/Playwright kolekcije 01–56. 
 | BA-security-04 | P2       | Klijent sam mintuje capability purpose                     | zatvoreno (W2.48, [387](../implementation/387-w248-step-up-purpose-registry.md)) |
 | BA-security-05 | P2       | Marker nije vezan za credential/authorization epoch        | zatvoreno (W2.49, [388](../implementation/388-w249-step-up-marker-epochs.md)) |
 | BA-security-06 | P2       | Bulk eligibility ima TOCTOU sa role/identity promjenom     | zatvoreno (W2.50, [389](../implementation/389-w250-bulk-reset-eligibility-lock.md)) |
-| BA-security-07 | P2       | Bulk nema durable operation/retry manifest                 | otvoreno |
+| BA-security-07 | P2       | Bulk nema durable operation/retry manifest                 | zatvoreno (W2.51, [390](../implementation/390-w251-bulk-reset-durable-manifest.md)) |
 | BA-security-08 | P2       | Journal identifikatori nemaju maksimalne granice           | otvoreno |
 | BA-security-09 | P2       | Kritične concurrency/failure grane nemaju test dokaz       | otvoreno |
 | BA-security-10 | P3       | Step-up start nema zaseban abuse limit                     | otvoreno |
@@ -278,7 +278,7 @@ Preostali durable bulk operation, audit atomarnost, authorization epoch, TOCTOU,
 
 ### BA-security-07 — Bulk nema durable operation/retry manifest
 
-**Severity/status:** P2, otvoreno.  
+**Severity/status:** P2, zatvoreno (W2.51).  
 **Dokaz:** jedini trag parcijalnosti je response count i warning; nema operation ID-ja, target statusa, queuea ili scheduled reconciliationa.  
 **Uticaj/root cause:** restart ili gubitak odgovora briše znanje o korisnicima čija revokacija nije uspjela; ručni repeat je nedokazan operativni workaround.  
 **Korekcija:** durable operation + per-target hashed/ID state, idempotent worker, retry/backoff/dead-letter i status endpoint/runbook.  
@@ -504,3 +504,35 @@ upis** kroz `invocationCallOrder`. Dokazi: `bulk-password-reset.service.spec` (*
 `bulk-password-reset.controller.spec` (**3**), `security` **14 suite / 112 testa**,
 `audit-log|privacy|authentication` **89 suite / 598**. Detalji:
 [389](../implementation/389-w250-bulk-reset-eligibility-lock.md).
+
+## 20. Implementacijski closeout — W2.51 (operacija preživi proces koji ju je pokrenuo)
+
+**Zašto.** Bulk reset je bio jedan poziv sa petljom u memoriji: jedini trag o ishodu bili su HTTP
+brojači i `Logger.warn`. Pad procesa, timeout proxyja ili izgubljen odgovor ostavljali su stanje u
+kojem se ne zna **koji** račun nije blokiran, nema operation ID-ja, nema retryja (`PARTIAL` je bio
+terminalan) i nema načina da se stanje pročita.
+
+**Korekcija.** Dvije aditivne tabele (`BulkPasswordResetRun`, `BulkPasswordResetTarget`, migracija
+`20271202170000_w251_bulk_reset_manifest`) su manifest koji se commit-uje **prije prvog bloka**:
+run `RUNNING` + po jedan target red sa `subjectHash = sha256("bulk-reset:<runId>:<userId>")`. Claim je
+uslovni `updateMany` koji postavlja `RUNNING`, `attempts + 1` i lease od 2 minute — dva workera ne mogu
+uzeti isti target, a mrtav worker ostavlja red koji se poslije lease-a preuzima. Pad bloka = `FAILED` +
+kod (`BLOCK_FAILED`) + backoff **15 s → 60 s → 5 min**, treći neuspjeh = `DEAD_LETTER`
+(`BLOCK_EXHAUSTED`). Akcelerator (Redis) ima svoj brojač i flag i nikad ne blokira run. `finalize`
+**izvodi** brojače iz target redova (nastavljen run daje iste brojeve), a terminalni prelaz piše audit
+**jednom** (`dedupeKey = bulk-password-reset:<operationId>`). `BulkPasswordResetResumeDispatcher`
+(60 s, `unref`, re-entrancy guard) nastavlja `RUNNING` runove starije od 30 s. Operater čita
+`GET /security/bulk-password-reset` i `GET /security/bulk-password-reset/:operationId` — hash, status,
+`attempts` i kod greške, **nikad** `userId`, adresu ili tekst poruke; neispravan id je `404` bez DB
+poziva.
+
+**Acceptance.** Restart usred operacije nastavlja rad i operator vidi terminalni status bez PII
+curenja: unit test pravi tačno ono stanje koje ostavlja mrtav proces (jedan `BLOCKED` sa
+`acceleratorPending`, jedan `RUNNING` sa isteklim lease-om, run `RUNNING`) i dokazuje da `resumePending`
+dovodi operaciju do `COMPLETE` uz **jedan** audit zapis, dok svjež run ostaje netaknut; serijalizovani
+`operation()` payload ne sadrži nijedan `userId`. Dokazi: `bulk-password-reset.service.spec` (**19**,
+4 nova), `bulk-password-reset.controller.spec` (**7**, 4 nova),
+`bulk-password-reset.resume-dispatcher.spec` (**5**), `security` **15 suite / 124 testa**; `nest build`,
+ESLint, `wiring:check` (**99/637**), route coverage **142/350** bez promjene baseline-a,
+`db:migration-policy:check` (**131**). Detalji:
+[390](../implementation/390-w251-bulk-reset-durable-manifest.md).

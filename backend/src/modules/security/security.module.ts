@@ -5,6 +5,7 @@ import { AuthorizationModule } from '../authorization/authorization.module';
 import { SettingsModule } from '../settings/settings.module';
 import { SecurityAuditWebhookStatusModule } from '../security-audit-webhook/security-audit-webhook-status.module';
 import { BulkPasswordResetController } from './bulk-password-reset.controller';
+import { BulkPasswordResetResumeDispatcher } from './bulk-password-reset.resume-dispatcher';
 import { BulkPasswordResetService } from './bulk-password-reset.service';
 import { SecurityAuditLogController } from './security-audit-log.controller';
 import { SecurityMetricsController } from './security-metrics.controller';
@@ -41,6 +42,8 @@ import { StepUpPurposeService } from './step-up-purpose.service';
     StepUpPurposeService,
     SecurityRateLimitsService,
     BulkPasswordResetService,
+    // W2.51 (`BA-security-07`): finishes an operation whose worker died mid-flight.
+    BulkPasswordResetResumeDispatcher,
   ],
   exports: [IdentityPasskeyService],
 })

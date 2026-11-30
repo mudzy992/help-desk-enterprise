@@ -105,3 +105,56 @@ model UserPasswordHistory {
 
   @@index([userId, createdAt])
 }
+
+/// W2.51 (`BA-security-07`): the durable manifest of one bulk password reset.
+/// Before this, the only trace of a partial run was the response counters and a
+/// warning line — a restart or a lost response erased which accounts still needed
+/// their block, and only a manual repeat (unprovable as complete) finished the job.
+model BulkPasswordResetRun {
+  id              String    @id @default(cuid())
+  /// RUNNING | COMPLETED | PARTIAL
+  status          String    @db.VarChar(16)
+  actorUserId     String
+  /// `passkey` | `totp` | `recovery` — how the operator proved identity.
+  stepUpMethod    String?   @db.VarChar(16)
+  eligibleUsers   Int       @default(0)
+  changedUsers    Int       @default(0)
+  revokedSessions Int       @default(0)
+  failedUsers     Int       @default(0)
+  pendingUsers    Int       @default(0)
+  skippedUsers    Int       @default(0)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  completedAt     DateTime?
+  targets         BulkPasswordResetTarget[]
+
+  @@index([status, createdAt])
+}
+
+/// One account of one run. `userId` never leaves the API: an operator sees
+/// `subjectHash` (SHA-256 of run + user id), the status and the attempt count.
+model BulkPasswordResetTarget {
+  id              String    @id @default(cuid())
+  runId           String
+  userId          String
+  /// PII-free handle: `sha256("bulk-reset:<runId>:<userId>")`.
+  subjectHash     String    @db.Char(64)
+  /// PENDING | RUNNING | BLOCKED | SKIPPED | FAILED | DEAD_LETTER
+  status          String    @db.VarChar(16)
+  attempts        Int       @default(0)
+  nextAttemptAt   DateTime  @default(now())
+  /// Error **code** only (never a message, an id or an address).
+  lastError       String?   @db.VarChar(200)
+  /// The conditional flag write actually flipped `mustChangePassword` for this target.
+  flagged         Boolean   @default(false)
+  sessions        Int       @default(0)
+  /// The durable block is committed but the Redis accelerator has not run yet.
+  acceleratorPending   Boolean @default(false)
+  acceleratorAttempts  Int     @default(0)
+  blockedAt       DateTime?
+  finishedAt      DateTime?
+  run             BulkPasswordResetRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, userId])
+  @@index([status, nextAttemptAt])
+}
