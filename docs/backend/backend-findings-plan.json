@@ -3876,7 +3876,7 @@
     {
       "id": "BA-security-08",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.52, [391](../implementation/391-w252-journal-query-bounds.md))",
       "source": "09-security.md",
       "owner": "WS-E",
       "wave": 2

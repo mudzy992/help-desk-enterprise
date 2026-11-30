@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import {
@@ -9,8 +9,13 @@ import {
   SecurityAuditLogQueryDto,
 } from './security-audit-log.controller';
 import { AuditLogRepository } from '../audit-log/audit-log.repository';
-import { encodeAuditCursor } from '../audit-log/audit-cursor';
+import { AuditLogError } from '../audit-log/audit-log.error';
 import { AuditLogService } from '../audit-log/audit-log.service';
+import {
+  decodeSecurityJournalCursor,
+  encodeSecurityJournalCursor,
+} from '../audit-log/security-journal-cursor';
+import { auditLogErrorCodes } from '../audit-log/audit-log.constants';
 
 /*
   Paket 5.4.0-d (M6): the security journal. The tests lock the access model
@@ -18,6 +23,10 @@ import { AuditLogService } from '../audit-log/audit-log.service';
   can widen it — the documented `userId` semantics, cursor pagination, the
   default page size and the `no-store` answer.
 */
+
+const userCuid = `c${'0'.repeat(24)}`;
+const noJournalFilter = { action: null, userId: null } as const;
+const journalSecret = 'journal-signing-secret-0123456789abcdef';
 
 describe('SecurityAuditLogController', () => {
   it('is restricted to the SuperAdmin role', () => {
@@ -57,23 +66,89 @@ describe('SecurityAuditLogController', () => {
 
     await controller.list({
       action: 'auth.login_failed',
-      userId: 'user-1',
+      userId: userCuid,
       take: 25,
-      cursor: 'row-9',
+      cursor: 'clw251cursor0000000000001',
     });
 
     expect(listAuthSecurityEvents).toHaveBeenCalledWith({
       action: 'auth.login_failed',
-      userId: 'user-1',
+      userId: userCuid,
       take: 25,
-      cursor: 'row-9',
+      cursor: 'clw251cursor0000000000001',
     });
   });
 
+  /*
+    W2.52 (`BA-security-08`): the action filter is the registered catalogue, not a prefix. A value
+    that merely *looks* like an auth action used to reach the repository as a legitimate filter.
+  */
   it('refuses an action filter outside the auth. namespace', async () => {
     const query = plainToInstance(SecurityAuditLogQueryDto, { action: 'ticket.updated' });
     const errors = await validate(query);
     expect(errors.map((error) => error.property)).toEqual(['action']);
+  });
+
+  it('refuses an auth-shaped action that is not in the registry', async () => {
+    for (const action of ['auth.not_a_real_action', 'auth.', 'auth.login_failed.extra']) {
+      const errors = await validate(plainToInstance(SecurityAuditLogQueryDto, { action }));
+      expect(errors.map((error) => error.property)).toEqual(['action']);
+    }
+    // And an action longer than the vocabulary's own longest entry never gets that far.
+    const oversized = await validate(
+      plainToInstance(SecurityAuditLogQueryDto, { action: 'auth.login_failed' + 'x'.repeat(64) }),
+    );
+    expect(oversized.map((error) => error.property)).toEqual(['action']);
+  });
+
+  /*
+    W2.52: a user id is a cuid (`User.id @default(cuid())`, W2.45). An e-mail, a session id or a
+    free-text search is refused at the transport, before the `entityId OR actorUserId` predicate
+    exists.
+  */
+  it('refuses a user filter that is not a user id', async () => {
+    for (const userId of ['user-1', 'amra@example.com', 'c' + '0'.repeat(40), '']) {
+      const errors = await validate(plainToInstance(SecurityAuditLogQueryDto, { userId }));
+      if (userId === '') {
+        // An empty string is still `MinLength(1)`; it never becomes a filter either.
+        expect(errors.map((error) => error.property)).toContain('userId');
+        continue;
+      }
+      expect(errors.map((error) => error.property)).toEqual(['userId']);
+    }
+    const valid = await validate(plainToInstance(SecurityAuditLogQueryDto, { userId: userCuid }));
+    expect(valid).toEqual([]);
+  });
+
+  /*
+    W2.52: the route used to answer 500 for a refused cursor — `AuditLogError` is not an
+    `HttpException` and this controller never mapped it. The documentation said 400; the controller
+    now says 400 too, with the audit code in the body.
+  */
+  it('maps a refused cursor to a 400 with its code instead of an internal error', async () => {
+    const listAuthSecurityEvents = jest
+      .fn()
+      .mockRejectedValue(new AuditLogError(auditLogErrorCodes.invalidCursor));
+    const controller = new SecurityAuditLogController({ listAuthSecurityEvents } as never);
+
+    let thrown: unknown;
+    try {
+      await controller.list({});
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(BadRequestException);
+    expect((thrown as BadRequestException).getResponse()).toMatchObject({
+      code: 'AUDIT_INVALID_CURSOR',
+    });
+  });
+
+  it('does not hide an unexpected failure behind an audit code', async () => {
+    const listAuthSecurityEvents = jest.fn().mockRejectedValue(new Error('database down'));
+    const controller = new SecurityAuditLogController({ listAuthSecurityEvents } as never);
+
+    await expect(controller.list({})).rejects.toThrow('database down');
   });
 
   it('accepts an auth. action filter and rejects an out-of-range page size', async () => {
@@ -94,16 +169,19 @@ describe('SecurityAuditLogController', () => {
 });
 
 describe('AuditLogService.listAuthSecurityEvents', () => {
-  function createFixture() {
+  function createFixture(secret: string | null = journalSecret) {
     const listAuthPage = jest.fn().mockResolvedValue({ items: [], nextCursor: null });
     const listActorDisplayNames = jest.fn().mockResolvedValue(new Map());
+    const signingSecretLoader =
+      secret === null ? undefined : { load: jest.fn(async () => secret) };
     const service = new AuditLogService(
       {} as never,
       { listAuthPage, listActorDisplayNames } as never,
       {} as never,
       {} as never,
+      signingSecretLoader as never,
     );
-    return { service, listAuthPage, listActorDisplayNames };
+    return { service, listAuthPage, listActorDisplayNames, signingSecretLoader };
   }
 
   it('delegates to the auth-scoped repository query and keeps the list shape', async () => {
@@ -162,7 +240,14 @@ describe('AuditLogService.listAuthSecurityEvents', () => {
       cursor: null,
     });
 
-    expect(result.nextCursor).toBe(encodeAuditCursor('row-1'));
+    // W2.52: the page token is signed and bound to the filter that produced it.
+    expect(
+      decodeSecurityJournalCursor(
+        result.nextCursor,
+        { action: null, userId: null },
+        journalSecret,
+      ),
+    ).toBe('row-1');
     expect(result.items[0]).toMatchObject({
       id: 'row-1',
       action: 'auth.login_failed',
@@ -227,6 +312,85 @@ describe('AuditLogService.listAuthSecurityEvents', () => {
       actorDisplayName: 'Amra Hodžić',
     });
     expect(result.items[1]).toMatchObject({ actorDisplayName: null });
+  });
+
+  /*
+    W2.52 (`BA-security-08`): a page token belongs to the query that produced it.
+  */
+  it('signs the next page token for the filter that produced it', async () => {
+    const { service, listAuthPage, signingSecretLoader } = createFixture();
+    listAuthPage.mockResolvedValue({ items: [], nextCursor: 'row-7' });
+    const filter = { action: 'auth.login_failed', userId: null };
+
+    const result = await service.listAuthSecurityEvents({
+      ...filter,
+      take: 50,
+      cursor: null,
+    });
+
+    expect(signingSecretLoader!.load).toHaveBeenCalledTimes(1);
+    expect(decodeSecurityJournalCursor(result.nextCursor, filter, journalSecret)).toBe('row-7');
+    // The same token is not a token for another filter.
+    expect(() =>
+      decodeSecurityJournalCursor(result.nextCursor, { action: null, userId: null }, journalSecret),
+    ).toThrow(expect.objectContaining({ code: auditLogErrorCodes.invalidCursor }));
+  });
+
+  it('refuses a cursor issued for another filter before touching the repository', async () => {
+    const { service, listAuthPage } = createFixture();
+    const foreign = encodeSecurityJournalCursor(
+      { id: 'row-1', action: 'auth.mfa_enrolled', userId: null },
+      journalSecret,
+    );
+
+    await expect(
+      service.listAuthSecurityEvents({
+        action: 'auth.login_failed',
+        userId: null,
+        take: 50,
+        cursor: foreign,
+      }),
+    ).rejects.toMatchObject({ code: auditLogErrorCodes.invalidCursor });
+    expect(listAuthPage).not.toHaveBeenCalled();
+  });
+
+  it('refuses a forged cursor before touching the repository', async () => {
+    const { service, listAuthPage } = createFixture();
+    const issued = encodeSecurityJournalCursor({ id: 'row-1', ...noJournalFilter }, journalSecret);
+    const envelope = JSON.parse(Buffer.from(issued, 'base64url').toString('utf8')) as Record<
+      string,
+      unknown
+    >;
+    const forged = Buffer.from(
+      JSON.stringify({ ...envelope, id: 'row-999' }),
+      'utf8',
+    ).toString('base64url');
+
+    await expect(
+      service.listAuthSecurityEvents({ ...noJournalFilter, take: 50, cursor: forged }),
+    ).rejects.toMatchObject({ code: auditLogErrorCodes.invalidCursor });
+    expect(listAuthPage).not.toHaveBeenCalled();
+  });
+
+  /*
+    W2.52: without the signing key a page token cannot be verified, so the journal refuses to
+    continue pagination (503) instead of handing out an unverifiable one. A first page still works:
+    it needs no token.
+  */
+  it('refuses pagination when the signing key is unavailable', async () => {
+    const { service, listAuthPage } = createFixture(null);
+    const issued = encodeSecurityJournalCursor({ id: 'row-1', ...noJournalFilter }, journalSecret);
+
+    await expect(
+      service.listAuthSecurityEvents({ ...noJournalFilter, take: 50, cursor: issued }),
+    ).rejects.toMatchObject({ code: auditLogErrorCodes.cursorUnavailable });
+    expect(listAuthPage).not.toHaveBeenCalled();
+
+    // A single page that does not need a token is still served.
+    listAuthPage.mockResolvedValue({ items: [], nextCursor: null });
+    await expect(
+      service.listAuthSecurityEvents({ ...noJournalFilter, take: 50, cursor: null }),
+    ).resolves.toEqual({ items: [], nextCursor: null });
   });
 
   it('does not query names when the page has no actors', async () => {

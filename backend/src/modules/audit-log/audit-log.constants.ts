@@ -349,6 +349,10 @@ export const auditLogErrorCodes = {
   hashAlgorithmUnsupported: 'AUDIT_HASH_ALGORITHM_UNSUPPORTED',
   organizationalUnitNotFound: 'AUDIT_ORGANIZATIONAL_UNIT_NOT_FOUND',
   invalidCursor: 'AUDIT_INVALID_CURSOR',
+  // W2.52 (`BA-security-08`): the request as a whole is outside the journal's budget.
+  invalidQuery: 'AUDIT_INVALID_QUERY',
+  // W2.52: a page token cannot be verified because the signing key is unavailable.
+  cursorUnavailable: 'AUDIT_CURSOR_UNAVAILABLE',
   forbidden: 'FORBIDDEN',
 } as const;
 
@@ -365,6 +369,8 @@ export const auditLogErrorMessages: Record<
   AUDIT_HASH_ALGORITHM_UNSUPPORTED: 'The configured audit hash algorithm is not supported',
   AUDIT_ORGANIZATIONAL_UNIT_NOT_FOUND: 'The requested organizational unit was not found',
   AUDIT_INVALID_CURSOR: 'The audit cursor is malformed, unsupported, or outside its bounds',
+  AUDIT_INVALID_QUERY: 'The audit query is malformed or outside its bounds',
+  AUDIT_CURSOR_UNAVAILABLE: 'Audit pagination is temporarily unavailable',
   FORBIDDEN: 'Authorization failed',
 };
 

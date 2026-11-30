@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Readable } from 'node:stream';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuthorizationContextLoader } from '../authorization/authorization-context.loader';
+import { JwtSigningSecretLoader } from '../authentication/jwt-signing-secret.loader';
 import {
   auditLogActions,
   auditLogEntityTypes,
@@ -11,6 +12,10 @@ import {
 } from './audit-log.constants';
 import { AuditLogConfigurationLoader } from './audit-log-configuration.loader';
 import { decodeAuditCursor, encodeAuditCursor } from './audit-cursor';
+import {
+  decodeSecurityJournalCursor,
+  encodeSecurityJournalCursor,
+} from './security-journal-cursor';
 import { AuditLogError } from './audit-log.error';
 import { AuditLogRepository } from './audit-log.repository';
 import type {
@@ -39,6 +44,12 @@ export class AuditLogService {
     private readonly repository: AuditLogRepository,
     private readonly configurationLoader: AuditLogConfigurationLoader,
     private readonly authorizationContextLoader: AuthorizationContextLoader,
+    /*
+      W2.52 (`BA-security-08`): the journal's page token is signed. The key is the install's existing
+      JWT signing secret (the same one the RBAC preview token uses) — no new secret, no new store.
+      `@Optional()` only keeps the OU-scoped list, which does not sign, constructible on its own.
+    */
+    @Optional() private readonly signingSecretLoader?: JwtSigningSecretLoader,
   ) {}
 
   async list(input: {
@@ -81,14 +92,46 @@ export class AuditLogService {
     readonly take: number;
     readonly cursor: string | null;
   }): Promise<AuditLogListResult> {
-    const cursorId = decodeAuditCursor(input.cursor);
+    const filter = { action: input.action, userId: input.userId };
+    /*
+      W2.52 (`BA-security-08`): the cursor is a **signed** envelope that names the filter it belongs
+      to. It is verified here — before the repository is touched — so a forged, truncated or
+      replayed token costs no query, and a cursor issued for another filter cannot be used to page a
+      different result set. A request without a cursor needs no key at all.
+    */
+    const signingSecret = input.cursor === null ? null : await this.journalSigningSecret();
+    const cursorId = decodeSecurityJournalCursor(input.cursor, filter, signingSecret ?? '');
     const page = await this.repository.listAuthPage({
       action: input.action,
       userId: input.userId,
       take: input.take,
       cursor: cursorId,
     });
-    return this.toListPage(page.items, page.nextCursor);
+    const nextId = page.nextCursor;
+    const nextCursor =
+      nextId === null
+        ? null
+        : encodeSecurityJournalCursor(
+            { id: nextId, ...filter },
+            signingSecret ?? (await this.journalSigningSecret()),
+          );
+    return this.toListPage(page.items, nextCursor, (id) => id);
+  }
+
+  /**
+   * W2.52: without the key a page token cannot be verified, so the journal refuses to continue
+   * pagination (`503 AUDIT_CURSOR_UNAVAILABLE`) instead of serving an unverifiable one. First pages
+   * still work: they need no token.
+   */
+  private async journalSigningSecret(): Promise<string> {
+    if (this.signingSecretLoader === undefined) {
+      throw new AuditLogError(auditLogErrorCodes.cursorUnavailable);
+    }
+    try {
+      return await this.signingSecretLoader.load();
+    } catch {
+      throw new AuditLogError(auditLogErrorCodes.cursorUnavailable);
+    }
   }
 
   /**
@@ -100,6 +143,7 @@ export class AuditLogService {
   private async toListPage(
     records: readonly AuditLogRecord[],
     nextCursor: string | null,
+    encodeCursor: (id: string) => string = encodeAuditCursor,
   ): Promise<AuditLogListResult> {
     const rows = records.map(toAuditLogExportRow);
     const actorIds = [
@@ -119,7 +163,7 @@ export class AuditLogService {
       actorDisplayName:
         row.actorUserId === null ? null : (names.get(row.actorUserId) ?? null),
     }));
-    return { items, nextCursor: nextCursor === null ? null : encodeAuditCursor(nextCursor) };
+    return { items, nextCursor: nextCursor === null ? null : encodeCursor(nextCursor) };
   }
 
   async export(input: {
