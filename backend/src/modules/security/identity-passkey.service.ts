@@ -44,7 +44,12 @@ export function stepUpChallengeKey(sessionId: string, purpose: string): string {
   return `webauthn:step:${sessionId}:${purpose}`;
 }
 
-function stepUpMarkerKey(sessionId: string, purpose: string): string {
+/**
+ * W2.53 (`BA-security-09`): the marker namespace is exported so the integration suite can assert
+ * the key the consumer really reads — and seed a marker without a WebAuthn ceremony — instead of
+ * re-spelling the string in a test and proving nothing about the service.
+ */
+export function stepUpMarkerKey(sessionId: string, purpose: string): string {
   return `webauthn:step-ok:${sessionId}:${purpose}`;
 }
 
