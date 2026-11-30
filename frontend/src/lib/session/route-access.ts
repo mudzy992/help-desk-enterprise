@@ -65,9 +65,12 @@ export function canOpenReports(capabilities: SessionCapabilities): boolean {
   if (!canOpenAdminArea(capabilities)) {
     return false;
   }
+  // `/reports` accepts an organizational-unit scope, so a unit-scoped
+  // `reports.export` is usable and stays a union check. The audit export has no
+  // scope at all, so it must be the global capability (W2.54).
   return (
     capabilities.hasPermission(permissionKeys.reportsExport) ||
-    capabilities.hasPermission(permissionKeys.auditExport)
+    capabilities.hasGlobalPermission(permissionKeys.auditExport)
   );
 }
 
@@ -80,7 +83,8 @@ export function canOpenPrivacy(capabilities: SessionCapabilities): boolean {
   if (session === null) {
     return false;
   }
-  return session.isSuperAdmin || capabilities.hasPermission(permissionKeys.privacyView);
+  // `/privacy` requires `privacy.view` without an organizational-unit scope.
+  return session.isSuperAdmin || capabilities.hasGlobalPermission(permissionKeys.privacyView);
 }
 
 /** The on-call calendar needs `oncall.read` (AGENT, ADMIN, SUPER_ADMIN). */
@@ -146,7 +150,10 @@ export function canOpenTeamsAdminPage(capabilities: SessionCapabilities): boolea
   if (session === null) {
     return false;
   }
-  return session.isSuperAdmin || capabilities.hasPermission(permissionKeys.integrationsTeamsManage);
+  // Installation-wide Microsoft Teams configuration, no OU scope on the route.
+  return (
+    session.isSuperAdmin || capabilities.hasGlobalPermission(permissionKeys.integrationsTeamsManage)
+  );
 }
 
 /** Any staff member (tabs inside follow the permissions). */

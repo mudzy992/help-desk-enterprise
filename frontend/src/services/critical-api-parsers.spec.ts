@@ -88,6 +88,42 @@ describe("critical API parsers", () => {
     invalid(parseCurrentSession, { ...valid, isSuperAdmin: "false" });
   });
 
+  /*
+    W2.54 (`BA-authorization-05`): the scope-carrying fields are validated when
+    present, and stay optional so a frontend deployed ahead of its backend keeps
+    working — `hasGlobalPermission` then fails closed instead of over-granting.
+  */
+  it("validates the grant scope fields of a session", () => {
+    const valid = {
+      principal: { subjectId: "u1", email: "a@b.test", displayName: "A", isLocalOnly: true },
+      isSuperAdmin: false,
+      roleKeys: ["ADMIN"],
+      permissionKeys: ["settings.write"],
+      globalPermissionKeys: [],
+      grants: [
+        {
+          permissionKey: "settings.write",
+          organizationalUnitId: "ou-1",
+          organizationalUnitPath: "/IT",
+          serviceId: null,
+        },
+      ],
+      organizationalUnitId: null,
+      organizationalUnitName: null,
+    };
+    expect(parseCurrentSession(valid).grants).toHaveLength(1);
+    expect(parseCurrentSession({ ...valid, grants: undefined }).globalPermissionKeys).toEqual([]);
+    invalid(parseCurrentSession, { ...valid, globalPermissionKeys: "settings.write" });
+    invalid(parseCurrentSession, {
+      ...valid,
+      grants: [{ ...valid.grants[0], permissionKey: "" }],
+    });
+    invalid(parseCurrentSession, {
+      ...valid,
+      grants: [{ ...valid.grants[0], organizationalUnitId: 7 }],
+    });
+  });
+
   it("validates install readiness and summary counters", () => {
     expect(parseInstallSetupStatus({ isCompleted: false }).isCompleted).toBe(false);
     invalid(parseInstallSetupStatus, {});

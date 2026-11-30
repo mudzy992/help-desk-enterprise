@@ -11,17 +11,27 @@ export function canOpenConfigVersions(input: {
   );
 }
 
+/**
+ * `globalPermissionKeys`, not `permissionKeys`: every config-version route
+ * requires `settings.write` without an organizational-unit scope, so a
+ * unit-scoped grant is answered with 403 (W2.54, `BA-authorization-05`).
+ */
 export function canWriteConfigVersions(input: {
   readonly isSuperAdmin: boolean;
-  readonly permissionKeys: readonly string[];
+  readonly globalPermissionKeys: readonly string[];
 }): boolean {
-  return input.isSuperAdmin || input.permissionKeys.includes(permissionKeys.settingsWrite);
+  return input.isSuperAdmin || input.globalPermissionKeys.includes(permissionKeys.settingsWrite);
 }
 
-/** importing a config package (SUPER_ADMIN by default). */
+/**
+ * Importing a config package (SUPER_ADMIN by default) is installation-wide;
+ * same scope rule as the write above.
+ */
 export function canImportConfigPackage(input: {
   readonly isSuperAdmin: boolean;
-  readonly permissionKeys: readonly string[];
+  readonly globalPermissionKeys: readonly string[];
 }): boolean {
-  return input.isSuperAdmin || input.permissionKeys.includes(permissionKeys.configVersionImport);
+  return (
+    input.isSuperAdmin || input.globalPermissionKeys.includes(permissionKeys.configVersionImport)
+  );
 }

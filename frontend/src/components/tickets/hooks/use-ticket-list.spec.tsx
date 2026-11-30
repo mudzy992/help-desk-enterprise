@@ -43,6 +43,7 @@ vi.mock("@/lib/session/use-session-capabilities", () => ({
     isLoading: capabilityState.isLoading,
     retry: () => undefined,
     hasPermission: () => false,
+    hasGlobalPermission: () => false,
     hasRole: (role: string) => capabilityState.isStaff && role === "AGENT",
   }),
 }));

@@ -11,7 +11,12 @@ let canAudit = true;
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@/lib/session/use-session-capabilities", () => ({
-  useSessionCapabilities: () => ({ session: null, hasPermission: vi.fn(), hasRole: vi.fn() }),
+  useSessionCapabilities: () => ({
+    session: null,
+    hasPermission: vi.fn(),
+    hasGlobalPermission: vi.fn(),
+    hasRole: vi.fn(),
+  }),
 }));
 vi.mock("@/lib/session/admin-access", () => ({
   adminOpsVisibility: () => ({

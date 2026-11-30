@@ -29,6 +29,8 @@ vi.mock("@/lib/session/use-session-capabilities", () => ({
     retry: () => undefined,
     hasRole: (role: string) => state.admin && role === "ADMIN",
     hasPermission: (permission: string) => state.canWrite && permission === "settings.write",
+    // The fixture grant is installation-wide (no scope), so both questions agree.
+    hasGlobalPermission: (permission: string) => state.canWrite && permission === "settings.write",
   }),
 }));
 vi.mock("@/lib/settings/use-settings-registry", () => ({

@@ -516,7 +516,7 @@
     {
       "id": "BA-authorization-05",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.54, [393](../implementation/393-w254-ba-authorization-05-session-scope-grants.md))",
       "source": "02-authorization.md",
       "owner": "WS-A",
       "wave": 2

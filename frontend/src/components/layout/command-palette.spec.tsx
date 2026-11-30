@@ -43,6 +43,7 @@ vi.mock("@/lib/session/use-session-capabilities", () => ({
     retry: vi.fn(),
     hasRole: () => false,
     hasPermission: () => false,
+    hasGlobalPermission: () => false,
   }),
 }));
 

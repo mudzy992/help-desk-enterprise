@@ -20,6 +20,7 @@ vi.mock("@/lib/session/use-session-capabilities", () => ({
   useSessionCapabilities: () => ({
     session: { isSuperAdmin: true },
     hasPermission: () => true,
+    hasGlobalPermission: () => true,
   }),
 }));
 vi.mock("@/lib/realtime/use-admin-config-live-refresh", () => ({

@@ -379,3 +379,29 @@ nije DN i imenuje vrijednost, pa bi sljedeći takav pad u noći bio odmah čitlj
 sužena po dozvoli") postoji na svakoj ruti koja ima dva oblika odgovora. Ispad stacka se ne „popravlja" kodom — watchdog i trijažna klasifikacija su
 radili tačno ono za šta postoje: run je crven, a razlog je imenovan u check-run sažetku pre nego što je iko
 otvorio log.
+
+## 13. PR #80 (2026-12-30): prvi zeleni `E2E critical flows` uz izmjenu capability ugovora
+
+Do sada su E2E poslovi padali zbog **ugovornih grešaka testa** (§12), pa je vrijedno zabilježiti run u kojem
+se frontend mijenjao namjerno, a E2E je prošao bez ijednog retryja: PR
+[`#80`](https://github.com/mudzy992/help-desk-enterprise/pull/80) (`arena/864951a6-help-desk-enterprise`
+@ `a64fa375`, W2.54) dira `useSessionCapabilities`, `admin-access`, `route-access`, config-version
+predikate i parser sesije — dakle tačno sloj koji E2E koristi za prijavu i navigaciju.
+
+| Posao | Rezultat |
+|---|---|
+| Backend build + test | ✓ 7m6s |
+| Backend PostgreSQL + Redis integration | ✓ 23m34s |
+| Backend container + supply chain | ✓ 4m21s |
+| Frontend build + test | ✓ 2m42s |
+| Docs guard | ✓ 11s |
+| **E2E critical flows** | **✓ 11m28s** — `Playwright (results.json): 28 passed, 0 failed, 0 flaky, 0 skipped` |
+| k6 smoke ([`46420634589`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46420634589)) | ✓ 8m45s |
+| `E2E install wizard`, inventory | `skipping` (workflow sam preskače po scopeu izmjene) |
+
+**Šta ovo ne tvrdi.** E2E set ne poznaje scoped capability matricu — specovi se prijavljuju kao
+instalacijski administrator, čija je `globalPermissionKeys` lista puna i prije i poslije izmjene. Zeleni run
+zato tvrdi „nema regresije u postojećim tokovima", a ne „scoped grant se ponaša tačno tako kroz browser";
+to drugo tvrdi ugovorni test u backendu
+([`393`](../backend/implementation/393-w254-ba-authorization-05-session-scope-grants.md)), koji pita
+**stvarni** `evaluateAuthorizationAccess`, a ne HTTP.
