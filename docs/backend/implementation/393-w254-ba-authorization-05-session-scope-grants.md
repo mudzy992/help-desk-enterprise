@@ -106,6 +106,7 @@ sortiran i bez duplikata.
 | `npm run lint` / `npm run format:check` (frontend) | ✓ / ✓ |
 | `vitest run` (frontend) | **484** fajla / **1951** test prolazi |
 | Ciljani frontend spekovi | `admin-access` **5**, `route-access` **14**, `use-session-capabilities` **3**, `critical-api-parsers` **8**, `config-version-helpers` **5**, `config-versions-page` **2** |
+| CI (PR [#80](https://github.com/mudzy992/help-desk-enterprise/pull/80), run [`46420634646`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46420634646)) | ✓ svi poslovi: Backend build + test **7m6s**, PostgreSQL + Redis integracija **23m34s**, container + supply chain **4m21s**, Frontend build + test **2m42s**, Docs guard **11s**, **E2E critical flows 11m28s** (`Playwright (results.json): 28 passed, 0 failed, 0 flaky, 0 skipped`), CI gate; `E2E install wizard` i inventory `skipping` (scope izmjene); k6 smoke [`46420634589`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46420634589) ✓ **8m45s** |
 
 ## 4. Granica — šta ovo ne tvrdi
 
@@ -121,7 +122,9 @@ sortiran i bez duplikata.
   (račun ne može koristiti ni jednu rutu).
 - **Nema novog E2E speca.** Ugovor je dokazan protiv **stvarnog** evaluatora u unit sloju i kroz
   frontend parser/capabilities testove; HTTP put sa dva OU-a i dva računa ostaje posao noćnog E2E
-  seta, koji ovaj paket ne mijenja.
+  seta, koji ovaj paket ne mijenja. Zeleni `E2E critical flows` (**28/28**) u PR-u dokazuje da
+  postojeći tokovi nisu regresirani — **ne** da scoped matrica radi kroz browser, jer je nijedan
+  spec ne izvodi.
 - **`isSuperAdmin` prečica je zadržana.** Sve površine iz §2.2 i dalje imaju `isSuperAdmin ||`
   uslov koji je postojao i prije paketa. Za **lokalnog** SuperAdmina to je tačno (evaluator mu
   dozvoljava sve, pa je i `globalPermissionKeys` pun); za račun iz imenika prečica bi prikazala
