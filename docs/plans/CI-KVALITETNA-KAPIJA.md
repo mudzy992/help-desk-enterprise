@@ -367,8 +367,15 @@ je premjestio `reason` u `details` i spec ga sada čita kroz `readErrorDetail` (
 | `e2e/tests/10-forward-cross-ou.spec.ts` | parent DN se čita sa **detalja** `GET /organizational-units/:id` (isti ugovor koji koristi spec 63), a ne sa stabla; `UnitNode` više ne tvrdi da stablo nosi DN; neuspjeh kreiranja imenuje DN koji je odbijen. |
 | `e2e/tests/09-config-ops.spec.ts` | `CONFIG_CATALOG_STATE_CONFLICT` / `CATALOG_ENTITY_SET_CHANGED` se **ponavlja** sa svježim snapshotom (do 3 pokušaja), jer je to odgovor koji API sam nudi. Svaki drugi kod se baca na prvom pokušaju — retry ne može sakriti regresiju. |
 
-**Šta ovo ne tvrdi.** Dvije popravke se ne mogu izvršiti u sandboxu (nema stacka); dokaz je typecheck
-(`npx tsc --noEmit -p tsconfig.json`), offline suite helpera (**25/25**) i ciljani trijažni dispatch
-(`specs=09,10`) poslije merge-a. Ispad stacka se ne „popravlja" kodom — watchdog i trijažna klasifikacija su
+**Dokaz.** Dvije popravke se ne mogu izvršiti u sandboxu (nema stacka). Izvršene su ciljanim trijažnim
+dispatch-om [`46412916807`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46412916807)
+(`workflow_dispatch`, grana `arena/864951a6-help-desk-enterprise` @ `1774b3f9`, `specs=09,10`, `retries=0`):
+`E2E critical flows` **✓ 2m6s**, `Playwright (results.json): 2 passed, 0 failed, 0 flaky, 0 skipped` — oba
+speca su pala u noći `46390067905` i oba su prošla poslije popravke, na istom stacku. Uz to: typecheck
+(`npx tsc --noEmit -p tsconfig.json`), offline suite helpera **25/25**, script testovi **38/38**, `Docs guard`.
+
+**Šta ovo ne tvrdi.** Popravke ne dokazuju da su te dvije klase greške iscrpljene: helper sada *odbija* DN koji
+nije DN i imenuje vrijednost, pa bi sljedeći takav pad u noći bio odmah čitljiv, ali ista zamka („projekcija
+sužena po dozvoli") postoji na svakoj ruti koja ima dva oblika odgovora. Ispad stacka se ne „popravlja" kodom — watchdog i trijažna klasifikacija su
 radili tačno ono za šta postoje: run je crven, a razlog je imenovan u check-run sažetku pre nego što je iko
 otvorio log.
