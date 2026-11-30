@@ -166,7 +166,7 @@ Korisnik je potvrdio prolaz kompletne aktuelne CI/Playwright kolekcije 01–56. 
 | BA-security-05 | P2       | Marker nije vezan za credential/authorization epoch        | zatvoreno (W2.49, [388](../implementation/388-w249-step-up-marker-epochs.md)) |
 | BA-security-06 | P2       | Bulk eligibility ima TOCTOU sa role/identity promjenom     | zatvoreno (W2.50, [389](../implementation/389-w250-bulk-reset-eligibility-lock.md)) |
 | BA-security-07 | P2       | Bulk nema durable operation/retry manifest                 | zatvoreno (W2.51, [390](../implementation/390-w251-bulk-reset-durable-manifest.md)) |
-| BA-security-08 | P2       | Journal identifikatori nemaju maksimalne granice           | otvoreno |
+| BA-security-08 | P2       | Journal identifikatori nemaju maksimalne granice           | zatvoreno (W2.52, [391](../implementation/391-w252-journal-query-bounds.md)) |
 | BA-security-09 | P2       | Kritične concurrency/failure grane nemaju test dokaz       | otvoreno |
 | BA-security-10 | P3       | Step-up start nema zaseban abuse limit                     | otvoreno |
 | BA-security-11 | P3       | Failure observability nema korelaciju/metrike              | otvoreno |
@@ -287,7 +287,7 @@ Preostali durable bulk operation, audit atomarnost, authorization epoch, TOCTOU,
 
 ### BA-security-08 — Journal identifikatori nemaju maksimalne granice
 
-**Severity/status:** P2, otvoreno.  
+**Severity/status:** P2, zatvoreno (W2.52).  
 **Dokaz:** `cursor`, `action` i `userId` imaju `MinLength(1)`, ali ne `MaxLength`; action regex ograničava prefiks, ne ukupnu veličinu.  
 **Uticaj/root cause:** privilegovani ili kompromitovani caller može slati velike query stringove/DB parametre; cursor parser ugovor nije bounded.  
 **Korekcija:** razumna poljska i ukupna URL granica, UUID/action schema, signed bounded cursor.  
@@ -536,3 +536,36 @@ dovodi operaciju do `COMPLETE` uz **jedan** audit zapis, dok svjež run ostaje n
 ESLint, `wiring:check` (**99/637**), route coverage **142/350** bez promjene baseline-a,
 `db:migration-policy:check` (**131**). Detalji:
 [390](../implementation/390-w251-bulk-reset-durable-manifest.md).
+
+## 21. Implementacijski closeout — W2.52 (identifikatori journala imaju ugovor)
+
+**Zašto.** Prvi korak je bio izmjeriti, ne ponoviti audit: **dužine su već bile ograničene** (DTO je
+koristio zajedničke konstante audit modula), pa je taj dio nalaza bio zastario. Ono što je stvarno
+nedostajalo bio je **ugovor**: `action` je bio obrazac (`^auth\.[A-Za-z0-9._-]+$`) i propuštao je
+`auth.not_a_real_action` kao legitiman filter, `userId` je bio „opaque id" do 128 znakova (e-mail,
+session id ili tekst u `entityId OR actorUserId`), nije bilo granice za zahtjev kao cjelinu, cursor
+nije bio potpisan ni vezan za filter — i, najkonkretnije, ruta je odbijeni cursor vraćala kao **`500`**,
+jer `AuditLogError` nije `HttpException` a controller ga nije mapirao. Acceptance („oversized/malformed
+→ `400` prije repository poziva") nije bio ispunjen ni za jedan od tri slučaja.
+
+**Korekcija.** `security-journal-query.ts` drži ugovor na jednom mjestu: `action` mora biti **član
+registrovanog kataloga** od 18 `auth.*` akcija (`@IsIn`, `@MaxLength` = najduža registrovana akcija),
+`userId` mora biti **cuid** (`@Matches(cuidParamPattern)`, isti ugovor kao W2.45 za `:userId` rute), a
+`SecurityJournalQueryGuard` mjeri **cijeli URL** i odbija ga iznad budžeta koji je **zbir granica
+polja** (query 349, path+query 369) — prije `ValidationPipe`-a, poslije session/role guarda, sa
+`400 AUDIT_INVALID_QUERY`. Cursor je sada potpisan envelope v2 `{ v, id, f, s }`:
+`f = sha256(action\0userId)` (16 hex) vezuje token za filter, `s = HMAC-SHA256(secret, "v2|id|f")` se
+poredi u konstantnom vremenu, a ključ je postojeći `private.auth.jwtSigningSecret` preko
+`JwtSigningSecretLoader`-a — bez novog secreta. Verifikacija ide **prije** `repository.listAuthPage`, pa
+lažan/tuđi token ne košta upit; bez ključa paginacija se odbija sa `503 AUDIT_CURSOR_UNAVAILABLE` (prva
+stranica radi). Controller mapira `AuditLogError`, pa je odbijeni cursor konačno `400
+AUDIT_INVALID_CURSOR`, a neočekivana greška se ne maskira u audit kod.
+
+**Acceptance.** Oversized i malformed vrijednosti daju `400` prije repository poziva: guard odbija
+prevelik URL prije parsiranja, DTO odbija nepoznatu akciju i nekorisnički `userId` prije servisa, a
+servis odbija lažni/tuđi cursor prije `listAuthPage` — sva tri slučaja su dokazana testom koji tvrdi i
+**odsustvo** repository poziva. Dokazi: `security-journal-cursor.spec` (**8**),
+`security-journal-query.spec` (**7**), `security-audit-log.controller.spec` (**24**, sa 16),
+`security` + `audit-log` **36 suite / 220 testa**; `nest build`, ESLint, `wiring:check` (**99/637**),
+route coverage **142/350** bez promjene baseline-a, bez nove migracije. Detalji:
+[391](../implementation/391-w252-journal-query-bounds.md).

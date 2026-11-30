@@ -6741,13 +6741,14 @@
       "path": "/security/audit-log",
       "classGuards": [
         "SessionAuthenticationGuard",
-        "RoleGuard"
+        "RoleGuard",
+        "SecurityJournalQueryGuard"
       ],
       "methodGuards": [],
       "guardBoundary": "explicit",
       "classification": "authenticated",
       "policyOwner": "security",
-      "policyProof": "SessionAuthenticationGuard, RoleGuard"
+      "policyProof": "SessionAuthenticationGuard, RoleGuard, SecurityJournalQueryGuard"
     },
     {
       "source": "backend/src/modules/security/bulk-password-reset.controller.ts",
