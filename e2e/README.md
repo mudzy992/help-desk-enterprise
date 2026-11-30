@@ -36,6 +36,7 @@ runners (Coolify contract) — and runs in three modes:
 |---|---|---|
 | `pull_request` (and the change touches code) | **smoke — the gate** | the files the change can be seen in (`scripts/e2e-spec-selection.mjs`: `rbac/**` → `01,38`, `tickets/**` → `01,02,15`, shell → `22,54`, …), falling back to the six `01, 02, 03, 15, 22, 54` for anything unmapped; `retries=0`, `--max-failures=1` |
 | `schedule` (nightly, 01:00 UTC) | **full** | all 62 files, `retries=1` |
+| `push` to `master` | **post-merge gate** | the specs the merged diff is mapped to (`scripts/e2e-spec-selection.mjs`), `retries=1`, every mapped spec runs; it starts only after `/health` reports the merged commit |
 | `workflow_dispatch` | triage or full | `specs=10,18,22`, `retries: 0`, `max_failures: 8`, or nothing for all files |
 
 **This job never builds the application.** The checkout provides `e2e/` (specs and helpers) from the branch,
@@ -61,9 +62,12 @@ evidence stays build/test/container/frontend/docs; the nightly `schedule` always
 therefore costs **one** integration run instead of one per push, while `CI gate` still fails on a real failure and
 shows a skipped job as `skipped`, never as a pass.
 
-A push to `master` does **not** run e2e: Coolify is rebuilding that very stack from the same commit at that
-moment, so the result would describe a half-deployed environment. The nightly full run covers the deployed
-revision once the stack is quiet.
+A push to `master` runs e2e **after the merge is live** (§16 of `docs/plans/CI-KVALITETNA-KAPIJA.md`): the job
+first waits until `GET /health` names the merged commit (`node ../scripts/wait-for-deployed-revision.mjs`, up to
+`vars.E2E_DEPLOY_WAIT_SECONDS`, 420 s by default), so the browser never measures the container Coolify is
+replacing. It then runs the specs the merge was **mapped** to — the same selector as the pull request — not the
+full suite; the nightly run still covers everything on a quiet stack. A push to any other branch does not start
+the browser job at all: the stack does not contain that branch, and a run would describe someone else's code.
 
 A pull request that touches only documentation (`docs/**`, `.cursor/**`, `*.md`, `perf/results/**`) runs the
 fast `Docs guard` job instead (~1 min) — the product jobs are reported as *skipped* in the `CI gate` summary.

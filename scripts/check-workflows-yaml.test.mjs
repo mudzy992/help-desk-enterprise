@@ -110,22 +110,40 @@ test("backend findings dokumenti pokreću code i docs gateove", () => {
 });
 
 // Package-level work uses targeted E2E by workflow_dispatch; full E2E is reserved
-// for segment closeout (empty `specs`) and the nightly run. Pushes do not launch
-// the expensive full browser suite. Dispatch with `install_spec` remains isolated
+// for segment closeout (empty `specs`) and the nightly run. Since 2026-12-01 (§16)
+// a push to `master` also runs the browser — the **mapped** specs, and only after
+// `/health` names the merged commit. The two guarantees are asserted here, because
+// both are easy to lose: without the ref check a branch push would measure a stack
+// that does not contain the branch, and without the wait the run would describe the
+// container Coolify is replacing. Dispatch with `install_spec` remains isolated
 // from the ordinary E2E job because its global setup would finish the wizard.
-test("CI E2E se pokreće na PR-u, scheduleu i ručnom dispatchu, ne na pushu", () => {
+test("CI E2E radi na PR-u, scheduleu, dispatchu i na push u master — uz provjeru deploya", () => {
   const workflow = readFileSync(workflowPath, "utf8");
 
   assert.equal(
     readJobCondition(workflow, "e2e"),
     "!cancelled() && " +
       "( (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true') || " +
+      "(github.event_name == 'push' && github.ref == 'refs/heads/master' && " +
+      "needs.changes.outputs.code == 'true') || " +
       "github.event_name == 'schedule' || " +
       "(github.event_name == 'workflow_dispatch' && inputs.install_spec == '' && " +
       "inputs.service_form_pattern_audit != true) ) && " +
       "( inputs.skip_gates == true || " +
       "(needs.backend.result == 'success' && needs.frontend.result == 'success') )",
   );
+
+  // The deploy check must exist, must be limited to `master`, and must run before
+  // Preflight: during the rebuild the stack is often down, and Preflight gives up
+  // after 120 s exactly then.
+  const waitStep = "node ../scripts/wait-for-deployed-revision.mjs";
+  const waitAt = workflow.indexOf(waitStep);
+  assert.notEqual(waitAt, -1, "the post-merge gate must wait for the deployed revision");
+  assert.match(
+    workflow,
+    /- name: Wait for the merged revision to be deployed\n\s+if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/master'/,
+  );
+  assert.ok(waitAt < workflow.indexOf("Preflight — variables, secrets and stack reachability"));
 });
 
 test("manual service-form inventory is confirmed, read-only and isolated from E2E", () => {
