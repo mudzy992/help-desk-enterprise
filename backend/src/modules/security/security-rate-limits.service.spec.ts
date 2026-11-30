@@ -69,7 +69,12 @@ describe('SecurityRateLimitsService', () => {
   it('accepts a fresh passkey step-up marker instead of a code', async () => {
     const { instance, mfaService, settingsService, identityPasskeyService } = service({ markerConsumed: true });
     const { config } = await instance.update(caller, { config: { ...d }, reason: 'kalibracija nakon provjere' });
-    expect(identityPasskeyService.consumeFreshConfirmation).toHaveBeenCalledWith(caller.sessionId, rateLimitsStepUpPurpose);
+    // W2.49: the marker must belong to the authorized subject.
+    expect(identityPasskeyService.consumeFreshConfirmation).toHaveBeenCalledWith(
+      caller.sessionId,
+      rateLimitsStepUpPurpose,
+      caller.subjectId,
+    );
     expect(mfaService.verify).not.toHaveBeenCalled();
     expect(settingsService.setSettingValues).toHaveBeenCalledTimes(1);
     const calls = settingsService.setSettingValues.mock.calls as unknown as Array<

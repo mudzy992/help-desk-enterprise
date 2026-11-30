@@ -163,7 +163,7 @@ Korisnik je potvrdio prolaz kompletne aktuelne CI/Playwright kolekcije 01–56. 
 | BA-security-02 | P1       | Bulk reset ostavlja aktivne sesije nakon parcijalnog kvara | zatvoreno (W2.23) |
 | BA-security-03 | P1       | Privilegovani auth audit je best-effort i može nestati     | zatvoreno (W2.24) |
 | BA-security-04 | P2       | Klijent sam mintuje capability purpose                     | zatvoreno (W2.48, [387](../implementation/387-w248-step-up-purpose-registry.md)) |
-| BA-security-05 | P2       | Marker nije vezan za credential/authorization epoch        | otvoreno |
+| BA-security-05 | P2       | Marker nije vezan za credential/authorization epoch        | zatvoreno (W2.49, [388](../implementation/388-w249-step-up-marker-epochs.md)) |
 | BA-security-06 | P2       | Bulk eligibility ima TOCTOU sa role/identity promjenom     | otvoreno |
 | BA-security-07 | P2       | Bulk nema durable operation/retry manifest                 | otvoreno |
 | BA-security-08 | P2       | Journal identifikatori nemaju maksimalne granice           | otvoreno |
@@ -260,7 +260,7 @@ Preostali durable bulk operation, audit atomarnost, authorization epoch, TOCTOU,
 
 ### BA-security-05 — Marker nije vezan za credential/authorization epoch
 
-**Severity/status:** P2, otvoreno.  
+**Severity/status:** P2, zatvoreno (W2.49, [388](../implementation/388-w249-step-up-marker-epochs.md)).  
 **Dokaz:** marker value je credential row ID, ali `consumeFreshConfirmation` provjerava samo postojanje; ne provjerava credential status, subject, role/security epoch ili session revocation epoch.  
 **Uticaj/root cause:** uklonjen credential ili promijenjena privilegija ne invalidira marker u preostalom TTL-u.  
 **Korekcija:** signed/structured marker sa subject, credential ID, issued-at, auth/role epochom; potrošnja atomski provjerava aktuelne epochove ili event invalidira markere.  
@@ -461,3 +461,25 @@ namjenu. Dokazi: `step-up-purposes.spec` (**4**), `step-up-purpose.service.spec`
 `step-up-policy.service.spec` (+1 svaki), `security` **13 suite / 104 testa**,
 `privacy|authentication|app.module|worker.module` **72 suite / 528**.
 Detalji: [387](../implementation/387-w248-step-up-purpose-registry.md).
+
+## 18. Implementacijski closeout — W2.49 (marker opisuje stanje koje je potvrdio)
+
+**Zašto.** Marker je bio `sha256("passkey-step-up:<credentialRowId>")`, a potrošnja je pitala samo
+postoji li ključ. Uklonjen passkey, promijenjena rola ni deaktiviran račun nisu imali uticaja: marker
+je važio do isteka TTL-a (2 minute) i mogao potvrditi privilegovanu akciju koju akter u međuvremenu
+više ne smije izvršiti. Ništa nije vezivalo marker za stanje **u trenutku** potrošnje.
+
+**Korekcija.** Marker je verzionisan zapis `{ v, subjectId, credentialRowId, authzVersion, issuedAt }`
+(`step-up-marker.ts`). `verify` upisuje aktuelni `User.authzVersion`; `consumeFreshConfirmation` je
+sada `(sessionId, purpose, subjectId)` — atomski konzumira ključ, pa poredi zapis sa aktuelnim
+stanjem (subjekt aktivan, `authzVersion` nepromijenjen, credential red postoji i pripada subjektu,
+marker izdat za tog subjekta). `false` znači „nema dokaza“ (fallback na TOTP), a greška zavisnosti se
+propagira i `StepUpPolicyService` je odbija — dvosmislena potrošnja nikad tiho ne pada na drugi
+faktor. Stari hash marker je nevažeći (parse ga odbija), pa rolling restart ne produžava dokaz.
+
+**Acceptance.** Uklanjanje credentiala, promjena role i deaktivacija između verify i consume daju
+fail-closed; sesijski opoziv ostaje pokriven session guardom jer se potrošnja dešava unutar
+autentifikovanog zahtjeva. Dokazi: `step-up-marker.spec` (**4**), `identity-passkey.service.spec`
+(**12**), `step-up-policy.service.spec` (**6**), `security-rate-limits`/`bulk-password-reset`
+(**24**), `security|privacy|authentication` **84 suite / 636 testova**.
+Detalji: [388](../implementation/388-w249-step-up-marker-epochs.md).
