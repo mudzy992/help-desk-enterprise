@@ -493,12 +493,19 @@ regresija u diffu kod browser sloja bila otkrivena tek noću, poslije mergea: e2
 | `commit` je različit | čekaj — stari kontejner još odgovara |
 | `commit` nema, `startedAt` je poslije mergea (uz 60 s tolerancije na skew) | deploy potvrđen (host ne šalje commit) |
 | `commit` nema, `startedAt` je prije mergea | čekaj — to je prethodni kontejner |
-| nema ni jedno | *unverifiable*: čeka se 60 s zdravih odgovora, pa se ide dalje **uz `warning` anotaciju** |
+| nema ni jedno | **pad** — gate ne može razlikovati merge od prethodnog kontejnera i odbija da mjeri |
 
 **Rok.** `vars.E2E_DEPLOY_WAIT_SECONDS` (default **420 s**, tj. 7 min — pokriva zatečenih 30 s–3 min sa
-rezervom), settle `vars.E2E_DEPLOY_SETTLE_SECONDS` (default 60 s). Istek roka je **pad**, ne upozorenje:
-ako merge nije živ poslije sedam minuta, deploy je pao ili je Coolify izgradio drugu reviziju, a zeleni
-browser bi to sakrio.
+rezervom). Istek roka je **pad**, ne upozorenje: ako merge nije živ poslije sedam minuta, deploy je pao ili
+je Coolify izgradio drugu reviziju, a zeleni browser bi to sakrio.
+
+**Zašto „nema metapodataka" nije upozorenje.** Prvi stvarni prolaz (2026-12-01, merge #83) je pokazao cijenu
+popustljive varijante: `/health` tada nije imao ni `commit` ni `startedAt` — ta polja su bila **u istom mergeu
+koji se deployovao** — pa je gate, po tadašnjem pravilu, poslije 60 s zdravih odgovora pustio browser. Rebuild
+je zatim oborio stack nasred runa: `/health` nije odgovarao **8 minuta** (19:17–19:24 UTC), `15-workflow-unrouted-realtime`
+je pao na `NETWORK PUT /settings/batch failed`, a watchdog je run označio kao **`STACK OUTAGE`**. Zato je
+pravilo sada fail-closed: stari kontejner koji odgovara 200 **nije** dokaz deploya, a gate bez metapodataka
+od reflektora odbija da mjeri i imenuje `SOURCE_COMMIT` kao popravku.
 
 **Šta gate ne rješava.** Ako je stack nedostupan iz sasvim drugog razloga (proxy, DNS, restart baze), run je
 crven na `master`-u i to je tačno stanje okruženja — `report-stack-outage.mjs` i `summarize-playwright-json.mjs`

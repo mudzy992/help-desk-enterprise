@@ -133,21 +133,29 @@ test('the deadline is a failure, because the merged code never went live', async
   assert.ok(outcome.elapsedMs <= 70_000);
 });
 
-test('a host without build metadata proceeds only after the settle window', async () => {
+/*
+  The reason this path is a failure and not a warning: the first real post-merge run
+  (2026-12-01, merge of #83) started the browser after 60 s of "healthy but
+  unverifiable" answers — the metadata it needed was in the very merge being
+  deployed — and the rebuild then took the stack down mid-run (watchdog: STACK
+  OUTAGE, 8 min). An old container answering 200 is not evidence of a deploy.
+*/
+test('a host without build metadata is refused, not trusted', async () => {
   const clock = fakeTime();
   const outcome = await waitForDeployedRevision({
     probe: scriptedProbe([healthy({})]),
     expected,
+    waitMs: 60_000,
     ...clock,
     log: () => {},
   });
-  assert.equal(outcome.ok, true);
+  assert.equal(outcome.ok, false);
   assert.equal(outcome.verified, false);
+  assert.equal(outcome.unverifiable, true);
   assert.match(outcome.reason, /neither a commit nor a start time/);
-  assert.ok(outcome.elapsedMs >= revisionWaitDefaults.settleMs);
 });
 
-test('an unverifiable stack that flaps never settles', async () => {
+test('a stack that flaps between "no metadata" and "down" never verifies', async () => {
   const clock = fakeTime();
   let index = 0;
   const outcome = await waitForDeployedRevision({
@@ -161,4 +169,18 @@ test('an unverifiable stack that flaps never settles', async () => {
     log: () => {},
   });
   assert.equal(outcome.ok, false);
+  assert.equal(outcome.verified, false);
+});
+
+test('a lagging container is a plain failure, not an unverifiable one', async () => {
+  const clock = fakeTime();
+  const outcome = await waitForDeployedRevision({
+    probe: scriptedProbe([healthy({ commit: 'fff0000' })]),
+    expected,
+    waitMs: 30_000,
+    ...clock,
+    log: () => {},
+  });
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.unverifiable, false);
 });

@@ -65,7 +65,8 @@ shows a skipped job as `skipped`, never as a pass.
 A push to `master` runs e2e **after the merge is live** (§16 of `docs/plans/CI-KVALITETNA-KAPIJA.md`): the job
 first waits until `GET /health` names the merged commit (`node ../scripts/wait-for-deployed-revision.mjs`, up to
 `vars.E2E_DEPLOY_WAIT_SECONDS`, 420 s by default), so the browser never measures the container Coolify is
-replacing. It then runs the specs the merge was **mapped** to — the same selector as the pull request — not the
+replacing. If the stack reports neither a commit nor a start time the job **fails** instead of guessing —
+an old container answering 200 is not proof of a deploy (first real run, 2026-12-01). It then runs the specs the merge was **mapped** to — the same selector as the pull request — not the
 full suite; the nightly run still covers everything on a quiet stack. A push to any other branch does not start
 the browser job at all: the stack does not contain that branch, and a run would describe someone else's code.
 
