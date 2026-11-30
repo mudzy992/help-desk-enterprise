@@ -8,8 +8,19 @@ Coolify → **Notifications** → izabrati kanal (email, Discord, Slack/Mattermo
 **Enabled** i označiti događaj **Deployment failed** (uz „Deployment success" po želji), pa poslati testnu
 obavijest. Bez toga se neuspješan deploy vidi samo onome ko otvori Coolify.
 
-Auto-deploy na push ostaje uključen. Ono što **ne** treba raditi: oslanjati se na to da e2e na `master` uhvati
-neuspješan deploy — u trenutku izvršavanja stack je već rebuildan (vidi `docs/plans/CI-KVALITETNA-KAPIJA.md` §2).
+Auto-deploy na push ostaje uključen. Od 2026-12-01 e2e na `master` **čeka** da `/health` imenuje merge commit
+(`docs/plans/CI-KVALITETNA-KAPIJA.md` §16), pa ne mjeri poludeployovan stack. Dvije stvari koje Coolify mora
+dati da bi ta provjera bila potvrda, a ne nagađanje:
+
+- **`SOURCE_COMMIT` u kontejneru API-ja** (Coolify ga postavlja sam). `/health` ga vraća kao `commit`; bez njega
+  gate koristi `startedAt` (vrijeme starta procesa), što dokaže da je kontejner restartovan, ali ne i *koji*
+  commit radi. Ako se u logu pojavi `Deploy revision unverified`, to je znak da varijabla ne stiže do kontejnera.
+- **Ime kontejnera API-ja** je nebitno za gate (koristi javni URL), ali je bitno za opcioni `E2E_ENSURE_ACTORS`
+  (`E2E_BACKEND_CONTAINER`).
+
+Ono što i dalje **ne** treba raditi: oslanjati se na to da e2e uhvati neuspješan **build** — build padne prije
+deploya, pa gate nikad ni ne krene (nema novog kontejnera). Za to služi Coolify notifikacija „Deployment failed"
+iz prve sekcije.
 Opciono, i neoslonjeno na provjeru iz ovog repoa: „Watch Paths" može preskočiti build za docs-only commit.
 
 ## Resursi izvan ovog compose-a

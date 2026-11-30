@@ -27,7 +27,7 @@ stajati prije `master`, a puni e2e tamo gdje stack miruje.
 |---|---|---|
 | **PR prema `master`/`main`, dira kod** | `changes` → backend + frontend → **e2e smoke** (5 fajlova: 01, 02, 03, 15, 22); `retries=0`, `--max-failures=1` | ~4 + ~4 + ~10–15 min (najduži job drži kapiju) |
 | **PR koji dira samo dokumentaciju** (`docs/**`, `.cursor/**`, `*.md`, `perf/results/**`) | `changes` → **`docs-guard`** (`check-docs-content` + njegov test, bez `npm ci`) | ~1 min |
-| **push na `master`, dira kod** | `changes` → backend + frontend; **e2e se ne vrti** (Coolify upravo rebuilda stack) | ~5 min |
+| **push na `master`, dira kod** | `changes` → backend + frontend → **post-merge e2e** (mapirani specovi, §16); browser čeka da `/health` imenuje merge commit | ~10 min (gate) + 5–15 min (browser) |
 | **push na `master`, samo dokumentacija** | ništa (workflow `paths-ignore`) | 0 min |
 | **noćno (`schedule`, 01:00 UTC)** | backend + frontend + **puni e2e** (svih 36 fajlova, `retries=1`) | ~35–60 min, van radnog vremena |
 | **ručno (`workflow_dispatch`)** | trijaža: `specs=10,18,22`, `retries: 0`, `max_failures: 8`, ili puni prolaz | minuti, ne desetine minuta |
@@ -455,9 +455,10 @@ Posljedice koje treba znati prije nego se pozove na zelen e2e:
 - **Zelen PR e2e ne znači „diff radi".** Znači „stack je zdrav i deployovani `master` prolazi smoke podskup".
 - **Crven PR e2e ne znači „diff je pokvaren".** Najčešće je stack (pad, restart, proxy) ili već pokvaren
   `master` — i **može blokirati nepovezan PR**, što je i korisno: vidi se da kapija mjeri okruženje, ne diff.
-- **Regresija u diffu se kod e2e sloja otkriva poslije mergea**: prvi prolaz nad novim kodom je noćni full run
-  (01:00 UTC, `retries=1`) nad `master`-om koji je Coolify podigao. Zato je e2e **detektor**, a kapija za diff
-  su unit + integracija + frontend + container + k6.
+- **Regresija u diffu se kod e2e sloja otkriva poslije mergea** — od 2026-12-01 odmah poslije njega, ne tek
+  noću: push na `master` pokreće mapirane specove čim `/health` potvrdi da je merge živ (§16). Kapija za sam
+  diff i dalje su unit + integracija + frontend + container + k6; post-merge gate je prvi prolaz nad
+  deployovanim kodom.
 - **PR koji dira `e2e/**` vrti nove specove protiv stare aplikacije** — moguć je lažni crveni (spec traži novi
   UI) i lažni zeleni (stari UI još prolazi). Takav PR se ne ocjenjuje po e2e ishodu samom; traži se dispatch
   poslije deploya.
@@ -468,3 +469,42 @@ Posljedice koje treba znati prije nego se pozove na zelen e2e:
 Ovo nije propust koji se ovim tekstom „priznaje" — to je odluka iz §2 (kapija mora stajati **prije** `master`-a,
 a Coolify u trenutku `push`-a na `master` već rebuilda stack). Ali onda kapija mora biti opisana onako kako
 radi: PR e2e je **kanarinac okruženja**, a ne dokaz o diffu.
+
+## 16. Post-merge gate: browser se pokreće sam, ali tek kada je merge zaista živ
+
+**Problem koji rješava.** Do sada je push na `master` bio jedini događaj na kojem e2e *ne* može biti kapija —
+Coolify u tom trenutku rebuilda isti stack, pa bi run opisivao kontejner koji upravo nestaje. Zato je
+regresija u diffu kod browser sloja bila otkrivena tek noću, poslije mergea: e2e je bio detektor, ne kapija.
+
+**Rješenje.** Push na `master` pokreće **post-merge gate** (`ci.yml`, job `e2e`, novi `push` režim):
+
+1. `changes` izračuna diff mergea (`BEFORE_SHA..HEAD`) i mapira ga na specove (`scripts/e2e-spec-selection.mjs`,
+   isto pravilo kao na PR-u — fallback na smoke set samo kada putanja nije mapirana ili je presiroka).
+2. `node scripts/wait-for-deployed-revision.mjs` pita `GET /health` dok ne dobije **merge commit**, i to
+   *prije* Preflighta: tokom rebuilda stack često nije dostupan, a Preflight odustaje nakon 120 s.
+3. Tek tada se vrte mapirani specovi (`retries=1`, bez `max_failures` — gate ne staje na prvom padu).
+
+**Kako se dokazuje da je deploy stigao.** `/health` od 2026-12-01 vraća `commit` (`SOURCE_COMMIT`, fallback
+`APP_VERSION`) i `startedAt` (vrijeme starta procesa). Redoslijed odlučivanja:
+
+| Stanje | Odluka |
+| --- | --- |
+| `commit` se poklapa (prvih 7 znakova, bilo koja strana) | deploy potvrđen |
+| `commit` je različit | čekaj — stari kontejner još odgovara |
+| `commit` nema, `startedAt` je poslije mergea (uz 60 s tolerancije na skew) | deploy potvrđen (host ne šalje commit) |
+| `commit` nema, `startedAt` je prije mergea | čekaj — to je prethodni kontejner |
+| nema ni jedno | *unverifiable*: čeka se 60 s zdravih odgovora, pa se ide dalje **uz `warning` anotaciju** |
+
+**Rok.** `vars.E2E_DEPLOY_WAIT_SECONDS` (default **420 s**, tj. 7 min — pokriva zatečenih 30 s–3 min sa
+rezervom), settle `vars.E2E_DEPLOY_SETTLE_SECONDS` (default 60 s). Istek roka je **pad**, ne upozorenje:
+ako merge nije živ poslije sedam minuta, deploy je pao ili je Coolify izgradio drugu reviziju, a zeleni
+browser bi to sakrio.
+
+**Šta gate ne rješava.** Ako je stack nedostupan iz sasvim drugog razloga (proxy, DNS, restart baze), run je
+crven na `master`-u i to je tačno stanje okruženja — `report-stack-outage.mjs` i `summarize-playwright-json.mjs`
+razlikuju `[stack]` od pravog pada, a `CI gate` na `master`-u tada pada. Namjerno: master crven zbog
+okruženja je informacija, ne šum koji treba sakriti.
+
+**Zašto ne dispatch poslije svakog mergea.** Dispatch je ručni korak koji se zaboravi; gate je vezan za
+događaj koji ga opravdava (merge) i sam čeka deploy. Isto pravilo vrijedi i za `master`: gate se **ne** vrti
+na push u Arena branch — tu stack ne sadrži branch, pa bi mjerenje bilo lažno (zato `github.ref` uslov).

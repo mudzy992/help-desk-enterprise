@@ -13,6 +13,11 @@ name: CI
 #   * push to the active Arena implementation branch -> backend + frontend and
 #     other code gates; package-level E2E is dispatched with targeted `specs`.
 #     Docs-only commits are skipped (paths-ignore).
+#   * push to `master` (a merge) -> the same code gates, and then the **post-merge
+#     browser gate** (§16): it waits until `/health` names the merged commit, so the
+#     run describes the deployed revision instead of the container Coolify is
+#     replacing, and it runs the specs the merge was mapped to. A red run here is
+#     real — the merged code or the deploy, not a race with the rebuild.
 #   * schedule (nightly) -> the full E2E run on a quiet stack.
 #   * push -> build/test/container/frontend/docs only; the PostgreSQL + Redis
 #     integration gate runs on the pull request for the same SHA (or on demand with
@@ -31,8 +36,13 @@ name: CI
 #     walk (`install_spec` in the dispatch inputs).
 on:
   push:
-    # Push-based evidence is enabled only for this active Arena implementation branch.
+    # `master` is the post-merge gate (§16): the merge is deployed, `/health` proves
+    # which revision answers, and only then do the mapped browser specs run. The
+    # Arena branch stays listed for its own code gates (its E2E job needs the master
+    # ref, so a branch push cannot start a browser run against a stack that does not
+    # contain it).
     branches:
+      - master
       - arena/864951a6-help-desk-enterprise
     # A commit that only touches documentation cannot change product behaviour..
     # Note: this filter is deliberately NOT on `pull_request` (see above).
@@ -836,9 +846,12 @@ jobs:
       group: e2e-shared-stack
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    # Pull request -> smoke subset (the gate); schedule -> full run; dispatch ->
-    # triage or full. Package-level E2E runs are manually dispatched with the
-    # targeted spec list; an empty list reserves the full run for segment closeout.
+    # Pull request -> the specs the change can be seen in (the gate); schedule ->
+    # full run; dispatch -> triage or full; push to `master` -> the same mapped
+    # specs, but only after `/health` names the merged commit (§16 of
+    # `docs/plans/CI-KVALITETNA-KAPIJA.md`). Package-level E2E runs are manually
+    # dispatched with the targeted spec list; an empty list reserves the full run
+    # for segment closeout.
     # `needs.*.result == 'success'` keeps a red unit job from being followed by a
     # 15-minute browser run — except on a manual dispatch with `skip_gates` (the
     # default), where the two jobs are skipped on purpose so E2E starts right away.
@@ -849,6 +862,8 @@ jobs:
       !cancelled() &&
       (
         (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true') ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+          needs.changes.outputs.code == 'true') ||
         github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && inputs.install_spec == '' &&
           inputs.service_form_pattern_audit != true)
@@ -887,6 +902,23 @@ jobs:
       # journals. ~10 s, so it runs before the stack is touched at all.
       - name: Test the E2E helpers offline
         run: npx playwright test -c unit/playwright.config.ts
+      # §16 (2026-12-01): a push to `master` starts a Coolify rebuild of the very
+      # stack the browser would measure, so the run must wait for the merged commit
+      # to answer `/health`. It stands *before* Preflight on purpose: during the
+      # rebuild the stack can be down entirely, and Preflight gives up in 120 s
+      # exactly then. A timeout here is a real failure — the merged code never went
+      # live, and a browser run would describe the container being replaced.
+      - name: Wait for the merged revision to be deployed
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          E2E_API_URL: ${{ vars.E2E_API_URL }}
+          EXPECTED_COMMIT: ${{ github.sha }}
+          PUSHED_AT: ${{ github.event.head_commit.timestamp }}
+          WAIT_SECONDS: ${{ vars.E2E_DEPLOY_WAIT_SECONDS }}
+          SETTLE_SECONDS: ${{ vars.E2E_DEPLOY_SETTLE_SECONDS }}
+        # The job runs in `e2e/`; the script lives in the repository root.
+        run: node ../scripts/wait-for-deployed-revision.mjs
+
       # Fails before Playwright starts, with a readable reason. Never prints a
       # value: only "set" / "empty" per name, resolved hosts and the health code.
       - name: Preflight — variables, secrets and stack reachability
@@ -1057,7 +1089,7 @@ jobs:
           echo "::error title=ensure actors diag::$(tail -c 1400 /tmp/ensure.out | tr '\n' ' ' | sed 's/%/%25/g')"
           if [ "$ensure_rc" -ne 0 ]; then exit "$ensure_rc"; fi
       - run: npx playwright install --with-deps chromium
-      - name: Run E2E (smoke on a pull request, full on schedule / dispatch)
+      - name: Run E2E (mapped on a pull request and on master, full on schedule / dispatch)
         env:
           E2E_BASE_URL: ${{ vars.E2E_BASE_URL }}
           E2E_API_URL: ${{ vars.E2E_API_URL }}
@@ -1121,6 +1153,19 @@ jobs:
               max_failures="1"
               echo "PR gate: smoke subset ($specs), retries=0, fail fast."
               echo "PR gate specs chosen by: ${{ needs.changes.outputs.e2e_specs_reason }}"
+              ;;
+            push)
+              # §16: only a push to `master` reaches this case (the job's own `if`
+              # excludes the Arena branch), so these are merged specs, not a draft.
+              # The gate runs what the selector mapped for the merged
+              # diff — the same rule as the pull request, not the six defaults. An
+              # unmapped or too-wide merge falls back to the smoke set, and
+              # `e2e_specs_reason` says which of the two happened.
+              specs="$smoke_specs"
+              retries="${E2E_RETRIES:-1}"
+              max_failures="0"
+              echo "Post-merge gate: mapped specs ($specs), retries=$retries."
+              echo "Post-merge specs chosen by: ${{ needs.changes.outputs.e2e_specs_reason }}"
               ;;
             workflow_dispatch)
               specs="${E2E_SPECS:-}"
