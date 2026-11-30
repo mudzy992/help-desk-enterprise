@@ -90,11 +90,27 @@ nepermisiju. Suprotan smjer (svaki token ima svoj red) tip ne pokriva, zato je d
 | `src/modules/authorization` (Jest) | **29** suite / **180** testa prolazi (2 integraciona preskočena) |
 | `authorization|announcements|status-page` | **58** suite / **346** testa (5 integracionih preskočeno) |
 | `users|rbac|knowledge-base` | **72** suite / **433** testa (15 preskočeno) |
+| `src/app.module.spec.ts` | ✓ **2** — pun `AppModule` se kompajlira, dakle svaki dekorator u grafu je prošao runtime assert (dokaz da „pad pri podizanju" nije pogodio nijednu stvarnu politiku) |
 | `npm run build` | ✓ `nest build` (uključuje svih 255 call siteova dekoratora) |
 | `npm run lint` | **0** grešaka (6 postojećih `no-explicit-any` upozorenja) |
 | `npm run wiring:check` | ✓ 99 controllera, **637** ruta (nepromijenjeno) |
 | `npm run audit:traceability` | 698/698, P1 175 · P2 371 · P3 152 |
 | `node scripts/check-route-test-coverage.mjs` | ✓ 142/350, baseline 208 — bez pomaka |
+
+### 3.1 Šta je CI našao prvog prolaza
+
+Prvi PR run je pao na `Backend PostgreSQL + Redis integration`, i to **zbog ovog paketa**:
+`evaluate-resource-policy.integration.spec.ts` je za matricu scopeova kreirao **izmšljenu** permisiju
+(`it.resource.read.<stamp>`) i nad njom očekivao `allowed: true`. Pošto evaluator sada odbija ključ
+kojeg katalog ne poznaje, test je modelovao politiku koju produkcija ne može imati. Fixture je zato
+prebačen na stvarni `permissionKeys.assetRead` (upsert; red se briše samo ako ga je test i napravio).
+Nalaz je zadržan kao dokaz da pravilo radi: sintetički tokeni više ne prolaze, ni u testovima.
+
+`E2E critical flows` je u istom runu pao ranije (`01-ticket-create`, 90 s timeout na klik u katalogu), ali
+sa drugačijim uzrokom: stranica je prikazivala „Status instalacije nije moguće provjeriti — server nije
+odgovorio", tj. `GET /install/status` nije odgovorio prije nego što se katalog uopšte renderovao. Ta ruta
+**nema** permission zahtjev, a pun `AppModule` se kompajlira u `app.module.spec.ts` (2/2), pa pad nije
+posljedica ovog paketa; trijažni dispatch je pokrenut da se to izmjeri, a ne pretpostavi.
 
 ## 4. Granica — šta ovo ne tvrdi
 
