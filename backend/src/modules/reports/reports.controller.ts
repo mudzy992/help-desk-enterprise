@@ -20,7 +20,6 @@ import {
   authorizationRoleKeys,
   permissionKeys,
 } from '../authorization/authorization.constants';
-import { OuAccessGuard } from '../authorization/ou-access.guard';
 import { RequireOrganizationalUnitScope } from '../authorization/require-organizational-unit-scope.decorator';
 import { RequirePermissions } from '../authorization/require-permissions.decorator';
 import { RequireRoles } from '../authorization/require-roles.decorator';
@@ -42,7 +41,17 @@ import { ReportsService } from './reports.service';
 import { ReportTrendsService } from './trends/report-trends.service';
 
 @Controller('reports')
-@UseGuards(SessionAuthenticationGuard, RoleGuard, OuAccessGuard)
+/*
+  W2.56 (`BA-authorization-07`): one policy guard, one decision. `OuAccessGuard`
+  ran the *same* evaluation a second time; because the SuperAdmin bypass audit is
+  deduplicated per request, only the first write survived — so a second evaluator
+  with different requirements could have decided the request while the audit
+  recorded the other one. The class already declares
+  `@RequireOrganizationalUnitScope`, and `RoleGuard` reads that metadata itself
+  (`readAuthorizationRequirements` turns it into `requireOrganizationalUnitScope`),
+  so the OU scope is still enforced — by one guard.
+*/
+@UseGuards(SessionAuthenticationGuard, RoleGuard)
 @RequireRoles(authorizationRoleKeys.admin, authorizationRoleKeys.superAdmin)
 @RequirePermissions(permissionKeys.reportsExport, permissionKeys.auditExport)
 @RequireOrganizationalUnitScope({ field: 'organizationalUnitId' })

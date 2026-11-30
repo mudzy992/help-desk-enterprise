@@ -134,7 +134,7 @@ Prisma generator je u prethodnom modulu potvrđeno environment-blocked mrežnim 
 | BA-authorization-04 | P2       | Integracijski testni gate zavisi od mrežnog Prisma engine downloada                          | zatvoreno (W2.28, [362](../implementation/362-w228-ba-authorization-04-prisma-precondition.md)) | M        |
 | BA-authorization-05 | P3       | Current-session response gubi scope uz permission capabilityje                               | zatvoreno (W2.54, [393](../implementation/393-w254-ba-authorization-05-session-scope-grants.md)) | M        |
 | BA-authorization-06 | P3       | Dekoratori prihvataju proizvoljne stringove umjesto catalog union tipa                       | zatvoreno (W2.55, [394](../implementation/394-w255-ba-authorization-06-policy-token-catalog.md)) | S        |
-| BA-authorization-07 | P3       | Dupli `RoleGuard` + `OuAccessGuard` izvršavaju istu odluku i dedupeuju audit prve evaluacije | otvoreno | S        |
+| BA-authorization-07 | P3       | Dupli `RoleGuard` + `OuAccessGuard` izvršavaju istu odluku i dedupeuju audit prve evaluacije | zatvoreno (W2.56, [395](../implementation/395-w256-ba-authorization-07-single-policy-guard.md)) | S        |
 | BA-authorization-08 | P3       | Read-only exact-path izuzeci nisu kanonski normalizovani                                     | otvoreno | S        |
 
 ## 10. Detaljni nalazi
@@ -237,6 +237,18 @@ Prisma generator je u prethodnom modulu potvrđeno environment-blocked mrežnim 
 ### BA-authorization-07 — Redundantni guardovi i audit detalj
 
 - **Dokaz:** `reports` i `sla/compliance` koriste i `RoleGuard` i `OuAccessGuard`; oba prolaze kroz isti evaluator. SuperAdmin audit je deduplikovan po requestu pa sadržaj prve evaluacije postaje jedini zapis.
+- **Status (W2.56, 2026-12-01):** **zatvoreno** — oba controllera montiraju **jedan** policy guard
+  (`@UseGuards(SessionAuthenticationGuard, RoleGuard)`), a klasni `@RequireOrganizationalUnitScope` ostaje i
+  `RoleGuard` ga čita sam (`readAuthorizationRequirements` pretvara dekorator u
+  `requireOrganizationalUnitScope: true`), pa je OU scope i dalje primijenjen. `OuAccessGuard` ne nestaje iz
+  sistema (koristi ga 10 drugih controllera), ali **stackovanje dva policy guarda je zabranjeno i mašinski
+  provjereno** novim `single-policy-guard.spec.ts`: statičko pravilo nad svim `*.controller.ts` plus metadata
+  test nad dva stvarna controllera. Test „jedan audit zapis" tvrdi i sadržaj (`organizationalUnitId` iz
+  queryja, role/permisije sa klase, route/metoda), ne samo broj poziva. Manifest je regenerisan
+  (`policyProof` gubi `OuAccessGuard` na 21 ruti, broj ruta ostaje **637**). Dokaz: nova suita **5**,
+  `authorization|reports|sla|audit-log|organizational-units|policy-packs` **167 suite / 896 testa**,
+  build/lint zeleni, `wiring:check` 99/637, route coverage **142/350** bez pomaka. Detalji:
+  [395](../implementation/395-w256-ba-authorization-07-single-policy-guard.md).
 - **Uticaj:** dupli DB/cache lookup i moguć nepotpun audit scope ako prva evaluacija nema iste zahtjeve kao druga nakon budućeg refaktora.
 - **Korekcija:** standardizovati jedan policy guard; OU decorator već uključuje OU scope u `RoleGuard` evaluaciju.
 - **Acceptance:** jedna odluka i jedan kompletan audit zapis po requestu.
@@ -315,7 +327,7 @@ Prisma generator je u prethodnom modulu potvrđeno environment-blocked mrežnim 
 | BA-authorization-04 | `ensure-generated-prisma.mjs` (prebuild + Jest + CLI) | `db:ensure-generated:test` 4/4 + CI: obrisan klijent → `npm run build` + 27/27 authorization suiteova |
 | BA-authorization-05 | current-session mapper (`grants` + `globalPermissionKeys`) | `to-current-session-response.global-scope.contract.spec.ts` (29: response ⇔ `evaluateAuthorizationAccess`) + scoped fixture u `to-current-session-response.spec.ts` |
 | BA-authorization-06 | `authorization-key-catalog.ts` + tipovi u `authorization.constants.ts` | `authorization-policy-token-contract.spec.ts` (12: `@ts-expect-error` + module-load throw + `UNKNOWN_REQUIREMENT_TOKENS` za SuperAdmina) + `evaluate-authorization-access.fail-closed` / `evaluate-resource-policy` |
-| BA-authorization-07 | reports/SLA guard lista         | single-decision audit test         |
+| BA-authorization-07 | `role.guard.ts` + klasni `@RequireOrganizationalUnitScope` | `single-policy-guard.spec.ts` (5: statičko pravilo nad svim controllerima + jedan potpun audit zapis sa OU scopeom) |
 | BA-authorization-08 | exact path set                  | canonical path test matrica        |
 
 ## 14. Konačna presuda

@@ -532,7 +532,7 @@
     {
       "id": "BA-authorization-07",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.56, [395](../implementation/395-w256-ba-authorization-07-single-policy-guard.md))",
       "source": "02-authorization.md",
       "owner": "WS-A",
       "wave": 2
