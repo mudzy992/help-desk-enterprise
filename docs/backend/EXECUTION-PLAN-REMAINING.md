@@ -162,6 +162,14 @@ od njega; `W2.55`–`W2.66` ostaju kako je planirano. Oznake se ne mijenjaju.
 **Napomena (2026-12-01, uz `W2.56`).** `BA-authorization-07` je izvršen kao **`W2.56`**; u redu P3 ostaje
 `W2.57`–`W2.66`, sa istim oznakama. Sljedeći je `W2.57` (`BA-authorization-08`).
 
+**Napomena (2026-12-01, uz `W2.56a` — CI kapija, bez nalaza iz registra).** E2E mapa specova pokrivala je **13
+od 61** speca, pa je **30 od 41** backend modula padalo na fallback `01,02,03,15,22,54,63`. Za `security` i
+`sla` taj fallback ne dira modul uopšte, a za `users` samo a11y — dakle **17 već zatvorenih paketa** (`W2.23`,
+`W2.24`, `W2.44`–`W2.53`, `W2.56`) imalo je browser kapiju koja ih nije mogla vidjeti. Mapa je dopunjena (21
+pravilo, mapirano **41** spec), uvedeni su izuzetci sa razlogom (8 modula, uključujući `policy-packs` kao
+`no-spec-yet`) i **census test** koji pada kada modul sa rutama nema ni pravilo ni izuzetak. Detalji:
+[`396`](implementation/396-w256a-e2e-spec-selector-census.md).
+
 **Napomena (2026-12-08, uz `W2.48`).** `BA-security-04` je izvršen kao **`W2.48`**; u redu „Sigurnost"
 ostaje pet paketa (`W2.49`–`W2.53`), sa istim oznakama. `W2.49` (`BA-security-05`) je sljedeći.
 

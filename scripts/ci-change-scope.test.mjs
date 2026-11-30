@@ -103,9 +103,12 @@ test('an unknown diff fails safe: every job runs with the full smoke set', () =>
 });
 
 test('an unmapped code change keeps the fallback set (smoke + always-run)', () => {
+  // W2.56a: `users` used to be the unmapped example here — it is mapped now
+  // (`38,41`), and this test is the reason the difference is visible. The fixture
+  // is a path no rule claims (`scripts/`), so it stays unmapped by construction.
   const scope = resolveScope({
-    files: ['backend/src/modules/users/users.service.ts'],
-    deltaFiles: ['backend/src/modules/users/users.service.ts'],
+    files: ['scripts/tmp-unmapped-probe.mjs'],
+    deltaFiles: ['scripts/tmp-unmapped-probe.mjs'],
     previousGreenSha: '',
   });
   assert.equal(scope.code, true);

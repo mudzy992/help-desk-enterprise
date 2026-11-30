@@ -34,10 +34,16 @@ runners (Coolify contract) — and runs in three modes:
 
 | Event | Mode | Scope |
 |---|---|---|
-| `pull_request` (and the change touches code) | **smoke — the gate** | the files the change can be seen in (`scripts/e2e-spec-selection.mjs`: `rbac/**` → `01,38`, `tickets/**` → `01,02,15`, shell → `22,54`, …), falling back to the six `01, 02, 03, 15, 22, 54` for anything unmapped; `retries=0`, `--max-failures=1` |
+| `pull_request` (and the change touches code) | **smoke — the gate** | the files the change can be seen in (`scripts/e2e-spec-selection.mjs`: `rbac/**` → `01,38`, `tickets/**` → `01,02,15`, `users/**` → `38,41`, `security/**` → `37,47`, `reports/**` → `12,17,18,55`, `sla/**` → `07,42,50`, …), falling back to the six `01, 02, 03, 15, 22, 54` (+`63`) only for an unmapped path or a union wider than four files; `retries=0`, `--max-failures=1` |
 | `schedule` (nightly, 01:00 UTC) | **full** | all 62 files, `retries=1` |
 | `push` to `master` | **post-merge gate** | the specs the merged diff is mapped to (`scripts/e2e-spec-selection.mjs`), `retries=1`, every mapped spec runs; it starts only after `/health` reports the merged commit |
 | `workflow_dispatch` | triage or full | `specs=10,18,22`, `retries: 0`, `max_failures: 8`, or nothing for all files |
+
+**The map is complete by census, not by claim** (`W2.56a`, §17 of `docs/plans/CI-KVALITETNA-KAPIJA.md`): every
+backend module with routes is either mapped to the specs that call its routes or listed in
+`moduleRuleExemptions` with a reason, and `scripts/e2e-spec-selection.test.mjs` compares both lists against
+`docs/backend/backend-wiring-manifest.json`. Before that, 30 of 41 modules fell back to the smoke set — for
+`security` and `sla` a set that contains no spec touching the module at all.
 
 **This job never builds the application.** The checkout provides `e2e/` (specs and helpers) from the branch,
 but Playwright talks to `vars.E2E_API_URL` / `vars.E2E_BASE_URL` — the revision Coolify last deployed from

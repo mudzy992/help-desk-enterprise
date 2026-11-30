@@ -7,12 +7,14 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import {
   alwaysRunSpecs,
   defaultSmokeSpecs,
   existingSpecNumbers,
   mappedSpecNumbers,
   maxMappedSpecs,
+  moduleRuleExemptions,
   selectE2eSpecs,
 } from './e2e-spec-selection.mjs';
 
@@ -150,4 +152,103 @@ test('W2.38: workflow and docs-mirror edits do not force the fallback', () => {
       .fallback,
     true,
   );
+});
+
+/*
+  W2.56a: the census. The map covered 13 of 61 specs, so 30 of 41 backend modules
+  fell back to `01,02,03,15,22,54,63` — for `security` and `sla` a set that contains
+  no spec touching the module. Seventeen closed packages (W2.23–24, W2.44–53, W2.56)
+  ran a browser gate that could not observe them. These tests make that state
+  impossible to return to: every module with routes is either mapped or exempted
+  with a reason, and an exemption that stops being true fails the build.
+*/
+function backendModulesWithRoutes() {
+  const manifest = JSON.parse(
+    readFileSync(path.join(repositoryRoot, 'docs/backend/backend-wiring-manifest.json'), 'utf8'),
+  );
+  const modules = new Map();
+  for (const route of manifest.routes) {
+    const match = /^backend\/src\/modules\/([^/]+)\//.exec(route.source ?? '');
+    if (match === null) continue;
+    modules.set(match[1], (modules.get(match[1]) ?? 0) + 1);
+  }
+  return modules;
+}
+
+test('W2.56a: every backend module with routes is mapped or documented as exempt', () => {
+  const modules = backendModulesWithRoutes();
+  const exemptions = new Map(moduleRuleExemptions.map((entry) => [entry.module, entry]));
+  const unmapped = [];
+  for (const [module, routes] of modules) {
+    // The real selector is asked, not a copy of its rules: `maxMappedSpecs` counts.
+    const selection = selectE2eSpecs([`backend/src/modules/${module}/census.controller.ts`]);
+    if (exemptions.has(module)) {
+      assert.equal(
+        selection.fallback,
+        true,
+        `${module} has a rule now — remove its exemption from moduleRuleExemptions`,
+      );
+      continue;
+    }
+    if (selection.fallback) unmapped.push(`${module} (${routes} routes)`);
+  }
+  assert.deepEqual(
+    unmapped,
+    [],
+    'these modules fall back to the smoke set; add a rule or an exemption with a reason',
+  );
+});
+
+test('W2.56a: no exemption is stale, and every one states a reason', () => {
+  const modules = backendModulesWithRoutes();
+  const allowedKinds = new Set([
+    'separate-job',
+    'infra',
+    'separate-surface',
+    'inactive-spec',
+    'covered-indirectly',
+    'no-spec-yet',
+  ]);
+  const seen = new Set();
+  for (const entry of moduleRuleExemptions) {
+    assert.ok(typeof entry.reason === 'string' && entry.reason.trim().length > 20, entry.module);
+    assert.ok(allowedKinds.has(entry.kind), `${entry.module}: unknown kind ${entry.kind}`);
+    assert.ok(modules.has(entry.module), `${entry.module} has no routes — drop the exemption`);
+    assert.equal(seen.has(entry.module), false, `${entry.module} is listed twice`);
+    seen.add(entry.module);
+  }
+});
+
+test('W2.56a: the modules behind the 17 unverified packages are mapped now', () => {
+  const cases = new Map([
+    ['backend/src/modules/users/users.controller.ts', ['38', '41']],
+    ['backend/src/modules/security/security.controller.ts', ['37', '47']],
+    ['backend/src/modules/reports/reports.controller.ts', ['12', '17', '18', '55']],
+    ['backend/src/modules/sla/sla-compliance.controller.ts', ['07', '42', '50']],
+    ['backend/src/modules/problems/problems.controller.ts', ['29', '30']],
+    ['backend/src/modules/changes/changes.controller.ts', ['31', '32']],
+  ]);
+  for (const [file, expected] of cases) {
+    const selection = selectE2eSpecs([file]);
+    assert.deepEqual(selection.specs, expected, file);
+    assert.equal(selection.fallback, false, file);
+  }
+});
+
+test('W2.56a: the install wizard specs stay out of the shared job', () => {
+  // 51/52/53 must never be selected here: the shared job refuses them by number,
+  // and the wizard job owns them. `install` must therefore fall back, not map.
+  for (const number of ['51', '52', '53']) {
+    assert.equal(mappedSpecNumbers().has(number), false, `spec ${number} must not be mapped`);
+  }
+  assert.equal(selectE2eSpecs(['backend/src/modules/install/install.controller.ts']).fallback, true);
+});
+
+test('W2.56a: a module change does not drag the whole fallback set in', () => {
+  const selection = selectE2eSpecs([
+    'backend/src/modules/users/users.service.ts',
+    'backend/src/modules/security/bulk-password-reset.service.ts',
+  ]);
+  assert.deepEqual(selection.specs, ['37', '38', '41', '47']);
+  assert.equal(selection.fallback, false);
 });
