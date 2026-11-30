@@ -58,7 +58,7 @@ describe('permission catalog translations (5.3.2)', () => {
 
   it.each(locales)('%s has no orphan permission titles', (locale) => {
     const dictionary = readDictionary(locale);
-    const known = new Set(permissionCatalogEntries.map((entry) => entry.key));
+    const known = new Set<string>(permissionCatalogEntries.map((entry) => entry.key));
     const orphans = Object.keys(dictionary.permissions.catalog.keys).filter(
       (key) => !known.has(key),
     );

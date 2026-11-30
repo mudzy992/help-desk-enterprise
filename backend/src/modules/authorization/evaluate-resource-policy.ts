@@ -1,3 +1,4 @@
+import { isPermissionKey } from './authorization-key-catalog';
 import { doesOrganizationalUnitScopeCover } from './does-organizational-unit-scope-cover';
 import type { AuthorizationAssignment, AuthorizationContext } from './authorization.types';
 
@@ -21,6 +22,8 @@ export type ResourcePolicyDecision = {
   readonly reason:
     | 'MISSING_CONTEXT'
     | 'INVALID_INPUT'
+    /** W2.55: the policy named a permission the catalog does not contain. */
+    | 'UNKNOWN_PERMISSION_KEY'
     | 'SUPER_ADMIN_ALLOWED'
     | 'OWNER_ALLOWED'
     | 'GLOBAL_ASSIGNMENT_ALLOWED'
@@ -49,6 +52,13 @@ export function evaluateResourcePolicy(input: ResourcePolicyInput): ResourcePoli
     hasOuId !== hasOuPath ||
     (hasService && (hasOuId || hasOuPath))
   ) return decision(false, 'INVALID_INPUT');
+  /*
+    W2.55 (`BA-authorization-06`): the same rule as the route evaluator. A policy
+    that names a permission nobody can hold is a defect, and the SuperAdmin branch
+    below would otherwise answer `SUPER_ADMIN_ALLOWED` for it — the one account
+    that could fix the typo is the one that never sees it.
+  */
+  if (!isPermissionKey(permissionKey)) return decision(false, 'UNKNOWN_PERMISSION_KEY');
   if (input.context.isSuperAdmin) {
     return input.context.isLocalOnly
       ? decision(true, 'SUPER_ADMIN_ALLOWED')

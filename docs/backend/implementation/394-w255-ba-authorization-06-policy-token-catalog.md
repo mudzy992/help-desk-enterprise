@@ -1,0 +1,132 @@
+# W2.55 — `BA-authorization-06`: policy token je iz kataloga, ne `string`
+
+**Datum:** 2026-12-31 · **Nalaz:** `BA-authorization-06` (P3, `authorization`) · **Status:** zatvoreno · **Veličina:** S
+
+## 1. Nalaz — i šta je od njega stvarno ostalo
+
+`@RequirePermissions`, `@RequireAllPermissions`, `@RequireRoles` i `@AuditPermissions` primali su
+`readonly string[]`, a evaluator je od tokena tražio samo **da nije prazan**. Posljedica je bila
+asimetrična: typo (`ticket.reed`) zaključa svakog normalnog korisnika, a **SuperAdmin prolazi** kroz
+bypass — pa grešku vidi samo onaj ko je ne može primijetiti kao grešku, jer njemu sve radi.
+
+Izmjereno prije popravke, tri mjesta istog oblika:
+
+- **dekoratori** — 255 call siteova, svi osim jednog već su koristili `permissionKeys.*`/`roleKeys.*`,
+  ali tip to nije garantovao: `@RequireRoles(...staffRoles())` je prosljeđivao `string[]` i compiler je
+  bio zadovoljan;
+- **evaluator** — `hasInvalidRequirementTokens` provjerava samo `token.trim().length === 0`, a
+  `if (context.isSuperAdmin)` stoji **iznad** petlje po assignmentima, pa nepoznat token nikad ne stigne
+  do odluke koja bi ga odbila;
+- **resource policy** (`evaluateResourcePolicy`, 5 call siteova) — isti oblik: prazan ključ je
+  `INVALID_INPUT`, a nepoznat neprazan ključ za SuperAdmin vraća `SUPER_ADMIN_ALLOWED`.
+
+Uz to, `PermissionCatalogEntry.key` je bio `string`, pa je RBAC matrica mogla imati red koji imenuje
+permisiju koje nema.
+
+## 2. Korekcija
+
+### 2.1 Tipovi iz kataloga
+
+`authorization.constants.ts` sada eksportuje:
+
+```ts
+export type PermissionKey = (typeof permissionKeys)[keyof typeof permissionKeys];
+export type AuthorizationRoleKey = (typeof authorizationRoleKeys)[keyof typeof authorizationRoleKeys];
+export const allAuthorizationRoleKeys: readonly AuthorizationRoleKey[];
+```
+
+Dekoratori primaju te tipove (`...permissionKeys: readonly PermissionKey[]`), pa je
+`@RequirePermissions('ticket.reed')` **compile error**. Compiler je našao tačno jedan stvarni propust:
+`staffRoles(): string[]` u `tickets-merge.controller.ts` (4 upotrebe) — sada
+`readonly AuthorizationRoleKey[]`. Ostalih 251 call siteova je već bilo tačno.
+
+### 2.2 Runtime katalog (`authorization-key-catalog.ts`)
+
+Novi modul je jedini odgovor na „postoji li ovaj token": `Set`-ovi iz kataloga,
+`isPermissionKey`/`isAuthorizationRoleKey`, `unknownPermissionKeys`/`unknownRoleKeys`,
+`assertKnownPermissionKeys`/`assertKnownRoleKeys` i `UnknownAuthorizationTokenError`.
+
+Dekoratori zovu assert **pri definiciji klase** (module load). Zato build sa typom u dekoratoru **ne
+može da se podigne**, isto kao sa nedostajućim obaveznim settingom — a poruka imenuje token i dekorator:
+`Unknown authorization permission token "ticket.reed" in @RequirePermissions; not present in the
+catalog`. Ovo je svjesna promjena ponašanja: defekt u politici je bio tiha 403-ka za sve osim
+SuperAdmina, sada je pad pri podizanju procesa (i pad u test kolekciji, dakle u CI-ju prije mergea).
+
+### 2.3 Evaluator: `UNKNOWN_REQUIREMENT_TOKENS`, prije bypassa
+
+`decideAuthorizationAccess` dobija provjeru koja ide **poslije** praznih tokena i **prije**
+`isSuperAdmin` grane:
+
+```ts
+if (hasUnknownRequirementTokens(input)) return deny(authorizationDecisionReasons.unknownRequirementTokens);
+```
+
+Novi razlog je namjerno odvojen od `INVALID_REQUIREMENT_TOKENS`: prazan token se **uklanja**, nepoznat
+se **ispravlja**, pa operater u logu/auditu mora vidjeti koja je od te dvije greške. Provjera pokriva i
+metadata koja nije nastala kroz dekorator (ručni `SetMetadata`, reflektor-double u testu, buduća
+dinamička politika).
+
+### 2.4 Resource policy: `UNKNOWN_PERMISSION_KEY`
+
+`evaluateResourcePolicy` odbija nepoznat ključ **prije** SuperAdmin grane. Razlog je nov i u
+`ResourcePolicyDecision['reason']` uniji. Spec `evaluate-resource-policy.spec.ts` je pritom prebačen sa
+sintetičkog `'resource.read'` na stvarni `permissionKeys.assetRead` — test koji dokazuje scope pravila
+više ne koristi token koji ne postoji.
+
+### 2.5 Katalog permisija je vezan za katalog tokena
+
+`PermissionCatalogEntry.key` je sada `PermissionKey`, pa red u RBAC matrici ne može imenovati
+nepermisiju. Suprotan smjer (svaki token ima svoj red) tip ne pokriva, zato je dodat test koji broji:
+**72** tokena ⇄ **72** unikatna reda, bez razlike u oba smjera.
+
+## 3. Dokazi
+
+| Provjera | Rezultat |
+| --- | --- |
+| `authorization-policy-token-contract.spec.ts` (novi) | **12** — compile-time (`@ts-expect-error` × 4), module load (poruka imenuje token i dekorator, svi nepoznati tokeni u jednoj poruci, metadata oblik `any`/`all`), predikati, request-time (ručni `SetMetadata` → `UNKNOWN_REQUIREMENT_TOKENS` za lokalnog SuperAdmina, isti za rolu, „nema nijednog stringa" → `MISSING_AUTHORIZATION_REQUIREMENT`) |
+| Dokaz da su `@ts-expect-error` linije stvarno provjerene | scratch spec bez `@ts-expect-error` pada u Jestu sa `TS2345 … not assignable to parameter of type 'PermissionKey'` — ts-jest dijagnostika je uključena, pa bi i *neiskorišten* `@ts-expect-error` (TS2578) oborio suite |
+| `evaluate-authorization-access.fail-closed.spec.ts` | **10** (sa 6): nepoznata permisija i nepoznata rola odbijene za lokalnog SuperAdmina, isti račun sa stvarnim tokenom prolazi, prazan token ostaje `INVALID_REQUIREMENT_TOKENS` |
+| `evaluate-resource-policy.spec.ts` | **7** (sa 4): `UNKNOWN_PERMISSION_KEY` za SuperAdmina, `SUPER_ADMIN_ALLOWED` za stvarni ključ, prazan ključ ostaje `INVALID_INPUT` |
+| `src/modules/authorization` (Jest) | **29** suite / **180** testa prolazi (2 integraciona preskočena) |
+| `authorization|announcements|status-page` | **58** suite / **346** testa (5 integracionih preskočeno) |
+| `users|rbac|knowledge-base` | **72** suite / **433** testa (15 preskočeno) |
+| `npm run build` | ✓ `nest build` (uključuje svih 255 call siteova dekoratora) |
+| `npm run lint` | **0** grešaka (6 postojećih `no-explicit-any` upozorenja) |
+| `npm run wiring:check` | ✓ 99 controllera, **637** ruta (nepromijenjeno) |
+| `npm run audit:traceability` | 698/698, P1 175 · P2 371 · P3 152 |
+| `node scripts/check-route-test-coverage.mjs` | ✓ 142/350, baseline 208 — bez pomaka |
+
+## 4. Granica — šta ovo ne tvrdi
+
+- **Baza nije tipizirana.** `AuthorizationAssignment.permissionKeys` i `roleKey` ostaju `string[]` /
+  `string`: red u bazi može nositi permisiju koja je u međuvremenu uklonjena iz kataloga. To je stanje
+  podataka, ne politike; rješava se migracijom/čišćenjem, ne tipom. Ovaj paket tvrdi samo: **politika**
+  (ono što kod traži) imenuje stvarne tokene.
+- **`readAuthorizationRequirements` namjerno vraća `string[]`.** Da je tamo tip `PermissionKey`, nepoznat
+  token bi morao biti odbačen pri čitanju — a odbacivanje **slabljenja** politiku (ruka bi ostala bez
+  zahtjeva). Zato token prolazi netaknut i biva odbijen odlukom.
+- **Neke funkcije i dalje primaju `string`.** `authorizeResource`/`authorizeAnnouncementAudiences`/
+  `authorizeKnowledgeArticle`/`previewRolePermissionImpact` imaju `permissionKey: string` jer im vrijednost
+  dolazi i iz paralelnih slojeva (servisi, DTO). Njih štiti **runtime** odbijanje (`UNKNOWN_PERMISSION_KEY`),
+  ne compiler; tipizacija bi zahtijevala cast na tim granicama, što je gore od provjere.
+- **Nije tipizirano ni:** registar read-only ruta (`admin-read-only-route-registry.ts`, to je spisak
+  URL-ova i pokriva ga `BA-authorization-08`), audit allowlista akcija (to su `auth.*` akcije, drugi
+  katalog) i edge-client scope mapa u `authorization.constants.ts` (izvedena iz kataloga).
+- **Pad pri podizanju je namjeran**, ali jeste promjena: ranije je typo u dekoratoru „radio" (tiha 403),
+  sada proces ne starta. Za rollout to znači da se takav build ne može ni pokrenuti — i to je poenta.
+- **Lokalno nije izvršen cijeli backend Jest.** Sandbox OOM-uje na punom suiteu (`--runInBand`), pa su
+  izvršeni ciljani moduli (authorization/announcements/status-page/users/rbac/knowledge-base, **130**
+  suite / **779** testova) i `npm run build`, koji kompajlira sve call siteove. Pun suite i integracija
+  su posao CI-ja.
+
+## 5. Reference
+
+- Kod: `authorization.constants.ts` (`PermissionKey`, `AuthorizationRoleKey`, `allAuthorizationRoleKeys`),
+  `authorization-key-catalog.ts` (nov), `require-permissions.decorator.ts`,
+  `require-all-permissions.decorator.ts`, `require-roles.decorator.ts`, `audit-permissions.decorator.ts`,
+  `evaluate-authorization-access.ts`, `authorization-decision-reason.ts`, `evaluate-resource-policy.ts`,
+  `permission-catalog.ts`, `tickets/merge/tickets-merge.controller.ts`.
+- Testovi: `authorization-policy-token-contract.spec.ts` (nov),
+  `evaluate-authorization-access.fail-closed.spec.ts`, `evaluate-resource-policy.spec.ts`,
+  `permission-i18n-coverage.spec.ts`.
+- Audit: [02-authorization, §10 `BA-authorization-06`](../audits/02-authorization.md#ba-authorization-06--stringly-typed-policy-metadata).

@@ -1,15 +1,17 @@
+import { authorizationDecisionReasons } from './authorization-decision-reason';
 import { permissionKeys } from './authorization.constants';
 import {
   createTestAuthorizationContext,
   createTestDecisionInput,
 } from './create-test-authorization-context';
-import { evaluateAuthorizationAccess } from './evaluate-authorization-access';
+import {
+  decideAuthorizationAccess,
+  evaluateAuthorizationAccess,
+} from './evaluate-authorization-access';
 
 describe('evaluateAuthorizationAccess fail-closed', () => {
   it('denies a missing or incomplete identity', () => {
-    expect(
-      evaluateAuthorizationAccess(createTestDecisionInput({ context: null })),
-    ).toBe(false);
+    expect(evaluateAuthorizationAccess(createTestDecisionInput({ context: null }))).toBe(false);
     expect(
       evaluateAuthorizationAccess(
         createTestDecisionInput({
@@ -99,5 +101,65 @@ describe('evaluateAuthorizationAccess fail-closed', () => {
         }),
       ),
     ).toBe(false);
+  });
+});
+
+/*
+  W2.55 (`BA-authorization-06`). Before this package the only test a requirement
+  token had to pass was "not blank", and the SuperAdmin branch sat *above* the
+  assignment loop — so a typo locked every normal user out and allowed the one
+  account that could fix it.
+*/
+describe('decideAuthorizationAccess unknown requirement tokens', () => {
+  const localSuperAdmin = () =>
+    createTestAuthorizationContext({
+      isLocalOnly: true,
+      isSuperAdmin: true,
+      assignments: [],
+    });
+
+  it('denies an unknown permission token for local SuperAdmin', () => {
+    const decision = decideAuthorizationAccess(
+      createTestDecisionInput({
+        context: localSuperAdmin(),
+        requiredPermissions: ['ticket.reed' as never],
+      }),
+    );
+    expect(decision.allowed).toBe(false);
+    expect(decision.reason).toBe(authorizationDecisionReasons.unknownRequirementTokens);
+  });
+
+  it('denies an unknown role token for local SuperAdmin', () => {
+    const decision = decideAuthorizationAccess(
+      createTestDecisionInput({
+        context: localSuperAdmin(),
+        requiredRoles: ['ADMINN' as never],
+        requiredPermissions: [],
+      }),
+    );
+    expect(decision.allowed).toBe(false);
+    expect(decision.reason).toBe(authorizationDecisionReasons.unknownRequirementTokens);
+  });
+
+  it('still allows the same account with a catalog token', () => {
+    expect(
+      evaluateAuthorizationAccess(
+        createTestDecisionInput({
+          context: localSuperAdmin(),
+          requiredPermissions: [permissionKeys.settingsWrite],
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('distinguishes a blank token from an unknown one', () => {
+    expect(
+      decideAuthorizationAccess(createTestDecisionInput({ requiredPermissions: ['   '] })).reason,
+    ).toBe(authorizationDecisionReasons.invalidRequirementTokens);
+    expect(
+      decideAuthorizationAccess(
+        createTestDecisionInput({ requiredPermissions: ['settings.writ' as never] }),
+      ).reason,
+    ).toBe(authorizationDecisionReasons.unknownRequirementTokens);
   });
 });

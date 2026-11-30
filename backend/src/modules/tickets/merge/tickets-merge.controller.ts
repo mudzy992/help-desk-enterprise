@@ -14,7 +14,10 @@ import {
 import { SessionAuthenticationGuard } from '../../authentication/session-authentication.guard';
 import type { AuthenticatedHttpRequest } from '../../authentication/authenticated-request';
 import { readAuthenticatedPrincipal } from '../../authentication/authenticated-request';
-import { authorizationRoleKeys } from '../../authorization/authorization.constants';
+import {
+  authorizationRoleKeys,
+  type AuthorizationRoleKey,
+} from '../../authorization/authorization.constants';
 import { RequireRoles } from '../../authorization/require-roles.decorator';
 import { RoleGuard } from '../../authorization/role.guard';
 import type { TicketMutationContext } from '../tickets.types';
@@ -97,7 +100,7 @@ export class TicketsMergeController {
   }
 }
 
-function staffRoles(): string[] {
+function staffRoles(): readonly AuthorizationRoleKey[] {
   return [
     authorizationRoleKeys.agent,
     authorizationRoleKeys.admin,

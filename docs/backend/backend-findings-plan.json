@@ -524,7 +524,7 @@
     {
       "id": "BA-authorization-06",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.55, [394](../implementation/394-w255-ba-authorization-06-policy-token-catalog.md))",
       "source": "02-authorization.md",
       "owner": "WS-A",
       "wave": 2

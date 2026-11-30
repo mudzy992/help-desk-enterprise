@@ -166,7 +166,21 @@ export const globalOrganizationalUnitPermissionKeys: readonly string[] = [
   permissionKeys.userManage,
 ];
 
+/**
+ * W2.55 (`BA-authorization-06`): the token a controller may name is the union of
+ * the catalog, not `string`. A decorator argument that is not in the catalog is
+ * then a compile error, and `assertKnownPermissionKeys` rejects the same token at
+ * runtime (module load) for anything the compiler never saw.
+ */
+export type PermissionKey = (typeof permissionKeys)[keyof typeof permissionKeys];
+
+/** Same contract for the seven system roles. */
+export type AuthorizationRoleKey =
+  (typeof authorizationRoleKeys)[keyof typeof authorizationRoleKeys];
+
 export const allPermissionKeys: readonly string[] = Object.values(permissionKeys);
+export const allAuthorizationRoleKeys: readonly AuthorizationRoleKey[] =
+  Object.values(authorizationRoleKeys);
 
 const edgeClientPermissionKeys = [
   permissionKeys.edgeConnect,
