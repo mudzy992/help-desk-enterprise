@@ -100,9 +100,20 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
   [auditLogActions.authPasswordExpired]: schema([], 'restricted'),
   [auditLogActions.authLoginFailed]: schema(['accountKey', 'ipKey', 'provider', 'reason'], 'restricted'),
   [auditLogActions.authPasswordResetMustChange]: schema(['reason', 'status'], 'restricted'),
+  // W2.50 (`BA-security-06`): a run reports the targets that left the eligible set before their
+  // block (`skippedUsers`) instead of silently touching them.
   [auditLogActions.authAdminBulkPasswordReset]: schema(
-    ['changedUsers', 'eligibleUsers', 'failedUsers', 'pendingUsers', 'revokedSessions', 'status'],
+    [
+      'changedUsers',
+      'eligibleUsers',
+      'failedUsers',
+      'pendingUsers',
+      'revokedSessions',
+      'skippedUsers',
+      'status',
+    ],
     'restricted',
+    2,
   ),
   [auditLogActions.directoryTestConnection]: schema([]),
   [auditLogActions.directoryDryRun]: schema([]),

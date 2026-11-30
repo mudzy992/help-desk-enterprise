@@ -19,6 +19,9 @@ const bumpedSchemaVersions = new Map<string, number>([
   // W2.47 (BA-users-09): the deletion entry names the subject as a fingerprint plus the
   // retention contract; the shape that carried `before.displayName`/`before.email` is gone.
   [auditLogActions.userDeleted, 2],
+  // W2.50 (BA-security-06): the bulk reset reports `skippedUsers` (targets that left the eligible
+  // set between the listing and their block).
+  [auditLogActions.authAdminBulkPasswordReset, 2],
 ]);
 
 describe('audit action schema registry', () => {

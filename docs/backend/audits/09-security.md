@@ -164,7 +164,7 @@ Korisnik je potvrdio prolaz kompletne aktuelne CI/Playwright kolekcije 01–56. 
 | BA-security-03 | P1       | Privilegovani auth audit je best-effort i može nestati     | zatvoreno (W2.24) |
 | BA-security-04 | P2       | Klijent sam mintuje capability purpose                     | zatvoreno (W2.48, [387](../implementation/387-w248-step-up-purpose-registry.md)) |
 | BA-security-05 | P2       | Marker nije vezan za credential/authorization epoch        | zatvoreno (W2.49, [388](../implementation/388-w249-step-up-marker-epochs.md)) |
-| BA-security-06 | P2       | Bulk eligibility ima TOCTOU sa role/identity promjenom     | otvoreno |
+| BA-security-06 | P2       | Bulk eligibility ima TOCTOU sa role/identity promjenom     | zatvoreno (W2.50, [389](../implementation/389-w250-bulk-reset-eligibility-lock.md)) |
 | BA-security-07 | P2       | Bulk nema durable operation/retry manifest                 | otvoreno |
 | BA-security-08 | P2       | Journal identifikatori nemaju maksimalne granice           | otvoreno |
 | BA-security-09 | P2       | Kritične concurrency/failure grane nemaju test dokaz       | otvoreno |
@@ -269,7 +269,7 @@ Preostali durable bulk operation, audit atomarnost, authorization epoch, TOCTOU,
 
 ### BA-security-06 — Bulk eligibility ima TOCTOU sa role/identity promjenom
 
-**Severity/status:** P2, otvoreno.  
+**Severity/status:** P2, zatvoreno (W2.50, [389](../implementation/389-w250-bulk-reset-eligibility-lock.md)).  
 **Dokaz:** `findMany` učita role pa ih servis filtrira u memoriji; kasniji `updateMany` filtrira samo ID i flag.  
 **Uticaj/root cause:** račun koji u međuvremenu postane SuperAdmin/directory/anonymized može biti označen i sesije opozvane, suprotno dokumentovanoj politici.  
 **Korekcija:** eligibility uslov ponoviti u atomskom update/select toku, koristiti transakciju/locking ili eksplicitnu policy snapshot semantiku.  
@@ -483,3 +483,24 @@ autentifikovanog zahtjeva. Dokazi: `step-up-marker.spec` (**4**), `identity-pass
 (**12**), `step-up-policy.service.spec` (**6**), `security-rate-limits`/`bulk-password-reset`
 (**24**), `security|privacy|authentication` **84 suite / 636 testova**.
 Detalji: [388](../implementation/388-w249-step-up-marker-epochs.md).
+
+## 19. Implementacijski closeout — W2.50 (eligibility se ponavlja pod lock-om)
+
+**Zašto.** `listEligibleUsers` je filtrirao `SUPER_ADMIN` **u memoriji**, a `updateMany` u transakciji
+je pitao samo `{ id, mustChangePassword: false }` (pa bezuslovni cutoff i opoziv sesija). Račun koji
+je između liste i transakcije dobio `SUPER_ADMIN`, ušao u direktorij, deaktiviran ili anonimiziran i
+dalje je bio označen i njegove sesije opozvane.
+
+**Korekcija.** Jedan uslov (`bulkResetEligibleUserWhere`) sada postoji kao Prisma fragment: čitanje ga
+koristi u `findMany` (nema filtriranja u memoriji), transakcija zaključava red (`SELECT … FOR UPDATE`),
+pa **ponavlja** uslov `findFirst`-om prije ijednog upisa; upisi nose skalarni dio istog uslova, pa
+`UPDATE` sam odbija red koji se u međuvremenu promijenio. Račun koji je preskočen ulazi u novi brojač
+**`skippedUsers`** (preskok nije `PARTIAL` — ništa ne čeka ponovni prolaz), a allowlista audit akcije je
+verzionisana na v2.
+
+**Acceptance.** Konkurentna role/identity promjena ima determinističan ishod i nikad ne zahvata
+zaštićenog SuperAdmina: unit test dokazuje preskok bez ijednog upisa i redoslijed **lock → re-read →
+upis** kroz `invocationCallOrder`. Dokazi: `bulk-password-reset.service.spec` (**16**, jedan novi),
+`bulk-password-reset.controller.spec` (**3**), `security` **14 suite / 112 testa**,
+`audit-log|privacy|authentication` **89 suite / 598**. Detalji:
+[389](../implementation/389-w250-bulk-reset-eligibility-lock.md).

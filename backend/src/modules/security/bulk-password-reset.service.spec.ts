@@ -37,6 +37,19 @@ function candidate(
 }
 
 type FlagWrite = { where: Record<string, unknown>; data: Record<string, unknown> };
+
+/**
+ * W2.50 (`BA-security-06`): the service now composes `where: { AND: [...] }` so the eligibility
+ * predicate travels with the write. The fake flattens that back into one object, which keeps the
+ * model of `mustChangePassword` exactly as strict as before.
+ */
+function flattenWhere(where: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (where === undefined) return {};
+  if (Array.isArray(where.AND)) {
+    return Object.assign({}, ...where.AND.map((part) => flattenWhere(part as Record<string, unknown>)));
+  }
+  return where;
+}
 type SessionWrite = { where: Record<string, unknown>; data: Record<string, unknown> };
 
 describe('BulkPasswordResetService', () => {
@@ -67,9 +80,23 @@ describe('BulkPasswordResetService', () => {
    * The transaction client the service must use for the durable half. Every model
    * the block touches is here, and so is the factor deletion it must never call.
    */
+  /*
+    W2.50: the block locks the row (`FOR UPDATE`) and re-reads eligibility inside the transaction.
+    `eligibilityAfterListing` models a target that changed role/identity between the list and the
+    block; `setCandidates` resets it to "everybody still eligible".
+  */
+  const refusedAfterListing = new Set<string>();
+  const queryRaw = jest.fn(async () => [{ id: 'locked' }]);
+  const userFindFirst = jest.fn(async ({ where }: { where: Record<string, unknown> }) => {
+    const flat = flattenWhere(where);
+    const id = String(flat.id);
+    return refusedAfterListing.has(id) ? null : { id, mustChangePassword: flagState.get(id) ?? false };
+  });
+
   const transactionClient = {
     $executeRaw: jest.fn(async () => 1),
-    user: { updateMany },
+    $queryRaw: queryRaw,
+    user: { updateMany, findFirst: userFindFirst },
     userSession: { updateMany: userSessionUpdateMany },
     userMfa: { deleteMany: factorDelete },
     userMfaRecoveryCode: { deleteMany: factorDelete },
@@ -91,8 +118,9 @@ describe('BulkPasswordResetService', () => {
               // `user.updateMany` is the first statement of the block; make it the
               // one that fails so the fault happens before anything is written.
               user: {
+                findFirst: userFindFirst,
                 updateMany: jest.fn(async (args: FlagWrite) => {
-                  if (failingTargets.has(String(args.where.id))) {
+                  if (failingTargets.has(String(flattenWhere(args.where).id))) {
                     throw new Error('database write failed');
                   }
                   return updateMany(args);
@@ -155,8 +183,17 @@ describe('BulkPasswordResetService', () => {
   let flagState = new Map<string, boolean>();
 
   function setCandidates(list: Candidate[]): void {
-    findMany.mockResolvedValue(list);
-    flagState = new Map(list.map((user) => [user.id, user.mustChangePassword]));
+    /*
+      W2.50 (`BA-security-06`): the SuperAdmin exclusion is now part of the query
+      (`bulkResetEligibleUserWhere`), so the fake applies it too — a candidate list that still
+      contains a SuperAdmin must not make it look like the service would target it.
+    */
+    const eligible = list.filter(
+      (user) => !user.userRoles.some((userRole) => userRole.role.key === 'SUPER_ADMIN'),
+    );
+    findMany.mockResolvedValue(eligible);
+    flagState = new Map(eligible.map((user) => [user.id, user.mustChangePassword]));
+    refusedAfterListing.clear();
   }
 
   /** Flag writes only (the second user write in a block is the cutoff). */
@@ -171,6 +208,16 @@ describe('BulkPasswordResetService', () => {
     return updateMany.mock.calls
       .map((call) => call[0] as FlagWrite)
       .filter((args) => 'tokensInvalidBefore' in (args.data ?? {}));
+  }
+
+  /** Ids inside a composed (`AND`) where clause — the predicate travels with the write. */
+  function writeTargets(writes: FlagWrite[]): string[] {
+    return writes.map((write) => String(flattenWhere(write.where).id));
+  }
+
+  /** The eligibility fragment a write carries, so a spec can prove it travelled along. */
+  function writeEligibility(writes: FlagWrite[]): Record<string, unknown>[] {
+    return writes.map((write) => flattenWhere(write.where));
   }
 
   function sessionWrites(): SessionWrite[] {
@@ -193,14 +240,18 @@ describe('BulkPasswordResetService', () => {
     findMany.mockReset();
     setCandidates([candidate('user-1'), candidate('user-2', true)]);
     updateMany.mockReset().mockImplementation(async ({ where }: FlagWrite) => {
+      const flat = flattenWhere(where);
       // The cutoff write is unconditional; the flag write is conditional on
       // `mustChangePassword: false`, so it reports 0 for an already-flagged row.
-      if (where.mustChangePassword === undefined) return { count: 1 };
-      const id = String(where.id);
+      if (flat.mustChangePassword === undefined) return { count: 1 };
+      const id = String(flat.id);
       if (flagState.get(id) === true) return { count: 0 };
       flagState.set(id, true);
       return { count: 1 };
     });
+    queryRaw.mockClear();
+    userFindFirst.mockClear();
+    refusedAfterListing.clear();
     userSessionUpdateMany.mockReset().mockResolvedValue({ count: 1 });
     factorDelete.mockReset().mockResolvedValue({ count: 0 });
     invalidateUsers.mockReset().mockResolvedValue(undefined);
@@ -231,6 +282,7 @@ describe('BulkPasswordResetService', () => {
       revokedSessions: 2,
       failedUsers: 0,
       pendingUsers: 0,
+      skippedUsers: 0,
       status: 'COMPLETE',
     });
   });
@@ -292,7 +344,14 @@ describe('BulkPasswordResetService', () => {
       anonymizedAt: null,
     });
     expect(result.eligibleUsers).toBe(1);
-    expect(flagWrites()[0]!.where).toEqual({ id: 'user-1', mustChangePassword: false });
+    expect(writeEligibility(flagWrites())[0]).toMatchObject({
+      id: 'user-1',
+      mustChangePassword: false,
+      // W2.50: the eligibility predicate is repeated in the write itself.
+      isActive: true,
+      isLocalOnly: true,
+      anonymizedAt: null,
+    });
     expect(sessionWrites().map((args) => args.where)).toEqual([{ userId: 'user-1', revokedAt: null }]);
     expect(revokeAll).toHaveBeenCalledTimes(1);
     expect(revokeAll).toHaveBeenCalledWith(
@@ -309,15 +368,15 @@ describe('BulkPasswordResetService', () => {
     // cutoff and its own conditional flag write.
     // One conditional flag write per target; only the still-unflagged row flips,
     // which is what `changedUsers` reports.
-    expect(flagWrites().map((args) => args.where.id)).toEqual(['user-1', 'user-2']);
+    expect(writeTargets(flagWrites())).toEqual(['user-1', 'user-2']);
     for (const write of flagWrites()) {
-      expect(write.where).toMatchObject({ mustChangePassword: false });
+      expect(flattenWhere(write.where)).toMatchObject({ mustChangePassword: false });
       expect(write.data).toEqual({ mustChangePassword: true });
     }
     // The cutoff is unconditional (a repeat run must re-assert it) and clears the
     // exception another flow may have left behind.
     expect(cutoffWrites()).toHaveLength(2);
-    expect(cutoffWrites().map((args) => args.where)).toEqual([{ id: 'user-1' }, { id: 'user-2' }]);
+    expect(writeTargets(cutoffWrites())).toEqual(['user-1', 'user-2']);
     for (const write of cutoffWrites()) {
       expect(write.data).toMatchObject({ tokensInvalidBeforeExceptJti: null });
       expect(write.data.tokensInvalidBefore).toBeInstanceOf(Date);
@@ -343,6 +402,7 @@ describe('BulkPasswordResetService', () => {
       revokedSessions: 2,
       failedUsers: 0,
       pendingUsers: 0,
+      skippedUsers: 0,
       status: 'COMPLETE',
     });
   });
@@ -366,6 +426,7 @@ describe('BulkPasswordResetService', () => {
       revokedSessions: 2,
       failedUsers: 0,
       pendingUsers: 2,
+      skippedUsers: 0,
       status: 'PARTIAL',
     });
     expect(auditRows[0]!.metadata).toMatchObject({ pendingUsers: 2, status: 'PARTIAL' });
@@ -384,6 +445,7 @@ describe('BulkPasswordResetService', () => {
       revokedSessions: 2,
       failedUsers: 1,
       pendingUsers: 0,
+      skippedUsers: 0,
       status: 'PARTIAL',
     });
     // The failed target is never "accelerated": it keeps working until a repeat run
@@ -409,6 +471,7 @@ describe('BulkPasswordResetService', () => {
       revokedSessions: 2,
       failedUsers: 0,
       pendingUsers: 0,
+      skippedUsers: 0,
       status: 'COMPLETE',
     });
   });
@@ -430,6 +493,7 @@ describe('BulkPasswordResetService', () => {
       revokedSessions: 2,
       failedUsers: 0,
       pendingUsers: 0,
+      skippedUsers: 0,
       status: 'COMPLETE',
     });
     const serialized = JSON.stringify(row);
@@ -494,6 +558,50 @@ describe('BulkPasswordResetService', () => {
     SuperAdmin, the revocation carries the admin actor and the bulk reason, and
     no password (no hash, no temporary value) is written anywhere.
   */
+  /*
+    W2.50 (`BA-security-06`): the list is a snapshot. A target that becomes a SuperAdmin, gets
+    linked to the directory or is deactivated between the listing and its block must be left alone —
+    the transaction re-reads the predicate under the row lock instead of trusting the snapshot.
+  */
+  it('leaves a target untouched when it stops being eligible between the listing and its block', async () => {
+    consumeFreshConfirmation.mockResolvedValue(true);
+    setCandidates([candidate('user-1'), candidate('user-2')]);
+    // `user-2` was promoted to SuperAdmin after the list was read.
+    refusedAfterListing.add('user-2');
+
+    const result = await createService().execute(caller, {});
+
+    expect(result).toMatchObject({
+      eligibleUsers: 2,
+      changedUsers: 1,
+      revokedSessions: 1,
+      skippedUsers: 1,
+      failedUsers: 0,
+      pendingUsers: 0,
+      // A skip is not a failure: nothing is left waiting for a repeat run.
+      status: 'COMPLETE',
+    });
+    // Exactly one target was written, and it was not the promoted account.
+    expect(writeTargets(flagWrites())).toEqual(['user-1']);
+    expect(writeTargets(cutoffWrites())).toEqual(['user-1']);
+    expect(sessionWrites().map((args) => args.where)).toEqual([{ userId: 'user-1', revokedAt: null }]);
+    expect(revokeAll).toHaveBeenCalledTimes(1);
+    expect(revokeAll).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1' }));
+    // The row is locked **before** the predicate is re-read, and both come before any write, so a
+    // grant that commits in between is either visible to us or waits for our commit.
+    expect(queryRaw).toHaveBeenCalledTimes(2);
+    expect(userFindFirst).toHaveBeenCalledTimes(2);
+    const order = [
+      queryRaw.mock.invocationCallOrder[0]!,
+      userFindFirst.mock.invocationCallOrder[0]!,
+      updateMany.mock.invocationCallOrder[0]!,
+    ];
+    expect(order[0]).toBeLessThan(order[1]!);
+    expect(order[1]).toBeLessThan(order[2]!);
+    // The aggregate entry reports the skip instead of hiding it.
+    expect(auditRows[0]!.metadata).toMatchObject({ skippedUsers: 1, status: 'COMPLETE' });
+  });
+
   it('blocks only the local accounts on a mixed page, and writes no password', async () => {
     consumeFreshConfirmation.mockResolvedValue(true);
     setCandidates([
@@ -506,8 +614,10 @@ describe('BulkPasswordResetService', () => {
 
     expect(result).toMatchObject({ eligibleUsers: 2, changedUsers: 1, failedUsers: 0 });
     // Exactly the two local accounts, never the SuperAdmin — in every write.
-    expect(flagWrites().map((args) => args.where.id)).toEqual(['user-1', 'user-2']);
-    expect(cutoffWrites().map((args) => args.where.id)).toEqual(['user-1', 'user-2']);
+    expect(writeTargets(flagWrites())).toEqual(['user-1', 'user-2']);
+    expect(writeTargets(cutoffWrites())).toEqual(['user-1', 'user-2']);
+    // The SuperAdmin is nowhere in the predicate that reached the database either.
+    expect(JSON.stringify(updateMany.mock.calls)).not.toContain('super-9');
     expect(revokeAll.mock.calls.map((call) => call[0])).toEqual([
       { userId: 'user-1', reason: 'admin', actorUserId: 'super-1' },
       { userId: 'user-2', reason: 'admin', actorUserId: 'super-1' },
@@ -516,8 +626,11 @@ describe('BulkPasswordResetService', () => {
     // Nothing in this action may carry a credential: the only user writes are the
     // flag and the cutoff, and no argument of any call mentions a hash or a
     // temporary password (the flag's own name is the expected mention).
-    const writes = JSON.stringify(updateMany.mock.calls);
-    expect(writes).not.toMatch(/localPasswordHash|passwordHash|temporaryPassword|bcrypt|argon/i);
+    // W2.50: the eligibility predicate in `where` names `localPasswordHash` as a null check; what
+    // matters is that no write ever carries a password **value**.
+    expect(JSON.stringify(updateMany.mock.calls.map((call) => (call[0] as FlagWrite).data))).not.toMatch(
+      /localPasswordHash|passwordHash|temporaryPassword|bcrypt|argon/i,
+    );
     for (const write of flagWrites()) {
       expect(Object.keys(write.data)).toEqual(['mustChangePassword']);
     }

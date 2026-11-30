@@ -3860,7 +3860,7 @@
     {
       "id": "BA-security-06",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.50, [389](../implementation/389-w250-bulk-reset-eligibility-lock.md))",
       "source": "09-security.md",
       "owner": "WS-E",
       "wave": 2
