@@ -167,7 +167,7 @@ Korisnik je potvrdio prolaz kompletne aktuelne CI/Playwright kolekcije 01–56. 
 | BA-security-06 | P2       | Bulk eligibility ima TOCTOU sa role/identity promjenom     | zatvoreno (W2.50, [389](../implementation/389-w250-bulk-reset-eligibility-lock.md)) |
 | BA-security-07 | P2       | Bulk nema durable operation/retry manifest                 | zatvoreno (W2.51, [390](../implementation/390-w251-bulk-reset-durable-manifest.md)) |
 | BA-security-08 | P2       | Journal identifikatori nemaju maksimalne granice           | zatvoreno (W2.52, [391](../implementation/391-w252-journal-query-bounds.md)) |
-| BA-security-09 | P2       | Kritične concurrency/failure grane nemaju test dokaz       | otvoreno |
+| BA-security-09 | P2       | Kritične concurrency/failure grane nemaju test dokaz       | zatvoreno (W2.53, [392](../implementation/392-w253-critical-branch-evidence.md)) |
 | BA-security-10 | P3       | Step-up start nema zaseban abuse limit                     | otvoreno |
 | BA-security-11 | P3       | Failure observability nema korelaciju/metrike              | otvoreno |
 
@@ -296,7 +296,27 @@ Preostali durable bulk operation, audit atomarnost, authorization epoch, TOCTOU,
 
 ### BA-security-09 — Kritične concurrency/failure grane nemaju test dokaz
 
-**Severity/status:** P2, otvoreno.  
+#### Implementacijski status Vala 2 / W2.53 (2026-12-29)
+
+Nalaz je izmjeren prije popravke: infrastruktura (izolovane baze, CI Postgres/Redis job) je već
+postojala, a **dvije od sedam grana** su već imale izvršeni dokaz — durable audit (W2.24,
+`privileged-audit.integration.spec.ts`, **4** slučaja) i registry recovery (W2.22–23,
+`session-revocation.integration.spec.ts`, **6** slučajeva). Preostalih pet je imalo samo dvostruke:
+no-MFA gate, marker verify-consume race, purpose/role epoch, bulk TOCTOU i process restart. Dodata su
+tri suitea, sva tri registrovana u `integrationSpecs` (bez toga se u CI-ju nikad ne bi pokrenuli):
+`security-rate-limits.integration.spec.ts` (**2**), `step-up-marker-race.integration.spec.ts` (**5**,
+Redis + PostgreSQL) i dva nova slučaja u `bulk-password-reset.integration.spec.ts` (**5**, sa 3).
+No-factor grana sada dokazuje i **odsustvo** stanja (nula `AppSetting` redova, nula audit zapisa);
+marker race dokazuje da tačno jedan od dva potrošača pobjeđuje i da se marker troši i kad provjera
+padne; TOCTOU slučaj drži grant transakciju otvorenom i čeka da PostgreSQL prijavi lock, pa je ishod
+deterministički (`SKIPPED`, račun netaknut); restart piše manifest u stanju mrtvog workera i dovršava
+ga `resumePending()` sa **jednim** audit zapisom. Dokazi: sedam real-DB slučajeva prolazi lokalno na
+stvarnom PostgreSQL-u 19 sa svih 131 migracija (rate-limits **2/2**, bulk **5/5**), marker suite
+**5/5** sa in-memory store-om (Redis grana je CI-only, sandbox nema `redis-server`),
+`test:integration-harness` **24/24**, `security` **16 suite / 139 testa**. Detalji:
+[392](../implementation/392-w253-critical-branch-evidence.md).
+
+**Severity/status:** P2, zatvoreno (W2.53).  
 **Dokaz:** nema testa za no-MFA rate-limit branch, purpose/role epoch, marker verify-consume race, bulk TOCTOU, process restart, durable audit ili registry recovery; lokalno je svih 6 suiteova compile-blocked.  
 **Uticaj/root cause:** najrizičnije garancije su komentari i happy-path mockovi, ne izvršeni DB/Redis dokazi.  
 **Korekcija:** generated Prisma CI gate, Postgres/Redis integration harness i ciljane race/failure E2E matrice.  
@@ -569,3 +589,35 @@ servis odbija lažni/tuđi cursor prije `listAuthPage` — sva tri slučaja su d
 `security` + `audit-log` **36 suite / 220 testa**; `nest build`, ESLint, `wiring:check` (**99/637**),
 route coverage **142/350** bez promjene baseline-a, bez nove migracije. Detalji:
 [391](../implementation/391-w252-journal-query-bounds.md).
+
+## 22. Implementacijski closeout — W2.53 (kritične grane imaju izvršeni dokaz)
+
+**Zašto.** Nalaz je nabrajao sedam grana bez testa i tvrdio da su suiteovi „compile-blocked". Mjerenje
+je pokazalo dvije stvari: infrastruktura je već bila tu (`integrationSpecs` + izolovana baza po suiteu,
+CI job `backend-integration` sa PostgreSQL 17 i Redis 7), a **dvije od sedam grana** su već imale
+izvršeni dokaz — durable audit (W2.24, četiri slučaja: outage zadržava događaj, recovery piše tačno
+jedan zapis, intent u transakciji pozivaoca, dead-letter kao degraded) i registry recovery (W2.22–23,
+šest slučajeva: opoziv sa replike A vidljiv na replici B pored stale Redis replike, legacy token
+opozvan i bez ijednog Redis upisa). Preostalih pet — no-MFA gate, purpose/role epoch, marker
+verify-consume race, bulk TOCTOU i process restart — imalo je samo dvostruke, a `step-up-policy`
+integracija je imala tacno jedan slučaj (non-local actor).
+
+**Korekcija.** Tri suitea, sva tri u `integrationSpecs`: `security-rate-limits.integration.spec.ts`
+(no-factor `401` **prije** batch-a: nula `AppSetting` redova, nula audit zapisa, `verify` nije zvan; sa
+TOTP-om batch se čita iz baze i postoji tačno jedan `auth.rate_limits_changed` zapis),
+`step-up-marker-race.integration.spec.ts` (pravi Redis + pravi PostgreSQL: dva paralelna potrošača —
+tačno jedan `true`; purpose namespace; `authzVersion` bump, brisanje credentiala i tuđi subjekt
+padaju fail-closed, a marker je i tada potrošen) i dva nova slučaja u
+`bulk-password-reset.integration.spec.ts` (TOCTOU sa grant transakcijom koja drži `FOR KEY SHARE` na
+redu računa — blok čeka `FOR UPDATE`, ponavlja uslov, target je `SKIPPED` i račun netaknut; restart iz
+manifesta mrtvog workera — `resumePending()` dovodi run u `COMPLETE` sa **jednim** audit zapisom i
+drugi tick vraća `0`). Jedina produkcijska promjena je `export` funkcije `stepUpMarkerKey`, da test
+koristi isti ključ koji consumer čita umjesto da prepisuje string.
+
+**Acceptance.** Grane deterministički prolaze sa stvarnim adapterima: sedam real-DB slučajeva prolazi
+lokalno na stvarnom PostgreSQL-u 19 sa svih 131 migracija (rate-limits **2/2**, bulk **5/5**,
+uključujući konkurentski TOCTOU i restart), marker suite **5/5** sa in-memory store-om, a Redis grana
+(`MULTI/GET/DEL` atomarnost) se izvršava u `backend-integration` jobu na `redis:7-alpine` — jedina
+grana u paketu koja nije izvršena prije PR-a, jer sandbox nema `redis-server`. Gate-ovi:
+`test:integration-harness` **24/24** (oba suitea registrovana), `security` **16 suite / 139 testa**.
+Detalji: [392](../implementation/392-w253-critical-branch-evidence.md).

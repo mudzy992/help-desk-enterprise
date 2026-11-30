@@ -3884,7 +3884,7 @@
     {
       "id": "BA-security-09",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.53, [392](../implementation/392-w253-critical-branch-evidence.md))",
       "source": "09-security.md",
       "owner": "WS-E",
       "wave": 2

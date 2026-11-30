@@ -149,6 +149,12 @@ export const integrationSpecs = Object.freeze([
   // W2.24 (BA-security-03): an audit outage keeps the event, recovery writes
   // exactly one correlated entry, and the intent lives in the caller transaction.
   "src/common/privileged-audit/privileged-audit.integration.spec.ts",
+  // W2.53 (BA-security-09): the no-MFA step-up branch refuses before the settings
+  // batch and before the audit entry — proved against the real settings tables.
+  "src/modules/security/security-rate-limits.integration.spec.ts",
+  // W2.53 (BA-security-09): the marker with its real adapters — one of two concurrent
+  // consumers wins, and a purpose/role/credential epoch change fails closed.
+  "src/modules/security/step-up-marker-race.integration.spec.ts",
   // W2.29 (BA-rbac-01): a preview older than another administrator's commit is
   // refused by the baseline compare-and-swap — no row, no audit entry.
   "src/modules/rbac/role-permission-preview-cas.integration.spec.ts",

@@ -122,7 +122,7 @@ Te planirane oznake su time oslobođene i preostali nalazi su preračunati u §4
 | Organizacione jedinice (5) | `W2.33` `BA-organizational-units-03`, `W2.34` `BA-organizational-units-04`, `W2.35` `BA-organizational-units-05`, `W2.36` `BA-organizational-units-06`, `W2.37` `BA-organizational-units-07` |
 | Grupe (0) | *izvršeno: `W2.39`–`W2.43` (`BA-groups-04`–`08`)* |
 | Korisnici (0) | *izvršeno: `W2.44`–`W2.47` (`BA-users-06`–`09`)* |
-| Sigurnost (3) | `W2.51` `BA-security-07`, `W2.52` `BA-security-08`, `W2.53` `BA-security-09` |
+| Sigurnost (0) | *izvršeno: `W2.51`–`W2.53` (`BA-security-07`–`09`); red P2 zatvoren* |
 | Autentikacija (4) | *izvršeno ranije kao `W2.17`–`W2.20` (`BA-authentication-04`–`07`)* |
 **Napomena (2026-11-28).** Oznake `W2.33`–`W2.35` iz reda „Organizacione jedinice" potrošene su na `BA-rbac-06`–`08` (planirano `W2.57`–`W2.59`), pa `BA-organizational-units-03`/`-04`/`-05` još nemaju svoju oznaku i uzimaju prve slobodne; `W2.36`/`W2.37` ostaju kako je planirano (`-06` izvršen kao `W2.36`, `-07` je `W2.37`).
 
@@ -148,6 +148,10 @@ ostaju tri paketa (`W2.51`–`W2.53`), sa istim oznakama. `W2.51` (`BA-security-
 
 **Napomena (2026-12-09, uz `W2.49`).** `BA-security-05` je izvršen kao **`W2.49`**; u redu „Sigurnost"
 ostaju četiri paketa (`W2.50`–`W2.53`), sa istim oznakama. `W2.50` (`BA-security-06`) je sljedeći.
+
+**Napomena (2026-12-29, uz `W2.53`).** `BA-security-09` je izvršen kao **`W2.53`** i red „Sigurnost" u
+P2 je zatvoren (svih šest nalaza `BA-security-04`–`09` isporučeno). Sljedeći je red P3: `W2.54`
+(`BA-authorization-05`), sa nepromijenjenim oznakama `W2.54`–`W2.66`.
 
 **Napomena (2026-12-08, uz `W2.48`).** `BA-security-04` je izvršen kao **`W2.48`**; u redu „Sigurnost"
 ostaje pet paketa (`W2.49`–`W2.53`), sa istim oznakama. `W2.49` (`BA-security-05`) je sljedeći.

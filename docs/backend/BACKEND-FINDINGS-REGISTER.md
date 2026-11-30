@@ -229,7 +229,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 09 | `security` | `BA-security-06` | P2 | Bulk eligibility ima TOCTOU sa role/identity promjenom | zatvoreno (W2.50) | [09-security.md](audits/09-security.md) |
 | 09 | `security` | `BA-security-07` | P2 | Bulk nema durable operation/retry manifest | zatvoreno (W2.51) | [09-security.md](audits/09-security.md) |
 | 09 | `security` | `BA-security-08` | P2 | Journal identifikatori nemaju maksimalne granice | zatvoreno (W2.52) | [09-security.md](audits/09-security.md) |
-| 09 | `security` | `BA-security-09` | P2 | Kritične concurrency/failure grane nemaju test dokaz | otvoreno | [09-security.md](audits/09-security.md) |
+| 09 | `security` | `BA-security-09` | P2 | Kritične concurrency/failure grane nemaju test dokaz | zatvoreno (W2.53) | [09-security.md](audits/09-security.md) |
 | 09 | `security` | `BA-security-10` | P3 | Step-up start nema zaseban abuse limit | otvoreno | [09-security.md](audits/09-security.md) |
 | 09 | `security` | `BA-security-11` | P3 | Failure observability nema korelaciju/metrike | otvoreno | [09-security.md](audits/09-security.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-01` | P1 | 24h failure nepovratno odbacuje sigurnosni backlog | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
@@ -968,7 +968,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **380**
-- Otvoreno: **318** (P1 74 / P2 167 / P3 77)
+- Zatvoreno: **381**
+- Otvoreno: **317** (P1 74 / P2 166 / P3 77)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

@@ -3,7 +3,8 @@ import { PrismaClient } from '../../generated/prisma/client';
 import { TransactionalOutboxService } from '../../common/outbox/transactional-outbox.service';
 import { PrivilegedAuditService } from '../../common/privileged-audit/privileged-audit.service';
 import { auditLogActions } from '../audit-log/audit-log.constants';
-import { BulkPasswordResetService } from './bulk-password-reset.service';
+import { BulkPasswordResetService, bulkResetSubjectHash } from './bulk-password-reset.service';
+import { authorizationRoleKeys } from '../authorization/authorization.constants';
 
 const url = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = url ? describe : describe.skip;
@@ -146,6 +147,35 @@ describeIfDatabase('bulk password reset (integration)', () => {
 
   async function cleanup(userId: string): Promise<void> {
     await prisma.user.delete({ where: { id: userId } }).catch(() => undefined);
+  }
+
+  /** The SUPER_ADMIN role row the grant has to point at (isolated DB: create on demand). */
+  async function superAdminRole(): Promise<string> {
+    const existing = await prisma.role.findUnique({
+      where: { key: authorizationRoleKeys.superAdmin },
+      select: { id: true },
+    });
+    if (existing !== null) return existing.id;
+    const created = await prisma.role.create({
+      data: { key: authorizationRoleKeys.superAdmin, name: 'SUPER_ADMIN' },
+      select: { id: true },
+    });
+    return created.id;
+  }
+
+  /**
+   * W2.53: waits until some connection is waiting on a lock. Bounded, and it fails loudly instead of
+   * letting the case pass by accident with an unrelated interleaving.
+   */
+  async function waitForBlockedLock(timeoutMs = 15_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const rows = await prisma.$queryRaw<{ waiting: number }[]>`
+        SELECT count(*)::int AS "waiting" FROM pg_locks WHERE NOT "granted"`;
+      if ((rows[0]?.waiting ?? 0) > 0) return;
+      if (Date.now() > deadline) throw new Error('no blocked row lock was observed');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
   }
 
   /** The durable block, read back from PostgreSQL. */
@@ -341,6 +371,139 @@ describeIfDatabase('bulk password reset (integration)', () => {
     } finally {
       await cleanup(healthy.userId);
       await cleanup(broken.userId);
+    }
+  });
+
+  /*
+    W2.53 (`BA-security-09`): the TOCTOU branch, under real concurrency instead of a stubbed one.
+
+    `blockWithinTransaction` locks the row (`SELECT … FOR UPDATE`) and re-reads the eligibility
+    predicate inside the transaction, so a grant that commits between the listing and the block is
+    seen and the account is skipped. The unit spec asserts the order of the calls; only PostgreSQL
+    can prove the lock actually serializes the two writers:
+
+      1. a second connection inserts the `UserRole` grant and **holds** the transaction open
+         (the foreign-key check has taken `FOR KEY SHARE` on the account row);
+      2. `execute()` lists the account as eligible and blocks on `FOR UPDATE`;
+      3. the grant commits — the block re-reads, sees `SUPER_ADMIN`, writes nothing.
+
+    The account must come out untouched and the run must report it as skipped, not as changed.
+  */
+  it('skips an account that became SuperAdmin while its block waited on the row lock', async () => {
+    const account = await seedAccount();
+    const roleId = await superAdminRole();
+    const writer = new PrismaClient({ adapter: new PrismaPg({ connectionString: url! }) });
+    let releaseGrant!: () => void;
+    const grantHeld = new Promise<void>((resolve) => {
+      releaseGrant = resolve;
+    });
+    let grantInserted!: () => void;
+    const grantWritten = new Promise<void>((resolve) => {
+      grantInserted = resolve;
+    });
+
+    try {
+      const grant = writer.$transaction(
+        async (transaction) => {
+          await transaction.userRole.create({ data: { userId: account.userId, roleId } });
+          grantInserted();
+          await grantHeld;
+        },
+        { timeout: 20_000, maxWait: 10_000 },
+      );
+      await grantWritten;
+
+      const { instance } = service();
+      const running = instance.execute({ subjectId: actorUserId, sessionId: null }, {});
+      await waitForBlockedLock();
+      releaseGrant();
+      await grant;
+
+      const result = await running;
+      expect(result.skippedUsers).toBeGreaterThanOrEqual(1);
+
+      // Nothing about the new SuperAdmin was written by the run.
+      const state = await rowState(account.userId, account.sessionIds);
+      expect(state.mustChangePassword).toBe(false);
+      expect(state.cutoff).toBeNull();
+      expect(state.sessionRevoked).toBe(false);
+      expect(state.mfaRows).toBe(1);
+
+      const target = await prisma.bulkPasswordResetTarget.findFirstOrThrow({
+        where: { runId: result.operationId, userId: account.userId },
+        select: { status: true, lastError: true, flagged: true, sessions: true },
+      });
+      expect(target).toMatchObject({ status: 'SKIPPED', lastError: null, flagged: false, sessions: 0 });
+    } finally {
+      await writer.$disconnect().catch(() => undefined);
+      await cleanup(account.userId);
+    }
+  });
+
+  /*
+    W2.53 (`BA-security-09`): restart recovery. The manifest is the operation's memory, so a worker
+    that dies after claiming a target leaves a claim that another process must be able to finish —
+    without a second audit entry and without reporting the operation as complete while a target is
+    still unblocked.
+
+    The crashed state is written directly: a `RUNNING` run whose heartbeat is stale, and a target
+    claimed (`RUNNING`, attempt 1) with an expired lease.
+  */
+  it('finishes a run whose worker died after claiming a target, and audits it once', async () => {
+    const account = await seedAccount();
+    const run = await prisma.bulkPasswordResetRun.create({
+      data: { status: 'RUNNING', actorUserId, stepUpMethod: 'totp', eligibleUsers: 1 },
+      select: { id: true },
+    });
+    await prisma.bulkPasswordResetTarget.create({
+      data: {
+        runId: run.id,
+        userId: account.userId,
+        subjectHash: bulkResetSubjectHash(run.id, account.userId),
+        status: 'RUNNING',
+        attempts: 1,
+        nextAttemptAt: new Date(Date.now() - 60_000),
+      },
+    });
+    // The resume sweep only looks at runs whose heartbeat is older than 30 s.
+    await prisma.$executeRaw`
+      UPDATE "BulkPasswordResetRun" SET "updatedAt" = now() - interval '5 minutes' WHERE "id" = ${run.id}`;
+
+    try {
+      const resumed = await service().instance.resumePending(1);
+      expect(resumed).toBeGreaterThanOrEqual(1);
+
+      const state = await rowState(account.userId, account.sessionIds);
+      expect(state.mustChangePassword).toBe(true);
+      expect(state.cutoff).not.toBeNull();
+      expect(state.exceptJti).toBeNull();
+      expect(state.sessionRevoked).toBe(true);
+      expect(state.mfaRows).toBe(1);
+
+      const target = await prisma.bulkPasswordResetTarget.findFirstOrThrow({
+        where: { runId: run.id },
+        select: { status: true, attempts: true },
+      });
+      expect(target.status).toBe('BLOCKED');
+      expect(target.attempts).toBe(2);
+
+      const settled = await prisma.bulkPasswordResetRun.findUniqueOrThrow({
+        where: { id: run.id },
+        select: { status: true, changedUsers: true, eligibleUsers: true },
+      });
+      expect(settled).toMatchObject({ status: 'COMPLETE', eligibleUsers: 1, changedUsers: 1 });
+
+      // One operation, one audit entry — even though two processes worked on it.
+      const entries = await prisma.auditLog.findMany({
+        where: { action: auditLogActions.authAdminBulkPasswordReset, entityId: actorUserId },
+      });
+      expect(entries).toHaveLength(1);
+      expect(entries[0]?.metadata).toMatchObject({ eligibleUsers: 1, changedUsers: 1, status: 'COMPLETE' });
+
+      // A second tick has nothing left to do.
+      await expect(service().instance.resumePending(1)).resolves.toBe(0);
+    } finally {
+      await cleanup(account.userId);
     }
   });
 });
