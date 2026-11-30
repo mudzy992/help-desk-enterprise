@@ -96,6 +96,8 @@ nepermisiju. Suprotan smjer (svaki token ima svoj red) tip ne pokriva, zato je d
 | `npm run wiring:check` | ✓ 99 controllera, **637** ruta (nepromijenjeno) |
 | `npm run audit:traceability` | 698/698, P1 175 · P2 371 · P3 152 |
 | `node scripts/check-route-test-coverage.mjs` | ✓ 142/350, baseline 208 — bez pomaka |
+| CI (PR [#81](https://github.com/mudzy992/help-desk-enterprise/pull/81), run [`46435639700`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46435639700)) | **prvi prolaz pao** na `Backend PostgreSQL + Redis integration` (v. §3.1), poslije popravke fixtura ✓: integracija **15m53s**, Backend build + test **5m8s**, container + supply chain **3m54s**, Frontend build + test **4m43s**, Docs guard **8s**, CI gate, k6 [`46435639944`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46435639944) ✓ 8m31s. `E2E critical flows` je na ovom runu `skipping` (workflow preskače E2E po scopeu izmjene) |
+| Trijažni dispatch [`46435637820`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46435637820) | `specs=01`, `retries=0`: `E2E critical flows` ✓ **30,8 s**, `Playwright (results.json): 1 passed, 0 failed, 0 flaky, 0 skipped` — spec koji je pao u prvom prolazu prolazi na istom kodu, dakle uzrok je bio stack, ne politika |
 
 ### 3.1 Šta je CI našao prvog prolaza
 

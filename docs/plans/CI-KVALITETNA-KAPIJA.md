@@ -405,3 +405,31 @@ zato tvrdi „nema regresije u postojećim tokovima", a ne „scoped grant se po
 to drugo tvrdi ugovorni test u backendu
 ([`393`](../backend/implementation/393-w254-ba-authorization-05-session-scope-grants.md)), koji pita
 **stvarni** `evaluateAuthorizationAccess`, a ne HTTP.
+
+## 14. PR #81 (2026-12-31): kapija je uhvatila test koji dokazuje politiku koja ne postoji
+
+Ovaj paket (`W2.55`) uveo je pravilo da evaluator odbija **svaki** token kojeg katalog ne poznaje. Prvi
+CI prolaz je zato pao na integraciji — i to je bio tačan ishod: `evaluate-resource-policy.integration.spec.ts`
+je za matricu scopeova kreirao **izmšljenu** permisiju (`it.resource.read.<stamp>`) i nad njom očekivao
+`allowed: true`. Test je dokazivao odluku za ključ koji nijedna ruta ne može imenovati.
+
+Zašto ga lokalno nije bilo: integracioni suiteovi traže PostgreSQL (`PRIVACY_IT_DATABASE_URL`) i u ovom
+okruženju se ne izvršavaju, pa je jedina lokalna provjera bila `nest build` i unit sloj — a tip tu ne pomaže,
+jer je izmšljena permisija bila **red u bazi**, ne literal u kodu. Kapija je pokrila upravo ono što lokalna
+provjera po definiciji ne može.
+
+**Popravka.** Fixture koristi stvarni `permissionKeys.assetRead` (upsert; red se brije samo ako ga je test
+napravio). Poslije toga integracija prolazi (**15m53s**), uz `Backend build + test` **5m8s**, container
+**3m54s**, frontend **4m43s**, Docs guard **8s** i k6 **8m31s**.
+
+**Odvojen šum, isti run.** `E2E critical flows` je pao **prije** integracije (`01-ticket-create`, 90 s
+timeout na klik u katalogu), ali sa drugačijim dokazom: stranica je prikazivala „Status instalacije nije
+moguće provjeriti — server nije odgovorio", tj. `GET /install/status` nije odgovorio prije nego se katalog
+renderovao. Ta ruta **nema** permission zahtjev, a pun `AppModule` se kompajlira u `app.module.spec.ts`
+(2/2 — dakle nijedan dekorator nije bacio pri podizanju). Trijažni dispatch `specs=01`, `retries=0` je isti
+spec prošao **1/1 za 30,8 s**.
+
+**Šta ovo ne tvrdi.** Kapija nije „uhvatila regresiju u aplikaciji" — uhvatila je **test čiji fixture više ne
+opisuje proizvod**. To je vrijedno isto koliko i regresija: zelena integracija nad izmšljenim tokenom tvrdila
+bi da scope pravila rade za politiku koju niko ne može napisati. E2E dio ovog runa **ne** dokazuje ništa o
+kapiji osim da watchdog i trijažna klasifikacija rade: pad je bio stack, ne kod.
