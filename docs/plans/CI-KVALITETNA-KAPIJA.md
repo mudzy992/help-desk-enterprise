@@ -427,9 +427,44 @@ timeout na klik u katalogu), ali sa drugačijim dokazom: stranica je prikazivala
 moguće provjeriti — server nije odgovorio", tj. `GET /install/status` nije odgovorio prije nego se katalog
 renderovao. Ta ruta **nema** permission zahtjev, a pun `AppModule` se kompajlira u `app.module.spec.ts`
 (2/2 — dakle nijedan dekorator nije bacio pri podizanju). Trijažni dispatch `specs=01`, `retries=0` je isti
-spec prošao **1/1 za 30,8 s**.
+spec prošao **1/1 za 30,8 s** — ali v. §15: taj run nije vidio kod iz PR-a, nego deployovani `master`.
 
 **Šta ovo ne tvrdi.** Kapija nije „uhvatila regresiju u aplikaciji" — uhvatila je **test čiji fixture više ne
 opisuje proizvod**. To je vrijedno isto koliko i regresija: zelena integracija nad izmšljenim tokenom tvrdila
 bi da scope pravila rade za politiku koju niko ne može napisati. E2E dio ovog runa **ne** dokazuje ništa o
 kapiji osim da watchdog i trijažna klasifikacija rade: pad je bio stack, ne kod.
+
+## 15. Šta `E2E critical flows` na PR-u zaista dokazuje — i šta ne
+
+Ovo je najčešća zabuna, pa stoji eksplicitno: **e2e job ne gradi aplikaciju.** `actions/checkout` uzme
+`e2e/` (**specove i helpere**) iz brancha, ali Playwright ide na `vars.E2E_BASE_URL` i `vars.E2E_API_URL`,
+dakle na revision koji je Coolify zadnje podigao iz `master`-a. Secreti daju samo aktere i (opciono) SSH tunel
+do baze; nema koraka koji builduje backend/frontend, diže kontejnere ili deployuje branch.
+
+| Job | Čiji kod mjeri | Gdje se izvršava |
+| --- | --- | --- |
+| `Backend build + test` | **PR-ov** | runner, ts-jest, bez baze |
+| `Backend PostgreSQL + Redis integration` | **PR-ov** | runner + efemerni `postgres:17` / `redis:7` servisi |
+| `Frontend build + test` | **PR-ov** | runner, jsdom |
+| `Backend container + supply chain` | **PR-ov** | image se gradi iz checkout-a |
+| `k6 smoke` | **PR-ov** | lokalni build, `BASE_URL: http://127.0.0.1:10001` |
+| `E2E critical flows` | **deployovani** (`master`) | `vars.E2E_API_URL` / `vars.E2E_BASE_URL` |
+
+Posljedice koje treba znati prije nego se pozove na zelen e2e:
+
+- **Zelen PR e2e ne znači „diff radi".** Znači „stack je zdrav i deployovani `master` prolazi smoke podskup".
+- **Crven PR e2e ne znači „diff je pokvaren".** Najčešće je stack (pad, restart, proxy) ili već pokvaren
+  `master` — i **može blokirati nepovezan PR**, što je i korisno: vidi se da kapija mjeri okruženje, ne diff.
+- **Regresija u diffu se kod e2e sloja otkriva poslije mergea**: prvi prolaz nad novim kodom je noćni full run
+  (01:00 UTC, `retries=1`) nad `master`-om koji je Coolify podigao. Zato je e2e **detektor**, a kapija za diff
+  su unit + integracija + frontend + container + k6.
+- **PR koji dira `e2e/**` vrti nove specove protiv stare aplikacije** — moguć je lažni crveni (spec traži novi
+  UI) i lažni zeleni (stari UI još prolazi). Takav PR se ne ocjenjuje po e2e ishodu samom; traži se dispatch
+  poslije deploya.
+- **Za izmjene koje padaju pri podizanju** (npr. W2.55: nepoznat policy token) e2e bi bio prvi znak — ali
+  tek noću. Zamjena je `backend/src/app.module.spec.ts`, koji kompajlira cijeli `AppModule` i time prođe kroz
+  svaki dekorator prije nego što bilo šta ode na stack.
+
+Ovo nije propust koji se ovim tekstom „priznaje" — to je odluka iz §2 (kapija mora stajati **prije** `master`-a,
+a Coolify u trenutku `push`-a na `master` već rebuilda stack). Ali onda kapija mora biti opisana onako kako
+radi: PR e2e je **kanarinac okruženja**, a ne dokaz o diffu.

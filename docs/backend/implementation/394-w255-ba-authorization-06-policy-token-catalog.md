@@ -97,7 +97,7 @@ nepermisiju. Suprotan smjer (svaki token ima svoj red) tip ne pokriva, zato je d
 | `npm run audit:traceability` | 698/698, P1 175 · P2 371 · P3 152 |
 | `node scripts/check-route-test-coverage.mjs` | ✓ 142/350, baseline 208 — bez pomaka |
 | CI (PR [#81](https://github.com/mudzy992/help-desk-enterprise/pull/81), run [`46435639700`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46435639700)) | **prvi prolaz pao** na `Backend PostgreSQL + Redis integration` (v. §3.1), poslije popravke fixtura ✓: integracija **15m53s**, Backend build + test **5m8s**, container + supply chain **3m54s**, Frontend build + test **4m43s**, Docs guard **8s**, CI gate, k6 [`46435639944`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46435639944) ✓ 8m31s. `E2E critical flows` je na ovom runu `skipping` (workflow preskače E2E po scopeu izmjene) |
-| Trijažni dispatch [`46435637820`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46435637820) | `specs=01`, `retries=0`: `E2E critical flows` ✓ **30,8 s**, `Playwright (results.json): 1 passed, 0 failed, 0 flaky, 0 skipped` — spec koji je pao u prvom prolazu prolazi na istom kodu, dakle uzrok je bio stack, ne politika |
+| Trijažni dispatch [`46435637820`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46435637820) | `specs=01`, `retries=0`: `E2E critical flows` ✓ **30,8 s**, `Playwright (results.json): 1 passed, 0 failed, 0 flaky, 0 skipped` — dakle stack se vratio i smoke prolazi. **Ne** dokazuje da ovaj paket radi: E2E job ne gradi aplikaciju, nego ide na deployovani stack (v. §3.1) |
 
 ### 3.1 Šta je CI našao prvog prolaza
 
@@ -111,8 +111,18 @@ Nalaz je zadržan kao dokaz da pravilo radi: sintetički tokeni više ne prolaze
 `E2E critical flows` je u istom runu pao ranije (`01-ticket-create`, 90 s timeout na klik u katalogu), ali
 sa drugačijim uzrokom: stranica je prikazivala „Status instalacije nije moguće provjeriti — server nije
 odgovorio", tj. `GET /install/status` nije odgovorio prije nego što se katalog uopšte renderovao. Ta ruta
-**nema** permission zahtjev, a pun `AppModule` se kompajlira u `app.module.spec.ts` (2/2), pa pad nije
-posljedica ovog paketa; trijažni dispatch je pokrenut da se to izmjeri, a ne pretpostavi.
+**nema** permission zahtjev, a pun `AppModule` se kompajlira u `app.module.spec.ts` (2/2).
+
+Ovdje treba biti precizan, jer se lako pročita kao „E2E je potvrdio paket": **E2E job ne gradi aplikaciju.**
+Checkout uzima `e2e/` (specove i helpere) sa brancha, ali Playwright ide na `vars.E2E_BASE_URL` /
+`vars.E2E_API_URL`, tj. na revision koji je Coolify zadnje podigao iz `master`-a (secreti daju samo aktere i
+opcioni SSH tunel do baze). Zato:
+- pad u prvom prolazu **nije mogao** biti ovaj paket — njegov kod uopšte nije bio na stacku;
+- trijažni dispatch dokazuje da je stack zdrav i da deployovani `master` prolazi spec 01, a **ne** da W2.55 radi.
+
+Prvi put kada E2E vidi ovaj paket je **noćni full run** (01:00 UTC) nad `master`-om koji sadrži `91f085a1`.
+Za ovakvu vrstu izmjene to je i najvažniji sloj (nepoznat token = pad pri podizanju), pa je jedina zamjena za
+„boot" bio `app.module.spec.ts`, koji kompajlira cijeli graf i time prođe kroz svaki dekorator.
 
 ## 4. Granica — šta ovo ne tvrdi
 
