@@ -22,6 +22,8 @@ const complete: BulkPasswordResetResult = {
   revokedSessions: 4,
   failedUsers: 0,
   pendingUsers: 0,
+  // W2.50 (`BA-security-06`): targets that left the eligible set are reported, not retried.
+  skippedUsers: 0,
   status: 'COMPLETE',
 };
 

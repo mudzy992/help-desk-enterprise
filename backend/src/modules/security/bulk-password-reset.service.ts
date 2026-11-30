@@ -2,10 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { PrincipalContextInvalidator } from '../../common/principal-context/principal-context-invalidator.service';
-import { authorizationRoleKeys } from '../authorization/authorization.constants';
 import { SessionRegistryService } from '../authentication/security/session-registry.service';
 import { auditLogActions, auditLogEntityTypes } from '../audit-log/audit-log.constants';
 import { PrivilegedAuditService } from '../../common/privileged-audit/privileged-audit.service';
+import {
+  bulkResetEligibleScalarWhere,
+  bulkResetEligibleUserWhere,
+  lockUserForBulkReset,
+} from './bulk-reset-eligibility';
 import { stepUpPurposes } from './step-up-purposes';
 import { StepUpPolicyService } from './step-up-policy.service';
 
@@ -60,6 +64,12 @@ export type BulkPasswordResetResult = {
    */
   readonly failedUsers: number;
   /**
+   * W2.50 (`BA-security-06`): accounts that were on the eligibility list but left it before their
+   * block — they became a SuperAdmin, were linked to a directory, deactivated or anonymized. They
+   * were **not** touched, and nothing about them needs a repeat run.
+   */
+  readonly skippedUsers: number;
+  /**
    * Accounts already blocked durably whose volatile half (Redis accelerator /
    * authorization-cache invalidation) failed. Not a security gap: the cutoff and
    * the revoked rows already deny every token.
@@ -102,12 +112,25 @@ export class BulkPasswordResetService {
     let changedUsers = 0;
     let revokedSessions = 0;
     let failedUsers = 0;
+    let skippedUsers = 0;
     const blocked: string[] = [];
     for (const target of targets) {
       try {
         const block = await this.prisma.$transaction((transaction) =>
           this.blockWithinTransaction(transaction, target.id, caller.subjectId),
         );
+        if (!block.eligible) {
+          /*
+            W2.50 (`BA-security-06`): the account left the eligible set between the list and its
+            block. Touching it would be exactly the TOCTOU the finding describes, so it is counted
+            and left alone.
+          */
+          skippedUsers += 1;
+          this.logger.warn(
+            'bulk password reset: one target stopped being eligible before its block and was left untouched',
+          );
+          continue;
+        }
         changedUsers += block.flagged ? 1 : 0;
         revokedSessions += block.sessions;
         blocked.push(target.id);
@@ -163,6 +186,7 @@ export class BulkPasswordResetService {
       changedUsers,
       revokedSessions,
       failedUsers,
+      skippedUsers,
       pendingUsers,
       status,
     };
@@ -180,25 +204,44 @@ export class BulkPasswordResetService {
     transaction: Prisma.TransactionClient,
     userId: string,
     actorUserId: string,
-  ): Promise<{ readonly flagged: boolean; readonly sessions: number }> {
+  ): Promise<{ readonly eligible: boolean; readonly flagged: boolean; readonly sessions: number }> {
     const now = new Date();
+    /*
+      W2.50 (`BA-security-06`): the list this run started from is a snapshot, not a promise. The row
+      is locked first, then the eligibility predicate is re-read inside the transaction — a grant
+      that committed in between is visible here (skip the account), and one that races us waits on
+      the row lock and applies after the commit.
+    */
+    if (!(await lockUserForBulkReset(transaction, userId))) {
+      return { eligible: false, flagged: false, sessions: 0 };
+    }
+    const current = await transaction.user.findFirst({
+      where: { AND: [{ id: userId }, bulkResetEligibleUserWhere] },
+      select: { id: true, mustChangePassword: true },
+    });
+    if (current === null) {
+      return { eligible: false, flagged: false, sessions: 0 };
+    }
     // Conditional flag write: a repeat call (or a racing caller) cannot flip the
-    // same account twice and reports 0 changed users honestly.
+    // same account twice and reports 0 changed users honestly. The eligibility
+    // predicate travels with the write too, so a change that landed since the lock
+    // is never overwritten.
     const flagged = await transaction.user.updateMany({
-      where: { id: userId, mustChangePassword: false },
+      where: { AND: [{ id: userId, mustChangePassword: false }, bulkResetEligibleScalarWhere] },
       data: { mustChangePassword: true },
     });
     // One statement sets the legacy-token cutoff and drops any `exceptJti` left
-    // behind by another flow — after a forced reset there is no exception.
+    // behind by another flow — after a forced reset there is no exception. It runs
+    // on a repeat call as well, so a `PARTIAL` run is finished by running it again.
     await transaction.user.updateMany({
-      where: { id: userId },
+      where: { AND: [{ id: userId }, bulkResetEligibleScalarWhere] },
       data: { tokensInvalidBefore: now, tokensInvalidBeforeExceptJti: null },
     });
     const sessions = await transaction.userSession.updateMany({
       where: { userId, revokedAt: null },
       data: { revokedAt: now, revokedReason: 'admin', revokedByUserId: actorUserId },
     });
-    return { flagged: flagged.count === 1, sessions: sessions.count };
+    return { eligible: true, flagged: flagged.count === 1, sessions: sessions.count };
   }
 
   /**
@@ -209,29 +252,18 @@ export class BulkPasswordResetService {
   private async listEligibleUsers(): Promise<
     readonly { readonly id: string; readonly mustChangePassword: boolean }[]
   > {
+    /*
+      W2.50 (`BA-security-06`): the SuperAdmin exclusion is part of the query, not a filter applied
+      after it — the same predicate the transaction re-checks (`bulkResetEligibleUserWhere`).
+    */
     const candidates = await this.prisma.user.findMany({
-      where: {
-        isActive: true,
-        isLocalOnly: true,
-        localPasswordHash: { not: null },
-        entraObjectId: null,
-        directoryObjectGuid: null,
-        anonymizedAt: null,
-      },
+      where: bulkResetEligibleUserWhere,
       select: {
         id: true,
         mustChangePassword: true,
-        userRoles: { select: { role: { select: { key: true } } } },
       },
     });
-    return candidates
-      .filter(
-        (user) =>
-          !user.userRoles.some(
-            (userRole) => userRole.role.key === authorizationRoleKeys.superAdmin,
-          ),
-      )
-      .map((user) => ({ id: user.id, mustChangePassword: user.mustChangePassword }));
+    return candidates.map((user) => ({ id: user.id, mustChangePassword: user.mustChangePassword }));
   }
 
   /**
@@ -261,6 +293,7 @@ export class BulkPasswordResetService {
         changedUsers: counts.changedUsers,
         revokedSessions: counts.revokedSessions,
         failedUsers: counts.failedUsers,
+        skippedUsers: counts.skippedUsers,
         pendingUsers: counts.pendingUsers,
         status: counts.status,
       } as never,

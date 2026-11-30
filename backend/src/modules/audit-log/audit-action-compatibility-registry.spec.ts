@@ -13,6 +13,9 @@ const bumpedSchemaVersions = new Map<string, number>([
   [auditLogActions.knowledgeCategoryUpdated, 2],
   // W2.47 (BA-users-09): schema v2 — subject fingerprint and retention instead of identifiers.
   [auditLogActions.userDeleted, 2],
+  // W2.50 (BA-security-06): the bulk reset reports `skippedUsers` (targets that left the eligible
+  // set between the listing and their block).
+  [auditLogActions.authAdminBulkPasswordReset, 2],
 ]);
 
 describe('closed audit action/entity/schema compatibility registry', () => {

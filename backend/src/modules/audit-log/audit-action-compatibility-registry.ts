@@ -64,7 +64,7 @@ export const auditActionCompatibilityRegistry: Readonly<Record<string, AuditActi
   [auditLogActions.authPasswordExpired]: compatibility([auditLogEntityTypes.user]),
   [auditLogActions.authLoginFailed]: compatibility([auditLogEntityTypes.authEvent]),
   [auditLogActions.authPasswordResetMustChange]: compatibility([auditLogEntityTypes.user]),
-  [auditLogActions.authAdminBulkPasswordReset]: compatibility([auditLogEntityTypes.user]),
+  [auditLogActions.authAdminBulkPasswordReset]: compatibility([auditLogEntityTypes.user], 2),
   [auditLogActions.directoryTestConnection]: compatibility([auditLogEntityTypes.directorySyncRun]),
   [auditLogActions.directoryDryRun]: compatibility([auditLogEntityTypes.directorySyncRun]),
   [auditLogActions.directoryCatalogUnitCreated]: compatibility([
