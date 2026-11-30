@@ -1,4 +1,5 @@
 import { authorizationDecisionReasons } from './authorization-decision-reason';
+import { unknownPermissionKeys, unknownRoleKeys } from './authorization-key-catalog';
 import {
   globalOrganizationalUnitPermissionKeys,
   scopeAgnosticPermissionKeys,
@@ -11,21 +12,28 @@ import type {
   AuthorizationDecisionInput,
 } from './authorization.types';
 
-function hasInvalidRequirementTokens(
-  tokens: readonly string[],
-): boolean {
+function hasInvalidRequirementTokens(tokens: readonly string[]): boolean {
   return tokens.some((token) => token.trim().length === 0);
 }
 
-function deny(
-  reason: AuthorizationAccessDecision['reason'],
-): AuthorizationAccessDecision {
+/**
+ * W2.55 (`BA-authorization-06`): a requirement token that the catalog does not
+ * contain is a policy defect, not a policy. It is answered with a deny **before**
+ * the SuperAdmin branch below, so the account that could fix the typo cannot be
+ * the one account for which the typo stays invisible.
+ */
+function hasUnknownRequirementTokens(input: AuthorizationDecisionInput): boolean {
+  return (
+    unknownRoleKeys(input.requiredRoles).length > 0 ||
+    unknownPermissionKeys(input.requiredPermissions).length > 0
+  );
+}
+
+function deny(reason: AuthorizationAccessDecision['reason']): AuthorizationAccessDecision {
   return { allowed: false, reason };
 }
 
-function allow(
-  reason: AuthorizationAccessDecision['reason'],
-): AuthorizationAccessDecision {
+function allow(reason: AuthorizationAccessDecision['reason']): AuthorizationAccessDecision {
   return { allowed: true, reason };
 }
 
@@ -36,10 +44,7 @@ function doesAssignmentGrant(
   if (assignment.roleKey.trim().length === 0) {
     return false;
   }
-  if (
-    input.requiredRoles.length > 0 &&
-    !input.requiredRoles.includes(assignment.roleKey)
-  ) {
+  if (input.requiredRoles.length > 0 && !input.requiredRoles.includes(assignment.roleKey)) {
     return false;
   }
   const grantedRequiredPermissions = input.requiredPermissions.filter((permissionKey) =>
@@ -120,6 +125,10 @@ export function decideAuthorizationAccess(
   ) {
     return deny(authorizationDecisionReasons.invalidRequirementTokens);
   }
+  // Fail-closed and before the SuperAdmin bypass: an unknown token never grants.
+  if (hasUnknownRequirementTokens(input)) {
+    return deny(authorizationDecisionReasons.unknownRequirementTokens);
+  }
   const hasRoleOrPermissionRequirement =
     input.requiredRoles.length > 0 || input.requiredPermissions.length > 0;
   if (!hasRoleOrPermissionRequirement && !input.requireOrganizationalUnitScope) {
@@ -154,8 +163,6 @@ export function decideAuthorizationAccess(
     : deny(authorizationDecisionReasons.noMatchingAssignment);
 }
 
-export function evaluateAuthorizationAccess(
-  input: AuthorizationDecisionInput,
-): boolean {
+export function evaluateAuthorizationAccess(input: AuthorizationDecisionInput): boolean {
   return decideAuthorizationAccess(input).allowed;
 }

@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../generated/prisma/client';
+import { permissionKeys } from './authorization.constants';
 import { evaluateResourcePolicy } from './evaluate-resource-policy';
 import type { AuthorizationContext } from './authorization.types';
 
@@ -49,10 +50,26 @@ describeIfDatabase('central resource policy matrix (integration)', () => {
   }
 
   it('denies cross-user, sibling-OU and foreign-service access while allowing positive controls', async () => {
-    const permission = await prisma.permission.create({ data: { key: `it.resource.read.${stamp}`, description: 'Integration policy permission' } });
-    permissionId = permission.id;
+    /*
+      W2.55 (`BA-authorization-06`): the fixture permission is a **real** catalog
+      key. `evaluateResourcePolicy` now denies a key that is not in the catalog, so a
+      permission invented for the test (`it.resource.read.<stamp>`) would model
+      something production cannot have — the matrix would prove a decision on a
+      token no route can name.
+    */
+    const existing = await prisma.permission.findUnique({ where: { key: permissionKeys.assetRead } });
+    const permission =
+      existing ??
+      (await prisma.permission.create({
+        data: { key: permissionKeys.assetRead, description: 'Integration policy permission' },
+      }));
+    if (existing === null) permissionId = permission.id;
     const role = await prisma.role.create({
-      data: { key: `IT_POLICY_${stamp}`, name: 'Policy fixture', rolePermissions: { create: { permissionId } } },
+      data: {
+        key: `IT_POLICY_${stamp}`,
+        name: 'Policy fixture',
+        rolePermissions: { create: { permissionId: permission.id } },
+      },
     });
     roleId = role.id;
     const [owner, ouActor, serviceActor] = await Promise.all([

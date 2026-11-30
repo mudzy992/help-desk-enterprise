@@ -2,13 +2,18 @@ import {
   permissionCategoryIds,
   type PermissionCategoryId,
 } from './permission-categories';
-import { permissionKeys } from './authorization.constants';
+import { permissionKeys, type PermissionKey } from './authorization.constants';
 
 export type { PermissionCategoryId };
 export { permissionCategoryIds };
 
 export type PermissionCatalogEntry = {
-  readonly key: string;
+  /**
+   * W2.55 (`BA-authorization-06`): the entry names a real catalog token, so a
+   * renamed or removed permission breaks the build here instead of leaving a row
+   * in the RBAC matrix that grants nothing.
+   */
+  readonly key: PermissionKey;
   readonly description: string;
   readonly categoryId: PermissionCategoryId;
 };

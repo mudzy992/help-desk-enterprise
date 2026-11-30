@@ -133,7 +133,7 @@ Prisma generator je u prethodnom modulu potvrđeno environment-blocked mrežnim 
 | BA-authorization-03 | P2       | Read-only zaštita zavisi od ručno održavane liste ruta i trusted izuzetaka                   | zatvoreno (W2.27, [361](../implementation/361-w227-ba-authorization-03-read-only-route-census.md)) | M        |
 | BA-authorization-04 | P2       | Integracijski testni gate zavisi od mrežnog Prisma engine downloada                          | zatvoreno (W2.28, [362](../implementation/362-w228-ba-authorization-04-prisma-precondition.md)) | M        |
 | BA-authorization-05 | P3       | Current-session response gubi scope uz permission capabilityje                               | zatvoreno (W2.54, [393](../implementation/393-w254-ba-authorization-05-session-scope-grants.md)) | M        |
-| BA-authorization-06 | P3       | Dekoratori prihvataju proizvoljne stringove umjesto catalog union tipa                       | otvoreno | S        |
+| BA-authorization-06 | P3       | Dekoratori prihvataju proizvoljne stringove umjesto catalog union tipa                       | zatvoreno (W2.55, [394](../implementation/394-w255-ba-authorization-06-policy-token-catalog.md)) | S        |
 | BA-authorization-07 | P3       | Dupli `RoleGuard` + `OuAccessGuard` izvršavaju istu odluku i dedupeuju audit prve evaluacije | otvoreno | S        |
 | BA-authorization-08 | P3       | Read-only exact-path izuzeci nisu kanonski normalizovani                                     | otvoreno | S        |
 
@@ -222,6 +222,17 @@ Prisma generator je u prethodnom modulu potvrđeno environment-blocked mrežnim 
 - **Korekcija:** izvesti union tipove iz constants kataloga i dodati runtime catalog validaciju koja fail-closed razlikuje nepoznati token.
 - **Acceptance:** compile-time i runtime test odbijaju nepoznati role/permission ključ i za SuperAdmin.
 - **Owner:** authorization owner.
+- **Status (W2.55, 2026-12-31):** **zatvoreno** — `PermissionKey`/`AuthorizationRoleKey` su sada tipovi
+  dekoratora (`@RequirePermissions`, `@RequireAllPermissions`, `@RequireRoles`, `@AuditPermissions`), pa
+  je typo compile error; isti token kroz cast ili spread odbija `authorization-key-catalog.ts` **pri
+  definiciji klase**, dakle proces sa takvom politikom ne može da se podigne. Metadata koja ne prolazi
+  kroz dekorator (ručni `SetMetadata`, reflektor-double) odbija evaluator: novi
+  **`UNKNOWN_REQUIREMENT_TOKENS`** stoji **prije** SuperAdmin bypassa, a `evaluateResourcePolicy` dobija
+  **`UNKNOWN_PERMISSION_KEY`** po istom pravilu. `PermissionCatalogEntry.key` je `PermissionKey`, uz test
+  koji broji da svaki token ima svoj red u katalogu (72 ⇄ 72). Dokaz: 12 ugovornih testova (uključujući
+  `@ts-expect-error` linije koje padaju ako se tipovi vrate na `string`), 10 fail-closed testova
+  evaluatora, 7 resource-policy testova i `nest build` nad svih 255 call siteova. Detalji:
+  [394](../implementation/394-w255-ba-authorization-06-policy-token-catalog.md).
 
 ### BA-authorization-07 — Redundantni guardovi i audit detalj
 
@@ -303,7 +314,7 @@ Prisma generator je u prethodnom modulu potvrđeno environment-blocked mrežnim 
 | BA-authorization-03 | `admin-read-only-route-registry.ts` (74 rute po handleru) + interceptor | `admin-read-only-route-census.spec.ts` (census ⇄ manifest, 3 negativna testa) |
 | BA-authorization-04 | `ensure-generated-prisma.mjs` (prebuild + Jest + CLI) | `db:ensure-generated:test` 4/4 + CI: obrisan klijent → `npm run build` + 27/27 authorization suiteova |
 | BA-authorization-05 | current-session mapper (`grants` + `globalPermissionKeys`) | `to-current-session-response.global-scope.contract.spec.ts` (29: response ⇔ `evaluateAuthorizationAccess`) + scoped fixture u `to-current-session-response.spec.ts` |
-| BA-authorization-06 | decorator signatures/evaluator  | unknown-token compile/runtime test |
+| BA-authorization-06 | `authorization-key-catalog.ts` + tipovi u `authorization.constants.ts` | `authorization-policy-token-contract.spec.ts` (12: `@ts-expect-error` + module-load throw + `UNKNOWN_REQUIREMENT_TOKENS` za SuperAdmina) + `evaluate-authorization-access.fail-closed` / `evaluate-resource-policy` |
 | BA-authorization-07 | reports/SLA guard lista         | single-decision audit test         |
 | BA-authorization-08 | exact path set                  | canonical path test matrica        |
 
