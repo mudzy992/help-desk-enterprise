@@ -5998,14 +5998,13 @@
       "path": "/reports/bottlenecks",
       "classGuards": [
         "SessionAuthenticationGuard",
-        "RoleGuard",
-        "OuAccessGuard"
+        "RoleGuard"
       ],
       "methodGuards": [],
       "guardBoundary": "explicit",
       "classification": "authenticated",
       "policyOwner": "reports",
-      "policyProof": "SessionAuthenticationGuard, RoleGuard, OuAccessGuard"
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
     },
     {
       "source": "backend/src/modules/reports/reports.controller.ts",
@@ -6015,14 +6014,13 @@
       "path": "/reports/dashboard",
       "classGuards": [
         "SessionAuthenticationGuard",
-        "RoleGuard",
-        "OuAccessGuard"
+        "RoleGuard"
       ],
       "methodGuards": [],
       "guardBoundary": "explicit",
       "classification": "authenticated",
       "policyOwner": "reports",
-      "policyProof": "SessionAuthenticationGuard, RoleGuard, OuAccessGuard"
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
     },
     {
       "source": "backend/src/modules/reports/report-summary.controller.ts",
@@ -6047,14 +6045,13 @@
       "path": "/reports/packs",
       "classGuards": [
         "SessionAuthenticationGuard",
-        "RoleGuard",
-        "OuAccessGuard"
+        "RoleGuard"
       ],
       "methodGuards": [],
       "guardBoundary": "explicit",
       "classification": "authenticated",
       "policyOwner": "reports",
-      "policyProof": "SessionAuthenticationGuard, RoleGuard, OuAccessGuard"
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
     },
     {
       "source": "backend/src/modules/reports/reports.controller.ts",
@@ -6064,14 +6061,13 @@
       "path": "/reports/packs/:packSlug",
       "classGuards": [
         "SessionAuthenticationGuard",
-        "RoleGuard",
-        "OuAccessGuard"
+        "RoleGuard"
       ],
       "methodGuards": [],
       "guardBoundary": "explicit",
       "classification": "authenticated",
       "policyOwner": "reports",
-      "policyProof": "SessionAuthenticationGuard, RoleGuard, OuAccessGuard"
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
     },
     {
       "source": "backend/src/modules/reports/reports.controller.ts",
@@ -6081,14 +6077,13 @@
       "path": "/reports/packs/:packSlug/preview",
       "classGuards": [
         "SessionAuthenticationGuard",
-        "RoleGuard",
-        "OuAccessGuard"
+        "RoleGuard"
       ],
       "methodGuards": [],
       "guardBoundary": "explicit",
       "classification": "authenticated",
       "policyOwner": "reports",
-      "policyProof": "SessionAuthenticationGuard, RoleGuard, OuAccessGuard"
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
     },
     {
       "source": "backend/src/modules/reports/reports.controller.ts",
@@ -6098,14 +6093,13 @@
       "path": "/reports/pdf-print-intents",
       "classGuards": [
         "SessionAuthenticationGuard",
-        "RoleGuard",
-        "OuAccessGuard"
+        "RoleGuard"
       ],
       "methodGuards": [],
       "guardBoundary": "explicit",
       "classification": "authenticated",
       "policyOwner": "reports",
-      "policyProof": "SessionAuthenticationGuard, RoleGuard, OuAccessGuard"
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
     },
     {
       "source": "backend/src/modules/reports/schedules/report-schedules.controller.ts",
@@ -6290,14 +6284,13 @@
       "path": "/reports/trends",
       "classGuards": [
         "SessionAuthenticationGuard",
-        "RoleGuard",
-        "OuAccessGuard"
+        "RoleGuard"
       ],
       "methodGuards": [],
       "guardBoundary": "explicit",
       "classification": "authenticated",
       "policyOwner": "reports",
-      "policyProof": "SessionAuthenticationGuard, RoleGuard, OuAccessGuard"
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
     },
     {
       "source": "backend/src/modules/reports/reports.controller.ts",
@@ -6307,14 +6300,13 @@
       "path": "/reports/trends/export",
       "classGuards": [
         "SessionAuthenticationGuard",
-        "RoleGuard",
-        "OuAccessGuard"
+        "RoleGuard"
       ],
       "methodGuards": [],
       "guardBoundary": "explicit",
       "classification": "authenticated",
       "policyOwner": "reports",
-      "policyProof": "SessionAuthenticationGuard, RoleGuard, OuAccessGuard"
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
     },
     {
       "source": "backend/src/modules/templates/response-templates.controller.ts",
@@ -7865,14 +7857,13 @@
       "path": "/sla/compliance",
       "classGuards": [
         "SessionAuthenticationGuard",
-        "RoleGuard",
-        "OuAccessGuard"
+        "RoleGuard"
       ],
       "methodGuards": [],
       "guardBoundary": "explicit",
       "classification": "authenticated",
       "policyOwner": "sla",
-      "policyProof": "SessionAuthenticationGuard, RoleGuard, OuAccessGuard"
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
     },
     {
       "source": "backend/src/modules/sla/sla-escalation-rules.controller.ts",
