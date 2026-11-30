@@ -559,3 +559,23 @@ mapirani brojevi **13 → 41**, izuzetaka **8**.
 kodu i testu, a ne prećutano fallbackom. `inbound-email` ima spec koji se preskače bez vanjskog fixtura. Retro
 dokaz za 17 pogođenih paketa radi se odvojeno (dispatch nad trenutnim `master`-om), jer mapa popravlja **buduće**
 runove, ne prošle.
+
+### 17.1 Retro provjera (2026-12-01, nakon merge-a `29ea5081`)
+
+| Run | Šta je pokrenuo | Šta je izmjereno |
+|---|---|---|
+| `46519821893` (PR #86) | push grane | svi poslovi zeleni; E2E `01,02,03,15,22,54,63` (diff je `scripts/` + dokumentacija → fallback), **pass** 9m49s |
+| `46527486193` (master, `29ea5081`) | push na master | deploy kapija propustila (`/health` = `29ea5081`), E2E isti fallback skup, **pass** |
+| `46530572400` (dispatch, `29ea5081`) | `specs=38,41,37,47,07,50,55,12,17`, `retries=0`, `max_failures=0` | **pass** 8m43s — browser dokaz za `users`, `security`, `sla`, `reports` nad **današnjim** deployem |
+
+**Šta taj dispatch dokazuje, a šta ne.** Dokazuje da specovi sada mapirani na te module prolaze nad izgrađenim
+`29ea5081` — dakle da mapiranje nije samo teorijsko. **Ne** dokazuje da su ti paketi bili ispravni u trenutku svog
+merge-a: kod je od tada deployovan, a run mjeri sadašnje stanje. Devet brojeva otvara **deset** fajlova — `55`
+postoji dvaput (`55-reports-sla-closeout`, `55-session-refresh-draft`), pa se broj u dispatchu ne smije čitati kao
+broj fajlova.
+
+**Granica mjerenja u ovom okruženju.** Logovi runova se iz sesije ne mogu preuzeti (`results-receiver` nije
+dostupan), pa se „izvršeno je deset fajlova" ovdje oslanja na tri nezavisna znaka: korak razrješavanja brojeva u
+fajlove je uspio (nepoznat broj bi ga oborio), artefakt `playwright-report` je objavljen, i trajanje (8m43s) je
+nespojivo s punim skupom (61 fajl, 35–60 min). To je dovoljno za tvrdnju „retro skup je prošao", nije dovoljno za
+tvrdnju „svaki test u tim fajlovima je izbrojan"; drugo bi tražilo artefakt ili log, a ni jedan nije bio dostupan.
