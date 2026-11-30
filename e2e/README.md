@@ -218,6 +218,16 @@ SKIPPED 1 test(s) — a skip is not a pass:
   conditional, let it fail loudly and fix the request instead.
 - Numbers in the file names (`20-privacy.spec.ts`) are the spec numbers; the `list` reporter prints them the same
   way, so a list like `10, 11, 12` maps straight onto files.
+- **The tree is a navigation shape, not a DN source.** `GET /organizational-units/tree` is narrowed by
+  permission: a caller the API does not resolve as `organizationalUnit.manage` receives the summary projection
+  (`id`, `name`, `type`, `parentId`) with no `distinguishedName` (W2.36). Build a child DN from the **detail**
+  route (`GET /organizational-units/:id`) through `helpers/distinguished-name.ts`, which escapes the value per
+  RFC 4514 and refuses a parent that is not a DN. Nightly `46390067905`: spec 10 appended to `undefined`, so the
+  API answered a bare `400 INVALID_DISTINGUISHED_NAME`.
+- **A config snapshot dies when the catalog changes under it.** `409 CONFIG_CATALOG_STATE_CONFLICT`
+  (`details.issues[0].code = CATALOG_ENTITY_SET_CHANGED`) on `POST /config-versions/:id/rollback` means another
+  spec created a service inside this spec's window — the suite shares one stack and runs files in parallel. The
+  API's own remedy is a fresh snapshot, so spec 09 retries on that code only (never on any other failure).
 
 ### When the stack disappears mid-run
 

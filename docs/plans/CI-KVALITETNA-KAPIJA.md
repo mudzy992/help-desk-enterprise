@@ -341,3 +341,34 @@ izmjena ne može ostati bez browsera. Zato je fallback širi od mapiranog skupa,
 Naučeno: guard koji čita workflow kao **tekst** puca svaki put kad se logika preseli u modul — zato sada čita
 ponašanje (`classifyPath`), a ne literal. Isto važi za dokaz: ono što se ne vidi iz runa (log, artifact) mora
 završiti u kanalu koji run sam nosi (check-run annotacija).
+
+## 12. Noćni run 46390067905 (2026-11-30): jedan ispad stacka i dvije ugovorne greške u E2E sloju
+
+Noćni run [`46390067905`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46390067905)
+(`schedule`, `master` @ `bdb10d33`) pao je na `E2E critical flows` i na `CI gate`; svi ostali poslovi bili su
+zeleni (build/unit, PostgreSQL + Redis integracija 22m49s, container, frontend, Docs guard). Playwright:
+**43 min, prekinut watchdog-om**. Četiri različita uzroka, nijedan nije „E2E je generalno nestabilan":
+
+| Test | Poruka | Šta je stvarno bilo |
+|---|---|---|
+| `04-realtime-notifications` | `expect.poll` na `EMAIL`/`EDGE_EVENT` job, 30 s | pao **unutar** prozora ispada stacka (10:18–10:40 UTC): worker/queue nije odgovarao. Infrastruktura. |
+| `55-session-refresh-draft` | `Target page, context or browser has been closed` | watchdog je ugasio Playwright — posljedica ispada, ne test. |
+| `09-config-ops` | `409 CONFIG_CATALOG_STATE_CONFLICT` (`CATALOG_ENTITY_SET_CHANGED`) na rollback | **ugovorna greška testa**: snapshot je držan preko browser prijave, UI aktivacije i 20 s poll-a, a drugi spec u istom trenutku mijenja katalog. Hronično — isti pad u runovima `46241758806`, `46126787346`, `45973287907`. |
+| `10-forward-cross-ou` | `400 INVALID_DISTINGUISHED_NAME` na `POST /organizational-units` | **ugovorna greška testa**: DN je čitan iz `GET /organizational-units/tree`, a ta ruta je od W2.36 **sužena po dozvoli** — bez `organizationalUnit.manage` vraća summary projekciju (`id`, `name`, `type`, `parentId`) bez `distinguishedName`. Tijelo je zato nosilo `OU=E2EForwardOU,undefined`. |
+
+`38-users-groups-rbac` iz runa `46241758806` (2026-11-29) nije u ovom spisku jer je popravljen prije njega: W2.41
+je premjestio `reason` u `details` i spec ga sada čita kroz `readErrorDetail` (run `46390067905` ga je prošao).
+
+**Popravke.**
+
+| Fajl | Šta sada važi |
+|---|---|
+| `e2e/helpers/distinguished-name.ts` (nov) | `childDistinguishedName(parentDn, value)` escape-a RDN po RFC 4514 i **odbija** parent koji nije DN — sa vrijednošću u poruci. Pokriveno offline testom `e2e/unit/distinguished-name.spec.ts` (**4**, bez stacka). |
+| `e2e/tests/10-forward-cross-ou.spec.ts` | parent DN se čita sa **detalja** `GET /organizational-units/:id` (isti ugovor koji koristi spec 63), a ne sa stabla; `UnitNode` više ne tvrdi da stablo nosi DN; neuspjeh kreiranja imenuje DN koji je odbijen. |
+| `e2e/tests/09-config-ops.spec.ts` | `CONFIG_CATALOG_STATE_CONFLICT` / `CATALOG_ENTITY_SET_CHANGED` se **ponavlja** sa svježim snapshotom (do 3 pokušaja), jer je to odgovor koji API sam nudi. Svaki drugi kod se baca na prvom pokušaju — retry ne može sakriti regresiju. |
+
+**Šta ovo ne tvrdi.** Dvije popravke se ne mogu izvršiti u sandboxu (nema stacka); dokaz je typecheck
+(`npx tsc --noEmit -p tsconfig.json`), offline suite helpera (**25/25**) i ciljani trijažni dispatch
+(`specs=09,10`) poslije merge-a. Ispad stacka se ne „popravlja" kodom — watchdog i trijažna klasifikacija su
+radili tačno ono za šta postoje: run je crven, a razlog je imenovan u check-run sažetku pre nego što je iko
+otvorio log.
