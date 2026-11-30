@@ -3,12 +3,19 @@ import { ApiClient } from '../helpers/api-client';
 import { withSettings } from '../helpers/assets';
 import { createOfferedService, createTicketViaApi } from '../helpers/create-ticket';
 import { readE2EEnvironment } from '../helpers/environment';
+import { childDistinguishedName } from '../helpers/distinguished-name';
 import { dismissAnnouncementModal, signIn } from '../helpers/sign-in';
 
+/**
+ * A node of `GET /organizational-units/tree`. `distinguishedName` is **not**
+ * declared here on purpose: the route is narrowed by permission and answers the
+ * summary projection (`id`, `name`, `type`, `parentId`) when the API does not
+ * resolve the caller as `organizationalUnit.manage` (W2.36). The DN is read from
+ * the detail route — see `ensureChildUnit` and `helpers/distinguished-name.ts`.
+ */
 type UnitNode = {
   readonly id: string;
   readonly name: string;
-  readonly distinguishedName: string;
   readonly children?: readonly UnitNode[];
 };
 
@@ -169,23 +176,45 @@ async function ensureChildUnit(api: ApiClient, root: UnitNode, name: string): Pr
   if (existing !== undefined) {
     return existing.id;
   }
-  // First real e2e run (2026-10-05): the DN used to be hardcoded as `,OU=E2E`,
-  // but the installation's root is `OU=Direkcija,DC=local`
-  // (`backend/src/modules/install/install-seed.constants.ts:5`) and the API
-  // requires the child DN to end with the parent DN
-  // (`assert-distinguished-name-matches-parent.ts`) → `DISTINGUISHED_NAME_PARENT_MISMATCH`.
-  // The relative part must also survive `normalizeDistinguishedName` (no comma, no slash).
+  /*
+    First real e2e run (2026-10-05): the DN used to be hardcoded as `,OU=E2E`,
+    but the installation's root is `OU=Direkcija,DC=local`
+    (`backend/src/modules/install/install-seed.constants.ts:5`) and the API
+    requires the child DN to end with the parent DN
+    (`assert-distinguished-name-matches-parent.ts`) → `DISTINGUISHED_NAME_PARENT_MISMATCH`.
+
+    Nightly run 46390067905 (2026-11-30): the DN was still read off the **tree**,
+    which may be the summary projection without `distinguishedName` (W2.36), so
+    the body carried `OU=E2EForwardOU,undefined` and the API answered
+    `400 INVALID_DISTINGUISHED_NAME` — twice, and without naming the value. The
+    parent DN now comes from the detail route (the documented contract, as spec
+    63 uses it) and the helper refuses a parent that cannot be a DN instead of
+    sending the literal `undefined`.
+  */
+  const parent = await api.requestJson<{ readonly distinguishedName?: unknown }>(
+    `/organizational-units/${root.id}`,
+  );
   const relativeName = name.replace(/[^A-Za-z0-9]/g, '');
-  const created = await api.requestJson<{ id: string }>('/organizational-units', {
-    method: 'POST',
-    body: JSON.stringify({
-      name,
-      type: 'OFFICE',
-      distinguishedName: `OU=${relativeName},${root.distinguishedName}`,
-      parentId: root.id,
-    }),
-  });
-  return created.id;
+  const distinguishedName = childDistinguishedName(parent.distinguishedName, relativeName);
+  try {
+    const created = await api.requestJson<{ id: string }>('/organizational-units', {
+      method: 'POST',
+      body: JSON.stringify({
+        name,
+        type: 'OFFICE',
+        distinguishedName,
+        parentId: root.id,
+      }),
+    });
+    return created.id;
+  } catch (error) {
+    // Name the value that was refused: the API's code alone says nothing.
+    throw new Error(
+      `creating the organizational unit "${name}" under ${root.id} with distinguished name ` +
+        `"${distinguishedName}" failed: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
 }
 
 async function ensureGroup(
