@@ -38,6 +38,7 @@ vi.mock("@/lib/session/use-session-capabilities", () => ({
     session: { organizationalUnitId: "ou-1" },
     isLoading: false,
     hasPermission: () => true,
+    hasGlobalPermission: () => true,
   }),
 }));
 vi.mock("@/services/organizational-units-api", () => ({

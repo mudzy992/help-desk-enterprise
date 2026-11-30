@@ -132,7 +132,7 @@ Prisma generator je u prethodnom modulu potvrđeno environment-blocked mrežnim 
 | BA-authorization-02 | P2       | Ne postoji potpuni route-to-authorization manifest i CI guard                                | zatvoreno | L        |
 | BA-authorization-03 | P2       | Read-only zaštita zavisi od ručno održavane liste ruta i trusted izuzetaka                   | zatvoreno (W2.27, [361](../implementation/361-w227-ba-authorization-03-read-only-route-census.md)) | M        |
 | BA-authorization-04 | P2       | Integracijski testni gate zavisi od mrežnog Prisma engine downloada                          | zatvoreno (W2.28, [362](../implementation/362-w228-ba-authorization-04-prisma-precondition.md)) | M        |
-| BA-authorization-05 | P3       | Current-session response gubi scope uz permission capabilityje                               | otvoreno | M        |
+| BA-authorization-05 | P3       | Current-session response gubi scope uz permission capabilityje                               | zatvoreno (W2.54, [393](../implementation/393-w254-ba-authorization-05-session-scope-grants.md)) | M        |
 | BA-authorization-06 | P3       | Dekoratori prihvataju proizvoljne stringove umjesto catalog union tipa                       | otvoreno | S        |
 | BA-authorization-07 | P3       | Dupli `RoleGuard` + `OuAccessGuard` izvršavaju istu odluku i dedupeuju audit prve evaluacije | otvoreno | S        |
 | BA-authorization-08 | P3       | Read-only exact-path izuzeci nisu kanonski normalizovani                                     | otvoreno | S        |
@@ -205,6 +205,15 @@ Prisma generator je u prethodnom modulu potvrđeno environment-blocked mrežnim 
 - **Korekcija:** vratiti strukturisane effective grants ili eksplicitno ograničiti response na globalne capabilityje; zadržati backend kao jedini enforcement.
 - **Acceptance:** scoped assignment fixture ne proizvodi lažni globalni capability.
 - **Owner:** authorization + frontend session owner.
+- **Status (W2.54, 2026-12-30):** **zatvoreno** — response sada nosi `grants` (permisija + OU/servis
+  scope) i `globalPermissionKeys`, a potonje se **ne računa novim pravilom**: za svaku kandidat-permisiju
+  mapper pita `evaluateAuthorizationAccess` nad stvarnim kontekstom, sa zahtjevom bez OU/service scopea.
+  Zato `scopeAgnosticPermissionKeys`, oba `else if` brancha i `isLocalOnly` uslov SuperAdmin bypassa
+  ostaju na jednom mjestu. `permissionKeys` zadržava značenje „drži negdje"; frontend `hasPermission`
+  i dalje pokriva modulske preglede (rute koje primaju OU scope), a nove instalacijske provjere idu
+  kroz `hasGlobalPermission` (fail-closed kad polja nema). Dokaz: 9 mapper testova + **29** ugovornih
+  testova ekvivalencije sa guardom + frontend capabilities/parser testovi; nema migracije i nema
+  promjene guarda. Detalji: [393](../implementation/393-w254-ba-authorization-05-session-scope-grants.md).
 
 ### BA-authorization-06 — Stringly typed policy metadata
 
@@ -293,7 +302,7 @@ Prisma generator je u prethodnom modulu potvrđeno environment-blocked mrežnim 
 | BA-authorization-02 | controller census               | route policy registry CI guard     |
 | BA-authorization-03 | `admin-read-only-route-registry.ts` (74 rute po handleru) + interceptor | `admin-read-only-route-census.spec.ts` (census ⇄ manifest, 3 negativna testa) |
 | BA-authorization-04 | `ensure-generated-prisma.mjs` (prebuild + Jest + CLI) | `db:ensure-generated:test` 4/4 + CI: obrisan klijent → `npm run build` + 27/27 authorization suiteova |
-| BA-authorization-05 | current-session mapper          | scoped capability contract test    |
+| BA-authorization-05 | current-session mapper (`grants` + `globalPermissionKeys`) | `to-current-session-response.global-scope.contract.spec.ts` (29: response ⇔ `evaluateAuthorizationAccess`) + scoped fixture u `to-current-session-response.spec.ts` |
 | BA-authorization-06 | decorator signatures/evaluator  | unknown-token compile/runtime test |
 | BA-authorization-07 | reports/SLA guard lista         | single-decision audit test         |
 | BA-authorization-08 | exact path set                  | canonical path test matrica        |

@@ -16,6 +16,7 @@ vi.mock("@/lib/session/use-session-capabilities", () => ({
   useSessionCapabilities: () => ({
     session: { principal: { displayName: "Agent" } },
     hasPermission: () => true,
+    hasGlobalPermission: () => true,
   }),
 }));
 vi.mock("@/services/organizational-units-api", () => ({

@@ -18,6 +18,7 @@ vi.mock("@/lib/session/use-session-capabilities", () => ({
     retry: () => undefined,
     hasRole: (role: string) => state.roles.includes(role),
     hasPermission: () => false,
+    hasGlobalPermission: () => false,
   }),
 }));
 vi.mock("@/pages/organizational-units-page", () => ({

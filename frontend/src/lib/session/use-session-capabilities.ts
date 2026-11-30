@@ -14,6 +14,14 @@ export type SessionCapabilities = {
   readonly isLoading: boolean;
   readonly retry: () => void;
   readonly hasPermission: (permission: PermissionKey) => boolean;
+  /**
+   * True when the permission can be used **without** an organizational-unit or
+   * service scope (W2.54, `BA-authorization-05`). Use it for installation-wide
+   * actions; `hasPermission` answers the broader "in at least one scope"
+   * question that scoped screens need. Fails closed when the backend did not
+   * report the set.
+   */
+  readonly hasGlobalPermission: (permission: PermissionKey) => boolean;
   readonly hasRole: (role: RoleKey) => boolean;
 };
 
@@ -36,6 +44,11 @@ export function useSessionCapabilities(): SessionCapabilities {
     [session],
   );
 
+  const hasGlobalPermission = useCallback(
+    (permission: PermissionKey) => session?.globalPermissionKeys?.includes(permission) ?? false,
+    [session],
+  );
+
   const hasRole = useCallback(
     (role: RoleKey) => session?.roleKeys.includes(role) ?? false,
     [session],
@@ -50,6 +63,7 @@ export function useSessionCapabilities(): SessionCapabilities {
     isLoading: subjectId !== null && query.isPending,
     retry,
     hasPermission,
+    hasGlobalPermission,
     hasRole,
   };
 }

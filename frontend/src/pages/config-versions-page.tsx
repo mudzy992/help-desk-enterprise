@@ -33,7 +33,7 @@ export function ConfigVersionsPage() {
     session !== null &&
     canWriteConfigVersions({
       isSuperAdmin: session.isSuperAdmin,
-      permissionKeys: session.permissionKeys,
+      globalPermissionKeys: session.globalPermissionKeys ?? [],
     });
 
   const canImport =
@@ -41,7 +41,7 @@ export function ConfigVersionsPage() {
     session !== null &&
     canImportConfigPackage({
       isSuperAdmin: session.isSuperAdmin,
-      permissionKeys: session.permissionKeys,
+      globalPermissionKeys: session.globalPermissionKeys ?? [],
     });
 
   return (

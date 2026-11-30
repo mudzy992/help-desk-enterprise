@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  canImportConfigPackage,
   canOpenConfigVersions,
   canWriteConfigVersions,
 } from "@/lib/config-versions/can-access-config-versions";
@@ -39,10 +40,19 @@ describe("config version helpers", () => {
     expect(
       canWriteConfigVersions({
         isSuperAdmin: false,
-        permissionKeys: [permissionKeys.settingsWrite],
+        globalPermissionKeys: [permissionKeys.settingsWrite],
       }),
     ).toBe(true);
-    expect(canWriteConfigVersions({ isSuperAdmin: false, permissionKeys: [] })).toBe(false);
+    expect(canWriteConfigVersions({ isSuperAdmin: false, globalPermissionKeys: [] })).toBe(false);
+    // W2.54: a unit-scoped `settings.write` is not a global capability, so it
+    // never reaches this input at all — the empty list is what the page passes
+    // when the backend reports no global grant.
+    expect(
+      canImportConfigPackage({
+        isSuperAdmin: false,
+        globalPermissionKeys: [permissionKeys.settingsWrite],
+      }),
+    ).toBe(false);
   });
 
   it("enables validate/activate/rollback by status", () => {

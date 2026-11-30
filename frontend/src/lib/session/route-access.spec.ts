@@ -16,6 +16,7 @@ import {
   canOpenMyAssets,
   canAccessNavigationItem,
   canOpenAdminArea,
+  canOpenPrivacy,
   canOpenReports,
   filterNavigationSections,
 } from "@/lib/session/route-access";
@@ -23,6 +24,12 @@ import {
 function buildCapabilities(input: {
   readonly roleKeys?: readonly string[];
   readonly permissionKeys?: readonly string[];
+  /**
+   * W2.54 (`BA-authorization-05`): permissions are unscoped by default, so the
+   * global set mirrors `permissionKeys` unless a test says otherwise. Pass an
+   * empty array to model a grant that is limited to one unit or service.
+   */
+  readonly globalPermissionKeys?: readonly string[];
   readonly isSuperAdmin?: boolean;
   readonly cmdb?: boolean;
   readonly problems?: boolean;
@@ -49,6 +56,8 @@ function buildCapabilities(input: {
     },
     isLoading: false,
     hasPermission: (permission) => (input.permissionKeys ?? []).includes(permission),
+    hasGlobalPermission: (permission) =>
+      (input.globalPermissionKeys ?? input.permissionKeys ?? []).includes(permission),
     hasRole: (role) => (input.roleKeys ?? []).includes(role),
   };
 }
@@ -148,6 +157,61 @@ describe("canOpenTeamsAdminPage", () => {
       ),
     ).toBe(true);
     expect(canOpenTeamsAdminPage(buildCapabilities({ isSuperAdmin: true }))).toBe(true);
+  });
+
+  it("refuses a unit-scoped grant for the installation-wide Teams page", () => {
+    // The route has no organizational-unit scope, so this grant is answered
+    // with 403 — the menu entry must not appear.
+    const capabilities = buildCapabilities({
+      permissionKeys: [permissionKeys.integrationsTeamsManage],
+      globalPermissionKeys: [],
+    });
+    expect(canOpenTeamsAdminPage(capabilities)).toBe(false);
+  });
+});
+
+/*
+  W2.54 (`BA-authorization-05`): the two halves of the same fact. A scoped grant
+  keeps its module screens (the collection endpoints filter by scope) but no
+  longer claims an installation-wide capability.
+*/
+describe("scoped grants", () => {
+  it("keeps a scoped module grant usable", () => {
+    const capabilities = buildCapabilities({
+      permissionKeys: [permissionKeys.assetRead],
+      globalPermissionKeys: [],
+      cmdb: true,
+    });
+    expect(canOpenAssets(capabilities)).toBe(true);
+  });
+
+  it("hides the privacy area from a unit-scoped grant", () => {
+    const capabilities = buildCapabilities({
+      permissionKeys: [permissionKeys.privacyView],
+      globalPermissionKeys: [],
+    });
+    expect(canOpenPrivacy(capabilities)).toBe(false);
+  });
+
+  it("opens reports from a scoped reports.export but not from a scoped audit.export", () => {
+    expect(
+      canOpenReports(
+        buildCapabilities({
+          roleKeys: [roleKeys.admin],
+          permissionKeys: [permissionKeys.reportsExport],
+          globalPermissionKeys: [],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      canOpenReports(
+        buildCapabilities({
+          roleKeys: [roleKeys.admin],
+          permissionKeys: [permissionKeys.auditExport],
+          globalPermissionKeys: [],
+        }),
+      ),
+    ).toBe(false);
   });
 });
 

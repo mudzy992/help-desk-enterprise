@@ -37,12 +37,24 @@ function principal(value: unknown, context: string) {
   return item;
 }
 
+function sessionGrant(value: unknown, context: string) {
+  const item = record(value, context);
+  nonEmptyString(item.permissionKey, `${context}.permissionKey`);
+  nullableString(item.organizationalUnitId, `${context}.organizationalUnitId`);
+  nullableString(item.organizationalUnitPath, `${context}.organizationalUnitPath`);
+  nullableString(item.serviceId, `${context}.serviceId`);
+  return item;
+}
+
 export function parseCurrentSession(value: unknown): CurrentSessionResponse {
   const item = record(value, "session");
   principal(item.principal, "session.principal");
   boolean(item.isSuperAdmin, "session.isSuperAdmin");
   stringArray(item.roleKeys, "session.roleKeys");
   stringArray(item.permissionKeys, "session.permissionKeys");
+  if (item.globalPermissionKeys !== undefined)
+    stringArray(item.globalPermissionKeys, "session.globalPermissionKeys");
+  if (item.grants !== undefined) objectArray(item.grants, "session.grants", sessionGrant);
   nullableString(item.organizationalUnitId, "session.organizationalUnitId");
   nullableString(item.organizationalUnitName, "session.organizationalUnitName");
   return item as CurrentSessionResponse;
