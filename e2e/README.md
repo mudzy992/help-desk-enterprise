@@ -38,6 +38,14 @@ runners (Coolify contract) — and runs in three modes:
 | `schedule` (nightly, 01:00 UTC) | **full** | all 62 files, `retries=1` |
 | `workflow_dispatch` | triage or full | `specs=10,18,22`, `retries: 0`, `max_failures: 8`, or nothing for all files |
 
+**This job never builds the application.** The checkout provides `e2e/` (specs and helpers) from the branch,
+but Playwright talks to `vars.E2E_API_URL` / `vars.E2E_BASE_URL` — the revision Coolify last deployed from
+`master`. So a pull-request run measures **the environment**, not the diff: green means "the stack is healthy
+and the deployed revision passes the smoke subset", red means "the stack (or `master`) is in trouble". The
+first run that sees a merged change is the nightly full run; the diff itself is gated by
+`Backend build + test`, `Backend PostgreSQL + Redis integration`, `Frontend build + test`, the container build
+and `k6 smoke`, all of which run from the checkout. Details and consequences: `docs/plans/CI-KVALITETNA-KAPIJA.md` §15.
+
 A manual dispatch also takes `skip_gates` (**on by default**): the backend and frontend jobs are skipped and
 both E2E jobs start immediately, so a run against a known-good stack does not wait ~15 minutes for the code
 checks. Both E2E conditions begin with `!cancelled()` — a job whose `needs` were *skipped* is skipped too, no
