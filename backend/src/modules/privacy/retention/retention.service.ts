@@ -140,7 +140,12 @@ export class RetentionService {
     // One run per night across all workers (and after restarts).
     const claimed = await this.redis.set(`${nightKeyPrefix}${nightKey}`, '1', 'EX', nightKeyTtlSeconds, 'NX');
     if (claimed !== 'OK') return [];
-    const deadline = new Date(now.getTime() + configuration.maxMinutesPerNight * 60_000);
+    // The budget is real elapsed time, not `now` plus N minutes: `now` is injected
+    // (tests, and a caller that asks about a specific night), while the loop below
+    // compares against the wall clock. Deriving the deadline from the injected
+    // instant mixed the two clocks — a sweep asked about a night that has already
+    // passed returned `[]` immediately, as if it had spent its budget (W2.57b).
+    const deadline = new Date(Date.now() + configuration.maxMinutesPerNight * 60_000);
     const results: RetentionRunView[] = [];
     for (const category of retentionExecutionOrder) {
       // A missing or non-numeric period is off, never "run with no limit".

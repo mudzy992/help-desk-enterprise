@@ -110,14 +110,37 @@ export function isAdminReadOnlyModuleOwnershipExplicit(
   return false;
 }
 
+/**
+ * Canonical form of a request path, so that every URL spelling the router
+ * accepts resolves to the same read-only decision (W2.57 / `BA-authorization-08`).
+ *
+ * Each step mirrors something the HTTP layer actually does, measured on the
+ * Express version this application runs (2026-12-01, `POST /settings/rules`):
+ *
+ * - `?query` / `#fragment` never reach route matching (`path` excludes them);
+ * - a trailing slash still matches the route (`/settings/rules/` → 200), and the
+ *   prefix resolver already tolerated it, but the canonical form drops it so both
+ *   lookups agree;
+ * - **case is ignored by the router** (`/SETTINGS/RULES` → 200, handler runs),
+ *   which is why the canonical form is lowercase: the classifier must not answer
+ *   "not admin" for a URL the router happily routes
+ * - duplicate slashes (`//settings/rules`) are a 404 on the router, so collapsing
+ *   them is defence in depth (a proxy that rewrites the path can produce them),
+ *   not a second way in.
+ *
+ * The result is fail-closed by construction: a path now matches *more* module
+ * prefixes than before, never fewer.
+ */
 export function normalizeHttpPath(value: unknown): string {
   const raw = typeof value === 'string' ? value : '';
-  const withoutQuery = raw.split('?')[0] ?? '';
-  if (withoutQuery.trim().length === 0) {
+  const pathOnly = (raw.split('?')[0] ?? '').split('#')[0] ?? '';
+  const trimmed = pathOnly.trim();
+  if (trimmed.length === 0) {
     return '/';
   }
-  const trimmed = withoutQuery.trim();
-  return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  const withLeadingSlash = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  const collapsed = withLeadingSlash.replace(/\/{2,}/g, '/').replace(/\/+$/, '');
+  return (collapsed.length === 0 ? '/' : collapsed).toLowerCase();
 }
 
 function normalizeHttpMethod(value: unknown): string {

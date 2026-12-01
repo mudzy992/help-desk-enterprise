@@ -160,7 +160,18 @@ od njega; `W2.55`–`W2.66` ostaju kako je planirano. Oznake se ne mijenjaju.
 `W2.56`–`W2.66`, sa istim oznakama. Sljedeći je `W2.56` (`BA-authorization-07`).
 
 **Napomena (2026-12-01, uz `W2.56`).** `BA-authorization-07` je izvršen kao **`W2.56`**; u redu P3 ostaje
-`W2.57`–`W2.66`, sa istim oznakama. Sljedeći je `W2.57` (`BA-authorization-08`).
+`W2.57`–`W2.66`, sa istim oznakama. Sljedeći je `W2.58` (`BA-rbac-06`).
+
+**Napomena (2026-12-01, uz `W2.57`).** `BA-authorization-08` je izvršen kao **`W2.57`** — kanonska normalizacija
+putanje u read-only klasifikatoru. Izmjereno je da je auditova tvrdnja o završnom `/` bila zastarjela (`W2.27` je
+izuzeci idu po handler identitetu), a stvarna rupa je bila **case**: `POST /SETTINGS/security` router dostavi
+handleru, a klasifikator vrati `null`. Detalji: [`397`](implementation/397-w257-ba-authorization-08-canonical-path.md).
+Sljedeći je **`W2.58`** (`BA-rbac-06`).
+
+**Napomena (2026-12-01, uz `W2.57b` — nalaz van registra).** CI je na PR-u #88 našao da `sweepNightly` miješa dva
+sata: budžet je računat iz **injektovanog** `now`, a trošen po zidnom satu, pa je sweep za noć koja je već prošla
+tiho vraćao `[]` — kao da je budžet potrošen. Popravka je jedan red (budžet od stvarnog ulaska u sweep) plus
+regresijski test bez baze. Detalji: [`398`](implementation/398-w257b-retention-sweep-clock.md).
 
 **Napomena (2026-12-01, uz `W2.56a` — CI kapija, bez nalaza iz registra).** E2E mapa specova pokrivala je **13
 od 61** speca, pa je **30 od 41** backend modula padalo na fallback `01,02,03,15,22,54,63`. Za `security` i
@@ -178,7 +189,7 @@ ostaje pet paketa (`W2.49`–`W2.53`), sa istim oznakama. `W2.49` (`BA-security-
 
 ### 4.5 P3 (14)
 
-*izvršeno: `W2.54`–`W2.56` (`BA-authorization-05`, `-06`, `-07`)* — `W2.57` `BA-authorization-08`, `W2.58` `BA-rbac-06`, `W2.59` `BA-rbac-07`, `W2.60` `BA-rbac-08`, `W2.61` `BA-groups-09`, `W2.62` `BA-groups-10`, `W2.63` `BA-organizational-units-08`, `W2.64` `BA-organizational-units-09`, `W2.65` `BA-security-10`, `W2.66` `BA-security-11`
+*izvršeno: `W2.54`–`W2.57` (`BA-authorization-05`, `-06`, `-07`, `-08`)* — `W2.58` `BA-rbac-06`, `W2.59` `BA-rbac-07`, `W2.60` `BA-rbac-08`, `W2.61` `BA-groups-09`, `W2.62` `BA-groups-10`, `W2.63` `BA-organizational-units-08`, `W2.64` `BA-organizational-units-09`, `W2.65` `BA-security-10`, `W2.66` `BA-security-11`
 
 *`BA-authentication-08` je izvršen ranije kao `W2.21`; njegova planirana oznaka (`W2.63`) je time oslobođena. Nakon `W2.47` (2026-12-07) cijeli niz je pomjeren za jedno: `W2.54`–`W2.66`.*
 

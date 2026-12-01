@@ -135,7 +135,7 @@ Prisma generator je u prethodnom modulu potvrđeno environment-blocked mrežnim 
 | BA-authorization-05 | P3       | Current-session response gubi scope uz permission capabilityje                               | zatvoreno (W2.54, [393](../implementation/393-w254-ba-authorization-05-session-scope-grants.md)) | M        |
 | BA-authorization-06 | P3       | Dekoratori prihvataju proizvoljne stringove umjesto catalog union tipa                       | zatvoreno (W2.55, [394](../implementation/394-w255-ba-authorization-06-policy-token-catalog.md)) | S        |
 | BA-authorization-07 | P3       | Dupli `RoleGuard` + `OuAccessGuard` izvršavaju istu odluku i dedupeuju audit prve evaluacije | zatvoreno (W2.56, [395](../implementation/395-w256-ba-authorization-07-single-policy-guard.md)) | S        |
-| BA-authorization-08 | P3       | Read-only exact-path izuzeci nisu kanonski normalizovani                                     | otvoreno | S        |
+| BA-authorization-08 | P3       | Read-only exact-path izuzeci nisu kanonski normalizovani                                     | zatvoreno (W2.57, [397](../implementation/397-w257-ba-authorization-08-canonical-path.md)) | S        |
 
 ## 10. Detaljni nalazi
 
@@ -256,11 +256,19 @@ Prisma generator je u prethodnom modulu potvrđeno environment-blocked mrežnim 
 
 ### BA-authorization-08 — Exact-path normalizacija
 
-- **Dokaz:** read-only izuzeci koriste exact string set poslije uklanjanja queryja, ali ne normalizuju završni `/`; `/directory-sync/read` i `/directory-sync/read/` klasifikuju se različito.
+- **Dokaz (audit, 2026-10-24):** read-only izuzeci koriste exact string set poslije uklanjanja queryja, ali ne normalizuju završni `/`.
 - **Uticaj:** legitimni read RPC može biti blokiran u read-only režimu zavisno od proxy/router canonicalizacije.
 - **Korekcija:** kanonski normalizovati trailing slash ili koristiti handler metadata kao jedini izvor izuzetka.
 - **Acceptance:** slash/query varijante daju identičnu klasifikaciju.
 - **Owner:** authorization owner.
+- **Zatvoreno (W2.57, 2026-12-01):** [397](../implementation/397-w257-ba-authorization-08-canonical-path.md). Izmjereno
+  prije popravke: `W2.27` je već prebacio izuzetke na handler identitet, pa **završni `/` nije pravio razliku**
+  (prefiks rezolver ga je tolerisao) — prava divergencija bila je **velika slova** (`POST /SETTINGS/security` je
+  rutiran do handlera, a klasifikator je vraćao `null`, tj. read-only se nije primjenjivao) i, teorijski, dupli `/`
+  (na Expressu 404, pa je kolabiranje odbrambeno). `normalizeHttpPath` sada skida query/fragment, kolabira duple
+  slashove, skida završni `/` i spušta na mala slova; registry i prefiksi moraju biti kanonski (test). Dokaz:
+  22 testa u specu (14 padne na staroj implementaciji), 30 suite / 201 test u modulu, `wiring:check` 99/637 i
+  route coverage 142/350 nepromijenjeni. **Bez browser dokaza** — nijedan E2E spec ne uključuje read-only režim.
 
 ## 11. Baseline score
 
