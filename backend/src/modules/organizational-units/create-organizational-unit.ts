@@ -102,7 +102,12 @@ export async function createOrganizationalUnit(
       return unit;
     });
     invalidateOrganizationalUnitScopeCache();
-    return { ...toOrganizationalUnitResponse(created), children: [], users: [] };
+    return {
+      ...toOrganizationalUnitResponse(created),
+      children: [],
+      users: [],
+      userCount: 0,
+    };
   } catch (error) {
     throwIfUniqueConstraintViolated(error);
     throw error;

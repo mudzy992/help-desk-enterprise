@@ -40,7 +40,19 @@ export type OrganizationalUnitErrorCode =
    * stale snapshot (which is how a parent/path/DN mixture that never existed in
    * a single state could be produced).
    */
-  | 'STALE_HIERARCHY_SNAPSHOT';
+  | 'STALE_HIERARCHY_SNAPSHOT'
+  /**
+   * W2.63 (`BA-organizational-units-08`): the tree read would assemble more
+   * units than `organizationalUnitLimits.maximumTreeNodes`. Refused instead of
+   * being answered from an unbounded result set.
+   */
+  | 'TREE_TOO_LARGE'
+  /**
+   * W2.63 (`BA-organizational-units-08`): a rename/reparent would rewrite more
+   * descendants than `organizationalUnitLimits.maximumSubtreeRewriteNodes` in
+   * one transaction, holding the hierarchy lock for a write of unknown length.
+   */
+  | 'SUBTREE_TOO_LARGE';
 
 export function organizationalUnitDeleteErrorCode(
   kind: OrganizationalUnitDeleteBlockerKind,

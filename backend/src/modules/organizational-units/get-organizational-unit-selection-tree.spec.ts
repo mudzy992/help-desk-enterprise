@@ -3,6 +3,7 @@ import {
   getOrganizationalUnitSelectionTree,
   organizationalUnitTreeSelectionSelect,
 } from './get-organizational-unit-selection-tree';
+import { organizationalUnitLimits } from './organizational-unit.limits';
 
 /*
   W2.36 (`BA-organizational-units-06`). The selection tree is assembled from a
@@ -26,6 +27,8 @@ describe('getOrganizationalUnitSelectionTree', () => {
     expect(findMany).toHaveBeenCalledWith({
       orderBy: [{ ouPath: 'asc' }, { name: 'asc' }],
       select: organizationalUnitTreeSelectionSelect,
+      // W2.63 (`BA-organizational-units-08`): bounded read, one row past the cap.
+      take: organizationalUnitLimits.maximumTreeNodes + 1,
     });
     expect(tree.map((node) => node.id)).toEqual(['root']);
     expect(tree[0]?.children.map((node) => node.id)).toEqual(['a', 'b']);

@@ -36,6 +36,7 @@ import type {
   UpdateOrganizationalUnitInput,
 } from './organizational-unit.types';
 import { recordOrganizationalUnitChange } from './record-organizational-unit-change';
+import { assertSubtreeRewriteWithinBounds } from './assert-subtree-rewrite-within-bounds';
 import { rewriteDescendantDistinguishedName } from './rewrite-descendant-distinguished-name';
 import { rewriteOrganizationalUnitPath } from './rewrite-organizational-unit-path';
 import { throwIfUniqueConstraintViolated } from './throw-if-unique-constraint-violated';
@@ -84,6 +85,10 @@ export async function updateOrganizationalUnit(
     where: { ouPath: { startsWith: `${current.ouPath}/` } },
     select: { id: true, ouPath: true, distinguishedName: true, updatedAt: true },
   });
+  // W2.63 (`BA-organizational-units-08`): the rewrite below is one statement per
+  // descendant while the hierarchy lock is held, so an oversized subtree is
+  // refused here — before the identity availability reads and the transaction.
+  assertSubtreeRewriteWithinBounds(descendants.length);
   const rewrittenDescendantPaths = descendants.map((descendant) =>
     rewriteOrganizationalUnitPath({
       currentPath: descendant.ouPath,

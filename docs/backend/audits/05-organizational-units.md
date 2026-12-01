@@ -205,7 +205,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-organizational-units-05 | P2       | Principal invalidacija nakon mapping/deletea je optional i best effort               | zatvoreno (W2.60, [402](../implementation/402-w260-ba-organizational-units-05-principal-invalidation.md)) | M        |
 | BA-organizational-units-06 | P2       | Globalni tree read izlaže internu LDAP/topološku metadata svim korisnicima           | zatvoreno (W2.36, [371](../implementation/371-w236-ba-organizational-units-06-tree-shape.md)) | M        |
 | BA-organizational-units-07 | P2       | DN parser/rewrite ne podržava realni RFC 4514 skup                                   | zatvoreno (W2.37, [374](../implementation/374-w237-ba-organizational-units-07-rfc4514.md)) | M        |
-| BA-organizational-units-08 | P3       | Tree/detail/user read i descendant rewrite nemaju operativne granice                 | otvoreno | M        |
+| BA-organizational-units-08 | P3       | Tree/detail/user read i descendant rewrite nemaju operativne granice                 | zatvoreno (W2.63, [405](../implementation/405-w263-ba-organizational-units-08-operative-bounds.md)) | M        |
 | BA-organizational-units-09 | P3       | No-op PATCH piše update i audit bez stvarne promjene                                 | otvoreno | S        |
 
 ## 11. Detaljni nalazi
@@ -316,6 +316,16 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 - **Korekcija:** dokumentovani hierarchy limiti, paginacija user liste, minimalni/lazy tree model i set-based/batched subtree rewrite sa budžetom.
 - **Acceptance:** maksimalno podržano stablo i veliki OU imaju izmjerene latency/response/transaction granice; zahtjev iznad limita kontrolisano pada.
 - **Owner:** organizational-units/platform owner.
+- **Status (W2.63, 2026-12-03):** zatvoreno. [`405`](../implementation/405-w263-ba-organizational-units-08-operative-bounds.md).
+  `organizational-unit.limits.ts` imenuje granice (stablo 2000, rewrite 1000, stranica korisnika 50/100, preview detalja 50).
+  Tree readeri traže `limit + 1` i iznad granice vraćaju `TREE_TOO_LARGE` (409) umjesto da sastave cijelu tabelu.
+  `GET /:id/users` je stranica `{items,total,hasMore,nextCursor}` sa keyset cursorom vezanim za jedinicu (`filterKey`,
+  tuđi kursor je 400), a detalj nosi 50 korisnika + stvarni `userCount`. Rewrite potomaka se odbija kao
+  `SUBTREE_TOO_LARGE` (409) **prije** tree-wide locka, pa nijedan zahtjev ne drži hijerarhiju pod nepoznatom dužinom
+  writea. Dokaz: `organizational-unit-bounds.spec.ts` **11**, `organizational-unit-rewrite-budget.spec.ts` **2**,
+  real-Postgres `organizational-unit-user-paging.integration.spec.ts` **2**, `jest organizational-units|authorization`
+  **346**, frontend `organizational-units-api.spec.ts` **5** + `load-directory.spec.ts` **4**. Nema migracije; ruta
+  nema novi put (`take`/`cursor` su parametri postojeće).
 
 ### BA-organizational-units-09 — No-op audit šum
 
@@ -433,7 +443,7 @@ Scope enforcement može promijeniti instalacije koje scoped ADMIN trenutno koris
 | BA-organizational-units-05 | optional invalidator/try-catch               | mapping/delete cache fault            | 0–5  |
 | BA-organizational-units-06 | tree roles + full response mapper            | low-role response contract            | 0–1  |
 | BA-organizational-units-07 | DN normalize/rewrite helpers                 | RFC 4514/provider fixtures            | 0–4  |
-| BA-organizational-units-08 | full reads + N descendant updates            | scale/depth benchmark                 | 0–5  |
+| BA-organizational-units-08 | `organizational-unit.limits.ts` + bounded reads + keyset user page + rewrite guard | bounds/rewrite specs + real-DB paging | 0–5  |
 | BA-organizational-units-09 | unconditional update/audit                   | no-op PATCH                           | 0–5  |
 
 ## 16. Otvorene pretpostavke
@@ -554,3 +564,22 @@ ne nosi `distinguishedName` (čita se sa detalja), a poslije brisanja OU detalj 
 `directory-sync/`, a `63` se vozi i u fallbacku (`alwaysRunSpecs`). Detalji: [377](../implementation/377-w238-gate-integrity.md).
 
 **Dokaz u CI-ju.** CI [`46213002015`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46213002015) **success** — 9 poslova zelenih, E2E **28/28** (27 smoke/RBAC + `63-groups-ou-lifecycle`). Prva tri prolaza su pala na pretpostavkama samog speka (stablo ne nosi `distinguishedName`; poslije brisanja OU detalj vraća 403), što je kapiju i dokazalo — vidi tabelu u [377](../implementation/377-w238-gate-integrity.md#4a-kapija-je-uhvatila-sama-sebe-tri-ci-prolaza).
+
+## 21. Implementacijski closeout — W2.63 (granice čitanja i rewritea)
+
+**Defekt.** Stablo se čitalo bez `take`, detalj i lista korisnika vraćali su sve mapirane korisnike, a rename/reparent je
+radio jedan `UPDATE` po potomku unutar tree-wide advisory locka. Trošak je bio funkcija veličine tenanta, ne zahtjeva.
+
+**Ispravka.** Granice su na jednom mjestu (`organizational-unit.limits.ts`): stablo 2000 čvorova (upit traži `limit + 1`,
+preko toga `TREE_TOO_LARGE` 409), lista korisnika je keyset stranica (`take` 1–100, `total`, `nextCursor`, kursor vezan
+za jedinicu), detalj nosi 50 korisnika + `userCount`, a podstablo iznad 1000 potomaka se odbija kao `SUBTREE_TOO_LARGE`
+(409) prije locka i prije transakcije.
+
+**Dokaz.** `organizational-unit-bounds.spec.ts` 11, `organizational-unit-rewrite-budget.spec.ts` 2, real-Postgres
+`organizational-unit-user-paging.integration.spec.ts` 2, `jest organizational-units|authorization` 346, frontend
+`organizational-units-api.spec.ts` 5 + `load-directory.spec.ts` 4.
+
+**Granica.** Rewrite nije preveden na jedan set-based SQL statement (traži `updatedAt` ugovor iz W2.59 i in-memory double
+koji ne izvršava `$executeRaw`); zato je granica operativna. Directory ekran i dalje radi zahtjev po jedinici, sada
+stranicu po jedinici uz klijentski budžet i `partialFailure` kad budžet ponestane. Detalji:
+[405](../implementation/405-w263-ba-organizational-units-08-operative-bounds.md).

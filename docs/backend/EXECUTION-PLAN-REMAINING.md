@@ -119,7 +119,7 @@ Te planirane oznake su time oslobođene i preostali nalazi su preračunati u §4
 | Klaster | Paketi i nalazi |
 | --- | --- |
 | Model dozvola (6) | `W2.27` `BA-authorization-03`, `W2.28` `BA-authorization-04`, `W2.29` `BA-rbac-01`, `W2.30` `BA-rbac-02`, `W2.31` `BA-rbac-03`, `W2.32` `BA-rbac-05` |
-| Organizacione jedinice (2) | *izvršeno: `W2.36` (`BA-organizational-units-06`), `W2.37` (`-07`), `W2.58` `BA-organizational-units-04`, `W2.59` `-03`, `W2.60` `-05`* — red je zatvoren za P2; otvoreni ostaju samo P3 `-08`/`-09` (`W2.63`/`W2.64`) |
+| Organizacione jedinice (2) | *izvršeno: `W2.36` (`BA-organizational-units-06`), `W2.37` (`-07`), `W2.58` `BA-organizational-units-04`, `W2.59` `-03`, `W2.60` `-05`, `W2.63` `-08`* — otvoren ostaje samo P3 `-09` (`W2.64`) |
 | Grupe (0) | *izvršeno: `W2.39`–`W2.43` (`BA-groups-04`–`08`)* |
 | Korisnici (0) | *izvršeno: `W2.44`–`W2.47` (`BA-users-06`–`09`)* |
 | Sigurnost (0) | *izvršeno: `W2.51`–`W2.53` (`BA-security-07`–`09`); red P2 zatvoren* |
@@ -135,7 +135,8 @@ Te planirane oznake su time oslobođene i preostali nalazi su preračunati u §4
 | `W2.60` | `BA-organizational-units-05` — principal invalidacija nakon mappinga/deletea | izvršen ([402](implementation/402-w260-ba-organizational-units-05-principal-invalidation.md)) |
 | `W2.61` | `BA-groups-09` — lista/detail/`mine` bez paginacije i bez scope pushdowna | izvršen ([403](implementation/403-w261-ba-groups-09-group-list-pagination.md)) |
 | `W2.62` | `BA-groups-10` — no-op PATCH i dalje piše | izvršen ([404](implementation/404-w262-ba-groups-10-no-op-patch.md)) |
-| `W2.63`–`W2.66` | `BA-organizational-units-08`, `-09`, `BA-security-10`, `-11` | otvoreno, oznake nepromijenjene |
+| `W2.63` | `BA-organizational-units-08` — read/rewrite bez granica | izvršen ([405](implementation/405-w263-ba-organizational-units-08-operative-bounds.md)) |
+| `W2.64`–`W2.66` | `BA-organizational-units-09`, `BA-security-10`, `-11` | otvoreno, oznake nepromijenjene |
 
 Broj paketa se ne mijenja (9 otvorenih nalaza u Valu 2 → `W2.58`–`W2.66`, bez rupe i bez dvostruke oznake).
 
@@ -157,7 +158,14 @@ vlastiti paginirani read uz preview u detailu, a `/groups/mine` traži eksplicit
 tijelu izlazi prije transakcije (nema `group.update`, `updatedAt` stoji, jedan read umjesto dva), servis objavljuje
 scope samo na stvarni upis, a novi request-level marker (`markAdminConfigRequestUnchanged`) daje interceptoru da preskoči
 `admin.config.updated` za domen koji handler nije pisao. Wire ugovor nepromijenjen; nema migracije ni frontend izmjene.
-Time je red „Grupe" zatvoren do posljednjeg nalaza. Sljedeći paket je **`W2.63`** `BA-organizational-units-08`.
+Time je red „Grupe" zatvoren do posljednjeg nalaza.
+
+**Napomena (2026-12-03, uz `W2.63`).** `BA-organizational-units-08` je izvršen kao **`W2.63`**
+([405](implementation/405-w263-ba-organizational-units-08-operative-bounds.md)): granice su imenovane na jednom mjestu
+(stablo 2000, rewrite 1000, stranica korisnika 50/100, preview detalja 50), tree readeri traže `limit + 1` i preko granice
+vraćaju `TREE_TOO_LARGE` (409), `GET /:id/users` je keyset stranica sa cursorom vezanim za jedinicu, detalj nosi 50
+korisnika + `userCount`, a podstablo iznad granice se odbija kao `SUBTREE_TOO_LARGE` (409) prije tree-wide locka. Nema
+migracije ni nove rute. Sljedeći paket je **`W2.64`** `BA-organizational-units-09` (no-op PATCH).
 
 **Napomena (2026-12-01, uz `W2.60`).** `BA-organizational-units-05` je izvršen kao **`W2.60`**
 ([402](implementation/402-w260-ba-organizational-units-05-principal-invalidation.md)): `User.authzVersion` fence i outbox

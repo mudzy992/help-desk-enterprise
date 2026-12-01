@@ -19,6 +19,7 @@ import type {
   CreateOrganizationalUnitInput,
   OrganizationalUnitDetailResponse,
   OrganizationalUnitTreeResponseNode,
+  OrganizationalUnitUserPageResponse,
   OrganizationalUnitUserResponse,
   UpdateOrganizationalUnitInput,
 } from './organizational-unit.types';
@@ -122,9 +123,10 @@ export class OrganizationalUnitsService {
 
   listUsers(
     organizationalUnitId: string,
-  ): Promise<readonly OrganizationalUnitUserResponse[]> {
+    input: { readonly take?: number; readonly cursor?: string } = {},
+  ): Promise<OrganizationalUnitUserPageResponse> {
     return this.execute(() =>
-      listOrganizationalUnitUsers(this.prisma, organizationalUnitId),
+      listOrganizationalUnitUsers(this.prisma, organizationalUnitId, input),
     );
   }
 

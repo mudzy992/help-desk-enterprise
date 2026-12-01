@@ -38,23 +38,34 @@ export async function loadDirectory(): Promise<DirectoryLoadResult> {
     };
   }
   const units = flattenOriginUnitOptions(treeResult.tree);
+  // W2.63 (`BA-organizational-units-08`): each unit's users are read as pages and
+  // walked inside a client budget, so this screen cannot pull an unbounded list
+  // for one unit. A walk that ran out of budget before the last page is reported
+  // as a partial load instead of being presented as the whole directory.
   const results = await Promise.allSettled(
-    units.map(async (unit) =>
-      (await listOrganizationalUnitUsers(unit.id)).map((user) => ({
-        ...user,
-        organizationalUnitPath: unit.label,
-      })),
-    ),
+    units.map(async (unit) => {
+      const page = await listOrganizationalUnitUsers(unit.id);
+      return {
+        truncated: page.truncated,
+        users: page.users.map((user) => ({
+          ...user,
+          organizationalUnitPath: unit.label,
+        })),
+      };
+    }),
   );
   const collected = results.flatMap((result) =>
-    result.status === "fulfilled" ? result.value : [],
+    result.status === "fulfilled" ? result.value.users : [],
   );
   return {
     tree: treeResult.tree,
     users: dedupeDirectoryUsers(collected),
     errorKey: null,
     requestId: null,
-    partialFailure: results.some((result) => result.status === "rejected"),
+    partialFailure: results.some(
+      (result) =>
+        result.status === "rejected" || (result.status === "fulfilled" && result.value.truncated),
+    ),
   };
 }
 
