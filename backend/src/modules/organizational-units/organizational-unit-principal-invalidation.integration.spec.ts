@@ -44,6 +44,7 @@ describeIfDatabase('organizational unit principal invalidation is durable (integ
   let prisma: PrismaClient | undefined;
   let unitId = '';
   let roleId = '';
+  let unitSeq = 0;
   const userIds: string[] = [];
   const suffix = `${process.pid}-${Date.now()}`;
 
@@ -101,13 +102,16 @@ describeIfDatabase('organizational unit principal invalidation is durable (integ
   }
 
   async function newUnit(label: string) {
+    unitSeq += 1;
+    const unique = `${label}-${unitSeq}-${suffix}`;
     const unit = await database().organizationalUnit.create({
       data: {
-        name: `Inv ${label} ${suffix}`,
+        name: `Inv ${unique}`,
         type: 'SECTOR',
-        // W2.58 unique key is case-insensitive: every helper unit gets its own DN.
-        distinguishedName: `OU=ou-invalidation-${label}-${suffix},DC=e2e,DC=test`,
-        ouPath: `/ou-invalidation-${label}-${suffix}`,
+        // W2.58: the DN key is case-insensitive and unique, so every helper unit
+        // needs its own — two calls with the same label are two units.
+        distinguishedName: `OU=ou-invalidation-${unique},DC=e2e,DC=test`,
+        ouPath: `/ou-invalidation-${unique}`,
       },
       select: { id: true },
     });
