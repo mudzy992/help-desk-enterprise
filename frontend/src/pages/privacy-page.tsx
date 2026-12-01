@@ -11,7 +11,6 @@ import { PrivacyRetentionPanel } from "@/components/privacy/privacy-retention-pa
 import { PageHeader, brandCrumb } from "@/components/layout/page-header";
 import { UnderlineTabs } from "@/components/ui/tabs";
 import { readPrivacyTab, visiblePrivacyTabs, type PrivacyTab } from "@/lib/privacy/privacy-view";
-import { canOpenAdminArea } from "@/lib/session/route-access";
 import { permissionKeys } from "@/lib/session/permission-keys";
 import { useSessionCapabilities } from "@/lib/session/use-session-capabilities";
 
@@ -33,7 +32,13 @@ export function PrivacyPage() {
     }),
     [hasPermission, isSuperAdmin],
   );
-  const canChangeHolds = canOpenAdminArea(capabilities);
+  /*
+    W3.12 (`BA-privacy-01`): a legal hold is written with `privacy.manage`, not with
+    the `privacy.view` that opens the admin area. Gating the panel on "is an admin"
+    left a read-only privacy administrator with buttons that the server now answers
+    with 403; the panel already renders read-only when `canChange` is false.
+  */
+  const canChangeHolds = access.canManage;
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = readPrivacyTab(searchParams.get("tab"), access);
 

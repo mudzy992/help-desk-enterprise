@@ -249,7 +249,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-09` | P2 | Nema storage-backed end-to-end/concurrency dokaza | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-10` | P3 | Status/counter model je nedovoljan za reconciliation | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-11` | P3 | `INTEGER` kumulativni brojači mogu overflowati | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
-| 11 | `privacy` | `BA-privacy-01` | P1 | Legal hold write koristi `privacy.view` | otvoreno | [11-privacy.md](audits/11-privacy.md) |
+| 11 | `privacy` | `BA-privacy-01` | P1 | Legal hold write koristi `privacy.view` | zatvoreno (W3.12) | [11-privacy.md](audits/11-privacy.md) |
 | 11 | `privacy` | `BA-privacy-02` | P1 | Anonimizacija je trajno parcijalna pri mid-flight kvaru | otvoreno | [11-privacy.md](audits/11-privacy.md) |
 | 11 | `privacy` | `BA-privacy-03` | P1 | Retention Redis lock može isteći i obrisati tuđi lease | otvoreno | [11-privacy.md](audits/11-privacy.md) |
 | 11 | `privacy` | `BA-privacy-04` | P1 | Audit redaction nije atomska niti chain-safe | otvoreno | [11-privacy.md](audits/11-privacy.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **394**
-- Otvoreno: **304** (P1 74 / P2 163 / P3 67)
+- Zatvoreno: **395**
+- Otvoreno: **303** (P1 73 / P2 163 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

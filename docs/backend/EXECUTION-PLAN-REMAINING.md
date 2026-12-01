@@ -300,7 +300,7 @@ cijeli Val 2 ima tačno 57 paketa (`W2.9`–`W2.66`), bez rupe i bez dvostruke o
 
 | Paket | Nalaz | Nalaz (naslov) |
 | --- | --- | --- |
-| `W3.12` | `BA-privacy-01` | Legal hold write koristi `privacy.view` |
+| `W3.12` | `BA-privacy-01` | Legal hold write koristi `privacy.view` — izvršen ([409](implementation/409-w312-ba-privacy-01-legal-hold-manage.md)) |
 | `W3.13` | `BA-privacy-02` | Anonimizacija je trajno parcijalna pri mid-flight kvaru |
 | `W3.14` | `BA-privacy-03` | Retention Redis lock može isteći i obrisati tuđi lease |
 | `W3.15` | `BA-privacy-04` | Audit redaction nije atomska niti chain-safe |
