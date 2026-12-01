@@ -196,9 +196,9 @@ describeIfDatabase(
       await reconciler.sweep(failed.nextRetryAt!);
       expect(recoveredQueue.add.mock.calls.map((call) => call[2]?.jobId)).toEqual([
         pending.id,
-        `${retry.id}:1`,
+        `${retry.id}-r1`,
         pending.id,
-        `${retry.id}:1`,
+        `${retry.id}-r1`,
       ]);
     });
 
