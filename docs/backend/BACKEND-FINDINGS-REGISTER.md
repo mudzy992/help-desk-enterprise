@@ -189,7 +189,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 05 | `organizational-units` | `BA-organizational-units-01` | P1 | OU control plane ignoriše actor OU/service scope i target hijerarhiju | zatvoreno (W2.9) | [05-organizational-units.md](audits/05-organizational-units.md) |
 | 05 | `organizational-units` | `BA-organizational-units-02` | P1 | Cross-instance stale `ouPath` cache privremeno zadržava pogrešan authorization scope | zatvoreno (W2.11) | [05-organizational-units.md](audits/05-organizational-units.md) |
 | 05 | `organizational-units` | `BA-organizational-units-03` | P2 | Konkurentni hierarchy updatei nisu serijalizovani niti revision-guarded | otvoreno | [05-organizational-units.md](audits/05-organizational-units.md) |
-| 05 | `organizational-units` | `BA-organizational-units-04` | P2 | Case-insensitive DN identitet nije enforcean u bazi | otvoreno | [05-organizational-units.md](audits/05-organizational-units.md) |
+| 05 | `organizational-units` | `BA-organizational-units-04` | P2 | Case-insensitive DN identitet nije enforcean u bazi | zatvoreno (W2.58) | [05-organizational-units.md](audits/05-organizational-units.md) |
 | 05 | `organizational-units` | `BA-organizational-units-05` | P2 | Principal invalidacija nakon mapping/deletea je optional i best effort | otvoreno | [05-organizational-units.md](audits/05-organizational-units.md) |
 | 05 | `organizational-units` | `BA-organizational-units-06` | P2 | Globalni tree read izlaže internu LDAP/topološku metadata svim korisnicima | zatvoreno (W2.36) | [05-organizational-units.md](audits/05-organizational-units.md) |
 | 05 | `organizational-units` | `BA-organizational-units-07` | P2 | DN parser/rewrite ne podržava realni RFC 4514 skup | zatvoreno (W2.37) | [05-organizational-units.md](audits/05-organizational-units.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **385**
-- Otvoreno: **313** (P1 74 / P2 166 / P3 73)
+- Zatvoreno: **386**
+- Otvoreno: **312** (P1 74 / P2 165 / P3 73)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

@@ -168,6 +168,10 @@ export const integrationSpecs = Object.freeze([
   // W2.33 (BA-rbac-06): the preview counts distinct people, keeps the grant
   // count next to it, and spends at most one sample row per person.
   "src/modules/rbac/role-permission-preview-distinct-users.integration.spec.ts",
+  // W2.58 (BA-organizational-units-04): the database itself refuses a
+  // distinguished name that differs only by case — two concurrent requests
+  // leave exactly one row, and the violation maps to the domain conflict.
+  "src/modules/organizational-units/organizational-unit-dn-case-identity.integration.spec.ts",
 ]);
 
 export function buildDatabaseName(index, spec) {

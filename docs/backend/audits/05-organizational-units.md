@@ -201,7 +201,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-organizational-units-01 | P1       | OU control plane ignoriše actor OU/service scope i target hijerarhiju                | zatvoreno (W2.9, [340](../implementation/340-w29-ou-control-plane-scope.md)) | L        |
 | BA-organizational-units-02 | P1       | Cross-instance stale `ouPath` cache privremeno zadržava pogrešan authorization scope | zatvoreno (W2.11, [342](../implementation/342-w211-ou-catalog-revision.md)) | L        |
 | BA-organizational-units-03 | P2       | Konkurentni hierarchy updatei nisu serijalizovani niti revision-guarded              | otvoreno | L        |
-| BA-organizational-units-04 | P2       | Case-insensitive DN identitet nije enforcean u bazi                                  | otvoreno | M        |
+| BA-organizational-units-04 | P2       | Case-insensitive DN identitet nije enforcean u bazi                                  | zatvoreno (W2.58, [399](../implementation/399-w258-ba-organizational-units-04-dn-case-identity.md)) | M        |
 | BA-organizational-units-05 | P2       | Principal invalidacija nakon mapping/deletea je optional i best effort               | otvoreno | M        |
 | BA-organizational-units-06 | P2       | Globalni tree read izlaže internu LDAP/topološku metadata svim korisnicima           | zatvoreno (W2.36, [371](../implementation/371-w236-ba-organizational-units-06-tree-shape.md)) | M        |
 | BA-organizational-units-07 | P2       | DN parser/rewrite ne podržava realni RFC 4514 skup                                   | zatvoreno (W2.37, [374](../implementation/374-w237-ba-organizational-units-07-rfc4514.md)) | M        |
@@ -249,6 +249,18 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 - **Korekcija:** DB-enforced kanonski DN key/hash ili PostgreSQL lower-expression unique index/citext, uz migracijski collision report.
 - **Acceptance:** case-varijantni konkurentni create/update ostavlja tačno jedan kanonski identitet i stabilnu domensku conflict grešku.
 - **Owner:** organizational-units/directory/data owner.
+- **Zatvoreno (W2.58, 2026-12-01):** [399](../implementation/399-w258-ba-organizational-units-04-dn-case-identity.md). Izabran je
+  PostgreSQL **expression index** `OrganizationalUnit_distinguishedName_lower_key` nad `lower("distinguishedName")`, ne nova
+  kolona: indeks ne zavisi od toga kojim putem red nastaje (servis, directory sync, CLI, seed) i ne može se zaobići
+  zaboravljenim upisom ključa, a `lower()` je isti ključ koji precheck već poredi. Migracija prije kreiranja indeksa
+  imenuje svaki kolizijski skup i **prekida se** (tiha normalizacija tuđih podataka nije posao migracije). `P2002`
+  se mapira na `DUPLICATE_DISTINGUISHED_NAME` bez obzira na to da li Prisma javi ime indeksa, listu kolona ili jedan
+  string. `ouPath` nije odvojeno pokriven jer se izvodi iz imena, pa je varijanta već blokirana kroz DN — pregledana
+  odluka. Dokaz: novi `throw-if-unique-constraint-violated.spec.ts` **7** i real-Postgres
+  `organizational-unit-dn-case-identity.integration.spec.ts` **3** (paralelni create ostavlja tačno jedan red).
+  Lokalno `organizational-units` **20 suite / 112 testova**, migration policy 132/132, `db:validate` i `build` zeleni;
+  integracijski spec se lokalno preskače (nema baze), pa je njegov dokaz CI. `BA-organizational-units-03` ostaje
+  otvoren: stabilan ključ nije serijalizacija rewritea hijerarhije.
 
 ### BA-organizational-units-05 — Principal invalidacija nije pouzdana
 

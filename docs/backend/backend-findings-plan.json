@@ -2940,7 +2940,7 @@
     {
       "id": "BA-organizational-units-04",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.58, [399](../implementation/399-w258-ba-organizational-units-04-dn-case-identity.md))",
       "source": "05-organizational-units.md",
       "owner": "WS-A",
       "wave": 2
