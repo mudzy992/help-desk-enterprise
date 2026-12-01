@@ -49,12 +49,15 @@ describeIfDatabase('identical organizational unit PATCH writes nothing (integrat
 
   beforeAll(async () => {
     prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url! }) });
+    // Name, path and DN are derived from one value: a fixture whose stored path
+    // disagrees with its name would make "identical" a real edit and the test
+    // would pass for the wrong reason.
     const unit = await database().organizationalUnit.create({
       data: {
-        name: `Noop ${suffix}`,
+        name: `W264 ${suffix}`,
         type: 'SECTOR',
-        distinguishedName: `OU=Noop ${suffix},DC=w264,DC=test`,
-        ouPath: `/w264-${suffix}/Noop`,
+        distinguishedName: `OU=W264 ${suffix},DC=w264,DC=test`,
+        ouPath: `/W264 ${suffix}`,
       },
       select: { id: true },
     });
