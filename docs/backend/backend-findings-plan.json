@@ -540,7 +540,7 @@
     {
       "id": "BA-authorization-08",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.57, [397](../implementation/397-w257-ba-authorization-08-canonical-path.md))",
       "source": "02-authorization.md",
       "owner": "WS-A",
       "wave": 2
