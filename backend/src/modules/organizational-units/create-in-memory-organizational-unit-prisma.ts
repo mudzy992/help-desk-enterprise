@@ -26,6 +26,12 @@ export type InMemoryOrganizationalUnitUser = {
   isLocalOnly: boolean;
   entraObjectId: string | null;
   localPasswordHash: string | null;
+  /**
+   * W2.60 (`BA-organizational-units-05`): the version fence a unit write bumps, so
+   * the in-memory client can prove the bump committed with the row instead of
+   * only proving that a callback was called.
+   */
+  authzVersion?: number;
 };
 
 type WhereInput = InMemoryOrganizationalUnitWhere;
@@ -180,16 +186,40 @@ export function createInMemoryOrganizationalUnitPrisma(): {
         where,
         select,
       }: {
-        where: { organizationalUnitId: string };
+        where: { organizationalUnitId?: string; id?: { in: string[] } };
         select?: Record<string, boolean>;
       }) => {
-        const matched = [...users.values()].filter(
-          (user) => user.organizationalUnitId === where.organizationalUnitId,
-        );
+        const matched = [...users.values()].filter((user) => {
+          if (where.id?.in !== undefined) {
+            return where.id.in.includes(user.id);
+          }
+          return user.organizationalUnitId === where.organizationalUnitId;
+        });
         if (select === undefined) {
           return matched;
         }
         return matched.map((user) => pickSelectedFields(user, select));
+      },
+      /**
+       * W2.60: `updateMany` exists so the fence (`authzVersion` increment) can be
+       * committed for a set of users the same way the database does it.
+       */
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: { id: { in: string[] } };
+        data: { authzVersion?: { increment: number } };
+      }) => {
+        const ids = where.id?.in ?? [];
+        let count = 0;
+        for (const id of ids) {
+          const current = users.get(id);
+          if (current === undefined) continue;
+          users.set(id, applyUserData(current, data));
+          count += 1;
+        }
+        return { count };
       },
       update: async ({
         where,
@@ -197,14 +227,17 @@ export function createInMemoryOrganizationalUnitPrisma(): {
         select,
       }: {
         where: { id: string };
-        data: { organizationalUnitId: string | null };
+        data: {
+          organizationalUnitId?: string | null;
+          authzVersion?: { increment: number };
+        };
         select?: Record<string, boolean>;
       }) => {
         const current = users.get(where.id);
         if (current === undefined) {
           return null;
         }
-        const updated = { ...current, organizationalUnitId: data.organizationalUnitId };
+        const updated = applyUserData(current, data);
         users.set(where.id, updated);
         if (select === undefined) {
           return updated;
@@ -362,7 +395,7 @@ export function createInMemoryOrganizationalUnitPrisma(): {
       units.set(unit.id, unit);
     },
     seedUser: (user) => {
-      users.set(user.id, user);
+      users.set(user.id, { authzVersion: 1, ...user });
     },
     seedUserRole: (role) => {
       userRoles.push(role);
@@ -370,6 +403,27 @@ export function createInMemoryOrganizationalUnitPrisma(): {
     getUser: (userId) => users.get(userId) ?? null,
     getCatalogRevision: () => catalogRevision.value,
   };
+}
+
+/**
+ * Applies the two shapes the OU write paths use: a plain assignment and Prisma's
+ * `{ increment }` (W2.60's `authzVersion` fence).
+ */
+function applyUserData(
+  user: InMemoryOrganizationalUnitUser,
+  data: {
+    organizationalUnitId?: string | null;
+    authzVersion?: { increment: number };
+  },
+): InMemoryOrganizationalUnitUser {
+  const next = { ...user };
+  if (data.organizationalUnitId !== undefined) {
+    next.organizationalUnitId = data.organizationalUnitId;
+  }
+  if (data.authzVersion?.increment !== undefined) {
+    next.authzVersion = (next.authzVersion ?? 1) + data.authzVersion.increment;
+  }
+  return next;
 }
 
 function assertUnique(

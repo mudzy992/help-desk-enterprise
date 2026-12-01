@@ -53,9 +53,16 @@ describe('OrganizationalUnitsService CRUD', () => {
     service: OrganizationalUnitsService;
     invalidateUser: jest.Mock;
     invalidateUsers: jest.Mock;
+    /**
+     * W2.60 (`BA-organizational-units-05`): the unit writes commit the
+     * `authzVersion` fence themselves, so the service only *publishes* the
+     * committed versions (`notifyUserChanged`) — it never bumps again.
+     */
+    notifyUserChanged: jest.Mock;
     memory: ReturnType<typeof createInMemoryOrganizationalUnitPrisma>;
   } => {
     const memory = createInMemoryOrganizationalUnitPrisma();
+    const notifyUserChanged = jest.fn().mockResolvedValue(undefined);
     return {
       service: new OrganizationalUnitsService(
         memory.prisma as never,
@@ -63,10 +70,12 @@ describe('OrganizationalUnitsService CRUD', () => {
         {
           invalidateUser,
           invalidateUsers,
+          notifyUserChanged,
         } as never,
       ),
       invalidateUser,
       invalidateUsers,
+      notifyUserChanged,
       memory,
     };
   };
@@ -247,7 +256,7 @@ describe('OrganizationalUnitsService CRUD', () => {
   });
 
   it('invalidates role holders when an OU path rewrite changes authorization scopes', async () => {
-    const { service, memory, invalidateUsers } = createService();
+    const { service, memory, notifyUserChanged } = createService();
     const root = await service.create({
       name: 'Korisnici',
       type: 'DIRECTORATE',
@@ -259,19 +268,38 @@ describe('OrganizationalUnitsService CRUD', () => {
       distinguishedName: 'OU=IT,OU=Korisnici,DC=example,DC=com',
       parentId: root.id,
     });
+    // A role holder is a user row: W2.60's fence bumps `User.authzVersion`, so the
+    // fixture has to seed the people, not only their assignments.
+    for (const id of ['root-holder', 'child-holder']) {
+      memory.seedUser({
+        id,
+        email: `${id}@example.com`,
+        displayName: id,
+        organizationalUnitId: null,
+        isLocalOnly: true,
+        entraObjectId: null,
+        localPasswordHash: null,
+      });
+    }
     memory.seedUserRole({ userId: 'root-holder', organizationalUnitId: root.id });
     memory.seedUserRole({ userId: 'child-holder', organizationalUnitId: child.id });
     memory.seedUserRole({ userId: 'root-holder', organizationalUnitId: child.id });
 
     await service.update(root.id, { name: 'Directorate' });
 
-    expect(invalidateUsers).toHaveBeenCalledTimes(1);
-    expect(invalidateUsers).toHaveBeenCalledWith(['child-holder', 'root-holder']);
+    // W2.60: the fence the transaction committed, published — not a second bump.
+    expect(notifyUserChanged).toHaveBeenCalledTimes(2);
+    expect(notifyUserChanged.mock.calls).toEqual([
+      ['child-holder', 2],
+      ['root-holder', 2],
+    ]);
+    expect(memory.getUser('root-holder')?.authzVersion).toBe(2);
+    expect(memory.getUser('child-holder')?.authzVersion).toBe(2);
   });
 
   it('drops the cached authorization data of a user moved to another unit', async () => {
     // Phase 2.2 (plan §2.2): the unit is part of the principal context.
-    const { service, invalidateUsers, memory } = createService();
+    const { service, notifyUserChanged, memory } = createService();
     const created = await service.create({
       name: 'Korisnici',
       type: 'DIRECTORATE',
@@ -292,8 +320,9 @@ describe('OrganizationalUnitsService CRUD', () => {
       administratorContext,
     );
 
-    expect(invalidateUsers).toHaveBeenCalledTimes(1);
-    expect(invalidateUsers).toHaveBeenCalledWith(['local-user']);
+    // The version moved with the mapping, inside its transaction.
+    expect(memory.getUser('local-user')?.authzVersion).toBe(2);
+    expect(notifyUserChanged).toHaveBeenCalledWith('local-user', 2);
   });
 
   it('deletes a leaf OU', async () => {

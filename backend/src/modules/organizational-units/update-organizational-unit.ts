@@ -6,7 +6,7 @@ import { formatDistinguishedNameAttribute } from '../../common/ldap/rfc4514-dist
 import type { OrganizationalUnitType } from '../../generated/prisma/enums';
 import type { Prisma } from '../../generated/prisma/client';
 import type { PrismaService } from '../../common/prisma/prisma.service';
-import type { PrincipalBatchInvalidationHook } from '../../common/principal-context/principal-context.types';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import { auditLogActions } from '../audit-log/audit-log.constants';
 import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
 import type { JsonValue } from '../change-log/change-log.types';
@@ -24,6 +24,12 @@ import { normalizeDistinguishedName } from './normalize-distinguished-name';
 import { normalizeOptionalOrganizationalUnitAttribute } from './normalize-optional-organizational-unit-attribute';
 import { normalizeOrganizationalUnitName } from './normalize-organizational-unit-name';
 import { lockOrganizationalUnitHierarchy } from './organizational-unit-hierarchy-lock';
+import {
+  bumpOrganizationalUnitPrincipalVersions,
+  scheduleOrganizationalUnitPrincipalInvalidation,
+  type OrganizationalUnitPrincipalCommit,
+  type OrganizationalUnitPrincipalPublishHook,
+} from './organizational-unit-principal-invalidation';
 import type {
   OrganizationalUnitAuditContext,
   OrganizationalUnitDetailResponse,
@@ -43,7 +49,12 @@ export async function updateOrganizationalUnit(
   organizationalUnitId: string,
   input: UpdateOrganizationalUnitInput,
   context: OrganizationalUnitAuditContext = { actorUserId: null, requestId: null },
-  invalidatePrincipals: PrincipalBatchInvalidationHook = async () => undefined,
+  publishPrincipals: OrganizationalUnitPrincipalPublishHook = async () => undefined,
+  /**
+   * W2.60 (`BA-organizational-units-05`): when present, the durable invalidation
+   * notice for every role holder in the rewritten subtree commits with the write.
+   */
+  cacheInvalidation?: Pick<CacheInvalidationService, 'schedule'>,
 ): Promise<OrganizationalUnitDetailResponse> {
   const current = await loadOrganizationalUnit(prisma, organizationalUnitId);
   const name = input.name === undefined ? current.name : normalizeOrganizationalUnitName(input.name);
@@ -133,6 +144,7 @@ export async function updateOrganizationalUnit(
     ? []
     : [organizationalUnitId, ...descendants.map((descendant) => descendant.id)];
   let affectedUserIds: readonly string[] = [];
+  let committedPrincipals: readonly OrganizationalUnitPrincipalCommit[] = [];
 
   try {
     await prisma.$transaction(async (transaction) => {
@@ -217,6 +229,23 @@ export async function updateOrganizationalUnit(
         });
         affectedUserIds = [...new Set(holders.map((holder) => holder.userId))].sort();
       }
+      /*
+        W2.60: a rename or reparent rewrites the `ouPath` every scoped grant is
+        decided on, so the holders' cached principal contexts must be dropped.
+        The fence (`authzVersion`) and the durable notice are committed **here**,
+        with the write — before this package they were an `@Optional` invalidator
+        call after the commit, inside a `try/catch` that swallowed the failure and
+        left the old grants effective for the whole TTL.
+      */
+      committedPrincipals = await bumpOrganizationalUnitPrincipalVersions(
+        transaction,
+        affectedUserIds,
+      );
+      await scheduleOrganizationalUnitPrincipalInvalidation(
+        cacheInvalidation,
+        transaction,
+        committedPrincipals,
+      );
       // W2.11: a rename or a reparent rewrites `ouPath` for the whole subtree,
       // and `ouPath` is what descendant scope is decided on. Bumped in this
       // transaction: every other instance sees the new revision on its next
@@ -227,11 +256,13 @@ export async function updateOrganizationalUnit(
     throwIfUniqueConstraintViolated(error);
     throw error;
   }
-  if (affectedUserIds.length > 0) {
+  if (committedPrincipals.length > 0) {
     try {
-      await invalidatePrincipals(affectedUserIds);
+      // Only *publishes* the versions the transaction already committed — a
+      // failure here delays the tombstone, it cannot resurrect a stale grant.
+      await publishPrincipals(committedPrincipals);
     } catch {
-      // The OU write is committed; cache invalidation remains best effort.
+      // The OU write is committed; the durable notice owns the retry.
     }
   }
   invalidateOrganizationalUnitScopeCache();

@@ -2,6 +2,7 @@ import { invalidateOrganizationalUnitScopeCache } from '../../common/cache/scope
 import type { PrismaService } from '../../common/prisma/prisma.service';
 import { auditLogActions } from '../audit-log/audit-log.constants';
 import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import { deleteOrganizationalUnitInTransaction } from '../organizational-units/delete-organizational-unit';
 import type { OrganizationalUnitDeleteOutcome } from '../organizational-units/organizational-unit-delete.types';
 import { ManualDirectoryCatalogError } from './manual-directory-catalog.error';
@@ -12,6 +13,11 @@ export async function deleteManualDirectoryOrganizationalUnit(
   prisma: PrismaService,
   externalId: string,
   context: ManualDirectoryCatalogAuditContext = { actorUserId: null, requestId: null },
+  /**
+   * W2.60 (`BA-organizational-units-05`): this path can delete a materialized tree
+   * unit, so it carries the same durable invalidation as the OU route.
+   */
+  cacheInvalidation?: Pick<CacheInvalidationService, 'schedule'>,
 ): Promise<OrganizationalUnitDeleteOutcome> {
   const outcome = await prisma.$transaction(async (transaction) => {
     const existing = await transaction.manualDirectoryOrganizationalUnit.findUnique({
@@ -55,6 +61,7 @@ export async function deleteManualDirectoryOrganizationalUnit(
     let deletion: OrganizationalUnitDeleteOutcome = {
       warnings: [],
       affectedUserIds: [],
+      committedPrincipals: [],
     };
     if (materialized !== null) {
       deletion = await deleteOrganizationalUnitInTransaction(
@@ -62,6 +69,7 @@ export async function deleteManualDirectoryOrganizationalUnit(
         materialized.id,
         context,
         'manual_directory_catalog',
+        cacheInvalidation,
       );
     }
     // W2.35b: the catalog row itself is always audited as a catalog change. When a

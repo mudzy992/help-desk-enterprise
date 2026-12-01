@@ -202,7 +202,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-organizational-units-02 | P1       | Cross-instance stale `ouPath` cache privremeno zadržava pogrešan authorization scope | zatvoreno (W2.11, [342](../implementation/342-w211-ou-catalog-revision.md)) | L        |
 | BA-organizational-units-03 | P2       | Konkurentni hierarchy updatei nisu serijalizovani niti revision-guarded              | zatvoreno (W2.59) | L        |
 | BA-organizational-units-04 | P2       | Case-insensitive DN identitet nije enforcean u bazi                                  | zatvoreno (W2.58, [399](../implementation/399-w258-ba-organizational-units-04-dn-case-identity.md)) | M        |
-| BA-organizational-units-05 | P2       | Principal invalidacija nakon mapping/deletea je optional i best effort               | otvoreno | M        |
+| BA-organizational-units-05 | P2       | Principal invalidacija nakon mapping/deletea je optional i best effort               | zatvoreno (W2.60, [402](../implementation/402-w260-ba-organizational-units-05-principal-invalidation.md)) | M        |
 | BA-organizational-units-06 | P2       | Globalni tree read izlaže internu LDAP/topološku metadata svim korisnicima           | zatvoreno (W2.36, [371](../implementation/371-w236-ba-organizational-units-06-tree-shape.md)) | M        |
 | BA-organizational-units-07 | P2       | DN parser/rewrite ne podržava realni RFC 4514 skup                                   | zatvoreno (W2.37, [374](../implementation/374-w237-ba-organizational-units-07-rfc4514.md)) | M        |
 | BA-organizational-units-08 | P3       | Tree/detail/user read i descendant rewrite nemaju operativne granice                 | otvoreno | M        |
@@ -282,6 +282,16 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 - **Acceptance:** cache/Redis fault nakon mappinga ili deletea ne ostavlja stari grant/policy efektivnim.
 - **Owner:** organizational-units + authorization/platform owner.
 - **Veza:** specijalizacija `BA-authorization-01`.
+- **Status (W2.60, 2026-12-01):** zatvoreno. [`402`](../implementation/402-w260-ba-organizational-units-05-principal-invalidation.md).
+  `User.authzVersion` se bumpuje **u transakciji** koja mijenja stanje (mapping; delete sa kaskadom rola; rename/reparent;
+  manual katalog delete), pa loader na svakom pogotku keša odbija payload sa starom verzijom — bez Redisa i bez invalidatora.
+  Uz to se u istoj transakciji upisuje `cache.invalidate.authz.organizational-unit` poruka, a **obavezan** provider
+  `OrganizationalUnitPrincipalInvalidationDispatcher` je dostavlja sa retry/backoff/dead-letter; servis samo **objavljuje**
+  commitovane verzije (`notifyUserChanged`), nikad ne bumpuje drugi put. Dokaz: unit **6**, dispatcher **5**, real-Postgres
+  integracija **5** (uključujući: keširani kontekst starog OU-a se ne servira nakon mappinga), `jest organizational-units|directory-sync`
+  **261**, `install|policy-packs|users|rbac|groups|principal-context|authorization` **954**. Nema migracije.
+  **Granica:** `BA-directory-sync-14` (LDAPS materijalizacija i full sync) ostaje otvoren i dalje zove `invalidateUsers`
+  poslije commita — ista klasa, drugi nalaz.
 
 ### BA-organizational-units-06 — Preširok tree response
 
