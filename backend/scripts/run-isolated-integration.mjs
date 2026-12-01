@@ -190,6 +190,9 @@ export const integrationSpecs = Object.freeze([
   // W2.63 (BA-organizational-units-08): the keyset page has to be stable on real
   // rows — the rows are only ranked correctly by the database.
   "src/modules/organizational-units/organizational-unit-user-paging.integration.spec.ts",
+  // W2.64 (BA-organizational-units-09): `updatedAt` and the catalogue revision
+  // are column/row facts — only a database can show they did not move.
+  "src/modules/organizational-units/organizational-unit-update-noop.integration.spec.ts",
 ]);
 
 export function buildDatabaseName(index, spec) {

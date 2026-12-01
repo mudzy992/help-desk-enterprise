@@ -76,6 +76,45 @@ export async function updateOrganizationalUnit(
     parentDistinguishedName: parent?.distinguishedName ?? null,
   });
   const ouPath = buildOrganizationalUnitPath({ name, parentPath: parent?.ouPath ?? null });
+  /*
+    W2.64 (`BA-organizational-units-09`): the decision whether this request writes
+    anything is made here, from the values the request already computed — before
+    the identity checks, before the descendant read and before the transaction.
+    An identical body used to run the whole path anyway: `updatedAt` moved, a
+    `organizationalUnit.updated` audit row with empty `before`/`after` appeared,
+    and the catalogue revision was bumped, which told every other instance its
+    scope snapshot was stale for a change that never happened.
+  */
+  const nextUnit = {
+    name,
+    type: input.type ?? current.type,
+    distinguishedName,
+    ouPath,
+    parentId: parent?.id ?? null,
+    company: input.company === undefined
+      ? current.company
+      : normalizeOptionalOrganizationalUnitAttribute(input.company),
+    department: input.department === undefined
+      ? current.department
+      : normalizeOptionalOrganizationalUnitAttribute(input.department),
+  };
+  const beforeUnit = {
+    name: current.name,
+    type: current.type,
+    distinguishedName: current.distinguishedName,
+    ouPath: current.ouPath,
+    parentId: current.parentId,
+    company: current.company,
+    department: current.department,
+  };
+  const changedFields = (Object.keys(nextUnit) as (keyof typeof nextUnit)[])
+    .filter((field) => nextUnit[field] !== beforeUnit[field]);
+  if (changedFields.length === 0) {
+    // Nothing to write, so nothing to announce: no audit, no revision bump, no
+    // principal fence, no scope-cache reset, no lock. The caller still gets the
+    // current detail, exactly as it would after a write.
+    return getOrganizationalUnit(prisma, organizationalUnitId);
+  }
   await assertOrganizationalUnitIdentityIsAvailable(prisma, {
     distinguishedName,
     ouPath,
@@ -119,30 +158,6 @@ export async function updateOrganizationalUnit(
     nextDistinguishedNames: rewrittenDescendantDistinguishedNames,
   });
 
-  const nextUnit = {
-    name,
-    type: input.type ?? current.type,
-    distinguishedName,
-    ouPath,
-    parentId: parent?.id ?? null,
-    company: input.company === undefined
-      ? current.company
-      : normalizeOptionalOrganizationalUnitAttribute(input.company),
-    department: input.department === undefined
-      ? current.department
-      : normalizeOptionalOrganizationalUnitAttribute(input.department),
-  };
-  const beforeUnit = {
-    name: current.name,
-    type: current.type,
-    distinguishedName: current.distinguishedName,
-    ouPath: current.ouPath,
-    parentId: current.parentId,
-    company: current.company,
-    department: current.department,
-  };
-  const changedFields = (Object.keys(nextUnit) as (keyof typeof nextUnit)[])
-    .filter((field) => nextUnit[field] !== beforeUnit[field]);
   const before = Object.fromEntries(changedFields.map((field) => [field, beforeUnit[field]])) as JsonValue;
   const after = Object.fromEntries(changedFields.map((field) => [field, nextUnit[field]])) as JsonValue;
   const changedScopeUnitIds = nextUnit.ouPath === current.ouPath
