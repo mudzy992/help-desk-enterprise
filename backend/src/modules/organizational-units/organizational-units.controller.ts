@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   Patch,
+  Query,
   Post,
   Put,
   Req,
@@ -27,12 +28,14 @@ import { RequireRoles } from '../authorization/require-roles.decorator';
 import { RoleGuard } from '../authorization/role.guard';
 import { AssignUserOrganizationalUnitDto } from './dto/assign-user-organizational-unit.dto';
 import { CreateOrganizationalUnitDto } from './dto/create-organizational-unit.dto';
+import { ListOrganizationalUnitUsersQueryDto } from './dto/list-organizational-unit-users-query.dto';
 import { UpdateOrganizationalUnitDto } from './dto/update-organizational-unit.dto';
 import { organizationalUnitTreeReadRoles } from './organizational-unit-tree-read-roles';
 import { OrganizationalUnitsService } from './organizational-units.service';
 import type {
   OrganizationalUnitDetailResponse,
   OrganizationalUnitTreeResponseNode,
+  OrganizationalUnitUserPageResponse,
   OrganizationalUnitUserResponse,
 } from './organizational-unit.types';
 import type { OrganizationalUnitDeleteResponse } from './organizational-unit-delete.types';
@@ -96,8 +99,10 @@ export class OrganizationalUnitsController {
   @RequireOrganizationalUnitScope({ field: 'organizationalUnitId' })
   listUsers(
     @Param('organizationalUnitId') organizationalUnitId: string,
-  ): Promise<readonly OrganizationalUnitUserResponse[]> {
-    return this.organizationalUnitsService.listUsers(organizationalUnitId);
+    // W2.63 (`BA-organizational-units-08`): the list is a page, not the unit.
+    @Query() query: ListOrganizationalUnitUsersQueryDto,
+  ): Promise<OrganizationalUnitUserPageResponse> {
+    return this.organizationalUnitsService.listUsers(organizationalUnitId, query);
   }
 
   @Get(':organizationalUnitId')

@@ -187,6 +187,9 @@ export const integrationSpecs = Object.freeze([
   // W2.62 (BA-groups-10): an identical PATCH must leave `updatedAt` and the
   // audit log alone — only the database can prove Prisma did not touch them.
   "src/modules/groups/group-update-noop.integration.spec.ts",
+  // W2.63 (BA-organizational-units-08): the keyset page has to be stable on real
+  // rows — the rows are only ranked correctly by the database.
+  "src/modules/organizational-units/organizational-unit-user-paging.integration.spec.ts",
 ]);
 
 export function buildDatabaseName(index, spec) {

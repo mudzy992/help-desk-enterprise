@@ -96,16 +96,19 @@ describe('OrganizationalUnitsService user mapping', () => {
       }),
     );
     const listed = await service.listUsers(first.id);
-    expect(listed.map((user) => user.id)).toEqual(['user-1']);
+    // W2.63 (`BA-organizational-units-08`): the list is a page, not an array.
+    expect(listed.items.map((user) => user.id)).toEqual(['user-1']);
+    expect(listed).toMatchObject({ total: 1, hasMore: false, nextCursor: null });
     const reassigned = await service.assignUser(
       { userId: 'user-1', organizationalUnitId: second.id },
       administratorContext,
     );
     expect(reassigned.organizationalUnitId).toBe(second.id);
-    expect(await service.listUsers(first.id)).toEqual([]);
-    expect(await service.listUsers(second.id)).toEqual([reassigned]);
+    expect((await service.listUsers(first.id)).items).toEqual([]);
+    expect((await service.listUsers(second.id)).items).toEqual([reassigned]);
     const detail = await service.getById(second.id);
     expect(detail.users).toEqual([reassigned]);
+    expect(detail.userCount).toBe(1);
   });
 
   it('rejects deleting an OU that still has mapped users', async () => {

@@ -88,8 +88,77 @@ export function updateOrganizationalUnit(
   });
 }
 
-export function listOrganizationalUnitUsers(
+/**
+ * W2.63 (`BA-organizational-units-08`): `GET /organizational-units/:id/users` is a
+ * page, not the unit. The server caps `take` at 100 and answers
+ * `{ items, total, hasMore, nextCursor }`.
+ *
+ * A stack deployed before this change still answers with a bare array, so the
+ * reader accepts both shapes — the same transition rule the group collection
+ * follows. The array form is treated as a complete, single page.
+ */
+export type OrganizationalUnitUserPage = {
+  readonly items: readonly OrganizationalUnitUser[];
+  readonly total: number;
+  readonly hasMore: boolean;
+  readonly nextCursor: string | null;
+};
+
+export const organizationalUnitUserPageSize = 100;
+
+/**
+ * How many pages one screen walks for a single unit before it stops and reports
+ * the list as truncated. The server bound is per request; this is the client's
+ * own bound, so a damaged cursor chain cannot turn into an endless walk.
+ */
+export const organizationalUnitUserPageBudget = 20;
+
+export async function listOrganizationalUnitUserPage(
   organizationalUnitId: string,
-): Promise<readonly OrganizationalUnitUser[]> {
-  return apiRequest(`/organizational-units/${organizationalUnitId}/users`);
+  input: { readonly take?: number; readonly cursor?: string } = {},
+): Promise<OrganizationalUnitUserPage> {
+  const params = new URLSearchParams();
+  params.set("take", String(input.take ?? organizationalUnitUserPageSize));
+  if (input.cursor !== undefined) params.set("cursor", input.cursor);
+  const response = await apiRequest<OrganizationalUnitUserPage | readonly OrganizationalUnitUser[]>(
+    `/organizational-units/${encodeURIComponent(organizationalUnitId)}/users?${params.toString()}`,
+  );
+  if (Array.isArray(response)) {
+    const items: readonly OrganizationalUnitUser[] = response;
+    return { items, total: items.length, hasMore: false, nextCursor: null };
+  }
+  return response as OrganizationalUnitUserPage;
+}
+
+export type OrganizationalUnitUserList = {
+  readonly users: readonly OrganizationalUnitUser[];
+  readonly total: number;
+  /** True when the page budget ran out before `hasMore` went false. */
+  readonly truncated: boolean;
+};
+
+export async function listOrganizationalUnitUsers(
+  organizationalUnitId: string,
+): Promise<OrganizationalUnitUserList> {
+  const users: OrganizationalUnitUser[] = [];
+  let cursor: string | undefined;
+  let total = 0;
+  for (let page = 0; page < organizationalUnitUserPageBudget; page += 1) {
+    const result = await listOrganizationalUnitUserPage(organizationalUnitId, {
+      take: organizationalUnitUserPageSize,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    users.push(...result.items);
+    total = result.total;
+    if (!result.hasMore) {
+      return { users, total, truncated: false };
+    }
+    if (result.nextCursor === null) {
+      // The server said "more" but named no next page: stop rather than re-read
+      // the same page forever.
+      return { users, total, truncated: true };
+    }
+    cursor = result.nextCursor;
+  }
+  return { users, total, truncated: true };
 }

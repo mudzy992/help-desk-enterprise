@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { OrganizationalUnitError } from './organizational-unit.error';
+import { organizationalUnitLimits } from './organizational-unit.limits';
 import type { OrganizationalUnitErrorCode } from './organizational-unit.error';
 
 const conflictCodes: readonly OrganizationalUnitErrorCode[] = [
@@ -25,6 +26,8 @@ const conflictCodes: readonly OrganizationalUnitErrorCode[] = [
   'RESOURCE_IN_USE',
   'LAST_SUPER_ADMIN_REQUIRED',
   'STALE_HIERARCHY_SNAPSHOT',
+  'TREE_TOO_LARGE',
+  'SUBTREE_TOO_LARGE',
 ];
 
 const messages: Record<OrganizationalUnitErrorCode, string> = {
@@ -58,6 +61,8 @@ const messages: Record<OrganizationalUnitErrorCode, string> = {
     'The organizational unit tree has no directory namespace (DC=…) to place the unit in',
   STALE_HIERARCHY_SNAPSHOT:
     'The organizational unit hierarchy changed since this edit was prepared; reload and retry',
+  TREE_TOO_LARGE: `The organizational unit tree has more than ${organizationalUnitLimits.maximumTreeNodes} units`,
+  SUBTREE_TOO_LARGE: `The edit would rewrite more than ${organizationalUnitLimits.maximumSubtreeRewriteNodes} descendant units in one transaction`,
 };
 
 export function mapOrganizationalUnitError(error: unknown): HttpException {

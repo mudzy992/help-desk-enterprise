@@ -1,5 +1,6 @@
 import type { PrismaService } from '../../common/prisma/prisma.service';
 import type { OrganizationalUnitType } from '../../generated/prisma/enums';
+import { assertTreeWithinBounds, organizationalUnitTreeReadLimit } from './assert-tree-within-bounds';
 import type { OrganizationalUnitTreeSummaryNode } from './organizational-unit.types';
 
 /**
@@ -28,10 +29,14 @@ export const organizationalUnitTreeSelectionSelect = {
 export async function getOrganizationalUnitSelectionTree(
   prisma: PrismaService,
 ): Promise<readonly OrganizationalUnitTreeSummaryNode[]> {
+  // W2.63 (`BA-organizational-units-08`): same bound as the admin projection —
+  // a selector must not be able to pull an unbounded table either.
   const records = await prisma.organizationalUnit.findMany({
     orderBy: [{ ouPath: 'asc' }, { name: 'asc' }],
     select: organizationalUnitTreeSelectionSelect,
+    take: organizationalUnitTreeReadLimit,
   });
+  assertTreeWithinBounds(records.length);
   return assembleOrganizationalUnitSummaryTree(records);
 }
 

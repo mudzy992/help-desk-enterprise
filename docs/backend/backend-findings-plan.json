@@ -2972,7 +2972,7 @@
     {
       "id": "BA-organizational-units-08",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.63, [405](../implementation/405-w263-ba-organizational-units-08-operative-bounds.md))",
       "source": "05-organizational-units.md",
       "owner": "WS-A",
       "wave": 2

@@ -34,9 +34,29 @@ export type OrganizationalUnitUserResponse = {
   readonly organizationalUnitId: string | null;
 };
 
+/**
+ * W2.63 (`BA-organizational-units-08`): `users` is a **preview** of at most
+ * `organizationalUnitLimits.detailUserPreview` rows, and `userCount` is the true
+ * number of mapped users. The same split `GET /groups/:id` uses for members, so
+ * a detail response no longer grows with the size of the unit.
+ */
 export type OrganizationalUnitDetailResponse = OrganizationalUnitResponse & {
   readonly children: readonly OrganizationalUnitResponse[];
   readonly users: readonly OrganizationalUnitUserResponse[];
+  readonly userCount: number;
+};
+
+/**
+ * W2.63 (`BA-organizational-units-08`): one page of
+ * `GET /organizational-units/:id/users`. `total` is the number of users mapped
+ * into the unit (the cursor does not narrow it), `nextCursor` is `null` on the
+ * last page.
+ */
+export type OrganizationalUnitUserPageResponse = {
+  readonly items: readonly OrganizationalUnitUserResponse[];
+  readonly total: number;
+  readonly hasMore: boolean;
+  readonly nextCursor: string | null;
 };
 
 export type OrganizationalUnitTreeNodeResponse = OrganizationalUnitResponse & {

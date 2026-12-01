@@ -49,14 +49,18 @@ describe("loadDirectory", () => {
 
   it("attaches organizational unit paths to directory users", async () => {
     vi.mocked(listOrganizationalUnitTree).mockResolvedValue([...tree]);
-    vi.mocked(listOrganizationalUnitUsers).mockResolvedValue([
-      {
-        id: "user-1",
-        email: "ana@example.com",
-        displayName: "Ana",
-        organizationalUnitId: "ou-it",
-      },
-    ]);
+    vi.mocked(listOrganizationalUnitUsers).mockResolvedValue({
+      total: 1,
+      truncated: false,
+      users: [
+        {
+          id: "user-1",
+          email: "ana@example.com",
+          displayName: "Ana",
+          organizationalUnitId: "ou-it",
+        },
+      ],
+    });
     const result = await loadDirectory();
     expect(result.errorKey).toBeNull();
     expect(result.users).toEqual([
@@ -68,5 +72,25 @@ describe("loadDirectory", () => {
         organizationalUnitPath: "/IT",
       },
     ]);
+  });
+
+  it("reports a truncated unit walk as a partial load instead of the whole directory", async () => {
+    vi.mocked(listOrganizationalUnitTree).mockResolvedValue([...tree]);
+    vi.mocked(listOrganizationalUnitUsers).mockResolvedValue({
+      total: 5000,
+      truncated: true,
+      users: [
+        {
+          id: "user-1",
+          email: "ana@example.com",
+          displayName: "Ana",
+          organizationalUnitId: "ou-it",
+        },
+      ],
+    });
+    const result = await loadDirectory();
+    expect(result.users).toHaveLength(1);
+    expect(result.partialFailure).toBe(true);
+    expect(result.errorKey).toBeNull();
   });
 });
