@@ -206,7 +206,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-organizational-units-06 | P2       | Globalni tree read izlaže internu LDAP/topološku metadata svim korisnicima           | zatvoreno (W2.36, [371](../implementation/371-w236-ba-organizational-units-06-tree-shape.md)) | M        |
 | BA-organizational-units-07 | P2       | DN parser/rewrite ne podržava realni RFC 4514 skup                                   | zatvoreno (W2.37, [374](../implementation/374-w237-ba-organizational-units-07-rfc4514.md)) | M        |
 | BA-organizational-units-08 | P3       | Tree/detail/user read i descendant rewrite nemaju operativne granice                 | zatvoreno (W2.63, [405](../implementation/405-w263-ba-organizational-units-08-operative-bounds.md)) | M        |
-| BA-organizational-units-09 | P3       | No-op PATCH piše update i audit bez stvarne promjene                                 | otvoreno | S        |
+| BA-organizational-units-09 | P3       | No-op PATCH piše update i audit bez stvarne promjene                                 | zatvoreno (W2.64, [406](../implementation/406-w264-ba-organizational-units-09-noop-patch.md)) | S        |
 
 ## 11. Detaljni nalazi
 
@@ -334,6 +334,12 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 - **Korekcija:** eksplicitno vratiti postojeći detalj bez writea/audita ili auditirati zasebnu idempotentnu/no-op odluku samo ako je to compliance zahtjev.
 - **Acceptance:** identičan PATCH ne mijenja `updatedAt`, ne piše change audit i ne invalidira katalog.
 - **Owner:** organizational-units owner.
+- **Status (W2.64, 2026-12-03):** zatvoreno. [`406`](../implementation/406-w264-ba-organizational-units-09-noop-patch.md).
+  `changedFields` se sada računa prije provjera dostupnosti identiteta, prije čitanja potomaka i prije transakcije; kad je
+  prazan, funkcija vraća trenutni detalj **bez** `update`-a, bez locka, bez `organizationalUnit.updated` audita i bez bumpa
+  kataloške revizije. Wire ugovor nepromijenjen (200 + detalj), a validacija i 404 ostaju ispred odluke. Dokaz: unit
+  `update-organizational-unit.noop.spec.ts` **5**, real-Postgres `organizational-unit-update-noop.integration.spec.ts`
+  **2**, `jest organizational-units|authorization|directory-sync` **480**.
 
 ## 12. Baseline score
 
@@ -444,7 +450,7 @@ Scope enforcement može promijeniti instalacije koje scoped ADMIN trenutno koris
 | BA-organizational-units-06 | tree roles + full response mapper            | low-role response contract            | 0–1  |
 | BA-organizational-units-07 | DN normalize/rewrite helpers                 | RFC 4514/provider fixtures            | 0–4  |
 | BA-organizational-units-08 | `organizational-unit.limits.ts` + bounded reads + keyset user page + rewrite guard | bounds/rewrite specs + real-DB paging | 0–5  |
-| BA-organizational-units-09 | unconditional update/audit                   | no-op PATCH                           | 0–5  |
+| BA-organizational-units-09 | early return on `changedFields.length === 0` | no-op PATCH + real-DB `updatedAt`     | 0–5  |
 
 ## 16. Otvorene pretpostavke
 
@@ -583,3 +589,20 @@ za jedinicu), detalj nosi 50 korisnika + `userCount`, a podstablo iznad 1000 pot
 koji ne izvršava `$executeRaw`); zato je granica operativna. Directory ekran i dalje radi zahtjev po jedinici, sada
 stranicu po jedinici uz klijentski budžet i `partialFailure` kad budžet ponestane. Detalji:
 [405](../implementation/405-w263-ba-organizational-units-08-operative-bounds.md).
+
+## 22. Implementacijski closeout — W2.64 (identičan PATCH ne piše ništa)
+
+**Defekt.** `updateOrganizationalUnit` je računao `changedFields`, ali ništa nije zavisilo od njega: identičan PATCH je
+otvarao transakciju, uzimao tree-wide lock, pisao `UPDATE`, pisao `organizationalUnit.updated` sa praznim
+`before`/`after` i bumpovao katalošku reviziju — pa su sve ostale instance odbacile scope snapshot bez razloga.
+
+**Ispravka.** Odluka je premještena prije provjera dostupnosti identiteta, čitanja potomaka i transakcije; prazan
+`changedFields` vraća trenutni detalj i ne dira ništa. Poređenje ide na pohranjene (normalizovane) vrijednosti, pa je
+`"  Root  "` no-op, a `company`/`type`/`parentId` su promjene. Validacija i `NOT_FOUND` ostaju ispred odluke.
+
+**Dokaz.** `update-organizational-unit.noop.spec.ts` 5, real-Postgres `organizational-unit-update-noop.integration.spec.ts`
+2 (baza: `updatedAt` stoji, nula audit redova, revizija nepromijenjena), `jest organizational-units` 150,
+`jest organizational-units|authorization|directory-sync` 480.
+
+**Granica.** Nema realtime markera — OU kontroler nije u `@AdminConfigDomains`, pa OU nikad nije ni objavljivao
+`admin.config.updated`. Detalji: [406](../implementation/406-w264-ba-organizational-units-09-noop-patch.md).

@@ -2980,7 +2980,7 @@
     {
       "id": "BA-organizational-units-09",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.64, [406](../implementation/406-w264-ba-organizational-units-09-noop-patch.md))",
       "source": "05-organizational-units.md",
       "owner": "WS-A",
       "wave": 2
