@@ -579,3 +579,68 @@ dostupan), pa se „izvršeno je deset fajlova" ovdje oslanja na tri nezavisna z
 fajlove je uspio (nepoznat broj bi ga oborio), artefakt `playwright-report` je objavljen, i trajanje (8m43s) je
 nespojivo s punim skupom (61 fajl, 35–60 min). To je dovoljno za tvrdnju „retro skup je prošao", nije dovoljno za
 tvrdnju „svaki test u tim fajlovima je izbrojan"; drugo bi tražilo artefakt ili log, a ni jedan nije bio dostupan.
+## 18. Noćni run 46697564948 (2026-12-01): zašto `04` pada i šta dnevni CI zaista vozi
+
+Pitanje uz ovaj run: *zašto dnevni/noćni CI pada i da li u njemu učestvuju svi specovi, uključujući nove?*
+Odgovor je u dva dijela — prvi je defekt u **testu** (i u stanju stacka koje test nasljeđuje), drugi je
+svojstvo samog izvršavanja.
+
+### 18.1 Šta je palo
+
+Run [`46697564948`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/46697564948) (`schedule`, `master` @
+`02f796d`): svi poslovi zeleni osim `E2E critical flows` i, posljedično, `CI gate`. U jobu **nema** anotacije o ispadu
+stacka (`E2E stack unavailable`), nema watchdog prekida i nema `results.json`; jedini pad je
+`04-realtime-notifications` → `expect.poll` 30 s na `EMAIL`/`EDGE_EVENT` i `expected true, received false`.
+Dakle to nije infrastruktura — to je ugovor testa.
+
+### 18.2 Šta je stvarno bilo pokvareno
+
+Spec 04 je pitao queue jedno pitanje: *sadrži li prva strana statusa `PENDING`, `PROCESSING`, `COMPLETED`
+`EMAIL` ili `EDGE_EVENT` red?* To pitanje je pogrešno u tri smjera:
+
+| Defekt | Posljedica |
+| --- | --- |
+| Gleda **tri** od sedam statusa koje admin lista podržava (`integrationQueueAdminStatuses`: `PENDING`, `PROCESSING`, `COMPLETED`, `PUBLISHED_BEST_EFFORT`, `SKIPPED`, `FAILED`, `DLQ`) | Posao koji je **nastao** i pao na isporuci (istekao SMTP kvota, nedostajuća vjerodajnica) ili je preskočen čita se kao „fan-out se nije ni dogodio". Isti defekt je `36-notifications-email` već popravio za svoj statusni regex — pouka nije prenesena. |
+| Ne veže se za tiket koji je test upravo kreirao | Stari `EMAIL` red sa prve strane zadovoljava test, pa zelen run ne dokazuje ništa o ovom tiketu. |
+| Ne provjerava **preduvjete** fan-outa | `EMAIL` posao nastaje samo ako je queue uključen **i** `email` je u `private.integrations.queue.typesCsv` **i** ima stvarne e-pošte za isporuku (otvoren kanal `private.notifications.email.enabled` ili edge add-on). Nijedan od tih uslova nije bio dio testa — pa je pad opisivao stanje stacka, a ne proizvod. |
+
+**Zašto „često" i zašto tek noću.** Kanal e-pošte zatvara **PR gate** (`E2E_DISABLE_EMAIL_CHANNEL=1`) i vraća ga u
+teardownu. Journal koji pamti originalnu vrijednost živi na **runneru** — ako se run otkaže (concurrency, timeout,
+ručni cancel), teardown se ne izvrši i stack ostaje sa **zatvorenim** kanalom. Noćni run tada startuje sa stanjem koje
+je ostavio tuđi prekinuti run: nema e-pošte ⇒ nema `EMAIL` posla ⇒ `04` pada bez ijedne riječi o tome zašto. PR runovi
+istovremeno prolaze jer ih `concurrency: e2e-shared-stack` serijalizuje i jer njihov kanal zatvara *isti* run koji ga
+i vraća.
+
+### 18.3 Popravke
+
+| Fajl | Šta sada važi |
+| --- | --- |
+| `e2e/helpers/queue-fan-out.ts` (nov) | Čiste funkcije: `queueAdminStatuses` (svih sedam), `jobsSince`, `hasFanOutJob` (posao mora biti **noviji od početka testa** i tipa `EMAIL`/`EDGE_EVENT`), `describeQueueState` (`EMAIL 2 (FAILED 2); WEBHOOK 1 (PENDING 1)`), `describeFanOutPreconditions` (queue/kanal/edge iz `GET /settings`). |
+| `e2e/tests/04-realtime-notifications.spec.ts` | Poll čita **sve** statuse, tvrdi fan-out za **ovaj** tiket (`createdAt >= startedAt`) i pri padu ispisuje stanje queue-a, status workera i preduvjete — umjesto `expected true`. Pad isporuke više nije pad fan-outa; **nedostatak** posla ostaje pad. |
+| `e2e/helpers/outbound-email-gate.ts` | Noćni run **pročita** kanal koji nasljeđuje i, ako je zatvoren, **ponovno ga otvori** uz read-back i anotaciju (`repairedTo: true`). Journal ostaje na runneru, ali noćni više ne startuje iz tuđeg ostatka. |
+| `e2e/unit/queue-fan-out.spec.ts` (nov) + `unit/outbound-email-gate.spec.ts` | Offline dokaz: sedam statusa, ignorisanje starijeg reda, neparsirajući timestamp, opis stanja, preduvjeti; noćna reparacija, neuspješno čitanje ne obara run. Ukupno **38** offline testova E2E sloja. |
+
+### 18.4 Da li dnevni CI vozi sve specove?
+
+Da — i to je svojstvo, ne lista. Noćni run (`schedule`, ili `workflow_dispatch` bez `specs`) ne prosljeđuje **nikakav**
+filter Playwrightu, pa se izvršava svaki fajl iz `e2e/tests`; novo napisan spec ulazi **bez** izmjene bilo koje liste.
+Dvije stvari to kvare ako se ne čuvaju:
+
+* `testIgnore` u `e2e/playwright.config.ts` isključuje **samo** install-wizard trio `51`–`53` — on ima svoj config i
+  svoj job (`E2E install wizard`, `install_spec=51|52|53`). U noćnom runu su ta tri speca `skipped`, po ugovoru;
+* `specs=<broj>` je **broj**, pa dva fajla sa istim brojem čine ga dvosmislenim. Danas postoje dva takva para
+  (`54-dashboard` / `54-shell-responsive`, `55-reports-sla-closeout` / `55-session-refresh-draft`); oba voze noćni
+  run, ali `specs=54` i `specs=55` u trijaži i PR mapi biraju oba fajla.
+
+Novi guard `scripts/e2e-spec-completeness.test.mjs` (**4**, u `Frontend build + test` jobu) zato tvrdi: svaki spec je
+ili u punom runu ili objašnjen kao install-wizard; isključenja ima tačno tri; **novi** duplikat broja je odbijen
+(postojeća dva su zapisana kao svjesna odluka); i puni run vozi `fajlovi − 3` speca (danas **60** od **63**).
+
+### 18.5 Šta ovaj paket ne tvrdi
+
+* Ispad stacka (`STACK OUTAGE`, „Merged revision is not live") se ne popravlja kodom — watchdog i trijažna
+  klasifikacija su ostali isti.
+* Ako noćni run i poslije reparacije padne na `04`, anotacija sada imenuje **koji** preduvjet nedostaje (queue
+  uključen / `typesCsv` / kanal / edge). To je dijagnoza, ne garancija zelenog runa.
+* Duplikati `54`/`55` nisu preimenovani: to je izmjena dvaju fajlova plus PR mape, i ostaje svjesna odluka, ne
+  posljedica renaminga.

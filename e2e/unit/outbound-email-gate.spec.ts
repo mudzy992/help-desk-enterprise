@@ -54,13 +54,54 @@ test('only the exact opt-in closes the channel', () => {
   expect(emailGateRequested({})).toBe(false);
 });
 
-test('a nightly run leaves the setting alone and writes no journal', async () => {
+test('a nightly run leaves an open channel alone and writes no journal', async () => {
   await withJournal(async (journal) => {
     const stack: FakeStack = { value: true, writes: [], offline: false };
     await applyOutboundEmailGate(fakeApi(stack));
     expect(stack.writes).toEqual([]);
     expect(stack.value).toBe(true);
     expect(existsSync(journal)).toBe(false);
+  });
+});
+
+/*
+  2026-12-02 (nightly 46697564948): the journal lives on the runner, so a cancelled
+  pull-request run closes the stack's channel and leaves nobody to restore it. The
+  nightly then started from a stack without notification e-mail, and spec 04 — which
+  needs a real e-mail to queue an EMAIL job — went red without a word about why.
+*/
+test('a nightly run reopens a channel a cancelled pull-request run left closed', async () => {
+  await withJournal(async (journal) => {
+    const stack: FakeStack = { value: false, writes: [], offline: false };
+    await applyOutboundEmailGate(fakeApi(stack));
+    expect(stack.writes).toEqual([
+      { value: true, reason: 'E2E pull-request smoke run: close the notification e-mail channel' },
+    ]);
+    expect(stack.value).toBe(true);
+    expect(existsSync(journal)).toBe(false);
+    const note = JSON.parse(readFileSync(process.env.E2E_EMAIL_GATE_NOTE!, 'utf8')) as {
+      requested: boolean;
+      channelBefore: boolean | null;
+      repairedTo?: boolean | null;
+    };
+    expect(note.requested).toBe(false);
+    expect(note.channelBefore).toBe(false);
+    expect(note.repairedTo).toBe(true);
+  });
+});
+
+test('an unreadable channel does not make the nightly fail or lie about what it saw', async () => {
+  await withJournal(async (journal) => {
+    const stack: FakeStack = { value: true, writes: [], offline: true };
+    await applyOutboundEmailGate(fakeApi(stack));
+    expect(stack.writes).toEqual([]);
+    expect(existsSync(journal)).toBe(false);
+    const note = JSON.parse(readFileSync(process.env.E2E_EMAIL_GATE_NOTE!, 'utf8')) as {
+      channelBefore: boolean | null;
+      repairedTo?: boolean | null;
+    };
+    expect(note.channelBefore).toBeNull();
+    expect(note.repairedTo).toBeNull();
   });
 });
 
