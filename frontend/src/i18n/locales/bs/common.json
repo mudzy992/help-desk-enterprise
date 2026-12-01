@@ -4403,6 +4403,7 @@
     "ouUpdatedHint": "Organizaciona jedinica {{path}} je izmijenjena; katalog je usklađen u istoj transakciji.",
     "ouUpdatedRefreshFailed": "Jedinica je izmijenjena, ali prikaz nije osvježen. Osvježite stranicu.",
     "ouUpdateFailed": "Izmjena organizacione jedinice nije uspjela.",
+    "ouUpdateStale": "Neko drugi je u međuvremenu promijenio ovu granu stabla. Osvježite prikaz i pokušajte ponovo.",
     "ouUpdateDuplicate": "Izmjena bi napravila duplikat: {{path}}",
     "ouUpdateParentMissing": "Nadređena jedinica više ne postoji. Osvježite prikaz i pokušajte ponovo.",
     "ouUpdateCycle": "Jedinica se ne može premjestiti u sebe ni u svoju podređenu jedinicu.",

@@ -200,7 +200,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | -------------------------- | -------- | ------------------------------------------------------------------------------------ | -------- | -------- |
 | BA-organizational-units-01 | P1       | OU control plane ignoriše actor OU/service scope i target hijerarhiju                | zatvoreno (W2.9, [340](../implementation/340-w29-ou-control-plane-scope.md)) | L        |
 | BA-organizational-units-02 | P1       | Cross-instance stale `ouPath` cache privremeno zadržava pogrešan authorization scope | zatvoreno (W2.11, [342](../implementation/342-w211-ou-catalog-revision.md)) | L        |
-| BA-organizational-units-03 | P2       | Konkurentni hierarchy updatei nisu serijalizovani niti revision-guarded              | otvoreno | L        |
+| BA-organizational-units-03 | P2       | Konkurentni hierarchy updatei nisu serijalizovani niti revision-guarded              | zatvoreno (W2.59) | L        |
 | BA-organizational-units-04 | P2       | Case-insensitive DN identitet nije enforcean u bazi                                  | zatvoreno (W2.58, [399](../implementation/399-w258-ba-organizational-units-04-dn-case-identity.md)) | M        |
 | BA-organizational-units-05 | P2       | Principal invalidacija nakon mapping/deletea je optional i best effort               | otvoreno | M        |
 | BA-organizational-units-06 | P2       | Globalni tree read izlaže internu LDAP/topološku metadata svim korisnicima           | zatvoreno (W2.36, [371](../implementation/371-w236-ba-organizational-units-06-tree-shape.md)) | M        |
@@ -240,6 +240,18 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 - **Korekcija:** hierarchy-wide advisory/revision lock ili serializable/CAS protokol; sve provjere i descendant snapshot ponoviti u transakciji; detektovati stale revision umjesto overwritea.
 - **Acceptance:** matrica paralelnih ancestor/descendant rename/reparent operacija završava jednim validnim ishodom i eksplicitnim stale konfliktom za drugi.
 - **Owner:** organizational-units/data owner.
+- **Zatvoreno (W2.59, 2026-12-01):** [401](../implementation/401-w259-ba-organizational-units-03-hierarchy-serialization.md). Svaki
+  pisac hijerarhije (create, update/reparent, delete, create sa directory ekrana, LDAPS apply po redu plana) uzima
+  **transaction-scoped** `pg_advisory_xact_lock` nad jednim ključem stabla prije prvog čitanja/upisa u transakciji, pa
+  se rewrite podgrane nikad ne ukršta sa drugim piscem. Redoslijed sam po sebi ne bi sačuvao odluku operatora, zato
+  `update` nosi **snapshot** (red OJ-a, parent, skup potomaka po `id`+`updatedAt`) i odbija izmjenu kao
+  `STALE_HIERARCHY_SNAPSHOT` (409) ako to stanje više nije commitovano; dostupnost putanje/DN-a se uz to odlučuje
+  **još jednom pod lockom**, jer je sestrinska podgrana mogla zauzeti putanju tokom čekanja. Create ponovo izvodi
+  `ouPath` iz commitovanog parenta. Dokaz: `organizational-unit-hierarchy-serialization.spec.ts` **9**, real-Postgres
+  `organizational-unit-hierarchy-concurrency.integration.spec.ts` **2** (lock stvarno blokira; tri paralelna pisca →
+  bar jedan uspjeh, nijedna greška koja nije stale-konflikt, konzistentna podgrana), `apply-directory-sync-plan.spec.ts`
+  **7**, ekran **7**. Nema migracije. **Granica:** LDAPS apply i dalje piše apsolutne vrijednosti iz plana — lock
+  garantuje konzistentne redove, ali prioritet plan-vs-stablo ostaje otvoreno pitanje, zapisano u 401 §4.
 
 ### BA-organizational-units-04 — DN case identitet zavisi od racea
 
@@ -406,7 +418,7 @@ Scope enforcement može promijeniti instalacije koje scoped ADMIN trenutno koris
 | -------------------------- | -------------------------------------------- | ------------------------------------- | ---- |
 | BA-organizational-units-01 | controller, mapping/update/delete helperi    | scoped ADMIN A/B E2E                  | 0–1  |
 | BA-organizational-units-02 | scope catalog cache + `ouPath` evaluator     | two-instance stale move               | 0–2  |
-| BA-organizational-units-03 | pre-transaction update snapshot              | concurrent ancestor/descendant matrix | 0–3  |
+| BA-organizational-units-03 | `organizational-unit-hierarchy-lock.ts`, snapshot guard | concurrent ancestor/descendant matrix | 0–3  |
 | BA-organizational-units-04 | insensitive precheck + case-sensitive schema | concurrent case DN                    | 0–3  |
 | BA-organizational-units-05 | optional invalidator/try-catch               | mapping/delete cache fault            | 0–5  |
 | BA-organizational-units-06 | tree roles + full response mapper            | low-role response contract            | 0–1  |

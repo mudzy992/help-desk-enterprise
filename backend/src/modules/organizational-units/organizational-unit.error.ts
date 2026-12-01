@@ -32,7 +32,15 @@ export type OrganizationalUnitErrorCode =
    * `DC` root cannot answer where the unit belongs; guessing would create a
    * second namespace, exactly the drift the catalogue mirror suffered from.
    */
-  | 'DIRECTORY_NAMESPACE_UNKNOWN';
+  | 'DIRECTORY_NAMESPACE_UNKNOWN'
+  /**
+   * W2.59 (`BA-organizational-units-03`): the hierarchy was rewritten by another
+   * writer between the read this edit was computed from and the moment the write
+   * could be serialized. The request is refused instead of applied on top of a
+   * stale snapshot (which is how a parent/path/DN mixture that never existed in
+   * a single state could be produced).
+   */
+  | 'STALE_HIERARCHY_SNAPSHOT';
 
 export function organizationalUnitDeleteErrorCode(
   kind: OrganizationalUnitDeleteBlockerKind,

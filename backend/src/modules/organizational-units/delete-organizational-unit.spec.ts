@@ -121,7 +121,12 @@ describe('deleteOrganizationalUnitInTransaction', () => {
       }),
     ).rejects.toMatchObject({ code: 'LAST_SUPER_ADMIN_REQUIRED' });
 
-    expect(transaction.$executeRaw).toHaveBeenCalledTimes(1);
+    // W2.59: two transaction-scoped locks, in the documented order — the
+    // last-SuperAdmin invariant first, then the tree-wide hierarchy lock.
+    expect(transaction.$executeRaw).toHaveBeenCalledTimes(2);
+    expect(transaction.$executeRaw.mock.calls.map((call) => call[1])).toEqual([
+      1_397_051_457, 1_397_051_459,
+    ]);
     expect(deleteUnit).not.toHaveBeenCalled();
     expect(recordOrganizationalUnitChange).not.toHaveBeenCalled();
   });

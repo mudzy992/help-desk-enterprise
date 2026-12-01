@@ -4385,6 +4385,7 @@
     "ouUpdatedHint": "Organizational unit {{path}} was updated; the catalog was realigned in the same transaction.",
     "ouUpdatedRefreshFailed": "The unit was updated, but the view was not refreshed. Refresh the page.",
     "ouUpdateFailed": "Updating the organizational unit failed.",
+    "ouUpdateStale": "Someone else changed this branch of the tree in the meantime. Reload and try again.",
     "ouUpdateDuplicate": "The change would create a duplicate: {{path}}",
     "ouUpdateParentMissing": "The parent unit no longer exists. Refresh the view and try again.",
     "ouUpdateCycle": "A unit cannot be moved under itself or under its own child.",

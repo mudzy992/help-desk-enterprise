@@ -233,7 +233,8 @@ type UpdateErrorMessage =
         | "directory.ouUpdateParentMissing"
         | "directory.ouUpdateCycle"
         | "directory.ouUpdateNamespaceUnknown"
-        | "directory.ouUpdateForbidden";
+        | "directory.ouUpdateForbidden"
+        | "directory.ouUpdateStale";
     };
 
 /**
@@ -272,6 +273,12 @@ function describeUpdateError(error: unknown): UpdateErrorMessage {
   }
   if (error.code === "DIRECTORY_NAMESPACE_UNKNOWN") {
     return { kind: "message", key: "directory.ouUpdateNamespaceUnknown" };
+  }
+  if (error.code === "STALE_HIERARCHY_SNAPSHOT") {
+    // W2.59: another writer changed this branch (or its parent, or a child) while
+    // this dialog was saving. The write was refused instead of applied on top of
+    // a stale view of the tree, so the answer is "reload", not "failed".
+    return { kind: "message", key: "directory.ouUpdateStale" };
   }
   if (error.code === "FORBIDDEN") {
     return { kind: "message", key: "directory.ouUpdateForbidden" };

@@ -131,11 +131,18 @@ Te planirane oznake su time oslobođene i preostali nalazi su preračunati u §4
 | Oznaka | Nalaz | Status |
 | --- | --- | --- |
 | `W2.58` | `BA-organizational-units-04` — DN case identitet nije enforcean u bazi | izvršen ([399](implementation/399-w258-ba-organizational-units-04-dn-case-identity.md)) |
-| `W2.59` | `BA-organizational-units-03` — stale-snapshot hierarchy rewrite | sljedeći |
-| `W2.60` | `BA-organizational-units-05` — principal invalidacija nakon mappinga/deletea | otvoreno |
+| `W2.59` | `BA-organizational-units-03` — stale-snapshot hierarchy rewrite | izvršen ([401](implementation/401-w259-ba-organizational-units-03-hierarchy-serialization.md)) |
+| `W2.60` | `BA-organizational-units-05` — principal invalidacija nakon mappinga/deletea | sljedeći |
 | `W2.61`–`W2.66` | `BA-groups-09`, `-10`, `BA-organizational-units-08`, `-09`, `BA-security-10`, `-11` | otvoreno, oznake nepromijenjene |
 
 Broj paketa se ne mijenja (9 otvorenih nalaza u Valu 2 → `W2.58`–`W2.66`, bez rupe i bez dvostruke oznake).
+
+**Napomena (2026-12-01, uz `W2.59`).** `BA-organizational-units-03` je izvršen kao **`W2.59`** ([401](implementation/401-w259-ba-organizational-units-03-hierarchy-serialization.md)):
+jedan transaction-scoped `pg_advisory_xact_lock` nad stablom za sve pisce hijerarhije (create, update/reparent, delete,
+create sa directory ekrana, LDAPS apply po redu plana) + snapshot guard koji izmjenu nad zastarjelim stanjem odbija kao
+`STALE_HIERARCHY_SNAPSHOT` (409), sa ponovnom provjerom dostupnosti pod lockom. Nema migracije — lock je PostgreSQL
+funkcija, a snapshot koristi postojeći `updatedAt`. U redu „Organizacione jedinice" ostaje **`W2.60`**
+`BA-organizational-units-05`; oznake `W2.61`–`W2.66` se ne mijenjaju.
 
 **Napomena (2026-12-01).** Red „Grupe" pomjeren je za jedno: `W2.38` je potrošen na hardening uz `W2.37c` (integritet kapija), pa `BA-groups-04` ide kao **`W2.39`**, a `BA-groups-05`–`08` kao `W2.40`–`W2.43`.
 

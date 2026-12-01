@@ -178,6 +178,27 @@ describe("OrganizationalUnitTreeEditForm (W2.37c)", () => {
     });
   });
 
+  it("asks for a reload when another writer changed the branch first (W2.59)", async () => {
+    vi.mocked(updateOrganizationalUnit).mockRejectedValue(
+      new ApiError(
+        409,
+        "STALE_HIERARCHY_SNAPSHOT",
+        "The organizational unit hierarchy changed since this edit was prepared; reload and retry",
+        null,
+      ),
+    );
+    renderForm();
+
+    fireEvent.change(screen.getByLabelText("directory.ouNamePlaceholder"), {
+      target: { value: "Podrška" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "directory.ouSave" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe("directory.ouUpdateStale");
+    });
+  });
+
   it("blocks a name that would duplicate a sibling before any request", () => {
     renderForm();
 

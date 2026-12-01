@@ -56,6 +56,8 @@ describe('updateOrganizationalUnit — tree edit and catalogue mirror (W2.37c)',
     parentId: string | null;
     company: string | null;
     department: string | null;
+    /** W2.59: real rows always carry it; the snapshot check compares it. */
+    updatedAt?: Date;
   };
 
   type CatalogRow = {
@@ -102,7 +104,15 @@ describe('updateOrganizationalUnit — tree edit and catalogue mirror (W2.37c)',
   };
 
   function createPrisma(units: Unit[], catalog: CatalogRow[]) {
-    const unitRows = new Map(units.map((unit) => [unit.id, { ...unit }]));
+    // Rows are normalised so every stored unit has a version, even when a fixture
+    // does not spell one out — the production code reads `updatedAt` (W2.59).
+    let versionTick = 0;
+    const unitRows = new Map(
+      units.map((unit) => [
+        unit.id,
+        { ...unit, updatedAt: unit.updatedAt ?? new Date('2026-09-10T10:00:00.000Z') },
+      ]),
+    );
     const catalogRows = new Map(catalog.map((row) => [row.id, { ...row }]));
     let nextIdentifier = 1;
 
@@ -185,7 +195,12 @@ describe('updateOrganizationalUnit — tree edit and catalogue mirror (W2.37c)',
         if (current === undefined) {
           throw new Error('missing unit');
         }
-        const next = { ...current, ...data };
+        const next = {
+          ...current,
+          ...data,
+          // Monotonic, like the database: a later write is a later version.
+          updatedAt: new Date(`2026-09-10T11:00:0${versionTick++}.000Z`),
+        };
         unitRows.set(where.id, next);
         return next;
       }),

@@ -172,6 +172,11 @@ export const integrationSpecs = Object.freeze([
   // distinguished name that differs only by case — two concurrent requests
   // leave exactly one row, and the violation maps to the domain conflict.
   "src/modules/organizational-units/organizational-unit-dn-case-identity.integration.spec.ts",
+  // W2.59 (BA-organizational-units-03): the tree-wide advisory lock really blocks
+  // a second writer — the waiting edit decides against committed state and is
+  // refused as stale, and parallel ancestor/descendant writes never leave a
+  // parent/path/DN combination no single state produced.
+  "src/modules/organizational-units/organizational-unit-hierarchy-concurrency.integration.spec.ts",
 ]);
 
 export function buildDatabaseName(index, spec) {

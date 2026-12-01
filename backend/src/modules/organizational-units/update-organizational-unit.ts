@@ -12,6 +12,7 @@ import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
 import type { JsonValue } from '../change-log/change-log.types';
 import { assertDistinguishedNameMatchesParent } from './assert-distinguished-name-matches-parent';
 import { assertOrganizationalUnitIdentityIsAvailable } from './assert-organizational-unit-identity-is-available';
+import { assertOrganizationalUnitHierarchySnapshotIsCurrent, organizationalUnitHierarchySnapshot } from './assert-organizational-unit-hierarchy-snapshot';
 import { assertParentChangeIsValid } from './assert-parent-change-is-valid';
 import { assertRewrittenDistinguishedNamesAreAvailable } from './assert-rewritten-distinguished-names-are-available';
 import { assertRewrittenPathsAreAvailable } from './assert-rewritten-paths-are-available';
@@ -22,6 +23,7 @@ import { loadParentOrganizationalUnit } from './load-parent-organizational-unit'
 import { normalizeDistinguishedName } from './normalize-distinguished-name';
 import { normalizeOptionalOrganizationalUnitAttribute } from './normalize-optional-organizational-unit-attribute';
 import { normalizeOrganizationalUnitName } from './normalize-organizational-unit-name';
+import { lockOrganizationalUnitHierarchy } from './organizational-unit-hierarchy-lock';
 import type {
   OrganizationalUnitAuditContext,
   OrganizationalUnitDetailResponse,
@@ -69,7 +71,7 @@ export async function updateOrganizationalUnit(
   });
   const descendants = await prisma.organizationalUnit.findMany({
     where: { ouPath: { startsWith: `${current.ouPath}/` } },
-    select: { id: true, ouPath: true, distinguishedName: true },
+    select: { id: true, ouPath: true, distinguishedName: true, updatedAt: true },
   });
   const rewrittenDescendantPaths = descendants.map((descendant) =>
     rewriteOrganizationalUnitPath({
@@ -85,6 +87,15 @@ export async function updateOrganizationalUnit(
       newAncestorDistinguishedName: distinguishedName,
     }),
   );
+  // W2.59: everything above was read outside the lock. The snapshot names the
+  // state those reads described; the transaction refuses the write when the
+  // committed tree is no longer that state, so the descendant rewrite below can
+  // never run against rows an earlier snapshot only believed it had.
+  const hierarchySnapshot = organizationalUnitHierarchySnapshot({
+    current,
+    parent,
+    descendants,
+  });
   const excludedIds = [organizationalUnitId, ...descendants.map((descendant) => descendant.id)];
   await assertRewrittenPathsAreAvailable(prisma, { excludedIds, nextPaths: rewrittenDescendantPaths });
   await assertRewrittenDistinguishedNamesAreAvailable(prisma, {
@@ -125,6 +136,29 @@ export async function updateOrganizationalUnit(
 
   try {
     await prisma.$transaction(async (transaction) => {
+      // W2.59: one tree-wide, transaction-scoped lock orders every hierarchy
+      // writer (create, update, delete, directory-screen create). Released at
+      // COMMIT/ROLLBACK, so a crashed writer cannot wedge the tree.
+      await lockOrganizationalUnitHierarchy(transaction);
+      const lockedClient = transaction as unknown as PrismaService;
+      await assertOrganizationalUnitHierarchySnapshotIsCurrent(lockedClient, hierarchySnapshot);
+      // The values above are still this request's intent (the snapshot proved the
+      // rows did not move), but a *sibling* subtree could have taken the paths we
+      // computed while this request waited for the lock. Availability is therefore
+      // decided again inside the lock, against committed rows only.
+      await assertOrganizationalUnitIdentityIsAvailable(lockedClient, {
+        distinguishedName,
+        ouPath,
+        excludeId: organizationalUnitId,
+      });
+      await assertRewrittenPathsAreAvailable(lockedClient, {
+        excludedIds,
+        nextPaths: rewrittenDescendantPaths,
+      });
+      await assertRewrittenDistinguishedNamesAreAvailable(lockedClient, {
+        excludedIds,
+        nextDistinguishedNames: rewrittenDescendantDistinguishedNames,
+      });
       await transaction.organizationalUnit.update({
         where: { id: organizationalUnitId },
         data: nextUnit,
