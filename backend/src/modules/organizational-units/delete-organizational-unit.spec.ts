@@ -36,7 +36,16 @@ describe('deleteOrganizationalUnitInTransaction', () => {
         delete: deleteUnit,
         count: jest.fn().mockResolvedValue(0),
       },
-      user: { count: jest.fn().mockResolvedValue(0) },
+      user: {
+        count: jest.fn().mockResolvedValue(0),
+        // W2.60: the cascade commits the `authzVersion` fence for the removed
+        // holders, so the fence read happens inside the same transaction.
+        updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'user-1', authzVersion: 4 },
+          { id: 'user-2', authzVersion: 2 },
+        ]),
+      },
       group: { count: jest.fn().mockResolvedValue(0) },
       asset: { count: jest.fn().mockResolvedValue(0) },
       assetContract: { count: jest.fn().mockResolvedValue(0) },
@@ -89,7 +98,17 @@ describe('deleteOrganizationalUnitInTransaction', () => {
     expect(deleteUnit).toHaveBeenCalledWith({ where: { id: unit.id } });
     expect(result).toEqual({
       affectedUserIds: ['user-1', 'user-2'],
+      // W2.60: the versions this transaction committed; the caller only publishes
+      // them. A failed publish delays the tombstone, it cannot resurrect a grant.
+      committedPrincipals: [
+        { userId: 'user-1', authzVersion: 4 },
+        { userId: 'user-2', authzVersion: 2 },
+      ],
       warnings: [{ code: 'ROLE_ASSIGNMENTS_REMOVED', count: 3 }],
+    });
+    expect(transaction.user.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['user-1', 'user-2'] } },
+      data: { authzVersion: { increment: 1 } },
     });
     expect(recordOrganizationalUnitChange).toHaveBeenCalledWith(
       transaction,

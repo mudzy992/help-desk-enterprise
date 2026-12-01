@@ -1,4 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import { PrincipalContextInvalidator } from '../../common/principal-context/principal-context-invalidator.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { OrganizationalUnitDeleteResponse } from '../organizational-units/organizational-unit-delete.types';
@@ -34,6 +35,12 @@ export class ManualDirectoryCatalogService {
     private readonly directoryReadCache: DirectoryReadCache,
     @Optional()
     private readonly principalContextInvalidator?: PrincipalContextInvalidator,
+    /**
+     * W2.60 (`BA-organizational-units-05`): the durable half of the invalidation a
+     * catalogue deletion owes when it also deletes the materialized tree unit.
+     */
+    @Optional()
+    private readonly cacheInvalidation?: CacheInvalidationService,
   ) {}
 
   listOrganizationalUnits(): Promise<readonly ManualDirectoryOrganizationalUnitResponse[]> {
@@ -88,21 +95,40 @@ export class ManualDirectoryCatalogService {
     context: ManualDirectoryCatalogAuditContext = emptyAuditContext,
   ): Promise<OrganizationalUnitDeleteResponse> {
     const outcome = await this.execute(() =>
-      deleteManualDirectoryOrganizationalUnit(this.prisma, externalId, context),
+      deleteManualDirectoryOrganizationalUnit(
+        this.prisma,
+        externalId,
+        context,
+        this.cacheInvalidation,
+      ),
     );
     this.directoryReadCache.clear();
-    await this.invalidateUsers(outcome.affectedUserIds);
+    await this.publishPrincipals(outcome.committedPrincipals);
     return { warnings: outcome.warnings };
   }
 
-  private async invalidateUsers(userIds: readonly string[]): Promise<void> {
-    if (userIds.length === 0) {
+  /**
+   * W2.60: the transaction already committed the `authzVersion` fence and the
+   * durable notice, so this only publishes them. `notifyUserChanged` does not
+   * bump again (a second bump would widen the very window the commit closed),
+   * and a failure here is logged by the invalidator instead of failing a
+   * committed deletion.
+   */
+  private async publishPrincipals(
+    committed: readonly { readonly userId: string; readonly authzVersion: number }[],
+  ): Promise<void> {
+    if (committed.length === 0) {
       return;
     }
     try {
-      await this.principalContextInvalidator?.invalidateUsers(userIds);
+      for (const entry of committed) {
+        await this.principalContextInvalidator?.notifyUserChanged(
+          entry.userId,
+          entry.authzVersion,
+        );
+      }
     } catch {
-      // Cache invalidation is best effort; a committed deletion must remain committed.
+      // Best effort; the outbox owns the retry.
     }
   }
 

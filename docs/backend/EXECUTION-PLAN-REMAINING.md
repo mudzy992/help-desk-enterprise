@@ -119,7 +119,7 @@ Te planirane oznake su time oslobođene i preostali nalazi su preračunati u §4
 | Klaster | Paketi i nalazi |
 | --- | --- |
 | Model dozvola (6) | `W2.27` `BA-authorization-03`, `W2.28` `BA-authorization-04`, `W2.29` `BA-rbac-01`, `W2.30` `BA-rbac-02`, `W2.31` `BA-rbac-03`, `W2.32` `BA-rbac-05` |
-| Organizacione jedinice (2) | *izvršeno: `W2.36` (`BA-organizational-units-06`), `W2.37` (`-07`)* — u redu ostaju otvoreni P2 nalazi `W2.58` `BA-organizational-units-04`, `W2.59` `-03`, `W2.60` `-05` (vidi napomenu od 2026-12-01 uz `W2.58`) |
+| Organizacione jedinice (2) | *izvršeno: `W2.36` (`BA-organizational-units-06`), `W2.37` (`-07`), `W2.58` `BA-organizational-units-04`, `W2.59` `-03`, `W2.60` `-05`* — red je zatvoren za P2; otvoreni ostaju samo P3 `-08`/`-09` (`W2.63`/`W2.64`) |
 | Grupe (0) | *izvršeno: `W2.39`–`W2.43` (`BA-groups-04`–`08`)* |
 | Korisnici (0) | *izvršeno: `W2.44`–`W2.47` (`BA-users-06`–`09`)* |
 | Sigurnost (0) | *izvršeno: `W2.51`–`W2.53` (`BA-security-07`–`09`); red P2 zatvoren* |
@@ -132,7 +132,7 @@ Te planirane oznake su time oslobođene i preostali nalazi su preračunati u §4
 | --- | --- | --- |
 | `W2.58` | `BA-organizational-units-04` — DN case identitet nije enforcean u bazi | izvršen ([399](implementation/399-w258-ba-organizational-units-04-dn-case-identity.md)) |
 | `W2.59` | `BA-organizational-units-03` — stale-snapshot hierarchy rewrite | izvršen ([401](implementation/401-w259-ba-organizational-units-03-hierarchy-serialization.md)) |
-| `W2.60` | `BA-organizational-units-05` — principal invalidacija nakon mappinga/deletea | sljedeći |
+| `W2.60` | `BA-organizational-units-05` — principal invalidacija nakon mappinga/deletea | izvršen ([402](implementation/402-w260-ba-organizational-units-05-principal-invalidation.md)) |
 | `W2.61`–`W2.66` | `BA-groups-09`, `-10`, `BA-organizational-units-08`, `-09`, `BA-security-10`, `-11` | otvoreno, oznake nepromijenjene |
 
 Broj paketa se ne mijenja (9 otvorenih nalaza u Valu 2 → `W2.58`–`W2.66`, bez rupe i bez dvostruke oznake).
@@ -143,6 +143,15 @@ create sa directory ekrana, LDAPS apply po redu plana) + snapshot guard koji izm
 `STALE_HIERARCHY_SNAPSHOT` (409), sa ponovnom provjerom dostupnosti pod lockom. Nema migracije — lock je PostgreSQL
 funkcija, a snapshot koristi postojeći `updatedAt`. U redu „Organizacione jedinice" ostaje **`W2.60`**
 `BA-organizational-units-05`; oznake `W2.61`–`W2.66` se ne mijenjaju.
+
+**Napomena (2026-12-01, uz `W2.60`).** `BA-organizational-units-05` je izvršen kao **`W2.60`**
+([402](implementation/402-w260-ba-organizational-units-05-principal-invalidation.md)): `User.authzVersion` fence i outbox
+poruka (`authz.organizational-unit`) commit-uju se sa samim upisom OJ-a (mapping, delete sa kaskadom rola, rename/reparent,
+manual katalog delete), a obavezan provider `OrganizationalUnitPrincipalInvalidationDispatcher` ih dostavlja sa
+retry/backoff/dead-letter. Servis više ne bumpuje poslije commita — samo objavljuje commitovane verzije. Nema migracije.
+Red „Organizacione jedinice" je time zatvoren za P2 nalaze, pa sljedeći paket dolazi iz reda „Grupe":
+**`W2.61`** `BA-groups-09`. Otvoreno izvan ovog paketa: `BA-directory-sync-14` (LDAPS materijalizacija i full sync i
+dalje invalidiraju poslije commita).
 
 **Napomena (2026-12-01).** Red „Grupe" pomjeren je za jedno: `W2.38` je potrošen na hardening uz `W2.37c` (integritet kapija), pa `BA-groups-04` ide kao **`W2.39`**, a `BA-groups-05`–`08` kao `W2.40`–`W2.43`.
 

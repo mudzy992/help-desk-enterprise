@@ -1,3 +1,5 @@
+import type { OrganizationalUnitPrincipalCommit } from './organizational-unit-principal-invalidation';
+
 export type OrganizationalUnitDeleteBlockerKind =
   | 'children'
   | 'mappedUsers'
@@ -35,6 +37,12 @@ export type OrganizationalUnitDeleteResponse = {
 export type OrganizationalUnitDeleteOutcome = OrganizationalUnitDeleteResponse & {
   /** Internal invalidation targets; never returned from an HTTP response. */
   readonly affectedUserIds: readonly string[];
+  /**
+   * W2.60 (`BA-organizational-units-05`): the `authzVersion` this transaction
+   * committed for each affected user. The caller only *publishes* them — the
+   * fence they carry is already in force, and the outbox owns delivery.
+   */
+  readonly committedPrincipals: readonly OrganizationalUnitPrincipalCommit[];
 };
 
 export type OrganizationalUnitAuditContext = {

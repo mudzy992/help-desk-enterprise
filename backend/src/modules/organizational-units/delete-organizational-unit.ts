@@ -18,23 +18,45 @@ import type {
   OrganizationalUnitDeleteOutcome,
 } from './organizational-unit-delete.types';
 import { lockOrganizationalUnitHierarchy } from './organizational-unit-hierarchy-lock';
+import {
+  bumpOrganizationalUnitPrincipalVersions,
+  scheduleOrganizationalUnitPrincipalInvalidation,
+  type OrganizationalUnitPrincipalPublishHook,
+} from './organizational-unit-principal-invalidation';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import { organizationalUnitDeleteErrorCode } from './organizational-unit.error';
 import { recordOrganizationalUnitChange } from './record-organizational-unit-change';
 import { recordManualDirectoryCatalogChange } from '../directory-sync/record-manual-directory-catalog-change';
 
+/**
+ * W2.60 (`BA-organizational-units-05`): deleting a unit cascades away its role
+ * assignments, so the holders' cached contexts must be dropped. Both halves —
+ * the `authzVersion` fence and the durable notice — are committed by the
+ * transaction below; this wrapper only publishes what was committed, and a
+ * failure there delays the tombstone instead of losing it.
+ */
 export async function deleteOrganizationalUnit(
   prisma: PrismaService,
   organizationalUnitId: string,
   context: OrganizationalUnitAuditContext = { actorUserId: null, requestId: null },
+  publishPrincipals: OrganizationalUnitPrincipalPublishHook = async () => undefined,
+  cacheInvalidation?: Pick<CacheInvalidationService, 'schedule'>,
 ): Promise<OrganizationalUnitDeleteOutcome> {
   const outcome = await prisma.$transaction((transaction) =>
     deleteOrganizationalUnitInTransaction(
       transaction as unknown as PrismaService,
       organizationalUnitId,
       context,
+      'organizational_units',
+      cacheInvalidation,
     ),
   );
   invalidateOrganizationalUnitScopeCache();
+  try {
+    await publishPrincipals(outcome.committedPrincipals);
+  } catch {
+    // The delete is committed; the outbox owns the retry.
+  }
   return outcome;
 }
 
@@ -44,6 +66,7 @@ export async function deleteOrganizationalUnitInTransaction(
   organizationalUnitId: string,
   context: OrganizationalUnitAuditContext,
   source: 'organizational_units' | 'manual_directory_catalog' = 'organizational_units',
+  cacheInvalidation?: Pick<CacheInvalidationService, 'schedule'>,
 ): Promise<OrganizationalUnitDeleteOutcome> {
   // Serialize OU cascades with role removals, deactivation and account deletion.
   await lockActiveSuperAdminInvariant(transaction as unknown as Prisma.TransactionClient);
@@ -91,6 +114,19 @@ export async function deleteOrganizationalUnitInTransaction(
     select: { userId: true },
   });
   const affectedUserIds = [...new Set(roleAssignments.map((assignment) => assignment.userId))];
+  /*
+    W2.60: the cascade removes grants, so the version fence and the durable notice
+    belong to this transaction, not to a `try/catch` after the commit.
+  */
+  const committedPrincipals = await bumpOrganizationalUnitPrincipalVersions(
+    transaction as unknown as Prisma.TransactionClient,
+    affectedUserIds,
+  );
+  await scheduleOrganizationalUnitPrincipalInvalidation(
+    cacheInvalidation,
+    transaction as unknown as Prisma.TransactionClient,
+    committedPrincipals,
+  );
 
   await removeMirroredCatalogEntries(
     transaction,
@@ -129,6 +165,7 @@ export async function deleteOrganizationalUnitInTransaction(
 
   return {
     affectedUserIds,
+    committedPrincipals,
     warnings:
       roleAssignments.length > 0
         ? [{ code: 'ROLE_ASSIGNMENTS_REMOVED', count: roleAssignments.length }]

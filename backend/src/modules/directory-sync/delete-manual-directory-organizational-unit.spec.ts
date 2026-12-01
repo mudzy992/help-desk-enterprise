@@ -113,6 +113,8 @@ describe('deleteManualDirectoryOrganizationalUnit', () => {
     jest.mocked(deleteOrganizationalUnitInTransaction).mockResolvedValue({
       warnings: [{ code: 'ROLE_ASSIGNMENTS_REMOVED', count: 2 }],
       affectedUserIds: ['user-1'],
+      // W2.60: the fence the OU delete committed for the removed holders.
+      committedPrincipals: [{ userId: 'user-1', authzVersion: 5 }],
     });
     const context = { actorUserId: 'admin-1', requestId: 'req-1' };
     const result = await deleteManualDirectoryOrganizationalUnit(
@@ -125,6 +127,7 @@ describe('deleteManualDirectoryOrganizationalUnit', () => {
       'live-ou-1',
       context,
       'manual_directory_catalog',
+      undefined,
     );
     expect(transaction.manualDirectoryOrganizationalUnit.delete).toHaveBeenCalledWith({
       where: { externalId: catalogUnit.externalId },
@@ -132,6 +135,7 @@ describe('deleteManualDirectoryOrganizationalUnit', () => {
     expect(result).toEqual({
       warnings: [{ code: 'ROLE_ASSIGNMENTS_REMOVED', count: 2 }],
       affectedUserIds: ['user-1'],
+      committedPrincipals: [{ userId: 'user-1', authzVersion: 5 }],
     });
     // W2.35b: the catalog row is audited as a catalog entry, and the numbers the
     // operator needs are copied from the OU delete that just ran.
@@ -198,7 +202,7 @@ describe('deleteManualDirectoryOrganizationalUnit', () => {
         requestId: 'req-1',
         metadata: { source: 'manual_directory_catalog' },
       });
-      return { warnings: [], affectedUserIds: [] };
+      return { warnings: [], affectedUserIds: [], committedPrincipals: [] };
     });
     jest.mocked(recordManualDirectoryCatalogChange).mockRejectedValueOnce(auditFailure);
 

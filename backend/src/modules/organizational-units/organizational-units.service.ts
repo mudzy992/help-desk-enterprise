@@ -1,4 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { PrincipalContextInvalidator } from '../../common/principal-context/principal-context-invalidator.service';
 import { AuthorizationContextLoader } from '../authorization/authorization-context.loader';
@@ -25,6 +26,7 @@ import type {
   OrganizationalUnitAuditContext,
   OrganizationalUnitDeleteResponse,
 } from './organizational-unit-delete.types';
+import type { OrganizationalUnitPrincipalCommit } from './organizational-unit-principal-invalidation';
 import { updateOrganizationalUnit } from './update-organizational-unit';
 
 const emptyAuditContext: OrganizationalUnitAuditContext = {
@@ -39,6 +41,15 @@ export class OrganizationalUnitsService {
     private readonly authorizationContextLoader: AuthorizationContextLoader,
     @Optional()
     private readonly principalContextInvalidator?: PrincipalContextInvalidator,
+    /**
+     * W2.60 (`BA-organizational-units-05`): the durable invalidation notice of a
+     * unit write commits with that write. Optional only so unit constructions stay
+     * small — `OrganizationalUnitPrincipalInvalidationDispatcher` is a required
+     * provider, so production never runs without a delivery path, and the
+     * `authzVersion` fence is committed regardless.
+     */
+    @Optional()
+    private readonly cacheInvalidation?: CacheInvalidationService,
   ) {}
 
   create(
@@ -87,7 +98,8 @@ export class OrganizationalUnitsService {
         organizationalUnitId,
         input,
         context,
-        (userIds) => this.invalidateUsers(userIds),
+        (committed) => this.publishPrincipals(committed),
+        this.cacheInvalidation,
       );
     });
   }
@@ -97,9 +109,14 @@ export class OrganizationalUnitsService {
     context: OrganizationalUnitAuditContext = emptyAuditContext,
   ): Promise<OrganizationalUnitDeleteResponse> {
     const result = await this.execute(() =>
-      deleteOrganizationalUnit(this.prisma, organizationalUnitId, context),
+      deleteOrganizationalUnit(
+        this.prisma,
+        organizationalUnitId,
+        context,
+        (committed) => this.publishPrincipals(committed),
+        this.cacheInvalidation,
+      ),
     );
-    await this.invalidateUsers(result.affectedUserIds);
     return { warnings: result.warnings };
   }
 
@@ -117,9 +134,13 @@ export class OrganizationalUnitsService {
   ): Promise<OrganizationalUnitUserResponse> {
     return this.execute(async () => {
       await this.assertUserMappingScope(input, context);
-      const response = await assignUserOrganizationalUnit(this.prisma, input, context);
-      await this.invalidateUsers([input.userId]);
-      return response;
+      return assignUserOrganizationalUnit(
+        this.prisma,
+        input,
+        context,
+        (committed) => this.publishPrincipals(committed),
+        this.cacheInvalidation,
+      );
     });
   }
 
@@ -203,12 +224,25 @@ export class OrganizationalUnitsService {
       }).allowed;
   }
 
-  private async invalidateUsers(userIds: readonly string[]): Promise<void> {
-    if (userIds.length === 0) {
+  /**
+   * W2.60 (`BA-organizational-units-05`): publishes the versions the write already
+   * committed — it never bumps again, so it cannot widen the window the commit
+   * closed. The transaction owns the fence and the outbox message; this call is
+   * only the prompt path, and a failure here delays the tombstone.
+   */
+  private async publishPrincipals(
+    committed: readonly OrganizationalUnitPrincipalCommit[],
+  ): Promise<void> {
+    if (committed.length === 0 || this.principalContextInvalidator === undefined) {
       return;
     }
     try {
-      await this.principalContextInvalidator?.invalidateUsers(userIds);
+      for (const entry of committed) {
+        await this.principalContextInvalidator.notifyUserChanged(
+          entry.userId,
+          entry.authzVersion,
+        );
+      }
     } catch {
       // Cache invalidation is best effort; it must not roll back a committed mutation.
     }

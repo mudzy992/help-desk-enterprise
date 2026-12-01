@@ -177,6 +177,10 @@ export const integrationSpecs = Object.freeze([
   // refused as stale, and parallel ancestor/descendant writes never leave a
   // parent/path/DN combination no single state produced.
   "src/modules/organizational-units/organizational-unit-hierarchy-concurrency.integration.spec.ts",
+  // W2.60 (BA-organizational-units-05): the authzVersion fence and the outbox
+  // message commit with the mapping/delete, a failed delivery stays retryable,
+  // and the loader never serves the cached context of the old unit.
+  "src/modules/organizational-units/organizational-unit-principal-invalidation.integration.spec.ts",
 ]);
 
 export function buildDatabaseName(index, spec) {
