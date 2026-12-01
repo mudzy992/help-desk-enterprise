@@ -63,6 +63,17 @@ export type CreateGroupInput = {
   readonly isCabGroup?: boolean;
 };
 
+/**
+ * W2.62 (`BA-groups-10`): an update answers with the resource **and** whether it
+ * wrote anything. A request that changes nothing skips the transaction, the
+ * audit entry, the `updatedAt` bump and the config-change event, and only the
+ * caller can decide to say so on the wire.
+ */
+export type UpdateGroupOutcome = {
+  readonly row: GroupResponse;
+  readonly changed: boolean;
+};
+
 export type UpdateGroupInput = {
   readonly name?: string;
   readonly isFallback?: boolean;

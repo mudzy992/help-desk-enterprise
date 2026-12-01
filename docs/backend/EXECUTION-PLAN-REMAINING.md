@@ -134,7 +134,8 @@ Te planirane oznake su time oslobođene i preostali nalazi su preračunati u §4
 | `W2.59` | `BA-organizational-units-03` — stale-snapshot hierarchy rewrite | izvršen ([401](implementation/401-w259-ba-organizational-units-03-hierarchy-serialization.md)) |
 | `W2.60` | `BA-organizational-units-05` — principal invalidacija nakon mappinga/deletea | izvršen ([402](implementation/402-w260-ba-organizational-units-05-principal-invalidation.md)) |
 | `W2.61` | `BA-groups-09` — lista/detail/`mine` bez paginacije i bez scope pushdowna | izvršen ([403](implementation/403-w261-ba-groups-09-group-list-pagination.md)) |
-| `W2.62`–`W2.66` | `BA-groups-10`, `BA-organizational-units-08`, `-09`, `BA-security-10`, `-11` | otvoreno, oznake nepromijenjene |
+| `W2.62` | `BA-groups-10` — no-op PATCH i dalje piše | izvršen ([404](implementation/404-w262-ba-groups-10-no-op-patch.md)) |
+| `W2.63`–`W2.66` | `BA-organizational-units-08`, `-09`, `BA-security-10`, `-11` | otvoreno, oznake nepromijenjene |
 
 Broj paketa se ne mijenja (9 otvorenih nalaza u Valu 2 → `W2.58`–`W2.66`, bez rupe i bez dvostruke oznake).
 
@@ -149,8 +150,14 @@ funkcija, a snapshot koristi postojeći `updatedAt`. U redu „Organizacione jed
 ([403](implementation/403-w261-ba-groups-09-group-list-pagination.md)): scope aktera se prevodi u
 `organizationalUnitId { in: [...] }` prije čitanja (svaka jedinica kroz istu `decideAuthorizationAccess` odluku),
 `GET /groups` je stranica sa `total` i keyset cursorom vezanim za filter i scope (`take` kapiran na 100), članovi imaju
-vlastiti paginirani read uz preview u detailu, a `/groups/mine` traži eksplicitan `scope`. Nema migracije. Sljedeći paket
-je **`W2.62`** `BA-groups-10` (no-op PATCH i `updatedAt` bez promjene).
+vlastiti paginirani read uz preview u detailu, a `/groups/mine` traži eksplicitan `scope`. Nema migracije.
+
+**Napomena (2026-12-03, uz `W2.62`).** `BA-groups-10` je izvršen kao **`W2.62`**
+([404](implementation/404-w262-ba-groups-10-no-op-patch.md)): `updateGroup` vraća `{ row, changed }` i pri identičnom
+tijelu izlazi prije transakcije (nema `group.update`, `updatedAt` stoji, jedan read umjesto dva), servis objavljuje
+scope samo na stvarni upis, a novi request-level marker (`markAdminConfigRequestUnchanged`) daje interceptoru da preskoči
+`admin.config.updated` za domen koji handler nije pisao. Wire ugovor nepromijenjen; nema migracije ni frontend izmjene.
+Time je red „Grupe" zatvoren do posljednjeg nalaza. Sljedeći paket je **`W2.63`** `BA-organizational-units-08`.
 
 **Napomena (2026-12-01, uz `W2.60`).** `BA-organizational-units-05` je izvršen kao **`W2.60`**
 ([402](implementation/402-w260-ba-organizational-units-05-principal-invalidation.md)): `User.authzVersion` fence i outbox

@@ -184,6 +184,9 @@ export const integrationSpecs = Object.freeze([
   // W2.61 (BA-groups-09): keyset pagination over the group join, a scoped total,
   // a scope that never reads a foreign row, and the bounded member preview.
   "src/modules/groups/group-list-pagination.integration.spec.ts",
+  // W2.62 (BA-groups-10): an identical PATCH must leave `updatedAt` and the
+  // audit log alone — only the database can prove Prisma did not touch them.
+  "src/modules/groups/group-update-noop.integration.spec.ts",
 ]);
 
 export function buildDatabaseName(index, spec) {

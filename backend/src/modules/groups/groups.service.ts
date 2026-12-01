@@ -27,6 +27,7 @@ import type {
   ListMyGroupsQuery,
   MyGroupListPage,
   UpdateGroupInput,
+  UpdateGroupOutcome,
 } from './groups.types';
 import { listGroupMembers } from './list-group-members';
 import { listGroups } from './list-groups';
@@ -139,14 +140,21 @@ export class GroupsService {
     return result;
   }
 
+  /**
+   * W2.62 (`BA-groups-10`): the outcome says whether a write happened. A no-op
+   * publishes nothing — the group scope did not move, so the admin screens and
+   * the socket subscribers have nothing to re-read.
+   */
   async update(
     groupId: string,
     input: UpdateGroupInput,
     context: GroupAuditContext = emptyAuditContext,
-  ): Promise<GroupResponse> {
-    const result = await this.execute(() => updateGroup(this.prisma, groupId, input, context));
-    this.publishScope(result.organizationalUnitId);
-    return result;
+  ): Promise<UpdateGroupOutcome> {
+    const outcome = await this.execute(() => updateGroup(this.prisma, groupId, input, context));
+    if (outcome.changed) {
+      this.publishScope(outcome.row.organizationalUnitId);
+    }
+    return outcome;
   }
 
   /**
