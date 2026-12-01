@@ -21,7 +21,13 @@ export type LoginSecurityMetricEvent =
   // or refused the presented challenge (`captcha-failed`). Diagnostics only —
   // neither verdict decides the sign-in by itself.
   | 'captcha-failed'
-  | 'captcha-skipped';
+  | 'captcha-skipped'
+  /**
+   * W2.65 (`BA-security-10`): a session spent its step-up ceremony budget. This
+   * is the one number that shows whether a 429 was an attack, a retry loop or a
+   * user fighting a flaky authenticator.
+   */
+  | 'step-up-throttled';
 
 export const loginSecurityMetricEvents: readonly LoginSecurityMetricEvent[] = [
   'login-429',
@@ -31,6 +37,8 @@ export const loginSecurityMetricEvents: readonly LoginSecurityMetricEvent[] = [
   // Paket 5.4.1 (M3): the Turnstile challenge in front of a password sign-in.
   'captcha-failed',
   'captcha-skipped',
+  // W2.65 (`BA-security-10`): step-up ceremony budget exhausted.
+  'step-up-throttled',
 ];
 
 const keyPrefix = 'security:metrics:';

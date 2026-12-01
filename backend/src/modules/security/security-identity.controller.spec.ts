@@ -5,6 +5,7 @@ import {
   SESSION_ID_REQUEST_KEY,
 } from '../authentication/authenticated-request';
 import { SecurityIdentityController, defaultIdentityPurpose } from './security-identity.controller';
+import { PasskeyIdentityError } from './identity-passkey.service';
 import { StepUpPurposeService } from './step-up-purpose.service';
 
 /*
@@ -79,5 +80,24 @@ describe('SecurityIdentityController — purpose gate (W2.48)', () => {
     await expect(
       controller.start(withoutSession as never, { purpose: 'identity-confirmation' }),
     ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  /*
+    W2.65 (`BA-security-10`): a spent ceremony budget is 429 with its own code.
+    Mapping it to 401 would tell the client the session is gone and send the user
+    back through sign-in instead of letting the window drain.
+  */
+  it('answers a spent step-up budget with 429, not 401', async () => {
+    const { controller, start, verify, request } = world(['ADMIN']);
+    start.mockRejectedValueOnce(new PasskeyIdentityError('STEP_UP_RATE_LIMITED'));
+    verify.mockRejectedValueOnce(new PasskeyIdentityError('STEP_UP_RATE_LIMITED'));
+
+    await expect(controller.start(request as never, {})).rejects.toMatchObject({
+      status: 429,
+      response: { code: 'STEP_UP_RATE_LIMITED' },
+    });
+    await expect(
+      controller.verify(request as never, { assertion: { id: 'cred-0' } }),
+    ).rejects.toMatchObject({ status: 429, response: { code: 'STEP_UP_RATE_LIMITED' } });
   });
 });

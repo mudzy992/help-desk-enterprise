@@ -58,13 +58,18 @@ export function AdminSecurityMetricsCard() {
   const hibpSkipped = metrics?.["hibp-skipped"];
   const captchaFailed = metrics?.["captcha-failed"];
   const captchaSkipped = metrics?.["captcha-skipped"];
+  // W2.65 (`BA-security-10`): the step-up ceremony budget. It is the tile that
+  // says whether a 429 came from an attack or from a user retrying an
+  // authenticator that kept missing.
+  const stepUpThrottled = metrics?.["step-up-throttled"];
   const hasEvents =
     (blocked?.total ?? 0) +
       (delayed?.total ?? 0) +
       (mfaFailures?.total ?? 0) +
       (hibpSkipped?.total ?? 0) +
       (captchaFailed?.total ?? 0) +
-      (captchaSkipped?.total ?? 0) >
+      (captchaSkipped?.total ?? 0) +
+      (stepUpThrottled?.total ?? 0) >
     0;
 
   // the audit webhook export has its own endpoint; a failure
@@ -106,6 +111,11 @@ export function AdminSecurityMetricsCard() {
       key: "captcha-skipped",
       label: t("admin.ops.securityMetrics.captchaSkipped"),
       value: captchaSkipped?.total ?? 0,
+    },
+    {
+      key: "step-up-throttled",
+      label: t("admin.ops.securityMetrics.stepUpThrottled"),
+      value: stepUpThrottled?.total ?? 0,
     },
   ] as const;
 

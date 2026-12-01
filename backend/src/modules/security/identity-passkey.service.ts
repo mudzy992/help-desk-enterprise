@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 import { generateAuthenticationOptions } from '@simplewebauthn/server';
@@ -12,7 +12,9 @@ import {
   type PasskeyChallengeStore,
 } from '../authentication/security/passkey-challenge.store';
 import { WebAuthnRpLoader } from '../authentication/security/webauthn-rp.loader';
+import { LoginSecurityMetricsService } from '../authentication/security/login-security-metrics.service';
 import { isStepUpPurpose } from './step-up-purposes';
+import { StepUpCeremonyBudgetGuard, type StepUpCeremonyKind } from './step-up-ceremony-budget';
 import {
   encodeStepUpMarker,
   parseStepUpMarker,
@@ -69,7 +71,17 @@ function assertRegisteredPurpose(purpose: string): void {
 }
 
 export class PasskeyIdentityError extends Error {
-  constructor(readonly code: 'IDENTITY_CONFIRMATION_REQUIRED' | 'IDENTITY_CONFIRMATION_FAILED') {
+  constructor(
+    readonly code:
+      | 'IDENTITY_CONFIRMATION_REQUIRED'
+      | 'IDENTITY_CONFIRMATION_FAILED'
+      /**
+       * W2.65 (`BA-security-10`): the session/purpose spent its ceremony budget.
+       * Its own code, because it is the one answer that is *not* about the
+       * assertion — the caller should wait, not re-enroll or retry blindly.
+       */
+      | 'STEP_UP_RATE_LIMITED',
+  ) {
     super(code);
     this.name = 'PasskeyIdentityError';
   }
@@ -77,12 +89,37 @@ export class PasskeyIdentityError extends Error {
 
 @Injectable()
 export class IdentityPasskeyService {
+  private budgetGuard: StepUpCeremonyBudgetGuard | undefined;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly challenges: PasskeyChallengeStoreProvider,
     private readonly passkeyCredentialService: PasskeyCredentialService,
     private readonly webAuthnRpLoader: WebAuthnRpLoader,
+    /**
+     * W2.65 (`BA-security-10`): diagnostics only. A refused ceremony is counted so
+     * the admin metrics card can tell an attack from a flaky authenticator; the
+     * metrics write never decides the request.
+     */
+    @Optional() private readonly metrics?: LoginSecurityMetricsService,
   ) {}
+
+  /**
+   * W2.65 (`BA-security-10`): the budget shares the ceremony's own store, so a
+   * deployment with Redis counts across replicas and a single-process test counts
+   * in memory. Built lazily because the store provider is the source of truth and
+   * tests replace it after construction.
+   */
+  private budget(): StepUpCeremonyBudgetGuard {
+    this.budgetGuard ??= new StepUpCeremonyBudgetGuard(this.challenges.store);
+    return this.budgetGuard;
+  }
+
+  private async claimCeremony(kind: StepUpCeremonyKind, sessionId: string, purpose: string) {
+    if (await this.budget().claim(kind, sessionId, purpose)) return;
+    await this.metrics?.record('step-up-throttled');
+    throw new PasskeyIdentityError('STEP_UP_RATE_LIMITED');
+  }
 
   async start(
     sessionId: string,
@@ -90,6 +127,8 @@ export class IdentityPasskeyService {
     purpose: string,
   ): Promise<{ options: Record<string, unknown> }> {
     assertRegisteredPurpose(purpose);
+    // W2.65: charged before the challenge is rewritten and before any DB or RP work.
+    await this.claimCeremony('start', sessionId, purpose);
     const credentials = await this.prisma.userPasskeyCredential.findMany({
       where: { userId },
       select: { credentialId: true },
@@ -121,6 +160,8 @@ export class IdentityPasskeyService {
     ip: string | null,
   ): Promise<void> {
     assertRegisteredPurpose(purpose);
+    // W2.65: outside the catch below — a spent budget is 429, not a failed assertion.
+    await this.claimCeremony('verify', sessionId, purpose);
     const rp = this.webAuthnRpLoader.load();
     if (rp === null) throw new PasskeyIdentityError('IDENTITY_CONFIRMATION_FAILED');
     try {

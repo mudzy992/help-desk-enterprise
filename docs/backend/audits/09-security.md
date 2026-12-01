@@ -168,7 +168,7 @@ Korisnik je potvrdio prolaz kompletne aktuelne CI/Playwright kolekcije 01–56. 
 | BA-security-07 | P2       | Bulk nema durable operation/retry manifest                 | zatvoreno (W2.51, [390](../implementation/390-w251-bulk-reset-durable-manifest.md)) |
 | BA-security-08 | P2       | Journal identifikatori nemaju maksimalne granice           | zatvoreno (W2.52, [391](../implementation/391-w252-journal-query-bounds.md)) |
 | BA-security-09 | P2       | Kritične concurrency/failure grane nemaju test dokaz       | zatvoreno (W2.53, [392](../implementation/392-w253-critical-branch-evidence.md)) |
-| BA-security-10 | P3       | Step-up start nema zaseban abuse limit                     | otvoreno |
+| BA-security-10 | P3       | Step-up start nema zaseban abuse limit                     | zatvoreno (W2.65, [407](../implementation/407-w265-ba-security-10-step-up-budget.md)) |
 | BA-security-11 | P3       | Failure observability nema korelaciju/metrike              | otvoreno |
 
 ## 11. Detaljni nalazi
@@ -332,6 +332,14 @@ stvarnom PostgreSQL-u 19 sa svih 131 migracija (rate-limits **2/2**, bulk **5/5*
 **Acceptance:** burst prelazi u 429 bez uticaja na druge sesije, normalna WebAuthn ceremonija ostaje funkcionalna.  
 **Owner/veličina/zavisnosti:** security + authentication limiter, S/M.
 
+**Status (W2.65, 2026-12-03):** zatvoreno. [`407`](../implementation/407-w265-ba-security-10-step-up-budget.md).
+`start` i `verify` troše budžet po **sesiji i purposeu** (`start` 6/60 s, `verify` 4/60 s) preko
+`PasskeyChallengeStore.setIfAbsent` (Redis `SET NX EX`), pa dvije instance dijele budžet, a slotovi istječu sa prozorom.
+Prekoračenje je `STEP_UP_RATE_LIMITED` → **429** (ne 401), troši se prije čitanja kredencijala, pisanja challengea i
+`verifyAssertion`. Novi metric event `step-up-throttled` + pločica u admin kartici; frontend mapira 429 na
+`errors.rateLimited`. Dokaz: `step-up-ceremony-budget.spec.ts` **7**, service +2 (**14**), controller +1 (**6**),
+`jest security|authentication` **528**, frontend 10 + 5.
+
 ### BA-security-11 — Failure observability nema korelaciju/metrike
 
 **Severity/status:** P3, otvoreno.  
@@ -441,7 +449,7 @@ Najveći rizik je prelazak bulk endpointa sa kratkog sync odgovora na durable op
 | BA-security-07 | bulk response/log-only partial state | restart/retry/dead-letter                | 0–4     |
 | BA-security-08 | `SecurityAuditLogQueryDto`           | oversized/malformed 400                  | 0–2     |
 | BA-security-09 | 6 specs + E2E 37/39/46/47            | full storage-backed matrix               | 0–6     |
-| BA-security-10 | identity start/verify routes         | isolated 429 burst test                  | 0–5     |
+| BA-security-10 | `step-up-ceremony-budget.ts` (per session+purpose slots) | isolated 429 burst test | 0–5  |
 | BA-security-11 | swallowed audit/warning logs         | metric/alert/correlation                 | 0–5     |
 
 ## 16. Konačna audit presuda i otvorene pretpostavke
@@ -621,3 +629,19 @@ uključujući konkurentski TOCTOU i restart), marker suite **5/5** sa in-memory 
 grana u paketu koja nije izvršena prije PR-a, jer sandbox nema `redis-server`. Gate-ovi:
 `test:integration-harness` **24/24** (oba suitea registrovana), `security` **16 suite / 139 testa**.
 Detalji: [392](../implementation/392-w253-critical-branch-evidence.md).
+
+## 23. Implementacijski closeout — W2.65 (step-up ima svoj budžet)
+
+**Defekt.** `/security/identity/passkey/start` je prepisivao challenge sesije pri svakom pozivu, a nijedna od dvije rute
+nije imala vlastito ograničenje — samo session autentikaciju. Posljedica: ceremonija u toku se gasi drugim pozivom, a
+DB/RP rad je bio neograničen.
+
+**Ispravka.** `step-up-ceremony-budget.ts`: budžet po sesiji i purposeu (`start` 6/60 s, `verify` 4/60 s) preko slotova u
+`PasskeyChallengeStore` (`SET NX EX`), trošen prije ijednog rada; prekoračenje je `STEP_UP_RATE_LIMITED` → 429.
+Metrika `step-up-throttled` i pločica u admin kartici; frontend 429 → `errors.rateLimited`.
+
+**Dokaz.** `step-up-ceremony-budget.spec.ts` 7, `identity-passkey.service.spec.ts` 14, `security-identity.controller.spec.ts`
+6, `jest security|authentication` 528, frontend 15.
+
+**Granica.** Budžet je po sesiji (ne po računu) da burst ne ugasi druge sesije; login-time passkey ostaje na
+`LoginAttemptLimiter`; nema `Retry-After` headera.

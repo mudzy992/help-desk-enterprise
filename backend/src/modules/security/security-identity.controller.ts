@@ -4,6 +4,8 @@ import {
   Controller,
   ForbiddenException,
   HttpCode,
+  HttpException,
+  HttpStatus,
   Post,
   Req,
   UnauthorizedException,
@@ -128,6 +130,18 @@ export class SecurityIdentityController {
 
   private mapError(error: unknown): never {
     if (error instanceof PasskeyIdentityError) {
+      /*
+        W2.65 (`BA-security-10`): a spent ceremony budget is its own answer. 429
+        with `Retry-After` tells the client to wait — answering 401 would read as
+        "your session is gone" and push the user to re-authenticate instead of
+        letting the window drain.
+      */
+      if (error.code === 'STEP_UP_RATE_LIMITED') {
+        throw new HttpException(
+          { code: error.code, message: 'Too many step-up attempts for this session' },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
       throw new UnauthorizedException({
         code: error.code,
         ...(error.code === 'IDENTITY_CONFIRMATION_REQUIRED' ? { method: 'passkey' } : {}),

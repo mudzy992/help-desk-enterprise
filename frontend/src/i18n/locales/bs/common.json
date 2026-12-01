@@ -867,6 +867,7 @@
         "empty": "U zadnjem satu nema zabilježenih događaja.",
         "captchaFailed": "Odbijene CAPTCHA provjere",
         "captchaSkipped": "Preskočene CAPTCHA provjere",
+        "stepUpThrottled": "Blokirani step-up pokušaji",
         "webhook": {
           "title": "Izvoz na webhook",
           "stateDisabled": "Isključen",
@@ -3434,6 +3435,7 @@
     "network": "Zahtjev nije uspio. Provjerite konekciju pa probajte ponovo.",
     "requestId": "ID zahtjeva: {{requestId}}",
     "payloadTooLarge": "Zahtjev je prevelik. Smanjite datoteku i pokušajte ponovo.",
+    "rateLimited": "Previše pokušaja. Sačekajte minutu i pokušajte ponovo.",
     "settingDependency": "Postavka se ne može uključiti dok nisu ispunjeni uslovi (zavisnosti)."
   },
   "dashboard": {

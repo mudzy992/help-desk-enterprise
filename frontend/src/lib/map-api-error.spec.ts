@@ -18,6 +18,10 @@ describe("mapApiError", () => {
     expect(mapApiError(new ApiError(403, "READ_ONLY_MODE", ""))).toBe("errors.readOnly");
   });
 
+  it("maps a spent step-up budget (429) to a wait, not to a network error (W2.65)", () => {
+    expect(mapApiError(new ApiError(429, "STEP_UP_RATE_LIMITED", ""))).toBe("errors.rateLimited");
+  });
+
   it("treats a non-API failure as a network error", () => {
     expect(mapApiError(new Error("offline"))).toBe("errors.network");
     expect(readApiRequestId(new Error("offline"))).toBeNull();

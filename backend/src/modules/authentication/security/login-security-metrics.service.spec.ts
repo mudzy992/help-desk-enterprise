@@ -86,6 +86,8 @@ describe('LoginSecurityMetricsService best-effort writes (5.4.0-b/f)', () => {
       'login-429',
       'login-account-delays',
       'mfa-failures',
+      // W2.65 (`BA-security-10`): the step-up ceremony budget.
+      'step-up-throttled',
     ]);
     for (const series of Object.values(snapshot.metrics)) {
       expect(series.total).toBe(0);
