@@ -77,7 +77,7 @@ test.describe('41 admin identity UX (5.3.2)', () => {
     if (unitId === null) {
       throw new Error('[e2e] no organizational unit is available for the group drawer test.');
     }
-    const { items: groups } = await admin.requestJson<{ readonly items: readonly GroupListItem[] }>('/groups');
+    const groups = await admin.requestCollection<GroupListItem>('/groups');
     const existing = groups[0];
     let createdGroupId: string | null = null;
 

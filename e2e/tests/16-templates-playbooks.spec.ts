@@ -49,7 +49,7 @@ test.describe('16 response templates and playbooks', () => {
     const stamp = Date.now();
     const service = await createOfferedService(adminApi, { label: 'Templates' });
     // A routing rule so the ticket lands in a group (PENDING), not UNROUTED.
-    const { items: groups } = await adminApi.requestJson<{ readonly items: Array<{ id: string }> }>('/groups');
+    const groups = await adminApi.requestCollection<{ id: string }>('/groups');
     const rule = await adminApi.requestJson<{ id: string }>('/routing/rules', {
       method: 'POST',
       body: JSON.stringify({

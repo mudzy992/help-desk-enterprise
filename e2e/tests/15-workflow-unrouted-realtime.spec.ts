@@ -93,7 +93,7 @@ test.describe('15 workflow, unrouted target group, admin realtime', () => {
     await adminApi.login(env.superAdminEmail, env.superAdminPassword);
     const tree = await adminApi.requestJson<UnitNode | UnitNode[]>('/organizational-units/tree');
     const root = (Array.isArray(tree) ? tree : [tree])[0];
-    const { items: groups } = await adminApi.requestJson<{ readonly items: GroupListItem[] }>('/groups');
+    const groups = await adminApi.requestCollection<GroupListItem>('/groups');
     const targetGroupId =
       groups.find((group) => group.name === targetGroupName)?.id ??
       (
@@ -290,7 +290,7 @@ test.describe('15 workflow, unrouted target group, admin realtime', () => {
     const tree = await adminApi.requestJson<UnitNode | UnitNode[]>('/organizational-units/tree');
     const root = (Array.isArray(tree) ? tree : [tree])[0];
     const service = await createOfferedService(adminApi, { label: 'Realtime rule' });
-    const { items: groups } = await adminApi.requestJson<{ readonly items: GroupListItem[] }>('/groups');
+    const groups = await adminApi.requestCollection<GroupListItem>('/groups');
     const rule = await adminApi.requestJson<{ id: string }>('/routing/rules', {
       method: 'POST',
       body: JSON.stringify({

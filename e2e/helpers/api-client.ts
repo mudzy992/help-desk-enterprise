@@ -254,6 +254,69 @@ export class ApiClient {
     return JSON.parse(text) as T;
   }
 
+  /**
+   * W2.61 (`BA-groups-09`) transition reader: the E2E stack is deployed from
+   * `master` through Coolify, so a pull request that changes a collection
+   * contract is measured against the **previous** API. This reads either shape
+   * and, when the collection is already paged, walks its cursors — so the same
+   * spec is green before and after the deploy, and the paged branch is what
+   * actually runs once the merged commit is live.
+   *
+   * The first request carries no parameters on purpose: an older API rejects
+   * unknown query keys (`forbidNonWhitelisted`), and `take` is only appended
+   * once the first answer proved the collection is paged.
+   *
+   * Remove the array branch when no environment serves the array shape.
+   */
+  async requestCollection<T>(
+    path: string,
+    take = 100,
+    maximumPages = 200,
+  ): Promise<readonly T[]> {
+    const first: unknown = await this.requestJson<unknown>(path);
+    if (Array.isArray(first)) {
+      return first as readonly T[];
+    }
+    if (
+      typeof first !== 'object' ||
+      first === null ||
+      !Array.isArray((first as { items?: unknown }).items) ||
+      typeof (first as { hasMore?: unknown }).hasMore !== 'boolean'
+    ) {
+      throw new Error(`[e2e] ${path} returned neither a list nor a paged list.`);
+    }
+    const items: T[] = [...((first as { items: readonly T[] }).items)];
+    let hasMore = (first as { hasMore: boolean }).hasMore;
+    let cursor: string | null =
+      (first as { nextCursor?: string | null }).nextCursor ?? null;
+    if (!hasMore) return items;
+    const seenCursors = new Set<string>();
+    for (let pageNumber = 1; pageNumber < maximumPages; pageNumber += 1) {
+      if (cursor === null || cursor.length === 0) {
+        throw new Error(`[e2e] ${path} reported another page without a next cursor.`);
+      }
+      if (seenCursors.has(cursor)) {
+        throw new Error(`[e2e] ${path} repeated cursor ${cursor}.`);
+      }
+      seenCursors.add(cursor);
+      const page = await this.requestJson<{
+        readonly items: readonly T[];
+        readonly hasMore: boolean;
+        readonly nextCursor: string | null;
+      }>(`${path}${path.includes('?') ? '&' : '?'}take=${take}&cursor=${encodeURIComponent(cursor)}`);
+      if (!Array.isArray(page.items) || typeof page.hasMore !== 'boolean') {
+        throw new Error(`[e2e] ${path} stopped answering with a paged list.`);
+      }
+      items.push(...page.items);
+      hasMore = page.hasMore;
+      cursor = page.nextCursor;
+      if (!hasMore) return items;
+    }
+    throw new Error(
+      `[e2e] ${path} exceeded its ${maximumPages}-page fetch ceiling; narrow the list query.`,
+    );
+  }
+
   /** Read a cursor endpoint to completion within an explicit page ceiling. */
   async requestAllPages<T>(path: string, take = 100, maximumPages = 200): Promise<readonly T[]> {
     if (!Number.isInteger(take) || take < 1 || take > 100) {
