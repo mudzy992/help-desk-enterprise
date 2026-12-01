@@ -34,12 +34,31 @@ import { updateOrganizationalUnit } from './update-organizational-unit';
   `organizational-unit-hierarchy-concurrency.integration.spec.ts`.
 */
 
-jest.mock('./record-organizational-unit-change', () => ({
-  recordOrganizationalUnitChange: jest.fn(async () => undefined),
-}));
-jest.mock('../directory-sync/record-manual-directory-catalog-change', () => ({
-  recordManualDirectoryCatalogChange: jest.fn(async () => undefined),
-}));
+jest.mock('./record-organizational-unit-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordOrganizationalUnitChange: jest.fn(
+      createAuditWriterDouble(
+        'recordOrganizationalUnitChange',
+        jest.requireActual('./record-organizational-unit-change').recordOrganizationalUnitChange,
+      ).run,
+    ),
+  };
+});
+jest.mock('../directory-sync/record-manual-directory-catalog-change', () => {
+  // W2.37d: validate against the real audit policy instead of silencing it.
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordManualDirectoryCatalogChange: jest.fn(
+      createAuditWriterDouble(
+        'recordManualDirectoryCatalogChange',
+        jest.requireActual('../directory-sync/record-manual-directory-catalog-change')
+          .recordManualDirectoryCatalogChange,
+      ).run,
+    ),
+  };
+});
 jest.mock('./get-organizational-unit', () => ({
   getOrganizationalUnit: jest.fn(async (_prisma: unknown, id: unknown) => ({ id })),
 }));

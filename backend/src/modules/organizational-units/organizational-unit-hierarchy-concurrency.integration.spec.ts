@@ -28,8 +28,13 @@ describeIfDatabase('organizational unit hierarchy serialization (integration)', 
   jest.setTimeout(180_000);
   let prisma: PrismaClient;
   let lockHolder: PrismaClient;
+  // Each seed gets its own namespace: the rows of one test are renamed and
+  // reparented by it, and a second seed under the same DN would collide on the
+  // W2.58 `lower("distinguishedName")` index instead of exercising this package.
+  let seedIndex = 0;
   const suffix = `${process.pid}-${Date.now()}`;
-  const namespace = `DC=w259-${suffix}`;
+  let namespace = `DC=w259-${suffix}`;
+  let pathRoot = `/w259-${suffix}`;
 
   type Seeded = {
     readonly rootId: string;
@@ -38,12 +43,15 @@ describeIfDatabase('organizational unit hierarchy serialization (integration)', 
   };
 
   async function seed(): Promise<Seeded> {
+    seedIndex += 1;
+    namespace = `DC=w259-${suffix}-${seedIndex}`;
+    pathRoot = `/w259-${suffix}-${seedIndex}`;
     const root = await prisma.organizationalUnit.create({
       data: {
         name: 'Korisnici',
         type: 'DIRECTORATE',
         distinguishedName: `OU=Korisnici,${namespace}`,
-        ouPath: `/w259-${suffix}/Korisnici`,
+        ouPath: `${pathRoot}/Korisnici`,
       },
     });
     const branch = await prisma.organizationalUnit.create({
@@ -142,7 +150,7 @@ describeIfDatabase('organizational unit hierarchy serialization (integration)', 
       where: { id: seeded.branchId },
       data: {
         name: 'Podrška',
-        ouPath: `/w259-${suffix}/Korisnici/Podrška`,
+        ouPath: `${pathRoot}/Korisnici/Podrška`,
         distinguishedName: `OU=Podrška,OU=Korisnici,${namespace}`,
       },
     });
