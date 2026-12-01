@@ -146,7 +146,7 @@ describeIfReady(
       expect(queue.add).toHaveBeenCalledWith(
         IntegrationJobType.EDGE_EVENT,
         { integrationJobId: job.id },
-        expect.objectContaining({ jobId: `${job.id}:1`, delay: 60_000 }),
+        expect.objectContaining({ jobId: `${job.id}-r1`, delay: 60_000 }),
       );
     });
 

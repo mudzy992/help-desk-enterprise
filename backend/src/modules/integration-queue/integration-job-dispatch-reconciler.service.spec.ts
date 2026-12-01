@@ -65,7 +65,7 @@ describe('IntegrationJobDispatchReconcilerService', () => {
       IntegrationJobType.EDGE_EVENT,
       { integrationJobId: 'failed-1' },
       {
-        jobId: 'failed-1:3',
+        jobId: 'failed-1-r3',
         removeOnComplete: true,
         removeOnFail: true,
       },

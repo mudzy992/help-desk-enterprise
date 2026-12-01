@@ -290,7 +290,7 @@ describe('IntegrationQueueProcessor', () => {
     expect(harness.queue.add).toHaveBeenCalledWith(
       IntegrationJobType.EDGE_EVENT,
       { integrationJobId: 'job-edge-no-subscribers' },
-      expect.objectContaining({ jobId: 'job-edge-no-subscribers:1', delay: 1_000 }),
+      expect.objectContaining({ jobId: 'job-edge-no-subscribers-r1', delay: 1_000 }),
     );
     expect(harness.repository.markCompleted).not.toHaveBeenCalled();
     expect(harness.repository.markPublishedBestEffort).not.toHaveBeenCalled();

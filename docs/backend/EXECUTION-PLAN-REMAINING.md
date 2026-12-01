@@ -179,6 +179,13 @@ izuzeci idu po handler identitetu), a stvarna rupa je bila **case**: `POST /SETT
 handleru, a klasifikator vrati `null`. Detalji: [`397`](implementation/397-w257-ba-authorization-08-canonical-path.md).
 Sljedeći je **`W2.58`** (`BA-rbac-06`).
 
+**Napomena (2026-12-01, uz `W2.58b` — nalaz van registra).** Radnik je svakih 15 minuta ponavljao
+`integration_job_dispatch_reconcile_failed ... error=Error`. Uzrok: oba retry puta (`handle-integration-job-failure`
+i `IntegrationJobDispatchReconcilerService`) gradila su BullMQ `jobId` kao `${id}:${attempts}`, a BullMQ odbija
+custom id sa dvotočkom (`Custom Id cannot contain :`) — pa se **integracijski posao nikad nije retry-jao**, a red je
+ostajao `FAILED` i bio ponuđen u svakom sweepu. Popravka uvodi jedan generator id-ja (`-r<attempts>`) i warning koji
+nosi i `message`. Detalji: [`400`](implementation/400-w258b-integration-retry-job-id.md).
+
 **Napomena (2026-12-01, uz `W2.57b` — nalaz van registra).** CI je na PR-u #88 našao da `sweepNightly` miješa dva
 sata: budžet je računat iz **injektovanog** `now`, a trošen po zidnom satu, pa je sweep za noć koja je već prošla
 tiho vraćao `[]` — kao da je budžet potrošen. Popravka je jedan red (budžet od stvarnog ulaska u sweep) plus

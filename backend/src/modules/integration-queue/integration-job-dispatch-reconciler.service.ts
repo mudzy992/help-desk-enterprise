@@ -1,7 +1,6 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { Queue } from 'bullmq';
-import { IntegrationJobStatus } from '../../generated/prisma/enums';
 import { IntegrationJobRepository } from './integration-job.repository';
 import {
   integrationQueueDispatchReconcileBatchSize,
@@ -11,6 +10,7 @@ import type { IntegrationQueueJobData } from './integration-queue.types';
 import { loadIntegrationQueueSettings } from './load-integration-queue-settings';
 import { isQueuedIntegrationJobType } from './parse-integration-queue-types';
 import { SettingsService } from '../settings/settings.service';
+import { integrationQueueJobIdFor } from './integration-queue-job-id';
 
 /**
  * Repairs the PostgreSQL/BullMQ dual-write boundary. IntegrationJob is the
@@ -76,10 +76,8 @@ export class IntegrationJobDispatchReconcilerService {
     }
 
     for (const job of jobs) {
-      const jobId =
-        job.status === IntegrationJobStatus.FAILED
-          ? `${job.id}:${job.attempts}`
-          : job.id;
+      // W2.58b: a `:` in a BullMQ job id is refused (`Custom Id cannot contain :`).
+      const jobId = integrationQueueJobIdFor(job);
       try {
         await this.integrationQueue.add(
           job.type,
@@ -92,12 +90,18 @@ export class IntegrationJobDispatchReconcilerService {
         );
       } catch (error) {
         failed += 1;
+        // `error.name` alone said only "Error" — the reason was invisible in the log.
         this.logger.warn(
-          `integration_job_dispatch_reconcile_failed id=${job.id} status=${job.status} error=${error instanceof Error ? error.name : 'UnknownError'}`,
+          `integration_job_dispatch_reconcile_failed id=${job.id} status=${job.status} error=${error instanceof Error ? error.name : 'UnknownError'} message=${describeErrorMessage(error)}`,
         );
       }
     }
 
     return { processed: expired.length + jobs.length, failed };
   }
+}
+
+function describeErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(/\s+/gu, ' ').trim().slice(0, 200);
 }
