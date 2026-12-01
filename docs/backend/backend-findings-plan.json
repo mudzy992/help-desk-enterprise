@@ -3140,7 +3140,7 @@
     {
       "id": "BA-privacy-01",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.12, [409](../implementation/409-w312-ba-privacy-01-legal-hold-manage.md))",
       "source": "11-privacy.md",
       "owner": "WS-E",
       "wave": 3

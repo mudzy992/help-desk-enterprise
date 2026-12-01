@@ -170,7 +170,16 @@ export class PrivacyController {
   }
 
   // --- §7.4 Legal hold (ADMIN, SUPER_ADMIN) ----------------------------------
-
+  /*
+    W3.12 (`BA-privacy-01`): reading holds is `privacy.view`; setting and clearing
+    one is `privacy.manage`. The catalog already described `privacy.manage` as
+    "…and legal holds", so these decorators were the only place that disagreed —
+    and the disagreement mattered: a read-only privacy administrator could block
+    *and release* a legal hold, which is a gate on lawful erasure, not a read.
+    Clearing is the sharper direction (it makes data deletable again), but granting
+    is not harmless either: it keeps records past their retention policy. No new
+    permission key, no migration — the contract already existed.
+  */
   @Get('legal-holds')
   @RequirePermissions(permissionKeys.privacyView)
   @Header('Cache-Control', 'no-store')
@@ -180,7 +189,7 @@ export class PrivacyController {
 
   @Put('legal-holds/:target/:id')
   @RequireRoles(authorizationRoleKeys.admin, authorizationRoleKeys.superAdmin)
-  @RequirePermissions(permissionKeys.privacyView)
+  @RequirePermissions(permissionKeys.privacyManage)
   setLegalHold(
     @Param() params: LegalHoldTargetParamDto,
     @Body() body: LegalHoldReasonDto,
@@ -193,7 +202,7 @@ export class PrivacyController {
   @Delete('legal-holds/:target/:id')
   @HttpCode(204)
   @RequireRoles(authorizationRoleKeys.admin, authorizationRoleKeys.superAdmin)
-  @RequirePermissions(permissionKeys.privacyView)
+  @RequirePermissions(permissionKeys.privacyManage)
   async clearLegalHold(
     @Param() params: LegalHoldTargetParamDto,
     @Body() body: LegalHoldReasonDto,

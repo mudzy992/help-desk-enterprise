@@ -129,7 +129,7 @@ Nedostaju stvarni fault/race dokazi: mid-erasure crash na svakoj fazi, retention
 
 | ID            | Severity | Nalaz                                                     | Status   |
 | ------------- | -------- | --------------------------------------------------------- | -------- |
-| BA-privacy-01 | P1       | Legal hold write koristi `privacy.view`                   | otvoreno |
+| BA-privacy-01 | P1       | Legal hold write koristi `privacy.view`                   | zatvoreno (W3.12, [409](../implementation/409-w312-ba-privacy-01-legal-hold-manage.md)) |
 | BA-privacy-02 | P1       | Anonimizacija je trajno parcijalna pri mid-flight kvaru   | otvoreno |
 | BA-privacy-03 | P1       | Retention Redis lock može isteći i obrisati tuđi lease    | otvoreno |
 | BA-privacy-04 | P1       | Audit redaction nije atomska niti chain-safe              | otvoreno |
@@ -152,6 +152,12 @@ Nedostaju stvarni fault/race dokazi: mid-erasure crash na svakoj fazi, retention
 **Korekcija:** dedicated `privacy.legalHoldManage` ili najmanje `privacy.manage`, step-up za clear i permission migration.  
 **Acceptance:** korisnik sa samo view dobija 403 i servis nije pozvan; manage matrix prolazi.  
 **Owner/veličina:** privacy + authorization, S/M.
+
+**Status (W3.12, 2026-12-03):** zatvoreno. [`409`](../implementation/409-w312-ba-privacy-01-legal-hold-manage.md).
+`PUT`/`DELETE` legal holda traže **`privacy.manage`** (ugovor koji je katalog već opisivao), `GET` ostaje `privacy.view`;
+rola ADMIN/SUPER_ADMIN ostaje uz permisiju. Bez novog ključa i bez migracije. View-only administrator dobija odbijenicu
+u guardu prije servisa (dokaz: `privacy-legal-hold.permissions.spec.ts` **6**), frontend panel je vezan na `privacy.manage`
+i pada u read-only režim. Step-up za `clear` ostaje otvoren kao zaseban paket (mijenja ugovor `DELETE` rute).
 
 ### BA-privacy-02 — Anonimizacija je trajno parcijalna pri mid-flight kvaru
 
@@ -298,3 +304,17 @@ Globalni acceptance:
 Privacy modul ima snažnu funkcionalnu osnovu, ali enterprise privacy operacije moraju biti dokazivo kompletne, autorizovane i oporavljive. Trenutni partial-erasure, lease, legal-hold i audit-redaction rizici opravdavaju **5,57/10**.
 
 Pretpostavke: upstream audit/auth/settings nalazi ostaju otvoreni; korisnikov potvrđeni Playwright 01–56 prolaz potvrđuje postojeće E2E scenarije, ne novu fault/race matricu; pravna interpretacija zahtijeva DPO/counsel odobrenje; detalji ticket/storage domena biće ponovo provjereni u njihovim modulima.
+
+## 23. Implementacijski closeout — W3.12 (legal hold nije čitanje)
+
+**Defekt.** `PUT`/`DELETE /privacy/legal-holds/:target/:id` tražili su `privacy.view`, pa je read-only privacy
+administrator mogao blokirati **i** ponovo omogućiti zakonsko brisanje — suprotno opisu `privacy.manage` u katalogu.
+
+**Ispravka.** Write rute traže `privacy.manage` (rola ADMIN/SUPER_ADMIN ostaje), `GET` ostaje `privacy.view`; frontend
+panel se zaključava na `privacy.manage` umjesto na „je li admin". Bez novog ključa, bez migracije.
+
+**Dokaz.** `privacy-legal-hold.permissions.spec.ts` 6 (dekoratori nad stvarnim kontrolerom, odbijenica view-only
+principal-a prije servisa, prolaz manage matrice, katalog vs. dekoratori), `jest privacy` 154/28 skipped, `wiring:check`
+638 ruta, frontend `tsc` + `vitest` 47.
+
+**Granica.** Step-up za `clear` nije dio paketa — mijenja ugovor `DELETE` rute i frontend dijalog.
