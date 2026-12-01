@@ -11,7 +11,14 @@ export type ApiErrorKey =
   | "errors.settingDependency"
   | "errors.server"
   | "errors.network"
-  | "errors.payloadTooLarge";
+  | "errors.payloadTooLarge"
+  /**
+   * W2.65 (`BA-security-10`): 429 now has a real source — a session that spent its
+   * step-up ceremony budget. Before this it fell through to `errors.network`,
+   * which told the user to check their connection while the server was asking
+   * them to wait.
+   */
+  | "errors.rateLimited";
 
 const statusKeys: Partial<Record<number, ApiErrorKey>> = {
   400: "errors.validation",
@@ -21,6 +28,7 @@ const statusKeys: Partial<Record<number, ApiErrorKey>> = {
   409: "errors.conflict",
   413: "errors.payloadTooLarge",
   422: "errors.validation",
+  429: "errors.rateLimited",
   503: "errors.setupRequired",
 };
 

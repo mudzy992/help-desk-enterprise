@@ -16,6 +16,7 @@ import {
 } from '../authentication/security/passkey-challenge.store';
 import { PasskeyCredentialService } from '../authentication/security/passkey-credential.service';
 import { WebAuthnRpLoader } from '../authentication/security/webauthn-rp.loader';
+import { stepUpCeremonyBudget } from './step-up-ceremony-budget';
 import { IdentityPasskeyService, PasskeyIdentityError, passkeyStepUpMarkerTtlSeconds } from './identity-passkey.service';
 
 /*
@@ -232,5 +233,42 @@ describe('IdentityPasskeyService', () => {
       instance.verify('session-1', 'u-1', 'identity-confirmation', { id: 'cred-0' }, null),
     ).rejects.toThrow(new PasskeyIdentityError('IDENTITY_CONFIRMATION_FAILED'));
     await expect(instance.consumeFreshConfirmation('session-1', 'identity-confirmation', 'u-1')).resolves.toBe(false);
+  });
+
+  /*
+    W2.65 (`BA-security-10`): the budget is charged before the ceremony does any
+    work, so a loop cannot rewrite the challenge or reach the RP/DB.
+  */
+  it('stops a start burst before it reads credentials or rewrites the challenge', async () => {
+    (generateAuthenticationOptions as jest.Mock).mockResolvedValue({ challenge: 'step-challenge' });
+    const { instance, store } = identityService(1);
+    const set = jest.spyOn(store.store, 'set');
+
+    for (let index = 0; index < stepUpCeremonyBudget.startsPerWindow; index += 1) {
+      await instance.start('session-1', 'u-1', 'identity-confirmation');
+    }
+    const writesBefore = set.mock.calls.length;
+
+    await expect(
+      instance.start('session-1', 'u-1', 'identity-confirmation'),
+    ).rejects.toMatchObject({ code: 'STEP_UP_RATE_LIMITED' });
+    expect(set.mock.calls.length).toBe(writesBefore);
+  });
+
+  it('stops a verify burst before the assertion is checked, and keeps other sessions free', async () => {
+    const { instance, passkeyCredentialService } = identityService(1);
+    for (let index = 0; index < stepUpCeremonyBudget.verifiesPerWindow; index += 1) {
+      await instance.verify('session-1', 'u-1', 'identity-confirmation', { id: 'cred-0' }, null);
+    }
+    const callsBefore = (passkeyCredentialService.verifyAssertion as jest.Mock).mock.calls.length;
+    await expect(
+      instance.verify('session-1', 'u-1', 'identity-confirmation', { id: 'cred-0' }, null),
+    ).rejects.toMatchObject({ code: 'STEP_UP_RATE_LIMITED' });
+    expect((passkeyCredentialService.verifyAssertion as jest.Mock).mock.calls.length).toBe(
+      callsBefore,
+    );
+    await expect(
+      instance.verify('session-2', 'u-1', 'identity-confirmation', { id: 'cred-0' }, null),
+    ).resolves.toBeUndefined();
   });
 });

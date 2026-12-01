@@ -72,6 +72,8 @@ const snapshotWithEvents: LoginSecurityMetricsSnapshot = {
     // four series above, so these two only have to be part of the payload.
     "captcha-skipped": series(1, 1, [0, 1, 0, 0]),
     "captcha-failed": series(0, 0, [0, 0, 0, 0]),
+    // W2.65 (`BA-security-10`): the step-up ceremony budget.
+    "step-up-throttled": series(4, 2, [0, 2, 2, 0]),
   },
 };
 
@@ -85,6 +87,7 @@ const snapshotWithoutEvents: LoginSecurityMetricsSnapshot = {
     "hibp-skipped": series(0, 0, [0, 0, 0, 0]),
     "captcha-skipped": series(0, 0, [0, 0, 0, 0]),
     "captcha-failed": series(0, 0, [0, 0, 0, 0]),
+    "step-up-throttled": series(0, 0, [0, 0, 0, 0]),
   },
 };
 

@@ -865,6 +865,7 @@
         "empty": "No events were recorded in the last hour.",
         "captchaFailed": "Refused CAPTCHA challenges",
         "captchaSkipped": "Skipped CAPTCHA checks",
+        "stepUpThrottled": "Blocked step-up attempts",
         "webhook": {
           "title": "Audit webhook export",
           "stateDisabled": "Off",
@@ -3422,6 +3423,7 @@
     "network": "The request failed. Check your connection and try again.",
     "requestId": "Request ID: {{requestId}}",
     "payloadTooLarge": "The request is too large. Use a smaller file and try again.",
+    "rateLimited": "Too many attempts. Wait a minute and try again.",
     "settingDependency": "The setting cannot be switched on until its conditions are met."
   },
   "dashboard": {

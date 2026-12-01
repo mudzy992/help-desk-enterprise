@@ -65,7 +65,9 @@ export type LoginSecurityMetricEvent =
   // 5.4.1 (M3): the challenge counters the server keeps next to the four above.
   // The card draws the first four; these two are read from the endpoint.
   | "captcha-skipped"
-  | "captcha-failed";
+  | "captcha-failed"
+  // W2.65 (`BA-security-10`): a session spent its step-up ceremony budget.
+  | "step-up-throttled";
 
 export type LoginSecurityMetricSeries = {
   readonly total: number;

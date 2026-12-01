@@ -3892,7 +3892,7 @@
     {
       "id": "BA-security-10",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.65, [407](../implementation/407-w265-ba-security-10-step-up-budget.md))",
       "source": "09-security.md",
       "owner": "WS-E",
       "wave": 2
