@@ -35,6 +35,22 @@ rola):
 psql "$MIGRATION_DATABASE_URL" -f ops/sql/ou-case-collisions.sql
 ```
 
+### Druga mogućnost: zaglavljeni advisory lock
+
+`run-release-migrations.mjs` traži `pg_try_advisory_lock(7214902117)` i **odmah pada** ako ga ne dobije (bez
+čekanja). Ako je prethodni migrator ubijen bez `pg_advisory_unlock`, ključ ostaje u sesiji koja još visi i svaki
+novi deploy padne sa `another release migrator owns the advisory lock` — bez ikakve veze sa podacima:
+
+```sql
+SELECT l.pid, l.granted, a.state, a.query_start, a.application_name
+  FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+ WHERE l.locktype = 'advisory' AND l.objid = 7214902117;
+```
+
+Ako postoji sesija sa `application_name = 'service-desk-release-migrator'` koja ne radi ništa, prekini je
+(`SELECT pg_terminate_backend(<pid>)`) i ponovi deploy. U logu se ta dva slučaja razlikuju po prvoj liniji:
+kolizija imenuje DN i ID-jeve, lock kaže `advisory lock`.
+
 ## Razrješenje (jedan od dva, oba svjesna)
 
 1. **Spoji duplikate** — zadrži red koji stvarno koriste korisnici/grupe/tiketi (upit pokazuje brojače), pa
