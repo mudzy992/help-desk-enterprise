@@ -12,6 +12,7 @@ import { readAuthenticatedPrincipal } from '../../modules/authentication/authent
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminConfigRealtimeHub } from './admin-config-realtime.hub';
 import { adminConfigDomainsMetadataKey } from './admin-config-domain.metadata';
+import { isAdminConfigRequestUnchanged } from './admin-config-request-outcome';
 import type {
   AdminConfigDomain,
   AdminConfigUpdatedPayload,
@@ -49,7 +50,15 @@ export class AdminConfigChangeInterceptor implements NestInterceptor {
     }
     return next.handle().pipe(
       tap(() => {
-        void this.publish(domains, action, readSubjectId(request));
+        /*
+          W2.62 (`BA-groups-10`): a handler that wrote nothing marks the request,
+          and the suffix "…updated" is then a lie every admin screen would act on.
+        */
+        const written = domains.filter(
+          (domain) => !isAdminConfigRequestUnchanged(request, domain),
+        );
+        if (written.length === 0) return;
+        void this.publish(written, action, readSubjectId(request));
       }),
     );
   }

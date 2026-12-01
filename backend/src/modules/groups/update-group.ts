@@ -4,7 +4,7 @@ import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
 import { assertFallbackRemovalAllowed } from './assert-fallback-removal-allowed';
 import { assertGroupFlagCanBeCleared } from './group-flag-lifecycle';
 import { clearFallbackForOrganizationalUnit } from './clear-fallback-for-organizational-unit';
-import type { GroupAuditContext, GroupResponse, UpdateGroupInput } from './groups.types';
+import type { GroupAuditContext, UpdateGroupInput, UpdateGroupOutcome } from './groups.types';
 import { loadGroupRecord } from './load-group-record';
 import { normalizeGroupName } from './normalize-group-name';
 import { recordGroupChange } from './record-group-change';
@@ -17,7 +17,7 @@ export async function updateGroup(
   groupId: string,
   input: UpdateGroupInput,
   context: GroupAuditContext = { actorUserId: null, requestId: null },
-): Promise<GroupResponse> {
+): Promise<UpdateGroupOutcome> {
   const current = await loadGroupRecord(prisma, groupId);
   const name = input.name === undefined ? current.name : normalizeGroupName(input.name);
   const isFallback = input.isFallback === undefined ? current.isFallback : input.isFallback;
@@ -33,6 +33,16 @@ export async function updateGroup(
   const changedFields = (Object.keys(afterGroup) as (keyof typeof afterGroup)[]).filter(
     (field) => beforeGroup[field] !== afterGroup[field],
   );
+  /*
+    W2.62 (`BA-groups-10`): an identical PATCH used to run the whole transaction —
+    `updatedAt` moved, an audit row was written with empty `before`/`after`, the
+    admin screens were told the domain changed, and the detail was read again.
+    Nothing is written here, so nothing of that happens; the record just loaded is
+    the answer, and it is the same one the caller would have received.
+  */
+  if (changedFields.length === 0) {
+    return { row: toGroupResponse(current), changed: false };
+  }
 
   await prisma.$transaction(async (transaction) => {
     const client = transaction as unknown as PrismaService;
@@ -134,5 +144,5 @@ export async function updateGroup(
       await writeWithFallbackPolicy();
     });
   });
-  return toGroupResponse(await loadGroupRecord(prisma, groupId));
+  return { row: toGroupResponse(await loadGroupRecord(prisma, groupId)), changed: true };
 }

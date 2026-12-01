@@ -243,7 +243,7 @@ Nijedan test nije proglašen prolaznim. Ovo je isti checkout reproducibility pro
 | BA-groups-07 | P2       | Active-ticket delete provjera ima TOCTOU prozor prema `SetNull` cascadeu          | zatvoreno (W2.42, [381](../implementation/381-w242-group-delete-toctou.md)) | M        |
 | BA-groups-08 | P2       | Post-commit invalidacija je optional/best-effort i nema durable revoke intent     | zatvoreno (W2.43, [382](../implementation/382-w243-group-membership-invalidation.md)) | M        |
 | BA-groups-09 | P3       | Collection/detail membership readovi nemaju paginaciju ni DB-level scope pushdown | zatvoreno (W2.61, [403](../implementation/403-w261-ba-groups-09-group-list-pagination.md)) | M        |
-| BA-groups-10 | P3       | No-op PATCH i dalje izvršava write i response reload                              | otvoreno | S        |
+| BA-groups-10 | P3       | No-op PATCH i dalje izvršava write i response reload                              | zatvoreno (W2.62, [404](../implementation/404-w262-ba-groups-10-no-op-patch.md)) | S        |
 
 ## 11. Detaljni nalazi
 
@@ -373,6 +373,15 @@ Nijedan test nije proglašen prolaznim. Ovo je isti checkout reproducibility pro
 - **Korekcija:** short-circuit prije transakcije kada nema promijenjenih polja.
 - **Acceptance:** identičan PATCH ne mijenja `updatedAt`, ne piše audit i ne emituje config-change događaj.
 - **Owner:** groups owner.
+- **Status (W2.62, 2026-12-03):** zatvoreno. [`404`](../implementation/404-w262-ba-groups-10-no-op-patch.md).
+  `updateGroup` vraća `{ row, changed }` i pri identičnom normalizovanom tijelu izlazi **prije** `$transaction` — nema
+  `group.update`, `updatedAt` stoji, odgovor se gradi iz već pročitanog reda (jedan read umjesto dva). Audit je i prije
+  ovog paketa bio uslovljen promjenom; ono što je bilo pogrešno su write, drugi read i objava. `GroupsService.update`
+  objavljuje scope samo kad je pisano, a `AdminConfigChangeInterceptor` preskače domene koje je handler markirao preko
+  `markAdminConfigRequestUnchanged` — pa identičan PATCH ne emituje ni `admin.config.updated`. Wire ugovor nepromijenjen
+  (200 + trenutna grupa). Dokaz: unit **7 + 3 + 6 + 23**, real-Postgres `group-update-noop.integration.spec.ts` **3**
+  (`updatedAt` u bazi se ne pomjera, nula audit redova, stvarna promjena piše tačno jedan), `jest groups|admin-realtime`
+  **171**. Nema migracije, nema frontend izmjene.
 
 ## 12. Baseline score
 
@@ -484,7 +493,7 @@ Promjena delete semantike može otkriti postojeće implicitne cascade zavisnosti
 | BA-groups-07 | delete ticket count + SetNull FK          | parallel assign/delete         | 0–3   |
 | BA-groups-08 | optional invalidator                      | Redis/event fault              | 0–2/5 |
 | BA-groups-09 | `organizationalUnitId in scope` + keyset page | scale + query assertion    | 0–5   |
-| BA-groups-10 | unconditional update                      | no-op PATCH                    | 0–5   |
+| BA-groups-10 | `UpdateGroupOutcome` + request marker + interceptor skip | no-op PATCH + real-DB `updatedAt` | 0–5   |
 
 ## 16. Otvorene pretpostavke
 
@@ -662,3 +671,20 @@ vidljiv retry/dead-letter signal. Dokazi: `group-membership-invalidation.spec.ts
 Postgres integracija `group-membership-invalidation.integration.spec.ts` (**3**: poruka commitovana uz grant
 sa tačnom verzijom, odbijena promjena ne ostavlja poruku, neuspjela dostava → `PENDING` pa `DEAD_LETTER`).
 Detalji: [382](../implementation/382-w243-group-membership-invalidation.md).
+
+## 24. Implementacijski closeout — W2.62 (identičan PATCH ne piše ništa)
+
+**Defekt.** `updateGroup` je uvijek otvarao `$transaction` i izvršavao `group.update`, pa je identičan `PATCH /groups/:id`
+pomjerao `updatedAt`, pisao load bez promjene i objavljivao config signal; detalj se čitao drugi put samo da bi se vratio
+onaj isti red.
+
+**Ispravka.** `UpdateGroupOutcome { row, changed }`; rani izlaz poslije normalizacije i validacije, prije transakcije.
+`GroupsService.update` objavljuje scope samo na `changed`. `common/admin-realtime/admin-config-request-outcome.ts` daje
+handleru način da kaže „ovaj domen nije pisan", a interceptor po tome filtrira objavu. Odgovor ostaje 200 + trenutna
+grupa; 404 i 400 ostaju ispred odluke o no-opu.
+
+**Dokaz.** `update-group-noop.spec.ts` 7, `groups.controller.update-noop.spec.ts` 3, `admin-config-realtime.spec.ts` 6,
+`groups.service.spec.ts` 23, real-Postgres `group-update-noop.integration.spec.ts` 3, `jest groups|admin-realtime` 171.
+
+**Granica.** Marker koristi samo `PATCH /groups/:id`; ostali mutirajući kontroleri objavljuju kao prije (default, ne
+regresija). Detalji: [404](../implementation/404-w262-ba-groups-10-no-op-patch.md).

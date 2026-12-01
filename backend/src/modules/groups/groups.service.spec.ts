@@ -231,15 +231,37 @@ describe('GroupsService', () => {
     }));
   });
 
+  /*
+    W2.62 (`BA-groups-10`): an identical PATCH used to publish `groups` to every
+    admin screen after writing the row back unchanged. The service now only
+    announces what it actually wrote.
+  */
+  it('announces nothing when an identical PATCH writes nothing', async () => {
+    const { service, prisma, publishScope } = createService();
+    prisma.group.findUnique.mockResolvedValue(groupRecord);
+
+    const outcome = await service.update(
+      groupRecord.id,
+      { name: groupRecord.name, isFallback: groupRecord.isFallback },
+      { actorUserId: 'admin-1', requestId: 'req-noop' },
+    );
+
+    expect(outcome.changed).toBe(false);
+    expect(publishScope).not.toHaveBeenCalled();
+    expect(recordGroupChange).not.toHaveBeenCalled();
+    expect(prisma.group.update).not.toHaveBeenCalled();
+  });
+
   it('audits only changed fields when a group is updated', async () => {
     const { service, prisma, publishScope } = createService();
     prisma.group.findUnique.mockResolvedValue(groupRecord);
     prisma.group.update.mockResolvedValue({ ...groupRecord, name: 'Updated Support' });
-    await service.update(
+    const outcome = await service.update(
       groupRecord.id,
       { name: 'Updated Support' },
       { actorUserId: 'admin-1', requestId: 'req-update' },
     );
+    expect(outcome.changed).toBe(true);
     expect(publishScope).toHaveBeenCalledWith({ organizationalUnitId: unit.id });
     expect(recordGroupChange).toHaveBeenCalledWith(prisma, expect.objectContaining({
       action: auditLogActions.groupUpdated,

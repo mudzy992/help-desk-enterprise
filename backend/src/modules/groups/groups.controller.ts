@@ -1,4 +1,5 @@
 import { AdminConfigDomains } from '../../common/admin-realtime/admin-config-domain.decorator';
+import { markAdminConfigRequestUnchanged } from '../../common/admin-realtime/admin-config-request-outcome';
 import {
   Body,
   Controller,
@@ -94,15 +95,25 @@ export class GroupsController {
     return this.groupsService.listMembers(groupId, query);
   }
 
+  /**
+   * W2.62 (`BA-groups-10`): an identical PATCH writes nothing — no `updatedAt`
+   * bump, no audit row, no `admin.config.updated` — and still answers with the
+   * current group, so the client cannot tell success from success-with-no-change
+   * on the wire unless it compares the timestamps itself.
+   */
   @Patch(':groupId')
   @RequirePermissions(permissionKeys.groupManage)
   @RequireOrganizationalUnitScope({ field: 'groupId', resource: 'group' })
-  update(
+  async update(
     @Param('groupId') groupId: string,
     @Body() body: UpdateGroupDto,
     @Req() request: AuthenticatedHttpRequest,
   ): Promise<GroupResponse> {
-    return this.groupsService.update(groupId, body, readAuditContext(request));
+    const outcome = await this.groupsService.update(groupId, body, readAuditContext(request));
+    if (!outcome.changed) {
+      markAdminConfigRequestUnchanged(request, ['groups']);
+    }
+    return outcome.row;
   }
 
   /**

@@ -257,7 +257,8 @@ describe('group flag lifecycle — updateGroup (W2.40)', () => {
       auditContext,
     );
 
-    expect(updated.isProblemGroup).toBe(false);
+    expect(updated.row.isProblemGroup).toBe(false);
+    expect(updated.changed).toBe(true);
     expect(fixture.rows.get('group-a')?.isProblemGroup).toBe(false);
     expect(recordGroupChange).toHaveBeenCalledWith(
       expect.anything(),
@@ -304,7 +305,8 @@ describe('group flag lifecycle — updateGroup (W2.40)', () => {
       { isProblemGroup: false, name: 'A3' },
       auditContext,
     );
-    expect(updated.isProblemGroup).toBe(false);
+    expect(updated.row.isProblemGroup).toBe(false);
+    expect(updated.changed).toBe(true);
     expect(fixture.lockKeys).toEqual([]);
   });
 });

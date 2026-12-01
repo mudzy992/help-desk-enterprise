@@ -1676,7 +1676,7 @@
     {
       "id": "BA-groups-10",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.62, [404](../implementation/404-w262-ba-groups-10-no-op-patch.md))",
       "source": "06-groups.md",
       "owner": "WS-A",
       "wave": 2
