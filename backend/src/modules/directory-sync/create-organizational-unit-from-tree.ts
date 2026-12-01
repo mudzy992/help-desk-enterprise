@@ -9,6 +9,7 @@ import type { PrismaService } from '../../common/prisma/prisma.service';
 import { auditLogActions } from '../audit-log/audit-log.constants';
 import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
 import { recordOrganizationalUnitChange } from '../organizational-units/record-organizational-unit-change';
+import { lockOrganizationalUnitHierarchy } from '../organizational-units/organizational-unit-hierarchy-lock';
 import { createManualDirectoryOrganizationalUnitExternalId } from './create-manual-directory-organizational-unit-external-id';
 import { ensureCatalogEntryForTreeUnit } from './ensure-catalog-entry-for-tree-unit';
 import { ManualDirectoryCatalogError } from './manual-directory-catalog.error';
@@ -85,6 +86,11 @@ export async function createOrganizationalUnitFromTree(
 
   try {
     const created = await prisma.$transaction(async (transaction) => {
+      // W2.59: the parent row and the free identity are read inside this
+      // transaction, but a concurrent reparent could still rewrite the parent's
+      // path between the read and the insert. The tree-wide advisory lock closes
+      // that window; the reads below then see committed rows and nothing else.
+      await lockOrganizationalUnitHierarchy(transaction);
       const parent =
         parentId === null
           ? null

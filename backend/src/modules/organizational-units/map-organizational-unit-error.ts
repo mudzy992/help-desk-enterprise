@@ -24,6 +24,7 @@ const conflictCodes: readonly OrganizationalUnitErrorCode[] = [
   'HAS_TICKETS',
   'RESOURCE_IN_USE',
   'LAST_SUPER_ADMIN_REQUIRED',
+  'STALE_HIERARCHY_SNAPSHOT',
 ];
 
 const messages: Record<OrganizationalUnitErrorCode, string> = {
@@ -55,6 +56,8 @@ const messages: Record<OrganizationalUnitErrorCode, string> = {
     'The organizational unit is outside the scope the role is assigned to',
   DIRECTORY_NAMESPACE_UNKNOWN:
     'The organizational unit tree has no directory namespace (DC=…) to place the unit in',
+  STALE_HIERARCHY_SNAPSHOT:
+    'The organizational unit hierarchy changed since this edit was prepared; reload and retry',
 };
 
 export function mapOrganizationalUnitError(error: unknown): HttpException {

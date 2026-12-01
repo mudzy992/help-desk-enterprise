@@ -12,6 +12,7 @@ import { loadParentOrganizationalUnit } from './load-parent-organizational-unit'
 import { normalizeDistinguishedName } from './normalize-distinguished-name';
 import { normalizeOptionalOrganizationalUnitAttribute } from './normalize-optional-organizational-unit-attribute';
 import { normalizeOrganizationalUnitName } from './normalize-organizational-unit-name';
+import { lockOrganizationalUnitHierarchy } from './organizational-unit-hierarchy-lock';
 import type {
   OrganizationalUnitAuditContext,
   CreateOrganizationalUnitInput,
@@ -41,13 +42,34 @@ export async function createOrganizationalUnit(
 
   try {
     const created = await prisma.$transaction(async (transaction) => {
+      // W2.59: `parent` and the free-identity check were read before this
+      // transaction. Under the same lock every hierarchy writer takes, the parent
+      // is re-read here and the path is rebuilt from its committed `ouPath`, so a
+      // concurrent rename/reparent of the parent cannot leave a child on a path
+      // its parent no longer has. The DN is still the caller's input and is
+      // re-validated against that same committed parent.
+      await lockOrganizationalUnitHierarchy(transaction);
+      const lockedClient = transaction as unknown as PrismaService;
+      const lockedParent = await loadParentOrganizationalUnit(lockedClient, input.parentId);
+      assertDistinguishedNameMatchesParent({
+        distinguishedName,
+        parentDistinguishedName: lockedParent?.distinguishedName ?? null,
+      });
+      const lockedOuPath = buildOrganizationalUnitPath({
+        name,
+        parentPath: lockedParent?.ouPath ?? null,
+      });
+      await assertOrganizationalUnitIdentityIsAvailable(lockedClient, {
+        distinguishedName,
+        ouPath: lockedOuPath,
+      });
       const unit = await transaction.organizationalUnit.create({
         data: {
           name,
           type: input.type,
           distinguishedName,
-          ouPath,
-          parentId: parent?.id ?? null,
+          ouPath: lockedOuPath,
+          parentId: lockedParent?.id ?? null,
           company: normalizeOptionalOrganizationalUnitAttribute(input.company),
           department: normalizeOptionalOrganizationalUnitAttribute(input.department),
         },

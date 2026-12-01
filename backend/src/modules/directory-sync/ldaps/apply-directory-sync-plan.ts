@@ -3,6 +3,7 @@ import {
   bumpOrganizationalUnitCatalogRevision,
   invalidateOrganizationalUnitScopeCache,
 } from '../../../common/cache/scope-catalog-cache';
+import { lockOrganizationalUnitHierarchy } from '../../organizational-units/organizational-unit-hierarchy-lock';
 import type { DirectorySyncPlan } from './directory-sync-plan.types';
 
 export type DirectorySyncApplyHooks = {
@@ -63,22 +64,37 @@ export async function applyDirectorySyncPlan(
           ),
         ].sort();
 
-  const unitIdByPath = async (path: string | null): Promise<string | null> => {
+  const unitIdByPath = async (
+    path: string | null,
+    client?: PrismaService,
+  ): Promise<string | null> => {
     if (path === null) return null;
-    const unit = await prisma.organizationalUnit.findUnique({ where: { ouPath: path }, select: { id: true } });
+    const unit = await (client ?? prisma).organizationalUnit.findUnique({ where: { ouPath: path }, select: { id: true } });
     return unit?.id ?? null;
   };
 
+  // W2.59: each unit write takes the same tree-wide advisory lock the manual
+  // create/update/delete take, in its own transaction. Without it a sync apply
+  // could write an absolute `ouPath`/DN from a plan while a manual reparent was
+  // rewriting the same subtree, i.e. exactly the interleaved state the lock
+  // exists to rule out. The batch stays row-by-row: one failing unit is still
+  // recorded and the rest still applies.
   for (const unit of plan.organizationalUnits.create) {
     try {
-      await prisma.organizationalUnit.create({
-        data: {
-          name: unit.name,
-          type: unit.type as UnitType,
-          distinguishedName: unit.distinguishedName,
-          ouPath: unit.path,
-          parentId: await unitIdByPath(unit.parentPath),
-        },
+      await prisma.$transaction(async (transaction) => {
+        await lockOrganizationalUnitHierarchy(transaction);
+        await transaction.organizationalUnit.create({
+          data: {
+            name: unit.name,
+            type: unit.type as UnitType,
+            distinguishedName: unit.distinguishedName,
+            ouPath: unit.path,
+            parentId: await unitIdByPath(
+              unit.parentPath,
+              transaction as unknown as PrismaService,
+            ),
+          },
+        });
       });
       counts.unitsCreated += 1;
     } catch {
@@ -87,14 +103,20 @@ export async function applyDirectorySyncPlan(
   }
   for (const unit of plan.organizationalUnits.update) {
     try {
-      await prisma.organizationalUnit.update({
-        where: { id: unit.id },
-        data: {
-          name: unit.name,
-          distinguishedName: unit.distinguishedName,
-          ouPath: unit.path,
-          parentId: await unitIdByPath(unit.parentPath),
-        },
+      await prisma.$transaction(async (transaction) => {
+        await lockOrganizationalUnitHierarchy(transaction);
+        await transaction.organizationalUnit.update({
+          where: { id: unit.id },
+          data: {
+            name: unit.name,
+            distinguishedName: unit.distinguishedName,
+            ouPath: unit.path,
+            parentId: await unitIdByPath(
+              unit.parentPath,
+              transaction as unknown as PrismaService,
+            ),
+          },
+        });
       });
       counts.unitsUpdated += 1;
     } catch {

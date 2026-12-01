@@ -17,6 +17,7 @@ import type {
   OrganizationalUnitDeleteBlocker,
   OrganizationalUnitDeleteOutcome,
 } from './organizational-unit-delete.types';
+import { lockOrganizationalUnitHierarchy } from './organizational-unit-hierarchy-lock';
 import { organizationalUnitDeleteErrorCode } from './organizational-unit.error';
 import { recordOrganizationalUnitChange } from './record-organizational-unit-change';
 import { recordManualDirectoryCatalogChange } from '../directory-sync/record-manual-directory-catalog-change';
@@ -46,6 +47,12 @@ export async function deleteOrganizationalUnitInTransaction(
 ): Promise<OrganizationalUnitDeleteOutcome> {
   // Serialize OU cascades with role removals, deactivation and account deletion.
   await lockActiveSuperAdminInvariant(transaction as unknown as Prisma.TransactionClient);
+  // W2.59: a delete is a hierarchy write like any other — it must not interleave
+  // with a reparent that is rewriting the subtree it is reading its blockers
+  // from. Lock order (SuperAdmin invariant, then hierarchy) is fixed here and
+  // mirrored in `organizational-unit-hierarchy-lock.ts`, so the pair cannot
+  // deadlock.
+  await lockOrganizationalUnitHierarchy(transaction as unknown as Prisma.TransactionClient);
   const unit = await transaction.organizationalUnit.findUnique({
     where: { id: organizationalUnitId },
     select: {
