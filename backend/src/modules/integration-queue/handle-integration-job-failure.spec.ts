@@ -74,7 +74,7 @@ describe('handleIntegrationJobFailure', () => {
     expect(queue.add).toHaveBeenCalledWith(
       IntegrationJobType.EMAIL,
       { integrationJobId: 'job-1' },
-      expect.objectContaining({ jobId: 'job-1:1', delay: 60_000 }),
+      expect.objectContaining({ jobId: 'job-1-r1', delay: 60_000 }),
     );
     expect(repository.scheduleEmailDeliveryRetry).toHaveBeenCalledWith(
       payload,

@@ -1,5 +1,6 @@
 import { Queue } from 'bullmq';
 import { IntegrationJobType } from '../../generated/prisma/enums';
+import { failedIntegrationQueueJobId } from './integration-queue-job-id';
 import {
   classifyMailSendError,
   isPermanentRecipientFailure,
@@ -159,7 +160,9 @@ export async function handleIntegrationJobFailure(input: {
     input.job.type,
     { integrationJobId: input.job.id },
     {
-      jobId: `${input.job.id}:${input.job.attempts}`,
+      // W2.58b: a `:` in a BullMQ job id is refused (`Custom Id cannot contain :`),
+      // so this retry never reached Redis.
+      jobId: failedIntegrationQueueJobId(input.job.id, input.job.attempts),
       delay: delayMs,
       removeOnComplete: true,
       removeOnFail: true,

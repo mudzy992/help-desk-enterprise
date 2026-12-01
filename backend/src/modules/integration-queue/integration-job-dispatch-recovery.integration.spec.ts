@@ -188,7 +188,7 @@ describeIfDatabase(
       expect(recoveredQueue.add).toHaveBeenCalledWith(
         IntegrationJobType.EDGE_EVENT,
         { integrationJobId: retry.id },
-        expect.objectContaining({ jobId: `${retry.id}:1` }),
+        expect.objectContaining({ jobId: `${retry.id}-r1` }),
       );
 
       // A retry with the same durable state produces the same BullMQ id, so a
@@ -196,9 +196,9 @@ describeIfDatabase(
       await reconciler.sweep(failed.nextRetryAt!);
       expect(recoveredQueue.add.mock.calls.map((call) => call[2]?.jobId)).toEqual([
         pending.id,
-        `${retry.id}:1`,
+        `${retry.id}-r1`,
         pending.id,
-        `${retry.id}:1`,
+        `${retry.id}-r1`,
       ]);
     });
 
