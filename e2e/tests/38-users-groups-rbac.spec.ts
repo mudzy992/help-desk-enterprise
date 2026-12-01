@@ -262,7 +262,7 @@ test.describe('38 users, groups, and RBAC (5.2.1 M3 B5–B7 / M4 B3–B5)', () =
       }
       expect(forbiddenCreate.status).toBe(403);
 
-      const visibleGroups = await scopedAdmin.requestJson<readonly Group[]>('/groups');
+      const visibleGroups = await scopedAdmin.requestCollection<Group>('/groups');
       expect(visibleGroups.map((group) => group.id)).toContain(groupA.id);
       expect(visibleGroups.map((group) => group.id)).not.toContain(groupB.id);
       expect((await scopedAdmin.request(`/groups/${groupA.id}`)).status).toBe(200);

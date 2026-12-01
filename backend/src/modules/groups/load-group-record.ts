@@ -1,5 +1,8 @@
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { groupMemberPreviewTake } from './groups.constants';
 import { GroupsError } from './groups.error';
+
+const memberOrderBy = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 
 const groupSelect = {
   id: true,
@@ -12,6 +15,11 @@ const groupSelect = {
   createdAt: true,
   updatedAt: true,
   organizationalUnit: { select: { ouPath: true } },
+  /*
+    W2.61 (`BA-groups-09`): the detail keeps a bounded preview. `_count` below is
+    still the true total, and `GET /groups/:id/members` pages through the rest —
+    a group with thousands of members must not build one enormous response.
+  */
   members: {
     select: {
       id: true,
@@ -19,7 +27,8 @@ const groupSelect = {
       createdAt: true,
       user: { select: { displayName: true, email: true } },
     },
-    orderBy: { createdAt: 'asc' as const },
+    orderBy: memberOrderBy,
+    take: groupMemberPreviewTake,
   },
   _count: { select: { members: true } },
 } as const;

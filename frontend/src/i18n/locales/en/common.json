@@ -1606,7 +1606,9 @@
       "add": "Add member",
       "adding": "Adding…",
       "remove": "Remove",
-      "removing": "Removing…"
+      "removing": "Removing…",
+      "loadMore": "Load more members",
+      "showingCount": "Showing {{shown}} of {{total}} members"
     },
     "errorUnauthorized": "Sign in to manage groups.",
     "errorForbidden": "You do not have permission to manage groups.",
@@ -1654,7 +1656,11 @@
       "unknown": "{{count}} records of an unknown dependency kind ({{kind}})"
     },
     "errorFallbackConflict": "Another fallback change for this unit was saved at the same time. Reload and try again.",
-    "errorFlagInUse": "The flag cannot be cleared while the group still carries active records of that kind or is the last problem/CAB group. Move them or designate another group."
+    "errorFlagInUse": "The flag cannot be cleared while the group still carries active records of that kind or is the last problem/CAB group. Move them or designate another group.",
+    "list": {
+      "loadMore": "Load more groups",
+      "showingCount": "Showing {{shown}} of {{total}} groups"
+    }
   },
   "permissions": {
     "title": "Role permissions",

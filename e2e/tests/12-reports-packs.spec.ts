@@ -208,7 +208,7 @@ async function ensureGroup(
   name: string,
   organizationalUnitId: string,
 ): Promise<string> {
-  const groups = await api.requestJson<GroupListItem[]>("/groups");
+  const groups = await api.requestCollection<GroupListItem>("/groups");
   const existing = groups.find(
     (group) =>
       group.name === name &&

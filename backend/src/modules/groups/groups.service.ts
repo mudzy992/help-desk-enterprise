@@ -5,11 +5,6 @@ import type { CacheInvalidationService } from '../../common/cache-invalidation/c
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TransactionalOutboxService } from '../../common/outbox/transactional-outbox.service';
 import { AuthorizationContextLoader } from '../authorization/authorization-context.loader';
-import {
-  authorizationRoleKeys,
-  permissionKeys,
-} from '../authorization/authorization.constants';
-import { decideAuthorizationAccess } from '../authorization/evaluate-authorization-access';
 import { TicketAssignmentConfigurationLoader } from '../tickets/assignment/ticket-assignment-configuration.loader';
 import { GroupsError } from './groups.error';
 import { addGroupMember } from './add-group-member';
@@ -24,13 +19,18 @@ import type { PrincipalInvalidationHook } from '../../common/principal-context/p
 import type {
   CreateGroupInput,
   GroupAuditContext,
-  GroupListItemResponse,
+  GroupListPage,
+  GroupMemberListPage,
   GroupResponse,
+  ListGroupMembersQuery,
   ListGroupsQuery,
-  MyGroupResponse,
+  ListMyGroupsQuery,
+  MyGroupListPage,
   UpdateGroupInput,
 } from './groups.types';
+import { listGroupMembers } from './list-group-members';
 import { listGroups } from './list-groups';
+import { resolveGroupListScope, type GroupListScope } from './resolve-group-list-scope';
 import { listMyGroups } from './list-my-groups';
 import { removeGroupMember } from './remove-group-member';
 import { updateGroup } from './update-group';
@@ -81,43 +81,47 @@ export class GroupsService {
     };
   }
 
-  list(query: ListGroupsQuery = {}): Promise<readonly GroupListItemResponse[]> {
-    return this.execute(() => listGroups(this.prisma, query));
+  /** Unscoped read, for callers that already resolved their own access. */
+  list(
+    query: ListGroupsQuery = {},
+    scope: GroupListScope = { unrestricted: true, organizationalUnitIds: null },
+  ): Promise<GroupListPage> {
+    return this.execute(() => listGroups(this.prisma, query, scope));
   }
 
-  /** Collection reads are filtered per group because a list can span OUs. */
+  /**
+   * W2.61 (`BA-groups-09`): the caller's permission scope becomes a SQL filter
+   * before the page is read, so a group outside the caller's subtree is never
+   * loaded — the previous version loaded everything and then filtered in
+   * memory, which also made `total` meaningless and paging impossible.
+   */
   listAccessible(
     query: ListGroupsQuery,
     actorUserId: string,
-  ): Promise<readonly GroupListItemResponse[]> {
+  ): Promise<GroupListPage> {
     return this.execute(async () => {
       const context = await this.authorizationContextLoader.loadBySubjectId(actorUserId);
       if (context === null) {
         throw new GroupsError('FORBIDDEN');
       }
-      const groups = await listGroups(this.prisma, query);
-      return groups.filter((group) =>
-        decideAuthorizationAccess({
-          context,
-          requiredRoles: [authorizationRoleKeys.admin],
-          requiredPermissions: [permissionKeys.groupManage],
-          organizationalUnitId: group.organizationalUnitId,
-          organizationalUnitPath: group.organizationalUnitPath,
-          serviceId: null,
-          requireOrganizationalUnitScope: true,
-          requireServiceScope: false,
-        }).allowed,
-      );
+      const scope = await resolveGroupListScope(this.prisma, context);
+      return listGroups(this.prisma, query, scope);
     });
   }
 
-  listMine(actorUserId: string): Promise<readonly MyGroupResponse[]> {
+  /** W2.61: the members of one group, paged; the detail only carries a preview. */
+  listMembers(groupId: string, query: ListGroupMembersQuery = {}): Promise<GroupMemberListPage> {
+    return this.execute(() => listGroupMembers(this.prisma, groupId, query));
+  }
+
+  listMine(actorUserId: string, query: ListMyGroupsQuery = {}): Promise<MyGroupListPage> {
     return this.execute(() =>
       listMyGroups(
         this.prisma,
         this.authorizationContextLoader,
         this.configurationLoader,
         actorUserId,
+        query,
       ),
     );
   }

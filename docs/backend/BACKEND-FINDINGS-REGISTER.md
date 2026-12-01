@@ -203,7 +203,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 06 | `groups` | `BA-groups-06` | P2 | Concurrent key/member operacije mogu procuriti kao neobrađen Prisma konflikt | zatvoreno (W2.41) | [06-groups.md](audits/06-groups.md) |
 | 06 | `groups` | `BA-groups-07` | P2 | Active-ticket delete provjera ima TOCTOU prozor prema `SetNull` cascadeu | zatvoreno (W2.42) | [06-groups.md](audits/06-groups.md) |
 | 06 | `groups` | `BA-groups-08` | P2 | Post-commit invalidacija je optional/best-effort i nema durable revoke intent | zatvoreno (W2.43) | [06-groups.md](audits/06-groups.md) |
-| 06 | `groups` | `BA-groups-09` | P3 | Collection/detail membership readovi nemaju paginaciju ni DB-level scope pushdown | otvoreno | [06-groups.md](audits/06-groups.md) |
+| 06 | `groups` | `BA-groups-09` | P3 | Collection/detail membership readovi nemaju paginaciju ni DB-level scope pushdown | zatvoreno (W2.61) | [06-groups.md](audits/06-groups.md) |
 | 06 | `groups` | `BA-groups-10` | P3 | No-op PATCH i dalje izvršava write i response reload | otvoreno | [06-groups.md](audits/06-groups.md) |
 | 07 | `settings` | `BA-settings-01` | P1 | Secret vrijednosti se čuvaju kao plaintext JSON bez envelope encryptiona | otvoreno | [07-settings.md](audits/07-settings.md) |
 | 07 | `settings` | `BA-settings-02` | P1 | Security konfiguracija i realtime događaj nisu cluster-atomic niti distribuirano invalidirani | otvoreno | [07-settings.md](audits/07-settings.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **388**
-- Otvoreno: **310** (P1 74 / P2 163 / P3 73)
+- Zatvoreno: **389**
+- Otvoreno: **309** (P1 74 / P2 163 / P3 72)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

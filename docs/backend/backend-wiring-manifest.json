@@ -2,15 +2,15 @@
   "schemaVersion": 2,
   "generatedFrom": "backend/src/**/*.controller.ts + explicit guards + backend/route-policy-overrides.json + app.module.ts + worker.module.ts",
   "controllerFiles": 99,
-  "routeCount": 637,
+  "routeCount": 638,
   "classificationCounts": {
     "worker": 1,
-    "authenticated": 617,
+    "authenticated": 618,
     "public": 19,
     "webhook": 1
   },
   "guardBoundaryCounts": {
-    "explicit": 617,
+    "explicit": 618,
     "inherited-or-public": 20
   },
   "routes": [
@@ -2886,6 +2886,22 @@
       "handler": "deleteImpact",
       "method": "GET",
       "path": "/groups/:groupId/delete-impact",
+      "classGuards": [
+        "SessionAuthenticationGuard",
+        "RoleGuard"
+      ],
+      "methodGuards": [],
+      "guardBoundary": "explicit",
+      "classification": "authenticated",
+      "policyOwner": "groups",
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
+    },
+    {
+      "source": "backend/src/modules/groups/groups.controller.ts",
+      "controller": "GroupsController",
+      "handler": "listMembers",
+      "method": "GET",
+      "path": "/groups/:groupId/members",
       "classGuards": [
         "SessionAuthenticationGuard",
         "RoleGuard"

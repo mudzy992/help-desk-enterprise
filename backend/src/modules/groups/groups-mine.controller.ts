@@ -1,12 +1,13 @@
-import { Controller, Get, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
 import type { AuthenticatedHttpRequest } from '../authentication/authenticated-request';
 import { readAuthenticatedPrincipal } from '../authentication/authenticated-request';
 import { authorizationRoleKeys } from '../authorization/authorization.constants';
 import { RequireRoles } from '../authorization/require-roles.decorator';
 import { RoleGuard } from '../authorization/role.guard';
 import { SessionAuthenticationGuard } from '../authentication/session-authentication.guard';
+import { ListMyGroupsQueryDto } from './dto/list-my-groups-query.dto';
 import { GroupsService } from './groups.service';
-import type { MyGroupResponse } from './groups.types';
+import type { MyGroupListPage } from './groups.types';
 import { GroupsError } from './groups.error';
 import { mapGroupsError } from './map-groups-error';
 
@@ -24,17 +25,30 @@ import { mapGroupsError } from './map-groups-error';
   authorizationRoleKeys.admin,
   authorizationRoleKeys.superAdmin,
 )
+@UsePipes(
+  new ValidationPipe({
+    whitelist: true,
+    forbidNonWhitelisted: true,
+    transform: true,
+  }),
+)
 export class GroupsMineController {
   constructor(private readonly groupsService: GroupsService) {}
 
+  /**
+   * W2.61 (`BA-groups-09`): `scope=membership` (default) answers the literal
+   * question; `scope=all` is the SuperAdmin widening, now requested explicitly,
+   * and refused for every other caller. The answer is a page.
+   */
   @Get()
   list(
+    @Query() query: ListMyGroupsQueryDto,
     @Req() request: AuthenticatedHttpRequest,
-  ): Promise<readonly MyGroupResponse[]> {
+  ): Promise<MyGroupListPage> {
     const actorUserId = readAuthenticatedPrincipal(request)?.subjectId ?? '';
     if (actorUserId.length === 0) {
       throw mapGroupsError(new GroupsError('FORBIDDEN'));
     }
-    return this.groupsService.listMine(actorUserId);
+    return this.groupsService.listMine(actorUserId, query);
   }
 }

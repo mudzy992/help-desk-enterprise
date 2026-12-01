@@ -1615,7 +1615,9 @@
       "add": "Dodaj člana",
       "adding": "Dodavanje…",
       "remove": "Ukloni",
-      "removing": "Uklanjanje…"
+      "removing": "Uklanjanje…",
+      "loadMore": "Učitaj još članova",
+      "showingCount": "Prikazano {{shown}} od {{total}} članova"
     },
     "errorUnauthorized": "Prijavite se da biste upravljali grupama.",
     "errorForbidden": "Nemate dozvolu za upravljanje grupama.",
@@ -1663,7 +1665,11 @@
       "unknown": "{{count}} zapisa nepoznate vrste zavisnosti ({{kind}})"
     },
     "errorFallbackConflict": "Druga promjena fallback grupe za ovu jedinicu je sačuvana u isto vrijeme. Osvježite i pokušajte ponovo.",
-    "errorFlagInUse": "Oznaka se ne može isključiti dok grupa ima aktivne zapise te vrste ili je posljednja problem/CAB grupa. Premjestite ih ili odredite drugu grupu."
+    "errorFlagInUse": "Oznaka se ne može isključiti dok grupa ima aktivne zapise te vrste ili je posljednja problem/CAB grupa. Premjestite ih ili odredite drugu grupu.",
+    "list": {
+      "loadMore": "Učitaj još grupa",
+      "showingCount": "Prikazano {{shown}} od {{total}} grupa"
+    }
   },
   "permissions": {
     "title": "Permisije uloga",

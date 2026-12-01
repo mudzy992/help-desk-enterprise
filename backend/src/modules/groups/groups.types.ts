@@ -72,6 +72,54 @@ export type UpdateGroupInput = {
 
 export type ListGroupsQuery = {
   readonly organizationalUnitId?: string;
+  /** W2.61 (`BA-groups-09`): a page, not the table. */
+  readonly take?: number;
+  readonly cursor?: string;
+};
+
+export type ListGroupMembersQuery = {
+  readonly take?: number;
+  readonly cursor?: string;
+};
+
+export type ListMyGroupsQuery = {
+  readonly scope?: MyGroupsScope;
+  readonly take?: number;
+  readonly cursor?: string;
+};
+
+/**
+ * W2.61: `membership` is the literal reading of `/groups/mine`; `all` is the
+ * SuperAdmin widening that used to happen implicitly and now has to be asked for.
+ */
+export type MyGroupsScope = 'membership' | 'all';
+
+export type GroupListPage = {
+  readonly items: readonly GroupListItemResponse[];
+  readonly total: number;
+  readonly take: number;
+  readonly cursor: string | null;
+  readonly nextCursor: string | null;
+  readonly hasMore: boolean;
+};
+
+export type GroupMemberListPage = {
+  readonly items: readonly GroupMemberResponse[];
+  readonly total: number;
+  readonly take: number;
+  readonly cursor: string | null;
+  readonly nextCursor: string | null;
+  readonly hasMore: boolean;
+};
+
+export type MyGroupListPage = {
+  readonly items: readonly MyGroupResponse[];
+  readonly total: number;
+  readonly take: number;
+  readonly scope: MyGroupsScope;
+  readonly cursor: string | null;
+  readonly nextCursor: string | null;
+  readonly hasMore: boolean;
 };
 
 export type GroupAuditContext = {
