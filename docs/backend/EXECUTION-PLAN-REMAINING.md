@@ -119,12 +119,23 @@ Te planirane oznake su time oslobođene i preostali nalazi su preračunati u §4
 | Klaster | Paketi i nalazi |
 | --- | --- |
 | Model dozvola (6) | `W2.27` `BA-authorization-03`, `W2.28` `BA-authorization-04`, `W2.29` `BA-rbac-01`, `W2.30` `BA-rbac-02`, `W2.31` `BA-rbac-03`, `W2.32` `BA-rbac-05` |
-| Organizacione jedinice (5) | `W2.33` `BA-organizational-units-03`, `W2.34` `BA-organizational-units-04`, `W2.35` `BA-organizational-units-05`, `W2.36` `BA-organizational-units-06`, `W2.37` `BA-organizational-units-07` |
+| Organizacione jedinice (2) | *izvršeno: `W2.36` (`BA-organizational-units-06`), `W2.37` (`-07`)* — u redu ostaju otvoreni P2 nalazi `W2.58` `BA-organizational-units-04`, `W2.59` `-03`, `W2.60` `-05` (vidi napomenu od 2026-12-01 uz `W2.58`) |
 | Grupe (0) | *izvršeno: `W2.39`–`W2.43` (`BA-groups-04`–`08`)* |
 | Korisnici (0) | *izvršeno: `W2.44`–`W2.47` (`BA-users-06`–`09`)* |
 | Sigurnost (0) | *izvršeno: `W2.51`–`W2.53` (`BA-security-07`–`09`); red P2 zatvoren* |
 | Autentikacija (4) | *izvršeno ranije kao `W2.17`–`W2.20` (`BA-authentication-04`–`07`)* |
 **Napomena (2026-11-28).** Oznake `W2.33`–`W2.35` iz reda „Organizacione jedinice" potrošene su na `BA-rbac-06`–`08` (planirano `W2.57`–`W2.59`), pa `BA-organizational-units-03`/`-04`/`-05` još nemaju svoju oznaku i uzimaju prve slobodne; `W2.36`/`W2.37` ostaju kako je planirano (`-06` izvršen kao `W2.36`, `-07` je `W2.37`).
+
+**Napomena (2026-12-01, uz `W2.58` — preraspodjela oznaka).** Red P3 je do sada ispisivao `W2.58` `BA-rbac-06`, `W2.59` `BA-rbac-07`, `W2.60` `BA-rbac-08` kao *buduće* pakete, ali su ta tri nalaza isporučena još kao `W2.33`–`W2.35` ([367](implementation/367-w233-ba-rbac-06-distinct-affected-users.md), [368](implementation/368-w234-ba-rbac-07-dto-limits.md), [369](implementation/369-w235-ba-rbac-08-seeder-apply-consent.md)). Oznake `W2.58`–`W2.60` zato su dodijeljene trima **stvarno otvorenim P2** nalazima iz reda „Organizacione jedinice", po težini ispred P3 repa:
+
+| Oznaka | Nalaz | Status |
+| --- | --- | --- |
+| `W2.58` | `BA-organizational-units-04` — DN case identitet nije enforcean u bazi | izvršen ([399](implementation/399-w258-ba-organizational-units-04-dn-case-identity.md)) |
+| `W2.59` | `BA-organizational-units-03` — stale-snapshot hierarchy rewrite | sljedeći |
+| `W2.60` | `BA-organizational-units-05` — principal invalidacija nakon mappinga/deletea | otvoreno |
+| `W2.61`–`W2.66` | `BA-groups-09`, `-10`, `BA-organizational-units-08`, `-09`, `BA-security-10`, `-11` | otvoreno, oznake nepromijenjene |
+
+Broj paketa se ne mijenja (9 otvorenih nalaza u Valu 2 → `W2.58`–`W2.66`, bez rupe i bez dvostruke oznake).
 
 **Napomena (2026-12-01).** Red „Grupe" pomjeren je za jedno: `W2.38` je potrošen na hardening uz `W2.37c` (integritet kapija), pa `BA-groups-04` ide kao **`W2.39`**, a `BA-groups-05`–`08` kao `W2.40`–`W2.43`.
 
@@ -189,7 +200,7 @@ ostaje pet paketa (`W2.49`–`W2.53`), sa istim oznakama. `W2.49` (`BA-security-
 
 ### 4.5 P3 (14)
 
-*izvršeno: `W2.54`–`W2.57` (`BA-authorization-05`, `-06`, `-07`, `-08`)* — `W2.58` `BA-rbac-06`, `W2.59` `BA-rbac-07`, `W2.60` `BA-rbac-08`, `W2.61` `BA-groups-09`, `W2.62` `BA-groups-10`, `W2.63` `BA-organizational-units-08`, `W2.64` `BA-organizational-units-09`, `W2.65` `BA-security-10`, `W2.66` `BA-security-11`
+*izvršeno: `W2.54`–`W2.57` (`BA-authorization-05`, `-06`, `-07`, `-08`)* — `W2.58` `BA-organizational-units-04`, `W2.59` `BA-organizational-units-03`, `W2.60` `BA-organizational-units-05` (preuzeto iz reda P2, vidi napomenu uz `W2.58`), `W2.61` `BA-groups-09`, `W2.62` `BA-groups-10`, `W2.63` `BA-organizational-units-08`, `W2.64` `BA-organizational-units-09`, `W2.65` `BA-security-10`, `W2.66` `BA-security-11`
 
 *`BA-authentication-08` je izvršen ranije kao `W2.21`; njegova planirana oznaka (`W2.63`) je time oslobođena. Nakon `W2.47` (2026-12-07) cijeli niz je pomjeren za jedno: `W2.54`–`W2.66`.*
 
