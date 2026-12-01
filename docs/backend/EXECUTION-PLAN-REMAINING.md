@@ -168,6 +168,11 @@ izuzeci idu po handler identitetu), a stvarna rupa je bila **case**: `POST /SETT
 handleru, a klasifikator vrati `null`. Detalji: [`397`](implementation/397-w257-ba-authorization-08-canonical-path.md).
 Sljedeći je **`W2.58`** (`BA-rbac-06`).
 
+**Napomena (2026-12-01, uz `W2.57b` — nalaz van registra).** CI je na PR-u #88 našao da `sweepNightly` miješa dva
+sata: budžet je računat iz **injektovanog** `now`, a trošen po zidnom satu, pa je sweep za noć koja je već prošla
+tiho vraćao `[]` — kao da je budžet potrošen. Popravka je jedan red (budžet od stvarnog ulaska u sweep) plus
+regresijski test bez baze. Detalji: [`398`](implementation/398-w257b-retention-sweep-clock.md).
+
 **Napomena (2026-12-01, uz `W2.56a` — CI kapija, bez nalaza iz registra).** E2E mapa specova pokrivala je **13
 od 61** speca, pa je **30 od 41** backend modula padalo na fallback `01,02,03,15,22,54,63`. Za `security` i
 `sla` taj fallback ne dira modul uopšte, a za `users` samo a11y — dakle **17 već zatvorenih paketa** (`W2.23`,
