@@ -629,6 +629,12 @@ jobs:
         run: node --test ../scripts/check-route-test-coverage.test.mjs
       - name: Check the E2E spec-selection map (W2.37d)
         run: node --test ../scripts/e2e-spec-selection.test.mjs
+      # 2026-12-02: "are all the specs in the nightly run?" — the full run passes
+      # no filter, so every file under `e2e/tests` runs; the install-wizard trio is
+      # the only exclusion, and a *new* duplicate spec number (which makes
+      # `specs=04` ambiguous in dispatch and triage) is refused.
+      - name: Check every E2E spec runs somewhere and spec numbers stay unambiguous
+        run: node --test ../scripts/e2e-spec-completeness.test.mjs
       - name: Check i18n keys and the Pulse design system
         run: npm run i18n:check
       - name: Check theme contrast (WCAG AA — konstitucija §22.1 i §22.3)

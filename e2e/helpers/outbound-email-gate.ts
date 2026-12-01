@@ -42,6 +42,15 @@ type GateNote = {
   readonly channelBefore: boolean | null;
   readonly channelClosed: boolean;
   readonly restoredTo: boolean | null;
+  /**
+   * 2026-12-02: set to `true` when a nightly run found the channel closed and
+   * reopened it. The journal lives on the *runner*, so a cancelled pull-request run
+   * cannot restore the stack itself and nothing else remembers the value — the
+   * nightly used to start from that leftover, and `04-realtime-notifications`
+   * (which needs a real notification e-mail to produce its queue job) went red
+   * every night until someone toggled the setting by hand.
+   */
+  readonly repairedTo?: boolean | null;
   readonly at: string;
 };
 
@@ -111,12 +120,49 @@ export function emailGateRequested(
 export async function applyOutboundEmailGate(api: ApiClient): Promise<void> {
   if (existsSync(journalPath())) await restoreOutboundEmailGate(api);
   if (!emailGateRequested()) {
-    console.log('[e2e] outbound e-mail channel left as the stack has it (nightly/dispatch run)');
+    /*
+      2026-12-02 (nightly 46697564948): "left as the stack has it" was not a
+      statement about this run, it was a statement about the *previous* one. A
+      cancelled pull-request run leaves the channel closed and its journal dies
+      with the runner, so the nightly inherited a stack with notification e-mail
+      switched off — and `04-realtime-notifications` cannot see an EMAIL job when
+      there is no e-mail to queue. The nightly therefore reads the value it is
+      starting from and reopens a leftover closure, out loud and in the note.
+    */
+    let before: boolean | null = null;
+    try {
+      before = await readChannelEnabled(api);
+    } catch (error) {
+      console.warn(`[e2e] could not read ${emailChannelKey}: ${String(error)}`);
+    }
+    if (before === false) {
+      await writeChannelEnabled(api, true);
+      const after = await readChannelEnabled(api);
+      if (after !== true) {
+        throw new Error(`E2E could not reopen ${emailChannelKey}; the nightly run would lose e-mail coverage`);
+      }
+      console.warn(
+        `[e2e] ${emailChannelKey} was closed when this run started (a cancelled pull-request run cannot restore it) — reopened for the nightly`,
+      );
+      writeNote({
+        requested: false,
+        channelBefore: false,
+        channelClosed: false,
+        restoredTo: null,
+        repairedTo: true,
+        at: new Date().toISOString(),
+      });
+      return;
+    }
+    console.log(
+      `[e2e] outbound e-mail channel left as the stack has it (nightly/dispatch run, enabled: ${String(before)})`,
+    );
     writeNote({
       requested: false,
-      channelBefore: null,
+      channelBefore: before,
       channelClosed: false,
       restoredTo: null,
+      repairedTo: null,
       at: new Date().toISOString(),
     });
     return;
