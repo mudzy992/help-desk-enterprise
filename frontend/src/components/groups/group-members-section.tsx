@@ -42,10 +42,7 @@ export function GroupMembersSection({
   const [nextMemberCursor, setNextMemberCursor] = useState<string | null>(null);
   const [membersComplete, setMembersComplete] = useState(false);
   const [isLoadingMembers, setIsLoadingMembers] = useState(false);
-  const members = useMemo(
-    () => [...group.members, ...extraMembers],
-    [extraMembers, group.members],
-  );
+  const members = useMemo(() => [...group.members, ...extraMembers], [extraMembers, group.members]);
   useEffect(() => {
     setExtraMembers([]);
     setNextMemberCursor(null);

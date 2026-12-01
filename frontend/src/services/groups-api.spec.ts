@@ -77,9 +77,9 @@ describe("group list aggregation (W2.61)", () => {
   });
 
   it("stops on a repeated cursor rather than looping forever", async () => {
-    await expect(
-      collectGroupPages(async () => page(["a"], true)),
-    ).rejects.toThrow(/INVALID_GROUP_LIST_PAGINATION/);
+    await expect(collectGroupPages(async () => page(["a"], true))).rejects.toThrow(
+      /INVALID_GROUP_LIST_PAGINATION/,
+    );
   });
 
   it("keeps the organizational unit filter across every page", async () => {

@@ -175,11 +175,13 @@ export function listGroupMembersPage(
  * this is not admin-only — it's how an agent reads their own memberships
  * (INB-01/INB-02).
  */
-export function listMyGroupsPage(query: {
-  readonly scope?: MyGroupsScope;
-  readonly take?: number;
-  readonly cursor?: string | null;
-} = {}): Promise<MyGroupListPage> {
+export function listMyGroupsPage(
+  query: {
+    readonly scope?: MyGroupsScope;
+    readonly take?: number;
+    readonly cursor?: string | null;
+  } = {},
+): Promise<MyGroupListPage> {
   const params = new URLSearchParams();
   if (query.scope !== undefined) params.set("scope", query.scope);
   if (query.take !== undefined) params.set("take", String(query.take));
