@@ -13,6 +13,7 @@ import { mapSettingsError } from '../settings/map-settings-error';
 import { SettingsService } from '../settings/settings.service';
 import { settingKeys } from '../settings/setting-keys';
 import { StepUpPolicyService } from './step-up-policy.service';
+import { privilegedAuditEvent } from './security-observability';
 import { stepUpPurposes } from './step-up-purposes';
 
 /*
@@ -116,8 +117,19 @@ export class SecurityRateLimitsService {
       } as never,
     });
     if (outcome !== 'delivered') {
+      /*
+        W2.66 (`BA-security-11`): this line used to say only "pending" or
+        "unavailable" — no actor, no action, no failure class — so a degraded
+        trail during a rate-limit change could not be correlated with the change
+        or counted by an alarm. The privileged-audit health card already alarms on
+        the same signal; this record names the change it belongs to.
+      */
       this.logger.warn(
-        `rate limits: audit entry ${outcome === 'pending' ? 'pending (durable intent)' : 'unavailable'}`,
+        privilegedAuditEvent({
+          action: auditLogActions.authRateLimitsChanged,
+          actorUserId,
+          outcome,
+        }),
       );
     }
   }

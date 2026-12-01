@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -13,6 +13,8 @@ import {
 } from './bulk-reset-eligibility';
 import { stepUpPurposes } from './step-up-purposes';
 import { StepUpPolicyService } from './step-up-policy.service';
+import { bulkResetFailureEvent } from './security-observability';
+import { LoginSecurityMetricsService } from '../authentication/security/login-security-metrics.service';
 
 /*
   Paket 5.4.0-d (M5): the SuperAdmin "force every local account to change its
@@ -145,6 +147,12 @@ export class BulkPasswordResetService {
     private readonly sessionRegistry: SessionRegistryService,
     private readonly principalContextInvalidator: PrincipalContextInvalidator,
     private readonly privilegedAudit: PrivilegedAuditService,
+    /**
+     * W2.66 (`BA-security-11`): failures used to reach the operator as prose in a
+     * log line. They are now counted as well, so the rate is alarmable next to the
+     * durable dead-letter rows that describe the same accounts.
+     */
+    @Optional() private readonly metrics?: LoginSecurityMetricsService,
   ) {}
 
   async execute(
@@ -327,9 +335,49 @@ export class BulkPasswordResetService {
           ...(dead ? { finishedAt: new Date() } : {}),
         },
       });
+      /*
+        W2.66 (`BA-security-11`): the line names the durable rows it is about
+        (`runId`, `targetId`), the failure class and the backlog, so it can be
+        correlated with the manifest row and alarmed on — the old line carried
+        only an attempt number.
+      */
       this.logger.warn(
-        `bulk password reset: durable block failed for one account attempt=${attempt} dead=${dead}`,
+        bulkResetFailureEvent({
+          failure: dead ? 'block-exhausted' : 'block-failed',
+          runId,
+          targetId,
+          attempt,
+          terminal: dead,
+          backlog: await this.countBacklog(runId),
+        }),
       );
+      if (this.metrics !== undefined) void this.metrics.record('bulk-reset-failures');
+    }
+  }
+
+  /**
+   * W2.66 (`BA-security-11`): the backlog is the number of targets the run has not
+   * finished. It is read only on a failure path, so the cost is paid when there is
+   * something to explain, and it is the number an alarm threshold watches: a rising
+   * backlog with a flat failure rate means a stuck run, not a flaky dependency.
+   */
+  private async countBacklog(runId: string): Promise<number> {
+    try {
+      return await this.prisma.bulkPasswordResetTarget.count({
+        where: {
+          runId,
+          status: {
+            in: [
+              bulkResetTargetStatuses.pending,
+              bulkResetTargetStatuses.running,
+              bulkResetTargetStatuses.failed,
+            ],
+          },
+        },
+      });
+    } catch {
+      // Diagnostics must never turn a recorded failure into a thrown one.
+      return -1;
     }
   }
 
@@ -367,8 +415,16 @@ export class BulkPasswordResetService {
           },
         });
         this.logger.warn(
-          `bulk password reset: accelerated revocation failed for one account attempt=${target.acceleratorAttempts + 1} exhausted=${exhausted}`,
+          bulkResetFailureEvent({
+            failure: exhausted ? 'accelerator-exhausted' : 'accelerator-failed',
+            runId,
+            targetId: target.id,
+            attempt: target.acceleratorAttempts + 1,
+            terminal: exhausted,
+            backlog: await this.countBacklog(runId),
+          }),
         );
+        if (this.metrics !== undefined) void this.metrics.record('bulk-reset-failures');
       }
     }
     // Best effort and never throwing: a stale authorization cache must not keep a blocked account
@@ -378,8 +434,17 @@ export class BulkPasswordResetService {
         await this.principalContextInvalidator.invalidateUsers(accelerated);
       } catch {
         this.logger.warn(
-          'bulk password reset: authorization cache invalidation failed; the durable cutoff is already committed',
+          bulkResetFailureEvent({
+            failure: 'cache-invalidation-failed',
+            runId,
+            // The invalidation covers a batch, not one durable row.
+            targetId: '-',
+            attempt: 1,
+            terminal: false,
+            backlog: await this.countBacklog(runId),
+          }),
         );
+        if (this.metrics !== undefined) void this.metrics.record('bulk-reset-failures');
       }
     }
   }

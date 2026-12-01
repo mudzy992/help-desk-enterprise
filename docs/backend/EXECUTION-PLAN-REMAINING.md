@@ -138,7 +138,7 @@ Te planirane oznake su time oslobođene i preostali nalazi su preračunati u §4
 | `W2.63` | `BA-organizational-units-08` — read/rewrite bez granica | izvršen ([405](implementation/405-w263-ba-organizational-units-08-operative-bounds.md)) |
 | `W2.64` | `BA-organizational-units-09` — no-op PATCH piše | izvršen ([406](implementation/406-w264-ba-organizational-units-09-noop-patch.md)) |
 | `W2.65` | `BA-security-10` — step-up bez abuse limita | izvršen ([407](implementation/407-w265-ba-security-10-step-up-budget.md)) |
-| `W2.66` | `BA-security-11` — failure observability | otvoreno, oznaka nepromijenjena |
+| `W2.66` | `BA-security-11` — failure observability | izvršen ([408](implementation/408-w266-ba-security-11-failure-observability.md)) |
 
 Broj paketa se ne mijenja (9 otvorenih nalaza u Valu 2 → `W2.58`–`W2.66`, bez rupe i bez dvostruke oznake).
 
@@ -179,7 +179,14 @@ zatvoren do posljednjeg nalaza.
 ([407](implementation/407-w265-ba-security-10-step-up-budget.md)): `start` i `verify` troše budžet po sesiji i purposeu
 (`start` 6/60 s, `verify` 4/60 s) preko `SET NX EX` slotova u challenge storeu, prije čitanja kredencijala, pisanja
 challengea i `verifyAssertion`; prekoračenje je **429** `STEP_UP_RATE_LIMITED`, uz metric `step-up-throttled` i frontend
-mapiranje 429 → `errors.rateLimited`. Nema migracije. Sljedeći paket je **`W2.66`** `BA-security-11`.
+mapiranje 429 → `errors.rateLimited`. Nema migracije.
+
+**Napomena (2026-12-03, uz `W2.66`).** `BA-security-11` je izvršen kao **`W2.66`**
+([408](implementation/408-w266-ba-security-11-failure-observability.md)): kvarovi izlaze kao parseable događaji sa
+zatvorenom klasom, `runId`/`targetId`, `terminal` i `backlog` (bez PII); bulk reset ima metriku `bulk-reset-failures`,
+a degradirani rate-limit audit nosi akciju, aktera i `audit-pending`/`audit-unavailable` uz postojeći privileged-audit
+alert. Nema migracije. **Time je niz `W2.58`–`W2.66` iz plana izvršen do posljednjeg paketa**; redovi „Grupe",
+„Organizacione jedinice" i „Sigurnost" više nemaju otvorenih nalaza iz ovog niza.
 
 **Napomena (2026-12-01, uz `W2.60`).** `BA-organizational-units-05` je izvršen kao **`W2.60`**
 ([402](implementation/402-w260-ba-organizational-units-05-principal-invalidation.md)): `User.authzVersion` fence i outbox

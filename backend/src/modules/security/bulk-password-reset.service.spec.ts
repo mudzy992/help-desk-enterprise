@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { Logger, UnauthorizedException } from '@nestjs/common';
 import { recordAuditEntry } from '../audit-log/record-audit-entry';
 import { AccountSecurityError } from '../authentication/security/account-security.error';
 import {
@@ -212,6 +212,12 @@ describe('BulkPasswordResetService', () => {
         return (take === undefined ? rows : rows.slice(0, take)).map((target) => ({ ...target }));
       },
     ),
+    // W2.66 (`BA-security-11`): the failure event carries the run's backlog, so the
+    // double has to answer the same predicate the service counts with.
+    count: jest.fn(
+      async ({ where }: { where: Record<string, unknown> }) =>
+        manifestTargets.filter((target) => matchesTarget(target, where)).length,
+    ),
     update: jest.fn(
       async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
         const target = manifestTargets.find((row) => row.id === where.id);
@@ -381,6 +387,9 @@ describe('BulkPasswordResetService', () => {
     }),
   };
 
+  /** W2.66 (`BA-security-11`): failures are counted, so the double records them. */
+  const metrics = { record: jest.fn(async () => undefined) };
+
   function createService(): BulkPasswordResetService {
     const stepUpPolicy = new StepUpPolicyService(
       { isEnabled: mfaIsEnabled, verify: mfaVerify } as never,
@@ -393,6 +402,7 @@ describe('BulkPasswordResetService', () => {
       { revokeAll } as never,
       { invalidateUsers } as never,
       privilegedAudit as never,
+      metrics as never,
     );
   }
 
@@ -770,6 +780,43 @@ describe('BulkPasswordResetService', () => {
     expect(auditRows).toHaveLength(1);
     expect(auditRows[0]!.metadata).toMatchObject({ failedUsers: 1, status: 'PARTIAL' });
     expect(JSON.stringify(operation)).not.toContain('user-2');
+  });
+
+  /*
+    W2.66 (`BA-security-11`): a failed block has to be correlatable. The old warning
+    said only `attempt=1 dead=false` — no run, no target, no class, no backlog — so an
+    operator could neither find the durable row nor alarm on the rate.
+  */
+  it('reports a failed block as a structured event naming the durable rows and the backlog', async () => {
+    consumeFreshConfirmation.mockResolvedValue(true);
+    setCandidates([candidate('user-1'), candidate('user-2')]);
+    failingTargets = new Set(['user-2']);
+    metrics.record.mockClear();
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const service = createService();
+
+    const result = await service.execute(caller, {});
+
+    const events = warn.mock.calls
+      .map((call) => String(call[0]))
+      .filter((message) => message.startsWith('{"event":"bulk-password-reset.target-failure"'))
+      .map((message) => JSON.parse(message) as Record<string, unknown>);
+    expect(events.length).toBeGreaterThan(0);
+    const failed = events[0]!;
+    expect(failed).toMatchObject({
+      event: 'bulk-password-reset.target-failure',
+      failure: 'block-failed',
+      runId: result.operationId,
+      attempt: 1,
+      terminal: false,
+    });
+    expect(typeof failed.targetId).toBe('string');
+    // The backlog is the number of targets the run has not finished — an alarm threshold.
+    expect(failed.backlog).toBeGreaterThan(0);
+    // Non-PII: the durable row and the class, never the account identifier.
+    expect(JSON.stringify(failed)).not.toContain('user-2');
+    expect(metrics.record).toHaveBeenCalledWith('bulk-reset-failures');
+    warn.mockRestore();
   });
 
   /*

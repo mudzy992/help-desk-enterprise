@@ -169,7 +169,7 @@ Korisnik je potvrdio prolaz kompletne aktuelne CI/Playwright kolekcije 01–56. 
 | BA-security-08 | P2       | Journal identifikatori nemaju maksimalne granice           | zatvoreno (W2.52, [391](../implementation/391-w252-journal-query-bounds.md)) |
 | BA-security-09 | P2       | Kritične concurrency/failure grane nemaju test dokaz       | zatvoreno (W2.53, [392](../implementation/392-w253-critical-branch-evidence.md)) |
 | BA-security-10 | P3       | Step-up start nema zaseban abuse limit                     | zatvoreno (W2.65, [407](../implementation/407-w265-ba-security-10-step-up-budget.md)) |
-| BA-security-11 | P3       | Failure observability nema korelaciju/metrike              | otvoreno |
+| BA-security-11 | P3       | Failure observability nema korelaciju/metrike              | zatvoreno (W2.66, [408](../implementation/408-w266-ba-security-11-failure-observability.md)) |
 
 ## 11. Detaljni nalazi
 
@@ -349,6 +349,14 @@ Prekoračenje je `STEP_UP_RATE_LIMITED` → **429** (ne 401), troši se prije č
 **Acceptance:** injected kvar aktivira metriku/alert i može se pratiti do durable operacije/audit događaja.  
 **Owner/veličina/zavisnosti:** security + observability, S/M.
 
+**Status (W2.66, 2026-12-03):** zatvoreno. [`408`](../implementation/408-w266-ba-security-11-failure-observability.md).
+Kvarovi sada izlaze kao jedan parseable JSON događaj sa zatvorenom klasom (`securityFailureClasses`), identifikatorima
+durable redova (`runId`, `targetId`), `terminal` flagom i `backlog` brojem — bez PII. Bulk reset ima tri klase
+(`block-failed`, `block-exhausted`, `accelerator-*`) i metriku `bulk-reset-failures` (pločica na admin kartici), a
+degradirani rate-limit audit nosi akciju, aktera i `audit-pending`/`audit-unavailable` uz postojeći privileged-audit
+health alert. Dokaz: `security-observability.spec.ts` **5**, bulk service **20**, rate-limits **11**, `jest security`
+zeleno, frontend kartica **10**.
+
 ## 12. Baseline score
 
 | Presjek                      |   Težina |      Ocjena | Obrazloženje                                                                 |
@@ -450,7 +458,7 @@ Najveći rizik je prelazak bulk endpointa sa kratkog sync odgovora na durable op
 | BA-security-08 | `SecurityAuditLogQueryDto`           | oversized/malformed 400                  | 0–2     |
 | BA-security-09 | 6 specs + E2E 37/39/46/47            | full storage-backed matrix               | 0–6     |
 | BA-security-10 | `step-up-ceremony-budget.ts` (per session+purpose slots) | isolated 429 burst test | 0–5  |
-| BA-security-11 | swallowed audit/warning logs         | metric/alert/correlation                 | 0–5     |
+| BA-security-11 | `security-observability.ts` (class + run/target + backlog) | structured-event specs + metric tile | 0–5 |
 
 ## 16. Konačna audit presuda i otvorene pretpostavke
 
@@ -645,3 +653,19 @@ Metrika `step-up-throttled` i pločica u admin kartici; frontend 429 → `errors
 
 **Granica.** Budžet je po sesiji (ne po računu) da burst ne ugasi druge sesije; login-time passkey ostaje na
 `LoginAttemptLimiter`; nema `Retry-After` headera.
+
+## 24. Implementacijski closeout — W2.66 (kvar je koreliran i brojiv)
+
+**Defekt.** Bulk reset kvarovi i degradirani rate-limit audit izlazili su kao proza bez identifikatora, klase i
+backloga — nisu se mogli naći u manifestu, povezati s promjenom ni pretvoriti u alert.
+
+**Ispravka.** `security-observability.ts` daje parseable događaje sa zatvorenim skupom klasa i ne-PII identifikatorima
+durable redova; bulk reset bilježi `block-failed`/`block-exhausted`/`accelerator-*`/`cache-invalidation-failed` uz
+`backlog` (samo na failure putu) i metriku `bulk-reset-failures`, a rate-limit audit `privileged-audit.degraded` uz
+akciju, aktera i `durable` flag.
+
+**Dokaz.** `security-observability.spec.ts` 5, `bulk-password-reset.service.spec.ts` 20, `security-rate-limits.service.spec.ts`
+11, `jest security` zeleno, frontend kartica 10 + `i18n:check`.
+
+**Granica.** Alert prag ostaje ops konfiguracija (kao CAPTCHA/HIBP pragovi); `runId` je korelacijski ključ jer kvarovi u
+dispečeru nemaju HTTP request ID.

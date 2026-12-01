@@ -74,6 +74,8 @@ const snapshotWithEvents: LoginSecurityMetricsSnapshot = {
     "captcha-failed": series(0, 0, [0, 0, 0, 0]),
     // W2.65 (`BA-security-10`): the step-up ceremony budget.
     "step-up-throttled": series(4, 2, [0, 2, 2, 0]),
+    // W2.66 (`BA-security-11`): bulk reset failure classes.
+    "bulk-reset-failures": series(3, 1, [0, 1, 1, 1]),
   },
 };
 
@@ -88,6 +90,7 @@ const snapshotWithoutEvents: LoginSecurityMetricsSnapshot = {
     "captcha-skipped": series(0, 0, [0, 0, 0, 0]),
     "captcha-failed": series(0, 0, [0, 0, 0, 0]),
     "step-up-throttled": series(0, 0, [0, 0, 0, 0]),
+    "bulk-reset-failures": series(0, 0, [0, 0, 0, 0]),
   },
 };
 

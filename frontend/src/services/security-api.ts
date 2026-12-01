@@ -67,7 +67,10 @@ export type LoginSecurityMetricEvent =
   | "captcha-skipped"
   | "captcha-failed"
   // W2.65 (`BA-security-10`): a session spent its step-up ceremony budget.
-  | "step-up-throttled";
+  | "step-up-throttled"
+  // W2.66 (`BA-security-11`): a bulk reset target failed to block, lost its
+  // accelerator, or could not have its cached contexts invalidated.
+  | "bulk-reset-failures";
 
 export type LoginSecurityMetricSeries = {
   readonly total: number;
