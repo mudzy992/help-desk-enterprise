@@ -604,6 +604,18 @@ Spec 04 je pitao queue jedno pitanje: *sadrži li prva strana statusa `PENDING`,
 | Ne veže se za tiket koji je test upravo kreirao | Stari `EMAIL` red sa prve strane zadovoljava test, pa zelen run ne dokazuje ništa o ovom tiketu. |
 | Ne provjerava **preduvjete** fan-outa | `EMAIL` posao nastaje samo ako je queue uključen **i** `email` je u `private.integrations.queue.typesCsv` **i** ima stvarne e-pošte za isporuku (otvoren kanal `private.notifications.email.enabled` ili edge add-on). Nijedan od tih uslova nije bio dio testa — pa je pad opisivao stanje stacka, a ne proizvod. |
 
+**Dokaz (dispatch `46752628658`, 2026-12-01).** Ciljani run `specs=04` na ovoj grani, sa ponašanjem noćnog runa
+(`E2E_DISABLE_EMAIL_CHANNEL != 1`), završio je **zeleno** (`Playwright: 1 passed`), a anotacija „Outbound e-mail gate"
+zabilježila je stanje koje je run naslijedio:
+
+```
+{ "requested": false, "channelBefore": false, "channelClosed": false,
+  "restoredTo": null, "repairedTo": true, "at": "2026-12-01T21:53:33.924Z" }
+```
+
+`channelBefore: false` — kanal e-pošte **je bio zatvoren** na dijeljenom stacku prije ovog runa. To je zaostalo
+stanje od prekinutog PR runa, i to je razlog zbog kojeg je `04` padao noću, a prolazio na PR-u.
+
 **Zašto „često" i zašto tek noću.** Kanal e-pošte zatvara **PR gate** (`E2E_DISABLE_EMAIL_CHANNEL=1`) i vraća ga u
 teardownu. Journal koji pamti originalnu vrijednost živi na **runneru** — ako se run otkaže (concurrency, timeout,
 ručni cancel), teardown se ne izvrši i stack ostaje sa **zatvorenim** kanalom. Noćni run tada startuje sa stanjem koje
