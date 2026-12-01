@@ -3900,7 +3900,7 @@
     {
       "id": "BA-security-11",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.66, [408](../implementation/408-w266-ba-security-11-failure-observability.md))",
       "source": "09-security.md",
       "owner": "WS-E",
       "wave": 2

@@ -62,6 +62,9 @@ export function AdminSecurityMetricsCard() {
   // says whether a 429 came from an attack or from a user retrying an
   // authenticator that kept missing.
   const stepUpThrottled = metrics?.["step-up-throttled"];
+  // W2.66 (`BA-security-11`): bulk reset failures. Read next to the dead-letter
+  // rows on the operation screen — the counter is the rate, the rows are the why.
+  const bulkResetFailures = metrics?.["bulk-reset-failures"];
   const hasEvents =
     (blocked?.total ?? 0) +
       (delayed?.total ?? 0) +
@@ -69,7 +72,8 @@ export function AdminSecurityMetricsCard() {
       (hibpSkipped?.total ?? 0) +
       (captchaFailed?.total ?? 0) +
       (captchaSkipped?.total ?? 0) +
-      (stepUpThrottled?.total ?? 0) >
+      (stepUpThrottled?.total ?? 0) +
+      (bulkResetFailures?.total ?? 0) >
     0;
 
   // the audit webhook export has its own endpoint; a failure
@@ -116,6 +120,11 @@ export function AdminSecurityMetricsCard() {
       key: "step-up-throttled",
       label: t("admin.ops.securityMetrics.stepUpThrottled"),
       value: stepUpThrottled?.total ?? 0,
+    },
+    {
+      key: "bulk-reset-failures",
+      label: t("admin.ops.securityMetrics.bulkResetFailures"),
+      value: bulkResetFailures?.total ?? 0,
     },
   ] as const;
 

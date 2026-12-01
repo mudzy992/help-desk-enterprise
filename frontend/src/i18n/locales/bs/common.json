@@ -868,6 +868,7 @@
         "captchaFailed": "Odbijene CAPTCHA provjere",
         "captchaSkipped": "Preskočene CAPTCHA provjere",
         "stepUpThrottled": "Blokirani step-up pokušaji",
+        "bulkResetFailures": "Neuspješni koraci masovnog resetovanja",
         "webhook": {
           "title": "Izvoz na webhook",
           "stateDisabled": "Isključen",

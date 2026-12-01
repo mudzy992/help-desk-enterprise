@@ -27,7 +27,13 @@ export type LoginSecurityMetricEvent =
    * is the one number that shows whether a 429 was an attack, a retry loop or a
    * user fighting a flaky authenticator.
    */
-  | 'step-up-throttled';
+  | 'step-up-throttled'
+  /**
+   * W2.66 (`BA-security-11`): a bulk password reset target failed to block, lost
+   * its accelerator, or could not have its cached contexts invalidated. Counted
+   * next to the durable dead-letter rows that describe the same accounts.
+   */
+  | 'bulk-reset-failures';
 
 export const loginSecurityMetricEvents: readonly LoginSecurityMetricEvent[] = [
   'login-429',
@@ -39,6 +45,8 @@ export const loginSecurityMetricEvents: readonly LoginSecurityMetricEvent[] = [
   'captcha-skipped',
   // W2.65 (`BA-security-10`): step-up ceremony budget exhausted.
   'step-up-throttled',
+  // W2.66 (`BA-security-11`): bulk reset failure classes.
+  'bulk-reset-failures',
 ];
 
 const keyPrefix = 'security:metrics:';

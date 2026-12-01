@@ -237,7 +237,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 09 | `security` | `BA-security-08` | P2 | Journal identifikatori nemaju maksimalne granice | zatvoreno (W2.52) | [09-security.md](audits/09-security.md) |
 | 09 | `security` | `BA-security-09` | P2 | Kritične concurrency/failure grane nemaju test dokaz | zatvoreno (W2.53) | [09-security.md](audits/09-security.md) |
 | 09 | `security` | `BA-security-10` | P3 | Step-up start nema zaseban abuse limit | zatvoreno (W2.65) | [09-security.md](audits/09-security.md) |
-| 09 | `security` | `BA-security-11` | P3 | Failure observability nema korelaciju/metrike | otvoreno | [09-security.md](audits/09-security.md) |
+| 09 | `security` | `BA-security-11` | P3 | Failure observability nema korelaciju/metrike | zatvoreno (W2.66) | [09-security.md](audits/09-security.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-01` | P1 | 24h failure nepovratno odbacuje sigurnosni backlog | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-02` | P1 | Aktivacija preskače događaje nastale prije prvog ticka | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-03` | P1 | Proizvoljan HTTP(S) cilj omogućava SSRF i plaintext izvoz | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **393**
-- Otvoreno: **305** (P1 74 / P2 163 / P3 68)
+- Zatvoreno: **394**
+- Otvoreno: **304** (P1 74 / P2 163 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

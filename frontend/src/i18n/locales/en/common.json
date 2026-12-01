@@ -866,6 +866,7 @@
         "captchaFailed": "Refused CAPTCHA challenges",
         "captchaSkipped": "Skipped CAPTCHA checks",
         "stepUpThrottled": "Blocked step-up attempts",
+        "bulkResetFailures": "Bulk reset failures",
         "webhook": {
           "title": "Audit webhook export",
           "stateDisabled": "Off",

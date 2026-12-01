@@ -1,4 +1,6 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { auditLogActions } from '../audit-log/audit-log.constants';
+import { Logger } from '@nestjs/common';
 import { AccountSecurityError } from '../authentication/security/account-security.error';
 import { defaultSecurityRateLimitConfig as d } from '../authentication/security/security-rate-limit-config';
 import { rateLimitsStepUpPurpose, SecurityRateLimitsService } from './security-rate-limits.service';
@@ -233,6 +235,41 @@ describe('SecurityRateLimitsService cross-field rules and audit (5.4.0-f)', () =
       expect(settingsService.setSettingValues).toHaveBeenCalledTimes(1);
       // The writer saw the event exactly once; replay owns it from here on.
       expect(auditRows).toHaveLength(1);
+    },
+    15000,
+  );
+
+  /*
+    W2.66 (`BA-security-11`): the warning next to a degraded trail used to say only
+    "pending"/"unavailable". It now carries the action, the actor and the failure
+    class, so the line can be correlated with the change that weakened login
+    protection and counted by an alarm.
+  */
+  it.each(['pending', 'unavailable'] as const)(
+    'names the action, actor and failure class when the audit write is %s',
+    async (outcome) => {
+      const auditRows: Record<string, unknown>[] = [];
+      const { instance } = instrumented(auditRows, outcome);
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+      await instance.update(caller, {
+        config: { ...d, ipMaxFailures: 40 },
+        reason: 'kalibracija',
+        code: '123456',
+      });
+
+      const events = warn.mock.calls
+        .map((call) => String(call[0]))
+        .filter((message) => message.startsWith('{"event":"privileged-audit.degraded"'))
+        .map((message) => JSON.parse(message) as Record<string, unknown>);
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        action: auditLogActions.authRateLimitsChanged,
+        actorUserId: 'admin-1',
+        failure: outcome === 'pending' ? 'audit-pending' : 'audit-unavailable',
+        durable: outcome === 'pending',
+      });
+      warn.mockRestore();
     },
     15000,
   );
