@@ -49,7 +49,7 @@ test.describe('26 assets on tickets', () => {
     let typeId: string | null = null;
     await withSettings(admin, settings, 'E2E 26 tickets', async () => {
       try {
-        const groups = await admin.requestJson<ReadonlyArray<{ id: string; isActive?: boolean }>>('/groups');
+        const { items: groups } = await admin.requestJson<{ readonly items: ReadonlyArray<{ id: string; isActive?: boolean }> }>('/groups');
         const group = groups.find((entry) => entry.isActive !== false);
         test.skip(group === undefined, 'No active group to route to.');
         const stamp = uniqueStamp();

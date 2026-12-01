@@ -17,6 +17,11 @@ import type { GroupDeleteDependency, GroupListItemResponse } from "@/services/gr
 
 interface GroupsPanelProperties {
   readonly groups: readonly GroupListItemResponse[];
+  /** W2.61 (`BA-groups-09`): the scoped total behind the page being shown. */
+  readonly totalGroups: number;
+  readonly hasMoreGroups: boolean;
+  readonly loadingMoreGroups: boolean;
+  readonly onLoadMoreGroups: () => void;
   readonly routingRuleCounts: ReadonlyMap<string, number> | null;
   readonly originUnits: readonly OriginUnitOption[];
   readonly users: readonly DirectoryUser[];
@@ -37,6 +42,10 @@ interface GroupsPanelProperties {
 
 export function GroupsPanel({
   groups,
+  totalGroups,
+  hasMoreGroups,
+  loadingMoreGroups,
+  onLoadMoreGroups,
   routingRuleCounts,
   originUnits,
   users,
@@ -82,6 +91,11 @@ export function GroupsPanel({
           onCancel={onCancelCreate}
         />
       ) : null}
+      {totalGroups > groups.length ? (
+        <p className="text-[11px] text-muted-foreground">
+          {t("groups.list.showingCount", { shown: groups.length, total: totalGroups })}
+        </p>
+      ) : null}
       {sections.map((section) => (
         <GroupUnitSection
           key={section.organizationalUnitId}
@@ -101,6 +115,19 @@ export function GroupsPanel({
           }}
         />
       ))}
+      {hasMoreGroups ? (
+        <div className="flex justify-center">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={loadingMoreGroups}
+            onClick={onLoadMoreGroups}
+          >
+            {loadingMoreGroups ? t("ui.loading") : t("groups.list.loadMore")}
+          </Button>
+        </div>
+      ) : null}
       <GroupDetailDrawer
         open={actions.drawerGroupId !== null}
         onOpenChange={(open) => {

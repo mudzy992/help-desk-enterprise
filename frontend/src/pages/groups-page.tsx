@@ -21,7 +21,12 @@ import { mapApiError, readApiRequestId, type ApiErrorKey } from "@/lib/map-api-e
 import { permissionKeys } from "@/lib/session/permission-keys";
 import { useSessionCapabilities } from "@/lib/session/use-session-capabilities";
 import { flattenOriginUnitOptions } from "@/lib/tickets/ticket-display";
-import { createGroup, listGroups, type GroupListItemResponse } from "@/services/groups-api";
+import {
+  createGroup,
+  groupListPageSize,
+  listGroupPage,
+  type GroupListItemResponse,
+} from "@/services/groups-api";
 import { listRoutingRules } from "@/services/routing-api";
 
 interface GroupsPageProperties {
@@ -34,7 +39,15 @@ export function GroupsPage({ embedded = false }: GroupsPageProperties) {
   const directory = useDirectory();
   const { hasPermission } = useSessionCapabilities();
   const canWrite = hasPermission(permissionKeys.groupManage);
+  /*
+    W2.61 (`BA-groups-09`): the screen reads one page at a time and says how many
+    there are in total. It never asks the API for "everything": the page it shows
+    is what the request returned, and "load more" appends the next page.
+  */
   const [groups, setGroups] = useState<readonly GroupListItemResponse[]>([]);
+  const [totalGroups, setTotalGroups] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const loadRoutingRuleCounts = useCallback(
     async () => countRoutingRulesByGroup(await listRoutingRules()),
     [],
@@ -58,16 +71,47 @@ export function GroupsPage({ embedded = false }: GroupsPageProperties) {
     setErrorKey(null);
     setRequestId(null);
     try {
-      const loaded = await listGroups(filterUnitId.length > 0 ? filterUnitId : undefined);
-      setGroups(loaded);
+      const page = await listGroupPage({
+        ...(filterUnitId.length > 0 ? { organizationalUnitId: filterUnitId } : {}),
+        take: groupListPageSize,
+      });
+      setGroups(page.items);
+      setTotalGroups(page.total);
+      setNextCursor(page.nextCursor);
     } catch (error) {
       setGroups([]);
+      setTotalGroups(0);
+      setNextCursor(null);
       setErrorKey(mapGroupsError(error));
       setRequestId(readApiRequestId(error));
     } finally {
       setIsLoading(false);
     }
   }, [filterUnitId]);
+
+  const loadMore = useCallback(async () => {
+    if (nextCursor === null || isLoadingMore) {
+      return;
+    }
+    setIsLoadingMore(true);
+    setErrorKey(null);
+    setRequestId(null);
+    try {
+      const page = await listGroupPage({
+        ...(filterUnitId.length > 0 ? { organizationalUnitId: filterUnitId } : {}),
+        take: groupListPageSize,
+        cursor: nextCursor,
+      });
+      setGroups((current) => [...current, ...page.items]);
+      setTotalGroups(page.total);
+      setNextCursor(page.nextCursor);
+    } catch (error) {
+      setErrorKey(mapGroupsError(error));
+      setRequestId(readApiRequestId(error));
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [filterUnitId, isLoadingMore, nextCursor]);
 
   useEffect(() => {
     void reload();
@@ -167,6 +211,10 @@ export function GroupsPage({ embedded = false }: GroupsPageProperties) {
               ) : null}
               <GroupsPanel
                 groups={groups}
+                totalGroups={totalGroups}
+                hasMoreGroups={nextCursor !== null}
+                loadingMoreGroups={isLoadingMore}
+                onLoadMoreGroups={() => void loadMore()}
                 routingRuleCounts={routingRuleCounts.data}
                 originUnits={originUnits}
                 users={directory.users}

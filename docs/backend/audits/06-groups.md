@@ -242,7 +242,7 @@ Nijedan test nije proglašen prolaznim. Ovo je isti checkout reproducibility pro
 | BA-groups-06 | P2       | Concurrent key/member operacije mogu procuriti kao neobrađen Prisma konflikt      | zatvoreno (W2.41, [380](../implementation/380-w241-group-conflict-mapping.md)) | M        |
 | BA-groups-07 | P2       | Active-ticket delete provjera ima TOCTOU prozor prema `SetNull` cascadeu          | zatvoreno (W2.42, [381](../implementation/381-w242-group-delete-toctou.md)) | M        |
 | BA-groups-08 | P2       | Post-commit invalidacija je optional/best-effort i nema durable revoke intent     | zatvoreno (W2.43, [382](../implementation/382-w243-group-membership-invalidation.md)) | M        |
-| BA-groups-09 | P3       | Collection/detail membership readovi nemaju paginaciju ni DB-level scope pushdown | otvoreno | M        |
+| BA-groups-09 | P3       | Collection/detail membership readovi nemaju paginaciju ni DB-level scope pushdown | zatvoreno (W2.61, [403](../implementation/403-w261-ba-groups-09-group-list-pagination.md)) | M        |
 | BA-groups-10 | P3       | No-op PATCH i dalje izvršava write i response reload                              | otvoreno | S        |
 
 ## 11. Detaljni nalazi
@@ -357,6 +357,14 @@ Nijedan test nije proglašen prolaznim. Ovo je isti checkout reproducibility pro
 - **Korekcija:** scope predicate pushdown, stabilna paginacija/total i zaseban paginirani members endpoint; `/mine` SuperAdmin semantiku učiniti eksplicitnom.
 - **Acceptance:** veliki fixture ima bounded query/response, stabilne stranice i nikad ne materijalizuje nedostupne grupe u aplikacijskom rezultatu.
 - **Owner:** groups owner.
+- **Status (W2.61, 2026-12-02):** zatvoreno. [`403`](../implementation/403-w261-ba-groups-09-group-list-pagination.md).
+  Scope se prevodi u `organizationalUnitId { in: [...] }` **prije** čitanja (svaka jedinica prolazi kroz istu
+  `decideAuthorizationAccess` odluku, pa predikat ne može odstupiti od guarda); `GET /groups` vraća stranicu sa `total`
+  i keyset cursorom vezanim za filter i scope, `take` je kapiran na 100; `GET /groups/:id/members` je paginirani read, a
+  detail nosi preview od 50 uz pravi `memberCount`; `GET /groups/mine` ima eksplicitan `scope=membership|all`
+  (`all` samo za lokalnog SuperAdmina). Dokaz: unit **8 + 10 + 9**, real-Postgres `group-list-pagination.integration.spec.ts`
+  **6** (64 grupe, 2 jedinice, koliziona imena, 55 članova), `jest groups|routing|authorization` **415**, frontend **1959**
+  + novi `groups-api.spec.ts` **7**. Nema migracije.
 
 ### BA-groups-10 — No-op update izvršava write
 
@@ -475,7 +483,7 @@ Promjena delete semantike može otkriti postojeće implicitne cascade zavisnosti
 | BA-groups-06 | key/member precheck + error mapper        | concurrent create/add          | 0–4   |
 | BA-groups-07 | delete ticket count + SetNull FK          | parallel assign/delete         | 0–3   |
 | BA-groups-08 | optional invalidator                      | Redis/event fault              | 0–2/5 |
-| BA-groups-09 | list/load record/mine queries             | scale + query assertion        | 0–5   |
+| BA-groups-09 | `organizationalUnitId in scope` + keyset page | scale + query assertion    | 0–5   |
 | BA-groups-10 | unconditional update                      | no-op PATCH                    | 0–5   |
 
 ## 16. Otvorene pretpostavke

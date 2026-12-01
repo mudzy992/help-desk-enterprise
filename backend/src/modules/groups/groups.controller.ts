@@ -28,11 +28,12 @@ import { RequirePermissions } from '../authorization/require-permissions.decorat
 import { RequireRoles } from '../authorization/require-roles.decorator';
 import { RoleGuard } from '../authorization/role.guard';
 import { CreateGroupDto } from './dto/create-group.dto';
+import { ListGroupMembersQueryDto } from './dto/list-group-members-query.dto';
 import { ListGroupsQueryDto } from './dto/list-groups-query.dto';
 import { UpdateGroupDto } from './dto/update-group.dto';
 import type { GroupDeleteImpact } from './group-delete.types';
 import { GroupsService } from './groups.service';
-import type { GroupListItemResponse, GroupResponse } from './groups.types';
+import type { GroupListPage, GroupMemberListPage, GroupResponse } from './groups.types';
 
 @AdminConfigDomains('groups')
 @Controller('groups')
@@ -48,12 +49,16 @@ import type { GroupListItemResponse, GroupResponse } from './groups.types';
 export class GroupsController {
   constructor(private readonly groupsService: GroupsService) {}
 
+  /**
+   * W2.61 (`BA-groups-09`): one page, scoped in SQL, with the true total.
+   * `hasMore`/`nextCursor` are the only way to read past it.
+   */
   @Get()
   @AuditPermissions(permissionKeys.groupManage)
   list(
     @Query() query: ListGroupsQueryDto,
     @Req() request: AuthenticatedHttpRequest,
-  ): Promise<readonly GroupListItemResponse[]> {
+  ): Promise<GroupListPage> {
     const principal = readAuthenticatedPrincipal(request);
     return this.groupsService.listAccessible(query, principal?.subjectId ?? '');
   }
@@ -73,6 +78,20 @@ export class GroupsController {
   @RequireOrganizationalUnitScope({ field: 'groupId', resource: 'group' })
   getById(@Param('groupId') groupId: string): Promise<GroupResponse> {
     return this.groupsService.getById(groupId);
+  }
+
+  /**
+   * W2.61 (`BA-groups-09`): the detail carries only a bounded preview of its
+   * members; this is the paginated read for the rest.
+   */
+  @Get(':groupId/members')
+  @RequirePermissions(permissionKeys.groupManage)
+  @RequireOrganizationalUnitScope({ field: 'groupId', resource: 'group' })
+  listMembers(
+    @Param('groupId') groupId: string,
+    @Query() query: ListGroupMembersQueryDto,
+  ): Promise<GroupMemberListPage> {
+    return this.groupsService.listMembers(groupId, query);
   }
 
   @Patch(':groupId')

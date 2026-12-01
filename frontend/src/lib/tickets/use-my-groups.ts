@@ -10,7 +10,14 @@ export interface UseMyGroupsResult {
   readonly retry: () => void;
 }
 
-/** The caller's group memberships used to build group-specific inbox tabs. */
+/**
+ * The caller's group memberships used to build group-specific inbox tabs.
+ *
+ * W2.61 (`BA-groups-09`): `scope: "membership"` is asked for explicitly. The
+ * endpoint used to return every group for a SuperAdmin without the caller
+ * saying so; a SuperAdmin who wants the whole table asks for `scope: "all"`.
+ * Tabs are therefore the groups this person is actually in.
+ */
 export function useMyGroups(): UseMyGroupsResult {
   const [groups, setGroups] = useState<readonly MyGroupResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -21,7 +28,7 @@ export function useMyGroups(): UseMyGroupsResult {
     let cancelled = false;
     setIsLoading(true);
     setErrorKey(null);
-    void listMyGroups()
+    void listMyGroups({ scope: "membership" })
       .then((rows) => {
         if (!cancelled) setGroups(rows);
       })

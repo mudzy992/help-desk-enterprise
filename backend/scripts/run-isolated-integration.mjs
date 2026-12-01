@@ -181,6 +181,9 @@ export const integrationSpecs = Object.freeze([
   // message commit with the mapping/delete, a failed delivery stays retryable,
   // and the loader never serves the cached context of the old unit.
   "src/modules/organizational-units/organizational-unit-principal-invalidation.integration.spec.ts",
+  // W2.61 (BA-groups-09): keyset pagination over the group join, a scoped total,
+  // a scope that never reads a foreign row, and the bounded member preview.
+  "src/modules/groups/group-list-pagination.integration.spec.ts",
 ]);
 
 export function buildDatabaseName(index, spec) {

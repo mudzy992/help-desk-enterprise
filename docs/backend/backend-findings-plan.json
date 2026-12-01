@@ -1668,7 +1668,7 @@
     {
       "id": "BA-groups-09",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W2.61, [403](../implementation/403-w261-ba-groups-09-group-list-pagination.md))",
       "source": "06-groups.md",
       "owner": "WS-A",
       "wave": 2
