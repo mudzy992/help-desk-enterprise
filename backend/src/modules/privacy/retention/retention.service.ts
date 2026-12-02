@@ -25,6 +25,7 @@ import {
   RetentionRefCollector,
   type ExecutionGate,
 } from './retention-plan';
+import { RetentionLease, RetentionLeaseLostError } from './retention-lease';
 
 export type RetentionMode = 'DRY_RUN' | 'EXECUTE';
 
@@ -101,7 +102,6 @@ type RunRecord = {
 
 const nightKeyPrefix = 'privacy:retention:night:';
 const nightKeyTtlSeconds = 36 * 60 * 60;
-const lockKeyPrefix = 'privacy:retention:lock:';
 
 /**
  * Paket 2.6 (§7): retention policies. Runs in the worker only (nightly, or a
@@ -189,15 +189,28 @@ export class RetentionService {
     if (!Number.isFinite(days) || days <= 0) {
       throw new PrivacyError(privacyErrorCodes.retentionDisabled, { category: input.category });
     }
-    // One run per category at a time (nightly vs. manual, several workers).
-    const lockKey = `${lockKeyPrefix}${input.category}`;
-    const locked = await this.redis.set(lockKey, '1', 'PX', privacyLimits.staleJobMs, 'NX');
-    if (locked !== 'OK') throw new PrivacyError(privacyErrorCodes.alreadyRunning, { category: input.category });
+    /*
+      W3.14 (`BA-privacy-03`): one *lease* per category, not a bare flag.
+
+      The old lock was `SET key 1 PX staleJobMs NX` and `DEL` in `finally`. Its TTL
+      (30 min) was shorter than the run budget (240 min), so a long run kept
+      deleting after it had lost the lock; and because the value carried no owner,
+      its `finally` could delete the lock a *newer* worker had just taken. The
+      lease carries a token, is renewed between batches, and can only be extended
+      or deleted by the worker that took it.
+    */
+    const lease = await RetentionLease.acquire(this.redis, input.category, { now: now.getTime() });
+    if (lease === null) throw new PrivacyError(privacyErrorCodes.alreadyRunning, { category: input.category });
     try {
-      await this.releaseStaleRuns(now);
-      return await this.runLocked(input, days, now);
+      // Holding the lease means no other worker can be running this category, so
+      // every `RUNNING` row it left behind belongs to a dead worker.
+      await this.failAbandonedRuns(input.category, now);
+      return await this.runLocked(input, days, now, lease);
     } finally {
-      await this.redis.del(lockKey).catch(() => 0);
+      if (!(await lease.release().catch(() => false))) {
+        // Not an error: the lease expired and somebody else owns the category now.
+        this.logger.warn(`privacy_retention_lease_not_released category=${input.category}`);
+      }
     }
   }
 
@@ -210,6 +223,7 @@ export class RetentionService {
     },
     days: number,
     now: Date,
+    lease: RetentionLease,
   ): Promise<RetentionRunView> {
 
     if (input.mode === 'EXECUTE') {
@@ -230,6 +244,7 @@ export class RetentionService {
             triggeredByUserId: input.triggeredByUserId,
             startedAt: now,
             finishedAt: now,
+            leaseToken: lease.token,
           },
           select: runSelect,
         })) as RunRecord;
@@ -246,6 +261,8 @@ export class RetentionService {
         configDays: days,
         triggeredByUserId: input.triggeredByUserId,
         startedAt: now,
+        // The fencing token: only the lease holder may write this run's outcome.
+        leaseToken: lease.token,
       },
       select: { id: true },
     });
@@ -253,28 +270,35 @@ export class RetentionService {
     let finished: RunRecord;
     try {
       if (input.mode === 'DRY_RUN') {
+        await lease.keepAlive();
         const preview = await executor.preview(cutoff);
-        finished = (await this.prisma.retentionRun.update({
-          where: { id: run.id },
-          data: {
-            status: 'COMPLETED',
-            itemCount: preview.count,
-            bytesFreed: preview.bytes,
-            oldestAt: preview.oldestAt,
-            newestAt: preview.newestAt,
-            finishedAt: new Date(),
-          },
-          select: runSelect,
-        })) as RunRecord;
+        finished = await this.writeRun(run.id, lease, {
+          status: 'COMPLETED',
+          itemCount: preview.count,
+          bytesFreed: preview.bytes,
+          oldestAt: preview.oldestAt,
+          newestAt: preview.newestAt,
+          finishedAt: new Date(),
+        });
       } else {
-        finished = await this.execute(run.id, executor, cutoff, input.deadline);
+        finished = await this.execute(run.id, executor, cutoff, input.deadline, lease);
       }
     } catch (error) {
-      finished = (await this.prisma.retentionRun.update({
-        where: { id: run.id },
-        data: { status: 'FAILED', error: errorText(error).slice(0, 1000), finishedAt: new Date() },
-        select: runSelect,
-      })) as RunRecord;
+      if (error instanceof RetentionLeaseLostError) {
+        /*
+          The lease is gone, so the outcome of this run is not ours to write: a
+          newer worker may already be finalizing the same category. Writing
+          `FAILED` here would overwrite its run, which is exactly the "stale owner
+          touches somebody else's work" failure this finding is about.
+        */
+        finished = await this.currentRun(run.id);
+      } else {
+        finished = await this.writeRun(run.id, lease, {
+          status: 'FAILED',
+          error: errorText(error).slice(0, 1000),
+          finishedAt: new Date(),
+        });
+      }
     }
     await recordAuditEntry(this.prisma, {
       action: auditLogActions.privacyRetentionRun,
@@ -357,6 +381,7 @@ export class RetentionService {
     executor: RetentionExecutor,
     cutoff: Date,
     deadline: Date,
+    lease: RetentionLease,
   ): Promise<RunRecord> {
     const refs = new RetentionRefCollector();
     let items = 0;
@@ -366,6 +391,12 @@ export class RetentionService {
     let newestAt: Date | null = null;
     let done = false;
     while (!done && Date.now() < deadline.getTime()) {
+      /*
+        W3.14: the lease is checked *before* every batch, so a worker that lost it
+        never deletes anything else. The previous code only had a TTL to rely on,
+        and the run budget was longer than that TTL.
+      */
+      await lease.keepAlive();
       const batch = await executor.executeBatch(cutoff);
       items += batch.items;
       bytes += batch.bytes;
@@ -376,21 +407,48 @@ export class RetentionService {
       done = batch.done;
     }
     const collected = refs.result();
-    return (await this.prisma.retentionRun.update({
+    return this.writeRun(runId, lease, {
+      status: done && failures === 0 ? 'COMPLETED' : 'PARTIAL',
+      itemCount: items,
+      bytesFreed: bytes,
+      oldestAt,
+      newestAt,
+      refs: collected.refs,
+      refsTruncated: collected.truncated,
+      error: failures > 0 ? `failures=${failures}` : done ? null : 'time_budget_exhausted',
+      finishedAt: new Date(),
+    });
+  }
+
+  /**
+   * W3.14 (`BA-privacy-03`): every write of a run's outcome is fenced on the
+   * lease token. `updateMany` with `{ id, leaseToken }` either writes the row or
+   * matches nothing — a stale owner whose lease expired (and whose category may
+   * already belong to a newer worker) cannot overwrite the newer run.
+   */
+  private async writeRun(
+    runId: string,
+    lease: RetentionLease,
+    data: Parameters<PrismaService['retentionRun']['updateMany']>[0]['data'],
+  ): Promise<RunRecord> {
+    const written = await this.prisma.retentionRun.updateMany({
+      where: { id: runId, leaseToken: lease.token },
+      data,
+    });
+    if (written.count === 0) {
+      this.logger.warn(`privacy_retention_run_fenced category=${lease.category} run=${runId}`);
+      throw new RetentionLeaseLostError(lease.category);
+    }
+    return this.currentRun(runId);
+  }
+
+  private async currentRun(runId: string): Promise<RunRecord> {
+    const row = (await this.prisma.retentionRun.findUnique({
       where: { id: runId },
-      data: {
-        status: done && failures === 0 ? 'COMPLETED' : 'PARTIAL',
-        itemCount: items,
-        bytesFreed: bytes,
-        oldestAt,
-        newestAt,
-        refs: collected.refs,
-        refsTruncated: collected.truncated,
-        error: failures > 0 ? `failures=${failures}` : done ? null : 'time_budget_exhausted',
-        finishedAt: new Date(),
-      },
       select: runSelect,
-    })) as RunRecord;
+    })) as RunRecord | null;
+    if (row === null) throw new PrivacyError(privacyErrorCodes.notFound);
+    return row;
   }
 
   private async history(category: RetentionCategory) {
@@ -402,10 +460,17 @@ export class RetentionService {
     });
   }
 
-  /** A RUNNING row older than staleJobMs belongs to a crashed worker. */
-  private async releaseStaleRuns(now: Date): Promise<void> {
+  /**
+   * W3.14: called only while this worker holds the category lease, which means no
+   * other worker can be executing that category — so a leftover `RUNNING` row is
+   * abandoned by definition, whatever its age. The old code compared `startedAt`
+   * against `staleJobMs`, so a row left by a worker that died five minutes ago
+   * stayed `RUNNING` for another 25 minutes while the lease (correctly) allowed a
+   * new run to start.
+   */
+  private async failAbandonedRuns(category: RetentionCategory, now: Date): Promise<void> {
     await this.prisma.retentionRun.updateMany({
-      where: { status: 'RUNNING', startedAt: { lt: new Date(now.getTime() - privacyLimits.staleJobMs) } },
+      where: { category, status: 'RUNNING' },
       data: { status: 'FAILED', error: 'stale', finishedAt: now },
     });
   }

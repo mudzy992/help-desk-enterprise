@@ -133,6 +133,10 @@ model RetentionRun {
   refsTruncated     Boolean   @default(false)
   error             String?   @db.VarChar(1000)
   triggeredByUserId String?
+  /// W3.14 (`BA-privacy-03`): the lease token that owns this run. Only the holder
+  /// may write the outcome, so a worker whose lease expired cannot overwrite the
+  /// run of the worker that took over.
+  leaseToken        String?   @db.VarChar(64)
   startedAt         DateTime  @default(now())
   finishedAt        DateTime?
 
