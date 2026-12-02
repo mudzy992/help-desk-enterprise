@@ -77,7 +77,10 @@ export async function deleteKnowledgeArticle(
       action: changeLogActions.delete,
       reason,
       before: current,
-      after: current,
+      // W3.19 (`BA-clog-03`): a deleted article no longer exists, so the row must
+      // not carry the same snapshot on both sides — that produced `changes: []`
+      // on a delete, which claims the deletion changed nothing.
+      after: null,
       actorUserId: context.actorUserId,
     });
 

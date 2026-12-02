@@ -30,32 +30,53 @@ describe('SettingsService change log', () => {
     return { service: moduleRef.get(SettingsService), memory };
   };
 
-  it('records actor, resource, before/after, and a deterministic diff', async () => {
+  it('records a create without a previous state and an update with before/after', async () => {
     const { service, memory } = await createHarness();
     await service.setSettingValue(settingKeys.privateAuthMode, 'entra_ad', {
       reason: 'Switch authentication provider',
       actorUserId: 'admin-1',
     });
     expect(memory.changeLogs).toHaveLength(1);
-    const entry = memory.changeLogs[0];
-    expect(entry).toMatchObject({
+    const created = memory.changeLogs[0];
+    expect(created).toMatchObject({
       entityType: changeLogEntityTypes.setting,
       entityId: settingKeys.privateAuthMode,
       reason: 'Switch authentication provider',
       actorUserId: 'admin-1',
     });
-    expect(entry.diff.before).toEqual({
-      key: settingKeys.privateAuthMode,
-      visibility: 'private',
-      value: 'local',
-    });
-    expect(entry.diff.after).toEqual({
+    // W3.19 (`BA-clog-03`): the row did not exist, so the entry is a create with
+    // no previous state — not an update whose before happens to be the default.
+    expect(created.diff.action).toBe('create');
+    expect(created.diff.before).toEqual({});
+    expect(created.diff.after).toEqual({
       key: settingKeys.privateAuthMode,
       visibility: 'private',
       value: 'entra_ad',
     });
+    expect(created.diff.changes).toEqual([
+      { op: 'add', path: 'key', after: settingKeys.privateAuthMode },
+      { op: 'add', path: 'value', after: 'entra_ad' },
+      { op: 'add', path: 'visibility', after: 'private' },
+    ]);
+
+    await service.setSettingValue(settingKeys.privateAuthMode, 'local', {
+      reason: 'Switch back to the local provider',
+      actorUserId: 'admin-1',
+    });
+    const entry = memory.changeLogs[1];
+    expect(entry.diff.action).toBe('update');
+    expect(entry.diff.before).toEqual({
+      key: settingKeys.privateAuthMode,
+      visibility: 'private',
+      value: 'entra_ad',
+    });
+    expect(entry.diff.after).toEqual({
+      key: settingKeys.privateAuthMode,
+      visibility: 'private',
+      value: 'local',
+    });
     expect(entry.diff.changes).toEqual([
-      { op: 'replace', path: 'value', before: 'local', after: 'entra_ad' },
+      { op: 'replace', path: 'value', before: 'entra_ad', after: 'local' },
     ]);
     expect(JSON.stringify(entry.diff)).toBe(
       JSON.stringify(JSON.parse(JSON.stringify(entry.diff))),
@@ -94,13 +115,12 @@ describe('SettingsService change log', () => {
       visibility: 'secret',
       value: redactedSecretPlaceholder,
     });
+    expect(entry.diff.action).toBe('create');
+    expect(entry.diff.before).toEqual({});
     expect(entry.diff.changes).toEqual([
-      {
-        op: 'replace',
-        path: 'value',
-        before: null,
-        after: redactedSecretPlaceholder,
-      },
+      { op: 'add', path: 'key', after: settingKeys.privateAuthJwtSigningSecret },
+      { op: 'add', path: 'value', after: redactedSecretPlaceholder },
+      { op: 'add', path: 'visibility', after: 'secret' },
     ]);
     expect(JSON.stringify(memory.changeLogs)).not.toContain('plaintext-secret');
     expect(

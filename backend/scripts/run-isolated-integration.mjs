@@ -26,6 +26,8 @@ export const integrationSpecs = Object.freeze([
   "src/modules/notifications/notifications-list-pagination.integration.spec.ts",
   "src/modules/notifications/notification-mark-all-read.integration.spec.ts",
   "src/modules/changes/change-downtime-outbox.integration.spec.ts",
+  "src/modules/change-log/change-log-transaction.integration.spec.ts",
+  "src/modules/change-log/change-log-invariants.integration.spec.ts",
   "src/modules/changes/change-approvals-concurrency.integration.spec.ts",
   "src/modules/groups/fallback-cardinality.integration.spec.ts",
   "src/modules/groups/group-membership-revoke.integration.spec.ts",

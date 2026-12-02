@@ -1,4 +1,4 @@
-import { buildChangeLogDiff } from '../change-log/build-change-log-diff';
+import { createChangeLogCommand } from '../change-log/change-log-command';
 import {
   changeLogActions,
   changeLogEntityTypes,
@@ -76,21 +76,20 @@ export async function deleteRoutingRule(
       buildRoutingChangeSnapshot(client, impact.before),
       buildRoutingChangeSnapshot(client, impact.after),
     ]);
-    await recordChangeLog(asChangeLogTransaction(transaction), {
-      entityType: changeLogEntityTypes.routingRule,
-      entityId: ruleId,
-      reason,
-      actorUserId: context.actorUserId,
-      scopeOriginUnitId: impact.originUnitId,
-      scopeServiceId: impact.serviceId,
-      diff: buildChangeLogDiff({
+    await recordChangeLog(
+      asChangeLogTransaction(transaction),
+      createChangeLogCommand({
+        entityType: changeLogEntityTypes.routingRule,
+        entityId: ruleId,
         action: changeLogActions.delete,
-        resourceType: changeLogEntityTypes.routingRule,
-        resourceId: ruleId,
+        reason,
         before,
         after,
+        actorUserId: context.actorUserId,
+        scopeOriginUnitId: impact.originUnitId,
+        scopeServiceId: impact.serviceId,
       }),
-    });
+    );
     return impact;
   });
 }

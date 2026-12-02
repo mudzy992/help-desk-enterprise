@@ -1,5 +1,5 @@
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { buildChangeLogDiff } from '../change-log/build-change-log-diff';
+import { createChangeLogCommand } from '../change-log/change-log-command';
 import {
   changeLogActions,
   changeLogEntityTypes,
@@ -18,7 +18,8 @@ export async function recordKnowledgeArticleChange(
     readonly action: ChangeLogAction;
     readonly reason: string;
     readonly before: KnowledgeArticleRecord | null;
-    readonly after: KnowledgeArticleRecord;
+    /** `null` for a delete: after it the article does not exist. */
+    readonly after: KnowledgeArticleRecord | null;
     readonly actorUserId: string | null;
   },
 ): Promise<void> {
@@ -28,20 +29,31 @@ export async function recordKnowledgeArticleChange(
   } catch {
     throw new KnowledgeBaseError('REASON_REQUIRED');
   }
+  // A delete has no `after`; a create has no `before`. Either way the subject is
+  // the article the entry is about, never an empty id (`BA-clog-03`).
+  const subject = input.after ?? input.before;
+  if (subject === null) {
+    throw new Error('recordKnowledgeArticleChange needs a subject');
+  }
   await withChangeLog(prisma, async (transaction) => {
-    await recordChangeLog(transaction, {
-      entityType: changeLogEntityTypes.knowledgeArticle,
-      entityId: input.after.id,
-      reason,
-      actorUserId: input.actorUserId,
-      diff: buildChangeLogDiff({
+    await recordChangeLog(
+      transaction,
+      createChangeLogCommand({
+        entityType: changeLogEntityTypes.knowledgeArticle,
+        entityId: subject.id,
         action: input.action,
-        resourceType: changeLogEntityTypes.knowledgeArticle,
-        resourceId: input.after.id,
-        before: input.before === null ? {} : toKnowledgeArticleSnapshot(input.before),
-        after: toKnowledgeArticleSnapshot(input.after),
+        reason,
+        before:
+          input.before === null
+            ? {}
+            : toKnowledgeArticleSnapshot(input.before),
+        after:
+          input.after === null
+            ? {}
+            : toKnowledgeArticleSnapshot(input.after),
+        actorUserId: input.actorUserId,
       }),
-    });
+    );
   });
 }
 

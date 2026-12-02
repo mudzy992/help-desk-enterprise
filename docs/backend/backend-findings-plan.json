@@ -828,7 +828,7 @@
     {
       "id": "BA-clog-03",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.19, [416](../implementation/416-w319-ba-clog-03-recorder-invariants.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3

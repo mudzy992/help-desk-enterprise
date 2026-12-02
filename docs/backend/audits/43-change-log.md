@@ -100,6 +100,9 @@ To može spojiti dvije različite promjene u isti path Map entry i proizvesti po
 
 DB nema check constraint za reason/action/resource consistency, jer action/resource žive samo unutar JSON-a. Potrebni su typed command factory i DB-level minimalni checks.
 
+**Status (W3.19, 2026-12-03): zatvoreno.** [`416`](../implementation/416-w319-ba-clog-03-recorder-invariants.md).
+`recordChangeLog` sada validira red **prije** upisa (`assertChangeLogInvariants`): reason (trimovan, neblank, ≤512), subjekt (`entityType`/`entityId` neprazni), akcija iz kataloga, `diff.resource*` = subjekt, op-oblik svakog `changes` zapisa i JSON-serijalizabilnost snapshot-a, te akcija naspram stanja (create ima `after`, delete `before`, update obje strane). Neispravan red ne ostavlja ni jedan zapis. Novi `createChangeLogCommand` gradi diff **iz** subjekta, pa razdvajanje `entityType`/`resourceType` u kodu više nije moguće; devet wrappera je migrirano. Mjerenje cijelog suitea pokazalo je tri stvarno kontradiktorna reda — postavke `create` sa `changes: []`, brisanje članka sa `after` jednakim `before`, i povjerljivi pregled kao `update` sa praznim `before` — sva tri su popravljena. **Dvije preporuke audita su odbačene uz dokaz** („create ima prazan before" i „update ima stvarne changes"): routing loguje resolution snapshot, a idempotentan upis je stvarna operacija (825 i 97 pojavljivanja u korpusu). DB dobija `CHECK ... NOT VALID` za reason i subjekt (migracija `20271203100000_w319_change_log_row_invariants`), pa ni zaobilazak recordera ne može upisati prazan subjekt. Dokaz: `change-log-invariants.spec.ts` **10**, `change-log-command.spec.ts` **5**, `record-change-log.invariants.spec.ts` **4**, `change-log-invariants.integration.spec.ts` **4** (PostgreSQL).
+
 ## 7. Redaction i data minimization
 
 Diff payload duplira podatke najmanje tri puta: kompletan `before`, kompletan `after`, zatim promijenjene before/after vrijednosti u `changes`. To povećava PII i storage exposure. Ticket wrapper rediguje confidential/sensitive tekst prema configu, što je pozitivno, ali utility nema centralni policy.
@@ -209,7 +212,7 @@ Nisu dokazani: missing/null, empty object/array, array insert/reorder, dotted/nu
 | ----------- | -------- | -------------------------------------------------------------------------------------------------- | -------- |
 | BA-clog-01  | P1       | Missing path se predstavlja kao null; add/remove null promjene potpuno nestaju                     | zatvoreno (W3.17, [414](../implementation/414-w317-ba-clog-01-missing-null-op-model.md)) |
 | BA-clog-02  | P1       | Prazni objekti/nizovi nemaju path; create/delete/replace može imati netačan ili prazan diff         | zatvoreno (W3.18, [415](../implementation/415-w318-ba-clog-02-empty-containers.md)) |
-| BA-clog-03  | P1       | Recorder ne provodi reason/action/entity/resource invariants i dopušta međusobno kontradiktoran red | otvoreno |
+| BA-clog-03  | P1       | Recorder ne provodi reason/action/entity/resource invariants i dopušta međusobno kontradiktoran red | zatvoreno (W3.19, [416](../implementation/416-w319-ba-clog-03-recorder-invariants.md)) |
 | BA-clog-04  | P1       | Nema centralne redakcije/allowliste; before/after/changes mogu trajno duplicirati secret/PII        | otvoreno |
 | BA-clog-05  | P1       | Transaction atomarnost nije dio API ugovora; mutation i log mogu commitati odvojeno                | zatvoreno (W3.16, [413](../implementation/413-w316-ba-clog-05-change-log-transaction.md)) |
 | BA-clog-06  | P2       | Dot path bez escaping-a kolidira sa literal dotted keyem i array/numeric segmentima                | otvoreno |

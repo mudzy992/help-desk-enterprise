@@ -1,7 +1,7 @@
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { auditLogEntityTypes } from '../../audit-log/audit-log.constants';
 import { recordAuditEntry } from '../../audit-log/record-audit-entry';
-import { buildChangeLogDiff } from '../../change-log/build-change-log-diff';
+import { createChangeLogCommand } from '../../change-log/change-log-command';
 import {
   changeLogActions,
   changeLogEntityTypes,
@@ -35,29 +35,31 @@ export async function recordConfidentialAccessAudit(
     return;
   }
   await withChangeLog(prisma, async (transaction) => {
-    await recordChangeLog(transaction, {
-      entityType: changeLogEntityTypes.ticket,
-      entityId: input.ticketId,
-      reason: changelogReason(input),
-      actorUserId: input.actorUserId,
-      diff: buildChangeLogDiff({
-        action:
-          input.result === 'break_glass'
-            ? changeLogActions.create
-            : changeLogActions.update,
-        resourceType: changeLogEntityTypes.ticket,
-        resourceId: input.ticketId,
+    await recordChangeLog(
+      transaction,
+      createChangeLogCommand({
+        entityType: changeLogEntityTypes.ticket,
+        entityId: input.ticketId,
+        // W3.19 (`BA-clog-03`): a view or a denial is an access **event**, not a
+        // state update — the row describes something that happened, and there is
+        // no previous state it replaced. Logging it as `update` with an empty
+        // `before` was a contradiction the recorder now refuses.
+        action: changeLogActions.create,
+        reason: changelogReason(input),
         before: {},
         after: {
           result: input.result,
           ...(input.via === undefined ? {} : { via: input.via }),
-          ...(input.correlationId === undefined ? {} : { correlationId: input.correlationId }),
+          ...(input.correlationId === undefined
+            ? {}
+            : { correlationId: input.correlationId }),
           ...(input.reason === undefined || input.reason.length === 0
             ? {}
             : { reason: input.reason }),
         },
+        actorUserId: input.actorUserId,
       }),
-    });
+    );
   });
   await recordAuditEntry(prisma, {
     action: systemAction(input.result),

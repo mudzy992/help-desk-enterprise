@@ -1,4 +1,4 @@
-import { buildChangeLogDiff } from '../change-log/build-change-log-diff';
+import { createChangeLogCommand } from '../change-log/change-log-command';
 import {
   changeLogActions,
   changeLogEntityTypes,
@@ -57,19 +57,18 @@ export async function ensureInstallSeedRouting(
     buildRoutingChangeSnapshot(prisma, afterResolution),
   ]);
   await withChangeLog(prisma, async (transaction) => {
-    await recordChangeLog(transaction, {
-      entityType: changeLogEntityTypes.routingRule,
-      entityId: created.id,
-      reason: installSeedConstants.changeLogReason,
-      actorUserId: input.actorUserId,
-      diff: buildChangeLogDiff({
+    await recordChangeLog(
+      transaction,
+      createChangeLogCommand({
+        entityType: changeLogEntityTypes.routingRule,
+        entityId: created.id,
         action: changeLogActions.create,
-        resourceType: changeLogEntityTypes.routingRule,
-        resourceId: created.id,
+        reason: installSeedConstants.changeLogReason,
         before,
         after,
+        actorUserId: input.actorUserId,
       }),
-    });
+    );
   });
   return {
     id: created.id,
