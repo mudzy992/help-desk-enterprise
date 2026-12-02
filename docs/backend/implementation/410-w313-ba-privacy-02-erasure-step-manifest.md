@@ -82,7 +82,9 @@ Lokalno: `jest src/modules/privacy` — **29 suite / 167 testova** prolazi, 3 in
 
 - Jedna **aditivna** tabela + dva indeksa; `ON DELETE CASCADE` na `PrivacyErasure`, pa postojeći `privacy-replay` test koji briše erasure red i dalje prolazi.
 - `PrivacyErasure.status` je `varchar` — **`PARTIAL` ne traži promjenu tipa** ni backfill. Redovi bez `PrivacyErasureStep` historije su „nijedna faza nije zapisana" i ponašaju se kao stari `QUEUED`.
-- `expectedSchemaMigration` u `database-runtime-contract.ts` podignut na novu migraciju (`db:migration-policy:check` **133** migracije, `db:validate` zelen).
+- `expectedSchemaMigration` u `database-runtime-contract.ts` podignut na novu migraciju (`db:migration-policy:check` **133** migracije, `db:validate` zelen). `database-runtime-contract.spec.ts` pinuje taj literal **namjerno** — i on je ažuriran u istom paketu, jer nova migracija mora biti svjesna izmjena, ne nešto što test izvodi.
+
+**Jedna regresija uhvaćena u CI-ju i popravljena ovdje:** prva verzija `finishCompleted`/`finishPartial` **zamjenjivala** je `report` brojevima sadržaja, pa su nestali brojevi koje je `finalizeUser` commitovao u svojoj transakciji (`assetTransfers`, `assetTransferFilesQueued`, `assetTransferTextReplacements`) — postojeći integracioni test to je uhvatio. Sada `mergeReport` spaja **zapisan** report sa onim što manifest zna (i tako resumed run, u kojem je `finalize` preskočen, zadržava iste brojeve).
 
 ## 5. Granica
 

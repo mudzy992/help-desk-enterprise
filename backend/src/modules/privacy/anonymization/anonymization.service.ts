@@ -582,6 +582,11 @@ export class AnonymizationService {
     details: Readonly<Record<string, Record<string, unknown>>>,
   ): Promise<void> {
     const content = (details.content?.counts ?? {}) as Record<string, number>;
+    const stored = (await this.prisma.privacyErasure.findUniqueOrThrow({
+      where: { id: erasureId },
+      select: { report: true },
+    })) as { report: unknown };
+    const merged = this.mergeReport(stored.report, details, content, report);
     await this.prisma.privacyErasure.update({
       where: { id: erasureId },
       data: {
@@ -589,14 +594,48 @@ export class AnonymizationService {
         error: null,
         completedAt: new Date(),
         report: {
-          ...(Object.keys(content).length > 0 ? content : report),
-          auditRedacted: Number(details.audit?.auditRedacted ?? 0),
-          auditSealed: Number(details.audit?.auditSealed ?? 0),
-          pausedScheduleIds: (details.content?.pausedScheduleIds ?? []) as string[],
+          ...merged,
           steps: erasureStepKeys.filter((key) => details[key] !== undefined),
         } as never,
       },
     });
+  }
+
+  /**
+   * The report a terminal write stores.
+   *
+   * W3.13: `finalizeUser` already committed the numbers only *it* knows (asset
+   * transfer snapshots, queued files, text replacements) inside its transaction.
+   * The manifest closes the run afterwards, so it must merge what is stored —
+   * not replace it with the content counts — otherwise a successful erasure
+   * would report less than it did, and a resumed run (where `finalize` is skipped)
+   * would report nothing at all.
+   */
+  private mergeReport(
+    storedReport: unknown,
+    details: Readonly<Record<string, Record<string, unknown>>>,
+    content: Record<string, number>,
+    report: Record<string, number>,
+  ): Record<string, unknown> {
+    const stored =
+      typeof storedReport === 'object' && storedReport !== null && !Array.isArray(storedReport)
+        ? (storedReport as Record<string, unknown>)
+        : {};
+    const finalize = details.finalize ?? {};
+    const numbers = Object.keys(content).length > 0 ? content : report;
+    const queued = details.content?.pausedScheduleIds;
+    return {
+      ...stored,
+      ...numbers,
+      assetTransfers: Number(finalize.transfers ?? stored.assetTransfers ?? 0),
+      assetTransferFilesQueued: Number(finalize.signedFilesQueued ?? stored.assetTransferFilesQueued ?? 0),
+      assetTransferTextReplacements: Number(
+        stored.assetTransferTextReplacements ?? 0,
+      ),
+      auditRedacted: Number(details.audit?.auditRedacted ?? 0),
+      auditSealed: Number(details.audit?.auditSealed ?? 0),
+      pausedScheduleIds: (Array.isArray(queued) ? queued : (stored.pausedScheduleIds ?? [])) as string[],
+    };
   }
 
   /**
@@ -612,15 +651,18 @@ export class AnonymizationService {
     report: Record<string, number>,
   ): Promise<ErasureView> {
     const content = (details.content?.counts ?? {}) as Record<string, number>;
+    const stored = (await this.prisma.privacyErasure.findUniqueOrThrow({
+      where: { id: erasureId },
+      select: { report: true },
+    })) as { report: unknown };
+    const merged = this.mergeReport(stored.report, details, content, report);
     await this.prisma.privacyErasure.update({
       where: { id: erasureId },
       data: {
         status: 'PARTIAL',
         error: `${outcome.failedStep ?? 'unknown'}: ${error ?? 'unknown'}`.slice(0, 1000),
         report: {
-          ...(Object.keys(content).length > 0 ? content : report),
-          auditRedacted: Number(details.audit?.auditRedacted ?? 0),
-          auditSealed: Number(details.audit?.auditSealed ?? 0),
+          ...merged,
           stepsCompleted: outcome.status === 'PARTIAL' ? outcome.completed : [],
           stepsOwed: outcome.status === 'PARTIAL' ? outcome.failedStep : null,
         } as never,
