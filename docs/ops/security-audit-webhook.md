@@ -116,6 +116,34 @@ Prijemnik treba odbiti zahtjev sa zastarjelim `timestamp` (npr. starijim od 5 mi
   bez uspješne isporuke stariji od 15 min, KRITIČNO od 60 min. Pragovi su fiksni; 2 / 2 provjere. Uputstvo:
   [`#audit-webhook-stalled`](../../ops/runbook/ALERTS.md#audit-webhook-stalled).
 
+## Karantena i ponovno slanje (W3.21+)
+
+Prije W3.22 duga neisporuka je **trajno brisala** backlog: nakon 24 sata cursor je preskakao redove,
+a jedini trag je bio brojač `droppedTotal`. Sada se preskočeni raspon zapisuje kao
+`SecurityAuditWebhookDeadLetter`:
+
+| polje | značenje |
+|---|---|
+| `from*`/`to*` | granice kursora (createdAt + id) preskočenog raspona |
+| `eventCount`, `firstEventId`, `lastEventId` | koliko je događaja preskočeno i koji su prvi/zadnji |
+| `reason`, `lastErrorCode` | zašto (`GIVE_UP`) i zadnja greška koja je dovela do toga |
+| `expiresAt` | granica čuvanja: **30 dana** |
+
+Ponašanje:
+
+1. Nakon 24 sata neuspjeha raspon ide u karantenu **prije** nego što se cursor pomjeri — prekid
+   između ta dva koraka ostavlja ili stari cursor (ponovni pokušaj) ili karantenu, nikad tihi preskok.
+2. Novi događaji nastavljaju da teku (izvoz se ne blokira zauvijek na mrtvom prijemniku).
+3. U prvom **zdravom** ticku izvoz ponovo šalje do 2 raspona po ticku, najstarije prvo; prekid na
+   prvom neuspjehu zaustavlja replay, a raspon ostaje `PENDING` sa `replayAttempts + 1`.
+4. Kada raspon pređe 30 dana ili audit redovi više ne postoje, prelazi u `EXPIRED` sa `missingEvents`
+   — to je dokumentovan terminalni quarantin, ne „isporučeno".
+5. Pločica prikazuje `quarantine.pending`, `quarantine.expired` i trajne brojače; alarm
+   `security.auditWebhook.stalled` je UPOZORENJE dok nešto čeka, KRITIČNO kad nešto istekne.
+
+Redoslijed na prijemniku: replay stiže **poslije** novijih događaja (cursor je već naprijed). Svaki
+događaj nosi svoj `createdAt`, pa prijemnik slaže po vremenu događaja, a ne po vremenu prijema.
+
 ## Poznata ograničenja
 
 - Pločica i alarm pokazuju stanje isporuke, a ne sadržaj događaja; pojedinačne događaje provjeravate na prijemniku.

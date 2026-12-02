@@ -373,8 +373,8 @@ export const opsAlertCatalog: Readonly<Record<OpsAlertKey, OpsAlertDefinition>> 
     key: opsAlertKeys.auditWebhookStalled,
     title: { bs: 'Izvoz sigurnosnog dnevnika na webhook ne isporučuje', en: 'Security audit webhook export is not delivering' },
     action: {
-      bs: 'Prijemnik ne prima događaje (odgovor nije 2xx, istekao je rok ili nema veze). Provjerite adresu i dostupnost prijemnika sa servera, pa pločicu Izvoz na webhook u kartici Sigurnosne metrike (zadnja greška). Događaji se ne gube dok je streak kraći od 24 sata; nakon toga se čekajući odbacuju.',
-      en: 'The receiver does not accept events (the answer is not 2xx, the deadline passed or there is no connection). Check the address and the receiver from the server, then the Security audit webhook tile on the Security metrics card (last error). Events are kept while the streak is shorter than 24 hours; after that the waiting events are dropped.',
+      bs: 'Prijemnik ne prima događaje (odgovor nije 2xx, istekao je rok ili nema veze). Provjerite adresu i dostupnost prijemnika sa servera, pa pločicu Izvoz na webhook u kartici Sigurnosne metrike (zadnja greška). Događaji se ne gube: nakon 24 sata neuspjeha raspon se stavlja u karantenu (30 dana) i ponovo šalje kad prijemnik proradi; istekli raspon je kritičan alarm.',
+      en: 'The receiver does not accept events (the answer is not 2xx, the deadline passed or there is no connection). Check the address and the receiver from the server, then the Security audit webhook tile on the Security metrics card (last error). Events are not lost: after 24 hours of failure the range is quarantined (30 days) and replayed when the receiver recovers; an expired range is a critical alarm.',
     },
     runbook: runbook('audit-webhook-stalled'),
     openAfter: 2,

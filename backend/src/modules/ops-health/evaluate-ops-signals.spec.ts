@@ -83,6 +83,8 @@ function healthy(overrides: Partial<OpsSignals> = {}): OpsSignals {
     captchaFailedLastHour: 0,
     captchaSkippedLastHour: 0,
     auditWebhookPendingSinceMs: null,
+    auditWebhookPendingQuarantine: 0,
+    auditWebhookExpiredQuarantine: 0,
     mailProviderBlock: null,
     assetOperations: {
       directorySyncOverlapsLastHour: 0,
@@ -1188,6 +1190,30 @@ describe("captcha metric alarms (5.4.2 stavka 2)", () => {
       )?.active,
     ).toBe(false);
     // An unreadable state reaches the evaluation as null, the same as "nothing pending": no alarm either way.
+  });
+
+  it("opens a WARNING while a skipped range waits for a replay (W3.22)", () => {
+    const now = Date.parse("2026-10-13T10:00:00.000Z");
+    const observation = byKey(
+      healthy({ nowMs: now, auditWebhookPendingQuarantine: 2 }),
+    ).get(opsAlertKeys.auditWebhookStalled)!;
+    expect(observation.active).toBe(true);
+    expect(observation.severity).toBe("WARNING");
+    expect(observation.details).toMatchObject({ auditWebhookQuarantinedEvents: 2 });
+  });
+
+  it("goes CRITICAL when a quarantined range expired without a replay (W3.22)", () => {
+    const now = Date.parse("2026-10-13T10:00:00.000Z");
+    const observation = byKey(
+      healthy({
+        nowMs: now,
+        auditWebhookPendingQuarantine: 1,
+        auditWebhookExpiredQuarantine: 1,
+      }),
+    ).get(opsAlertKeys.auditWebhookStalled)!;
+    expect(observation.active).toBe(true);
+    expect(observation.severity).toBe("CRITICAL");
+    expect(observation.details).toMatchObject({ auditWebhookExpiredEvents: 1 });
   });
 
   it("raises WARNING from 15 minutes and CRITICAL from one hour of the same streak", () => {

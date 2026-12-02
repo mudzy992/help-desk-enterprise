@@ -7,7 +7,13 @@ import {
   type AuditWebhookRow,
 } from './security-audit-webhook.batch';
 import { securityAuditWebhookActionPrefixes, securityAuditWebhookStateId } from './security-audit-webhook.constants';
-import type { AuditWebhookState, AuditWebhookStore } from './security-audit-webhook.delivery';
+import type {
+  AuditWebhookQuarantineCounts,
+  AuditWebhookQuarantineInput,
+  AuditWebhookQuarantineRange,
+  AuditWebhookState,
+  AuditWebhookStore,
+} from './security-audit-webhook.delivery';
 
 const stateId = securityAuditWebhookStateId;
 
@@ -33,6 +39,9 @@ export class SecurityAuditWebhookPrismaStore implements AuditWebhookStore {
       droppedTotal: row.droppedTotal,
       lastSuccessAt: row.lastSuccessAt,
       lastErrorCode: row.lastErrorCode,
+      quarantinedTotal: row.quarantinedTotal,
+      replayedTotal: row.replayedTotal,
+      expiredTotal: row.expiredTotal,
     };
   }
 
@@ -46,6 +55,9 @@ export class SecurityAuditWebhookPrismaStore implements AuditWebhookStore {
       droppedTotal: state.droppedTotal,
       lastSuccessAt: state.lastSuccessAt,
       lastErrorCode: state.lastErrorCode,
+      quarantinedTotal: state.quarantinedTotal,
+      replayedTotal: state.replayedTotal,
+      expiredTotal: state.expiredTotal,
     };
     await this.prisma.securityAuditWebhookState.upsert({
       where: { id: stateId },
@@ -92,6 +104,120 @@ export class SecurityAuditWebhookPrismaStore implements AuditWebhookStore {
         AND: [this.kindFilter(), { createdAt: { lte: settledBefore } }, this.afterCursor(cursor)],
       },
     });
+  }
+
+  /**
+   * W3.22: the natural key is `<fromId>..<toId>`, so the same range written twice
+   * (a tick that crashed before moving the cursor) lands on one row.
+   */
+  async quarantineRange(input: AuditWebhookQuarantineInput): Promise<void> {
+    const rangeKey = `${input.from.id}..${input.to.id}`;
+    await this.prisma.securityAuditWebhookDeadLetter.upsert({
+      where: { rangeKey },
+      create: {
+        rangeKey,
+        fromCreatedAt: input.from.createdAt,
+        fromId: input.from.id,
+        toCreatedAt: input.to.createdAt,
+        toId: input.to.id,
+        eventCount: input.eventCount,
+        firstEventId: input.firstEventId,
+        lastEventId: input.lastEventId,
+        reason: input.reason,
+        lastErrorCode: input.lastErrorCode,
+        expiresAt: input.expiresAt,
+      },
+      update: {},
+    });
+  }
+
+  async listPendingQuarantine(take: number): Promise<readonly AuditWebhookQuarantineRange[]> {
+    const rows = await this.prisma.securityAuditWebhookDeadLetter.findMany({
+      where: { state: 'PENDING' },
+      orderBy: [{ quarantinedAt: 'asc' }, { id: 'asc' }],
+      take,
+      select: {
+        id: true,
+        fromCreatedAt: true,
+        fromId: true,
+        toCreatedAt: true,
+        toId: true,
+        eventCount: true,
+        expiresAt: true,
+      },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      from: { createdAt: row.fromCreatedAt, id: row.fromId },
+      to: { createdAt: row.toCreatedAt, id: row.toId },
+      eventCount: row.eventCount,
+      expiresAt: row.expiresAt,
+    }));
+  }
+
+  async findQuarantineBatch(
+    range: AuditWebhookQuarantineRange,
+    after: AuditWebhookCursor,
+    take: number,
+  ): Promise<AuditWebhookRow[]> {
+    const rows = await this.prisma.auditLog.findMany({
+      where: {
+        AND: [
+          this.kindFilter(),
+          { createdAt: { lte: range.to.createdAt } },
+          this.afterCursor(after),
+          this.beforeOrAt(range.to),
+        ],
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take,
+      select: {
+        id: true,
+        createdAt: true,
+        action: true,
+        entityType: true,
+        entityId: true,
+        actorUserId: true,
+        requestId: true,
+        metadata: true,
+      },
+    });
+    return rows.filter((row: AuditWebhookRow) => isAuditWebhookAction(row.action));
+  }
+
+  async markQuarantineAttempt(id: string): Promise<void> {
+    await this.prisma.securityAuditWebhookDeadLetter.update({
+      where: { id },
+      data: { replayAttempts: { increment: 1 } },
+    });
+  }
+
+  async markQuarantineReplayed(id: string, replayedEvents: number, now: Date): Promise<void> {
+    await this.prisma.securityAuditWebhookDeadLetter.update({
+      where: { id },
+      data: { state: 'REPLAYED', replayedEvents, replayedAt: now, missingEvents: 0 },
+    });
+  }
+
+  async markQuarantineExpired(id: string, missingEvents: number): Promise<void> {
+    await this.prisma.securityAuditWebhookDeadLetter.update({
+      where: { id },
+      data: { state: 'EXPIRED', missingEvents },
+    });
+  }
+
+  async countQuarantine(): Promise<AuditWebhookQuarantineCounts> {
+    const [pending, expired] = await Promise.all([
+      this.prisma.securityAuditWebhookDeadLetter.count({ where: { state: 'PENDING' } }),
+      this.prisma.securityAuditWebhookDeadLetter.count({ where: { state: 'EXPIRED' } }),
+    ]);
+    return { pending, expired };
+  }
+
+  private beforeOrAt(cursor: AuditWebhookCursor) {
+    return {
+      OR: [{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lte: cursor.id } }],
+    };
   }
 
   private kindFilter() {

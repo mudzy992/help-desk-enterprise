@@ -19,8 +19,18 @@ export const securityAuditWebhookBatchSize = 100;
 export const securityAuditWebhookMaxBatchesPerTick = 10;
 /** A row becomes eligible only after this lag, so a late commit is not skipped. */
 export const securityAuditWebhookSettleMilliseconds = 10_000;
-/** A failure streak longer than this drops the pending rows (counted, not sent). */
+/**
+ * W3.22 (`BA-security-audit-webhook-01`): a failure streak longer than this stops
+ * blocking the export - the pending range is **quarantined**, not dropped. The
+ * cursor moves past it so new events still flow, and the range stays replayable.
+ */
 export const securityAuditWebhookGiveUpMilliseconds = 24 * 60 * 60 * 1000;
+/** How long a quarantined range stays replayable before it is terminally expired. */
+export const securityAuditWebhookQuarantineRetentionMilliseconds = 30 * 24 * 60 * 60 * 1000;
+/** Bounds the replay work of one tick; a backlog drains over several ticks. */
+export const securityAuditWebhookMaxReplayRangesPerTick = 2;
+/** The only reason a range is quarantined today: the give-up window. */
+export const securityAuditWebhookQuarantineReason = 'GIVE_UP';
 export const securityAuditWebhookTimeoutMilliseconds = 5_000;
 export const securityAuditWebhookSchemaVersion = 1;
 /** The one state row the export keeps (`SecurityAuditWebhookState.id`). */

@@ -107,6 +107,13 @@ export type OpsSignals = {
    */
   readonly auditWebhookPendingSinceMs: number | null;
   /**
+   * W3.22 (`BA-security-audit-webhook-01`): skipped ranges still waiting for a
+   * replay, and ranges that reached the retention boundary without one. `null`
+   * when the quarantine cannot be read - an unknown number never opens an alarm.
+   */
+  readonly auditWebhookPendingQuarantine?: number | null;
+  readonly auditWebhookExpiredQuarantine?: number | null;
+  /**
    * Outbound mail paused by the provider breaker (`MailProviderLimitBreaker`),
    * or `null` when the provider accepts mail. Read from Redis; a read failure is
    * `null`, so an unknown state never opens the alarm.
@@ -217,9 +224,44 @@ export function evaluateOpsSignals(
  */
 function observeAuditWebhook(signals: OpsSignals): OpsObservation {
   const since = signals.auditWebhookPendingSinceMs;
-  if (since === null) return inactive(opsAlertKeys.auditWebhookStalled);
-  const pendingMinutes = Math.max(0, Math.floor((signals.nowMs - since) / minute));
-  if (pendingMinutes < auditWebhookWarnAfterMinutes) return inactive(opsAlertKeys.auditWebhookStalled);
+  const quarantined = signals.auditWebhookPendingQuarantine ?? 0;
+  const expired = signals.auditWebhookExpiredQuarantine ?? 0;
+  const pendingMinutes =
+    since === null ? 0 : Math.max(0, Math.floor((signals.nowMs - since) / minute));
+  const streakFailing = since !== null && pendingMinutes >= auditWebhookWarnAfterMinutes;
+
+  // W3.22: a range that expired without a replay is a security-journal gap; it is
+  // the loudest thing this alarm can say, and it stays loud until an operator
+  // acts because the row keeps its EXPIRED state.
+  if (expired > 0) {
+    return {
+      key: opsAlertKeys.auditWebhookStalled,
+      active: true,
+      severity: 'CRITICAL',
+      details: {
+        auditWebhookPendingMinutes: pendingMinutes,
+        auditWebhookQuarantinedEvents: quarantined,
+        auditWebhookExpiredEvents: expired,
+        warnAfterMinutes: auditWebhookWarnAfterMinutes,
+        criticalAfterMinutes: auditWebhookCriticalAfterMinutes,
+      },
+    };
+  }
+  // A quarantined range with a healthy stream is still skipped data: warning.
+  if (quarantined > 0) {
+    return {
+      key: opsAlertKeys.auditWebhookStalled,
+      active: true,
+      severity: 'WARNING',
+      details: {
+        auditWebhookPendingMinutes: pendingMinutes,
+        auditWebhookQuarantinedEvents: quarantined,
+        warnAfterMinutes: auditWebhookWarnAfterMinutes,
+        criticalAfterMinutes: auditWebhookCriticalAfterMinutes,
+      },
+    };
+  }
+  if (!streakFailing) return inactive(opsAlertKeys.auditWebhookStalled);
   const severity: OpsAlertSeverity =
     pendingMinutes >= auditWebhookCriticalAfterMinutes ? 'CRITICAL' : 'WARNING';
   return {

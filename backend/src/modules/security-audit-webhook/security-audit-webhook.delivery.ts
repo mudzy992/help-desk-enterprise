@@ -13,6 +13,9 @@ import {
   securityAuditWebhookBatchSize,
   securityAuditWebhookGiveUpMilliseconds,
   securityAuditWebhookMaxBatchesPerTick,
+  securityAuditWebhookMaxReplayRangesPerTick,
+  securityAuditWebhookQuarantineReason,
+  securityAuditWebhookQuarantineRetentionMilliseconds,
   securityAuditWebhookSettleMilliseconds,
 } from './security-audit-webhook.constants';
 import type { AuditWebhookPoster } from './security-audit-webhook.poster';
@@ -28,6 +31,35 @@ export type AuditWebhookState = {
   readonly droppedTotal: number;
   readonly lastSuccessAt: Date | null;
   readonly lastErrorCode: string | null;
+  /** W3.22: ranges written to the quarantine, replayed from it and terminally expired. */
+  readonly quarantinedTotal: number;
+  readonly replayedTotal: number;
+  readonly expiredTotal: number;
+};
+
+/** W3.22: a skipped cursor range waiting for replay. */
+export type AuditWebhookQuarantineRange = {
+  readonly id: string;
+  readonly from: AuditWebhookCursor;
+  readonly to: AuditWebhookCursor;
+  readonly eventCount: number;
+  readonly expiresAt: Date;
+};
+
+export type AuditWebhookQuarantineInput = {
+  readonly from: AuditWebhookCursor;
+  readonly to: AuditWebhookCursor;
+  readonly eventCount: number;
+  readonly firstEventId: string;
+  readonly lastEventId: string;
+  readonly reason: string;
+  readonly lastErrorCode: string;
+  readonly expiresAt: Date;
+};
+
+export type AuditWebhookQuarantineCounts = {
+  readonly pending: number;
+  readonly expired: number;
 };
 
 export interface AuditWebhookStore {
@@ -37,6 +69,24 @@ export interface AuditWebhookStore {
   newestCursor(settledBefore: Date): Promise<AuditWebhookCursor | null>;
   findBatch(cursor: AuditWebhookCursor, settledBefore: Date, take: number): Promise<AuditWebhookRow[]>;
   countAfter(cursor: AuditWebhookCursor, settledBefore: Date): Promise<number>;
+
+  /**
+   * W3.22: records the range the give-up is about to skip. Idempotent per range,
+   * so a crash between this write and the cursor move cannot duplicate it.
+   */
+  quarantineRange(input: AuditWebhookQuarantineInput): Promise<void>;
+  /** Oldest pending ranges, including those already past their retention. */
+  listPendingQuarantine(take: number): Promise<readonly AuditWebhookQuarantineRange[]>;
+  /** Rows of one range after `after`, ascending; empty when the audit rows are gone. */
+  findQuarantineBatch(
+    range: AuditWebhookQuarantineRange,
+    after: AuditWebhookCursor,
+    take: number,
+  ): Promise<AuditWebhookRow[]>;
+  markQuarantineAttempt(id: string): Promise<void>;
+  markQuarantineReplayed(id: string, replayedEvents: number, now: Date): Promise<void>;
+  markQuarantineExpired(id: string, missingEvents: number): Promise<void>;
+  countQuarantine(): Promise<AuditWebhookQuarantineCounts>;
 }
 
 export type AuditWebhookConfig = {
@@ -166,12 +216,27 @@ export class SecurityAuditWebhookDelivery {
       if (now.getTime() - pendingSince.getTime() >= securityAuditWebhookGiveUpMilliseconds) {
         const dropped = await this.store.countAfter(cursor, settledBefore);
         const jumpTo = (await this.store.newestCursor(settledBefore)) ?? cursor;
+        // W3.22 (`BA-security-audit-webhook-01`): the skipped range is written
+        // down **before** the cursor moves past it. A crash between the two
+        // leaves either the old cursor (retried) or a quarantine row for a range
+        // the next tick will not re-send - never a silent skip.
+        await this.store.quarantineRange({
+          from: cursor,
+          to: jumpTo,
+          eventCount: dropped,
+          firstEventId: rows[0].id,
+          lastEventId: jumpTo.id,
+          reason: securityAuditWebhookQuarantineReason,
+          lastErrorCode: result.code,
+          expiresAt: new Date(now.getTime() + securityAuditWebhookQuarantineRetentionMilliseconds),
+        });
         state = {
           ...state,
           cursor: jumpTo,
           pendingSince: null,
           failedTotal,
           droppedTotal: state.droppedTotal + dropped,
+          quarantinedTotal: state.quarantinedTotal + 1,
           lastErrorCode: result.code,
         };
         failure = { code: result.code, dropped };
@@ -187,17 +252,111 @@ export class SecurityAuditWebhookDelivery {
       break;
     }
 
+    // W3.22: only a healthy tick drains the quarantine - replaying into a dead
+    // endpoint would just move the same failure around.
+    let replayedEvents = 0;
+    if (failure === null) {
+      const replay = await this.replayQuarantine(config, now);
+      replayedEvents = replay.events;
+      if (replay.ranges > 0 || replay.expired > 0) {
+        state = {
+          ...state,
+          replayedTotal: state.replayedTotal + replay.ranges,
+          expiredTotal: state.expiredTotal + replay.expired,
+        };
+      }
+      if (replay.expired > 0) {
+        this.logger.warn(`security_audit_webhook_quarantine_expired=${replay.expired}`);
+      }
+      if (replay.events > 0) {
+        this.logger.log(`security_audit_webhook_replayed=${replay.events} ranges=${replay.ranges}`);
+      }
+    }
+
     await this.store.saveState(state);
     if (failure !== null) {
       this.logger.warn(
-        `security_audit_webhook_failed code=${failure.code} dropped=${failure.dropped} pending_since=${state.pendingSince?.toISOString() ?? 'none'}`,
+        `security_audit_webhook_failed code=${failure.code} quarantined=${failure.dropped} pending_since=${state.pendingSince?.toISOString() ?? 'none'}`,
       );
       return { status: 'failed', code: failure.code, dropped: failure.dropped };
     }
-    if (sentEvents > 0) {
-      this.logger.log(`security_audit_webhook_sent=${sentEvents}`);
-      return { status: 'sent', events: sentEvents };
+    if (sentEvents > 0 || replayedEvents > 0) {
+      this.logger.log(`security_audit_webhook_sent=${sentEvents + replayedEvents}`);
+      return { status: 'sent', events: sentEvents + replayedEvents };
     }
     return { status: 'idle' };
+  }
+
+  /**
+   * W3.22 (`BA-security-audit-webhook-01`): sends the quarantined ranges again.
+   *
+   * Bounded per tick, oldest first, and it stops at the first failure so a
+   * receiver that went down again keeps its remaining ranges `PENDING`. A range
+   * past its retention - or one whose audit rows are gone - becomes `EXPIRED`
+   * with the number of events that could not be replayed, instead of pretending
+   * they were delivered.
+   */
+  private async replayQuarantine(
+    config: AuditWebhookConfig,
+    now: Date,
+  ): Promise<{ ranges: number; events: number; expired: number }> {
+    const ranges = await this.store.listPendingQuarantine(securityAuditWebhookMaxReplayRangesPerTick);
+    let replayedRanges = 0;
+    let replayedEvents = 0;
+    let expired = 0;
+    for (const range of ranges) {
+      if (range.expiresAt.getTime() <= now.getTime()) {
+        await this.store.markQuarantineExpired(range.id, range.eventCount);
+        expired += 1;
+        continue;
+      }
+      let after = range.from;
+      let sent = 0;
+      let exhausted = false;
+      let failed = false;
+      for (let page = 0; page < securityAuditWebhookMaxBatchesPerTick; page += 1) {
+        const rows = await this.store.findQuarantineBatch(range, after, securityAuditWebhookBatchSize);
+        if (rows.length === 0) {
+          exhausted = true;
+          break;
+        }
+        const result = await this.post({
+          url: config.url,
+          secret: config.secret,
+          body: buildAuditWebhookBatch(rows, now),
+          now,
+          targetPolicy: {
+            allowInsecureHttp: config.allowInsecureHttp,
+            allowedTargets: config.allowedTargets,
+          },
+        });
+        if (!result.ok) {
+          await this.store.markQuarantineAttempt(range.id);
+          failed = true;
+          break;
+        }
+        sent += rows.length;
+        after = cursorOfRow(rows[rows.length - 1]);
+        if (rows.length < securityAuditWebhookBatchSize) {
+          exhausted = true;
+          break;
+        }
+      }
+      if (failed) break;
+      if (sent >= range.eventCount) {
+        await this.store.markQuarantineReplayed(range.id, sent, now);
+        replayedRanges += 1;
+        replayedEvents += sent;
+        continue;
+      }
+      if (exhausted) {
+        // The range cannot be completed: the audit rows no longer exist (or there
+        // were fewer than the range claimed). Terminal, and the gap is recorded.
+        await this.store.markQuarantineExpired(range.id, Math.max(0, range.eventCount - sent));
+        expired += 1;
+        replayedEvents += sent;
+      }
+    }
+    return { ranges: replayedRanges, events: replayedEvents, expired };
   }
 }

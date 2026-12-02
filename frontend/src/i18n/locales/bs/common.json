@@ -1396,6 +1396,8 @@
         "captchaFailedLastHour": "Odbijene CAPTCHA provjere u zadnjih sat",
         "captchaSkippedLastHour": "Preskočene CAPTCHA provjere u zadnjih sat",
         "auditWebhookPendingMinutes": "Minuta bez uspješne isporuke na webhook",
+        "auditWebhookQuarantinedEvents": "Preskočenih raspona koji čekaju ponovno slanje",
+        "auditWebhookExpiredEvents": "Raspona koji su istekli bez ponovnog slanja",
         "warnAfterMinutes": "Upozorenje posle (min)",
         "criticalAfterMinutes": "Kritično posle (min)",
         "auditWriteFailuresLastHour": "Neuspjeli zapisi audita imovine u zadnjem satu",

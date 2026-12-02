@@ -17,6 +17,9 @@ export const alertDetailFieldSlugs = [
   "captchaSkippedLastHour",
   // the audit webhook and asset audit failure windows.
   "auditWebhookPendingMinutes",
+  // W3.22: a skipped range the quarantine still holds, and one that expired.
+  "auditWebhookQuarantinedEvents",
+  "auditWebhookExpiredEvents",
   "auditWriteFailuresLastHour",
   "importStuckClaims",
   "failedReminderDeliveries",

@@ -8,6 +8,16 @@
 
 export type SecurityAuditWebhookStatusState = 'disabled' | 'ok' | 'failing';
 
+export type SecurityAuditWebhookQuarantine = {
+  /** Ranges the give-up skipped and that still wait for a replay. */
+  readonly pending: number;
+  /** Ranges that reached the retention boundary without being replayed. */
+  readonly expired: number;
+  readonly quarantinedTotal: number;
+  readonly replayedTotal: number;
+  readonly expiredTotal: number;
+};
+
 export type SecurityAuditWebhookStatus = {
   readonly state: SecurityAuditWebhookStatusState;
   /** First failed delivery of the current streak, ISO time; `null` when nothing is pending. */
@@ -24,6 +34,12 @@ export type SecurityAuditWebhookStatus = {
    * `INVALID_URL`; the address itself is never part of it.
    */
   readonly lastErrorCode: string | null;
+  /**
+   * W3.22 (`BA-security-audit-webhook-01`): what the quarantine holds. A skipped
+   * range is the one fact an operator must be able to see - it used to be a
+   * counter increment and nothing else.
+   */
+  readonly quarantine: SecurityAuditWebhookQuarantine;
   readonly generatedAt: string;
 };
 
@@ -34,6 +50,9 @@ export type AuditWebhookStatusStateRow = {
   readonly droppedTotal: number;
   readonly lastSuccessAt: Date | null;
   readonly lastErrorCode: string | null;
+  readonly quarantinedTotal: number;
+  readonly replayedTotal: number;
+  readonly expiredTotal: number;
 };
 
 const minuteMs = 60_000;
@@ -42,6 +61,8 @@ export function buildAuditWebhookStatus(input: {
   readonly enabled: boolean;
   readonly now: Date;
   readonly state: AuditWebhookStatusStateRow | null;
+  /** Live counts of the dead-letter table; absent means "nothing quarantined". */
+  readonly quarantine?: { readonly pending: number; readonly expired: number };
 }): SecurityAuditWebhookStatus {
   const { enabled, now, state } = input;
   // A switched-off export is not failing, even if a pending mark was left behind
@@ -58,6 +79,13 @@ export function buildAuditWebhookStatus(input: {
     droppedTotal: state?.droppedTotal ?? 0,
     lastSuccessAt: state?.lastSuccessAt ? state.lastSuccessAt.toISOString() : null,
     lastErrorCode: state?.lastErrorCode ?? null,
+    quarantine: {
+      pending: input.quarantine?.pending ?? 0,
+      expired: input.quarantine?.expired ?? 0,
+      quarantinedTotal: state?.quarantinedTotal ?? 0,
+      replayedTotal: state?.replayedTotal ?? 0,
+      expiredTotal: state?.expiredTotal ?? 0,
+    },
     generatedAt: now.toISOString(),
   };
 }

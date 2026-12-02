@@ -320,7 +320,7 @@ cijeli Val 2 ima tačno 57 paketa (`W2.9`–`W2.66`), bez rupe i bez dvostruke o
 | Paket | Nalaz | Nalaz (naslov) |
 | --- | --- | --- |
 | `W3.21` | `BA-security-audit-webhook-03` | Proizvoljan HTTP(S) cilj omogućava SSRF i plaintext izvoz — izvršen ([418](implementation/418-w321-ba-security-audit-webhook-03-egress-policy.md)) |
-| `W3.22` | `BA-security-audit-webhook-01` | 24h failure nepovratno odbacuje sigurnosni backlog |
+| `W3.22` | `BA-security-audit-webhook-01` | 24h failure nepovratno odbacuje sigurnosni backlog — izvršen ([419](implementation/419-w322-ba-security-audit-webhook-01-quarantine-replay.md)) |
 | `W3.23` | `BA-security-audit-webhook-02` | Aktivacija preskače događaje nastale prije prvog ticka |
 
 ### 5.4 P1 — postavke i secreti (3) — *prvi paket traži odobrenje migracije*

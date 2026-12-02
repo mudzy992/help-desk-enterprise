@@ -1387,6 +1387,8 @@
         "captchaFailedLastHour": "Refused CAPTCHA challenges in the last hour",
         "captchaSkippedLastHour": "Skipped CAPTCHA checks in the last hour",
         "auditWebhookPendingMinutes": "Minutes without a successful webhook delivery",
+        "auditWebhookQuarantinedEvents": "Skipped ranges waiting to be replayed",
+        "auditWebhookExpiredEvents": "Ranges that expired without a replay",
         "warnAfterMinutes": "Warning after (min)",
         "criticalAfterMinutes": "Critical after (min)",
         "auditWriteFailuresLastHour": "Asset audit write failures in the last hour",
