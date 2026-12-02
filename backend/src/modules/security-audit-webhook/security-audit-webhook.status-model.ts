@@ -17,7 +17,12 @@ export type SecurityAuditWebhookStatus = {
   readonly failedTotal: number;
   readonly droppedTotal: number;
   readonly lastSuccessAt: string | null;
-  /** Error code of the last failed delivery (`HTTP_500`, `TIMEOUT`, `NETWORK`, `INVALID_URL`), `null` after a success. */
+  /**
+   * Error code of the last failed delivery, `null` after a success. W3.21 added
+   * the egress-policy codes (`INSECURE_HTTP`, `BLOCKED_TARGET`, `DNS_FAILED`,
+   * `REDIRECT_REFUSED`) next to `HTTP_<status>`, `TIMEOUT`, `NETWORK` and
+   * `INVALID_URL`; the address itself is never part of it.
+   */
   readonly lastErrorCode: string | null;
   readonly generatedAt: string;
 };

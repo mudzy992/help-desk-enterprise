@@ -17,13 +17,34 @@
 
 ## Postavke
 
-Sve tri su u kategoriji `private.security` (ključevi `private.security.auditWebhook.*`):
+Sve postavke su u kategoriji `private.security` (ključevi `private.security.auditWebhook.*`):
 
 | Ključ | Tip | Podrazumijevano | Napomena |
 |---|---|---|---|
 | `enabled` | logička vrijednost | `false` | Može se uključiti tek kad su adresa i tajna popunjeni. |
-| `url` | tekst | prazno | `http` ili `https`; bez korisničkog imena i lozinke; najviše 2048 znakova. Interne adrese su dozvoljene. |
+| `url` | tekst | prazno | Bez korisničkog imena i lozinke; najviše 2048 znakova. `https` je obavezan osim uz uključen `allowInsecureHttp`. |
 | `secret` | tajna | nije postavljena | HMAC-SHA256 ključ. Vrijednost se nakon snimanja ne prikazuje. |
+| `allowedTargets` | tekst | prazno | Eksplicitna egress allowlista: imena hostova (tačno ili `*.domena`) ili CIDR blokovi, odvojeni zarezom; najviše 32 unosa. Prazno = samo javne adrese. |
+| `allowInsecureHttp` | logička vrijednost | `false` | Formalni sigurnosni izuzetak: dozvoljava plaintext `http`. Uključuje se svjesno, uz dokumentovan rizik. |
+
+### Mrežna politika (W3.21)
+
+Cilj se validira **prije** svakog slanja, a adresa se potom **pinuje** za konekciju
+(`lookup` vraća upravo provjerenu adresu), pa odgovor DNS-a koji se promijeni između
+provjere i spajanja ne stiže do socketa:
+
+1. `https` bez izuzetka; URL bez korisničkog imena i lozinke.
+2. Loopback (`127.0.0.0/8`, `::1`), link-local (`169.254.0.0/16`, `fe80::/10`) — uključujući
+   svaki cloud metadata endpoint (`169.254.169.254`) — nedostupno (unspecified) i multicast
+   su **uvijek blokirani**, čak i kad bi ih allowlista pokrila.
+3. Privatni rasponi (RFC 1918, CGNAT `100.64.0.0/10`, `fc00::/7`, …) i imena hostova prolaze
+   samo ako su na allowlisti (tačno ime, `*.domena` ili CIDR koji pokriva adresu).
+4. Svi A/AAAA odgovori moraju proći; jedan zabranjen odgovor odbija cijeli cilj.
+5. Redirect se ne prati — `3xx` je neuspjeh (`REDIRECT_REFUSED`), jer bi preusmjerenje
+   odvelo potpisani zahtjev na host koji politika nije vidjela.
+
+Kodovi neuspjeha u statusu: `INVALID_URL`, `INSECURE_HTTP`, `BLOCKED_TARGET`, `DNS_FAILED`,
+`REDIRECT_REFUSED`, `TIMEOUT`, `NETWORK`, `HTTP_<status>`. Adresa se nikada ne loguje.
 
 Redoslijed: prvo `url` i `secret`, pa `enabled`. Za promjenu adrese prvo isključite
 izvoz. Postavke se unose na ekranu **Administracija → Sigurnost → Sigurnosne postavke**, red
@@ -98,5 +119,6 @@ Prijemnik treba odbiti zahtjev sa zastarjelim `timestamp` (npr. starijim od 5 mi
 ## Poznata ograničenja
 
 - Pločica i alarm pokazuju stanje isporuke, a ne sadržaj događaja; pojedinačne događaje provjeravate na prijemniku.
-- `http` adresa šalje tijelo bez enkripcije; za mreže van kontrolisane infrastrukture koristite `https`.
+- `http` adresa šalje tijelo bez enkripcije; radi samo uz uključen `allowInsecureHttp` i ostaje
+  formalni rizik izvan izolovane mreže. Za sve ostalo koristite `https`.
 - Red sa vremenom nastanka starijim od kursora za više od 10 sekundi (kasni upis) bi bio preskočen. Ovo je rijetko i prihvaćeno.

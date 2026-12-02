@@ -43,6 +43,10 @@ export type AuditWebhookConfig = {
   readonly enabled: boolean;
   readonly url: string;
   readonly secret: string;
+  /** W3.21: plaintext transport is a documented risk exception, off by default. */
+  readonly allowInsecureHttp: boolean;
+  /** W3.21: explicit egress allowlist (hostnames and/or CIDR blocks). */
+  readonly allowedTargets: string;
 };
 
 export type AuditWebhookRoundResult =
@@ -61,15 +65,19 @@ export class SecurityAuditWebhookConfigLoader {
   constructor(private readonly settings: SettingsService) {}
 
   async load(): Promise<AuditWebhookConfig> {
-    const [enabled, url, secret] = await Promise.all([
+    const [enabled, url, secret, allowedTargets, allowInsecureHttp] = await Promise.all([
       this.settings.getSetting(settingKeys.privateSecurityAuditWebhookEnabled),
       this.settings.getSetting(settingKeys.privateSecurityAuditWebhookUrl),
       this.settings.getSecretForInternalUse(settingKeys.privateSecurityAuditWebhookSecret),
+      this.settings.getSetting(settingKeys.privateSecurityAuditWebhookAllowedTargets),
+      this.settings.getSetting(settingKeys.privateSecurityAuditWebhookAllowInsecureHttp),
     ]);
     return {
       enabled: enabled === true,
       url: typeof url === 'string' ? url : '',
       secret: typeof secret === 'string' ? secret : '',
+      allowedTargets: typeof allowedTargets === 'string' ? allowedTargets : '',
+      allowInsecureHttp: allowInsecureHttp === true,
     };
   }
 }
@@ -133,6 +141,10 @@ export class SecurityAuditWebhookDelivery {
         secret: config.secret,
         body: buildAuditWebhookBatch(rows, now),
         now,
+        targetPolicy: {
+          allowInsecureHttp: config.allowInsecureHttp,
+          allowedTargets: config.allowedTargets,
+        },
       });
       if (result.ok) {
         const last = rows[rows.length - 1];

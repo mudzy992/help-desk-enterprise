@@ -3924,7 +3924,7 @@
     {
       "id": "BA-security-audit-webhook-03",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.21, [418](../implementation/418-w321-ba-security-audit-webhook-03-egress-policy.md))",
       "source": "10-security-audit-webhook.md",
       "owner": "WS-C",
       "wave": 3

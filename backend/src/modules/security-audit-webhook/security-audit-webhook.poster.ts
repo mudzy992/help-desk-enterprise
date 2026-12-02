@@ -1,8 +1,22 @@
-import {
-  securityAuditWebhookHeaders,
-  securityAuditWebhookTimeoutMilliseconds,
-} from './security-audit-webhook.constants';
+import * as http from 'node:http';
+import * as https from 'node:https';
+import type { ClientRequest, IncomingMessage } from 'node:http';
+import { securityAuditWebhookHeaders, securityAuditWebhookTimeoutMilliseconds } from './security-audit-webhook.constants';
 import { signAuditWebhookBody } from './security-audit-webhook.batch';
+import {
+  isValidAuditWebhookUrl,
+  nodeAuditWebhookResolver,
+  resolveAuditWebhookTarget,
+  type AuditWebhookResolver,
+  type AuditWebhookTargetPolicy,
+} from './security-audit-webhook.target-policy';
+
+/**
+ * Syntax-only check (scheme and credentials), kept for callers that validate a
+ * settings value without knowing the egress policy. The decision that a target
+ * may be *sent* is `evaluateAuditWebhookUrl`/`resolveAuditWebhookTarget`.
+ */
+export { isValidAuditWebhookUrl };
 
 export type AuditWebhookPostResult = { readonly ok: true } | { readonly ok: false; readonly code: string };
 
@@ -11,27 +25,57 @@ export type AuditWebhookPoster = (input: {
   readonly secret: string;
   readonly body: string;
   readonly now: Date;
+  readonly targetPolicy: AuditWebhookTargetPolicy;
 }) => Promise<AuditWebhookPostResult>;
 
-export type AuditWebhookFetch = (url: string, init: RequestInit) => Promise<Response>;
+export type AuditWebhookRequestInput = {
+  readonly url: URL;
+  /** The validated address the socket is pinned to. */
+  readonly address: string;
+  readonly family: 4 | 6;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
+  readonly timeoutMs: number;
+};
+
+export type AuditWebhookRequest = (
+  input: AuditWebhookRequestInput,
+) => Promise<{ readonly status: number }>;
+
+export type AuditWebhookPosterDependencies = {
+  readonly resolve?: AuditWebhookResolver;
+  readonly request?: AuditWebhookRequest;
+  readonly timeoutMs?: number;
+};
 
 /**
- * Posts one signed batch. Failures are reduced to a short code (HTTP_<status>,
- * TIMEOUT, NETWORK, INVALID_URL): the response body, the URL and the secret are
- * never logged or stored. Redirects are refused so a receiver cannot bounce the
- * signed request to another host.
+ * W3.21 (`BA-security-audit-webhook-03`): posts one signed batch to a target the
+ * policy allowed.
+ *
+ * The address is validated **and pinned** before the request: the transport
+ * connects to the exact address that passed the policy, so a DNS answer that
+ * changes between validation and connect (rebinding) never reaches the socket.
+ * Failures are reduced to a short code — the URL, the address, the secret and
+ * the response body are never logged or stored.
  */
-export function createAuditWebhookPoster(fetchImpl: AuditWebhookFetch = fetch): AuditWebhookPoster {
-  return async ({ url, secret, body, now }) => {
-    if (!isValidAuditWebhookUrl(url)) return { ok: false, code: 'INVALID_URL' };
+export function createAuditWebhookPoster(
+  dependencies: AuditWebhookPosterDependencies = {},
+): AuditWebhookPoster {
+  const resolve = dependencies.resolve ?? nodeAuditWebhookResolver;
+  const request = dependencies.request ?? nodeAuditWebhookRequest;
+  const timeoutMs = dependencies.timeoutMs ?? securityAuditWebhookTimeoutMilliseconds;
+
+  return async ({ url, secret, body, now, targetPolicy }) => {
+    const target = await resolveAuditWebhookTarget({ url, policy: targetPolicy, resolve });
+    if (!target.ok) return { ok: false, code: target.code };
+
     const timestampSeconds = Math.floor(now.getTime() / 1000);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), securityAuditWebhookTimeoutMilliseconds);
     try {
-      const response = await fetchImpl(url, {
-        method: 'POST',
-        redirect: 'error',
-        signal: controller.signal,
+      const response = await request({
+        url: target.url,
+        address: target.address,
+        family: target.family,
+        timeoutMs,
         headers: {
           'content-type': 'application/json',
           [securityAuditWebhookHeaders.timestamp]: String(timestampSeconds),
@@ -39,7 +83,11 @@ export function createAuditWebhookPoster(fetchImpl: AuditWebhookFetch = fetch): 
         },
         body,
       });
-      await response.body?.cancel().catch(() => undefined);
+      if (response.status >= 300 && response.status < 400) {
+        // A redirect would bounce the signed request to a host the policy never
+        // saw, so it is a failure with its own code, not a followable answer.
+        return { ok: false, code: 'REDIRECT_REFUSED' };
+      }
       if (response.status >= 200 && response.status < 300) return { ok: true };
       return { ok: false, code: `HTTP_${response.status}` };
     } catch (error) {
@@ -47,19 +95,58 @@ export function createAuditWebhookPoster(fetchImpl: AuditWebhookFetch = fetch): 
         ok: false,
         code: error instanceof Error && error.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK',
       };
-    } finally {
-      clearTimeout(timer);
     }
   };
 }
 
-export function isValidAuditWebhookUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    return (
-      (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.username === '' && parsed.password === ''
+/**
+ * The real transport. `lookup` is pinned to the validated address and `servername`
+ * keeps the certificate check on the hostname, so TLS identity is still proven
+ * against the name the operator configured.
+ */
+export function nodeAuditWebhookRequest(
+  input: AuditWebhookRequestInput,
+): Promise<{ readonly status: number }> {
+  return new Promise((resolve, reject) => {
+    const isSecure = input.url.protocol === 'https:';
+    const transport: Pick<typeof http, 'request'> = isSecure ? https : http;
+    const hostWithoutBrackets = input.url.hostname.replace(/^\[/u, '').replace(/\]$/u, '');
+    const request: ClientRequest = transport.request(
+      {
+        protocol: input.url.protocol,
+        hostname: hostWithoutBrackets,
+        port: input.url.port === '' ? undefined : Number(input.url.port),
+        path: `${input.url.pathname}${input.url.search}`,
+        method: 'POST',
+        headers: {
+          ...input.headers,
+          'content-length': Buffer.byteLength(input.body),
+        },
+        // Pin: the socket can never be re-resolved after validation.
+        lookup: (_hostname, _options, callback) => {
+          (
+            callback as unknown as (
+              error: NodeJS.ErrnoException | null,
+              address: string,
+              family: number,
+            ) => void
+          )(null, input.address, input.family);
+        },
+        ...(isSecure ? { servername: hostWithoutBrackets } : {}),
+        agent: false,
+        timeout: input.timeoutMs,
+      },
+      (response: IncomingMessage) => {
+        response.resume();
+        resolve({ status: response.statusCode ?? 0 });
+      },
     );
-  } catch {
-    return false;
-  }
+    request.on('timeout', () => {
+      const error = new Error('audit webhook request timed out');
+      error.name = 'AbortError';
+      request.destroy(error);
+    });
+    request.on('error', reject);
+    request.end(input.body);
+  });
 }

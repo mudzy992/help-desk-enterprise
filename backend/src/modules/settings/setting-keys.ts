@@ -472,6 +472,8 @@ export const settingKeys = {
   privateSecurityAuditWebhookEnabled: 'private.security.auditWebhook.enabled',
   privateSecurityAuditWebhookUrl: 'private.security.auditWebhook.url',
   privateSecurityAuditWebhookSecret: 'private.security.auditWebhook.secret',
+  privateSecurityAuditWebhookAllowedTargets: 'private.security.auditWebhook.allowedTargets',
+  privateSecurityAuditWebhookAllowInsecureHttp: 'private.security.auditWebhook.allowInsecureHttp',
   privateSecuritySafeLoggingEnabled: 'private.security.safeLogging.enabled',
   privateSecuritySafeLoggingLevelsCsv:
     'private.security.safeLogging.levelsCsv',

@@ -32,8 +32,13 @@ izvoza i otvara dijalog sa poljima: **izvoz uključen**, **adresa primaoca** i *
 
 ### Uključivanje
 
-1. U dijalogu unesite **adresu primaoca**. Dozvoljeni su `http` i `https`; URL ne smije sadržavati korisničko ime
-   ni lozinku; najviše 2048 znakova. **Interne adrese su dozvoljene.** Zahtjevi se nikad ne preusmjeravaju.
+1. U dijalogu unesite **adresu primaoca**. Adresa mora biti `https`; URL ne smije sadržavati korisničko ime
+   ni lozinku; najviše 2048 znakova. Zahtjevi se nikad ne preusmjeravaju.
+   - **Javna adresa** (npr. `https://siem.vasa-firma.ba/hook`) radi odmah.
+   - **Interna/privatna adresa** (npr. `https://siem.interni/hook`) prolazi samo ako je unesete u
+     **allowlistu ciljeva** — tačno ime hosta, `*.domena` ili CIDR blok (npr. `10.0.0.0/8`).
+   - Loopback (`localhost`, `127.0.0.1`), link-local i cloud metadata adrese su blokirane uvijek, i preko allowliste.
+   - Plaintext `http` radi samo ako svjesno uključite izuzetak **dozvoli plaintext http**; tijelo tada putuje bez TLS-a.
 2. Unesite **tajnu za potpis**. Nakon snimanja se više ne prikazuje.
 3. Sačuvajte adresu i tajnu, pa tek onda uključite **izvoz**. Uključivanje bez adrese i tajne aplikacija odbija.
 4. Provjerite na prijemniku da stižu zahtjevi. Prvi događaji obično stignu u roku od minut-dva (slanje se provjerava svake minute, a novi događaj čeka najmanje 10 sekundi).

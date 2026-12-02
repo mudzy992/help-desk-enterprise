@@ -3006,7 +3006,7 @@
           "id": "povezani-moduli"
         }
       ],
-      "wordCount": 952,
+      "wordCount": 1009,
       "source": "docs/user-guide/webhook-izvoz-dnevnika.md",
       "englishTitle": "Export of the security journal to a webhook"
     },

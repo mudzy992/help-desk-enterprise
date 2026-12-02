@@ -969,7 +969,7 @@
       "policyBody": "Trajanje i prekid sesija, provjera procurjelih lozinki i provjera da niste robot. Red otvara dijalog, a izmjena se upisuje u sigurnosni dnevnik ispod.",
       "auditWebhookRow": "Izvoz revizijskog dnevnika na webhook",
       "auditWebhookHint": "Potpisani događaji prijava i sigurnosti na vašu adresu",
-      "auditWebhookBody": "Kada je uključeno, događaji autentikacije i sigurnosti zapisani od sada šalju se na adresu ispod, potpisani tajnom (HMAC-SHA256). Izvoz je podrazumijevano isključen; isključivanje preskače događaje zapisane u međuvremenu. Interne adrese su dozvoljene. Prvo unesite adresu i tajnu, pa uključite izvoz."
+      "auditWebhookBody": "Kada je uključeno, događaji autentikacije i sigurnosti zapisani od sada šalju se na adresu ispod, potpisani tajnom (HMAC-SHA256). Izvoz je podrazumijevano isključen; isključivanje preskače događaje zapisane u međuvremenu. Adresa mora biti https; plaintext http je izuzetak koji se posebno uključuje. Privatne i interne adrese prolaze samo ako su na allowlisti. Prvo unesite adresu i tajnu, pa uključite izvoz."
     },
     "forbiddenTitle": "Nema pristupa administraciji",
     "forbiddenBody": "Organizacione jedinice, korisnici i sistemske postavke dostupni su administratorima.",
@@ -2589,6 +2589,8 @@
         "private.security.auditWebhook.enabled": "Audit webhook — izvoz uključen",
         "private.security.auditWebhook.url": "Audit webhook — adresa primaoca",
         "private.security.auditWebhook.secret": "Audit webhook — tajna za potpis",
+        "private.security.auditWebhook.allowedTargets": "Audit webhook — allowlista ciljeva",
+        "private.security.auditWebhook.allowInsecureHttp": "Audit webhook — dozvoli plaintext http",
         "private.ops.thresholds.captchaFailedWarnPerHour": "CAPTCHA — odbijene provjere po satu, upozorenje",
         "private.ops.thresholds.captchaFailedCriticalPerHour": "CAPTCHA — odbijene provjere po satu, kritično",
         "private.ops.thresholds.captchaSkippedWarnPerHour": "CAPTCHA — preskočene provjere po satu, upozorenje",
@@ -3110,7 +3112,9 @@
         "private.security.captcha.siteKey": "Javni ključ iz Cloudflare Turnstile panela (Widget → Site key). Nije tajna: prikazuje se na stranici prijave. Ostavite prazno dok je provajder **none**.",
         "private.security.captcha.secretKey": "Tajni ključ iz Cloudflare Turnstile panela (Widget → Secret key). Koristi ga isključivo server za provjeru rješenog izazova; nikada se ne prikazuje u pregledniku i ne upisuje u dnevnik. Ako ključ nije postavljen ili Cloudflare nije dostupan, prijava se ne blokira — ostaje samo ograničenje prijava.",
         "private.security.auditWebhook.enabled": "Šalje događaje autentikacije i sigurnosti na adresu, potpisane tajnom. Šalju se samo događaji zapisani nakon uključivanja. Isključivanje zaustavlja izvoz; događaji zapisani u međuvremenu se preskaču.",
-        "private.security.auditWebhook.url": "Adresa primaoca (http ili https). URL ne smije sadržavati korisničko ime ni lozinku. Interne adrese su dozvoljene. Zahtjevi se nikada ne preusmjeravaju.",
+        "private.security.auditWebhook.url": "Adresa primaoca. Podrazumijevano mora biti https i ne smije sadržavati korisničko ime ni lozinku; plaintext http radi samo uz uključen izuzetak. Zahtjevi se nikada ne preusmjeravaju.",
+        "private.security.auditWebhook.allowedTargets": "Eksplicitna egress allowlista: imena hostova (tačno ili *.domena) ili CIDR blokovi, odvojeni zarezom. Prazno znači samo javne adrese. Loopback, link-local i metadata adrese su blokirane i preko allowliste.",
+        "private.security.auditWebhook.allowInsecureHttp": "Sigurnosni izuzetak: dozvoljava slanje revizijskog sadržaja bez TLS-a. Uključite samo za izolovanu mrežu i documented rizik.",
         "private.security.auditWebhook.secret": "HMAC-SHA256 ključ. Svaki zahtjev nosi x-helpdesk-timestamp i x-helpdesk-signature (sha256=hex od timestamp.body). Vrijednost se nakon snimanja više ne prikazuje.",
         "private.ops.thresholds.captchaFailedWarnPerHour": "Koliko odbijenih CAPTCHA rješenja na sat pokreće alarm upozorenja (auth.captchaFailed.high). Odbijanje znači da klijent šalje rješenje koje Cloudflare nije prihvatio.",
         "private.ops.thresholds.captchaFailedCriticalPerHour": "Odbijene provjere po satu koje pokreću kritični alarm; držite ga iznad nivoa upozorenja.",
