@@ -88,12 +88,13 @@ Lokalno: `jest src/modules/privacy` — **29 suite / 167 testova** prolazi, 3 in
 
 ## 5. CI napomene (iz ovog runa)
 
-Dva CI nalaza su popravljena u istom paketu jer su blokirala zelenu kapiju, a nijedan nije bio posljedica logike paketa:
+Tri CI nalaza su popravljena u istom paketu jer su blokirala zelenu kapiju, a nijedan nije bio posljedica logike paketa:
 
-- **`Backend PostgreSQL + Redis integration` je imao plafon od 25 min.** Zeleni run `46754999692` izmjerio je **18m54s** samo za korak sa 130 izolovanih baza; run `46831256785` je otkazan na **23m20s**. Plafon sada **45 min** uz isti smisao kao E2E posao — zaustavlja vis, ne ocjenjuje brzinu.
-- **`Backend container + supply chain`** je pao na novoobjavljeni **CVE-2026-140044** (`busybox`/`busybox-binsh`/`ssl_client` `1.37.0-r31`, fix `r32`) u pinovanoj baznoj slici — ista klasa kao raniji `libssl3`/`libcrypto3` nalazi. Runtime stage sada podiže i busybox na `>= 1.37.0-r32`, uz obrazloženje u Dockerfile-u; `container:check` i njegov test prolaze.
+- **`Backend PostgreSQL + Redis integration` je jednom otkazan na plafonu od 25 min** (run `46831256785`, korak je stajao 23m20s). Isti posao je sa podignutim plafonom od **45 min** prošao za **16m16s** (run `46837266290`, `success`) — dakle plafon je bio preblizu trajanju posla, ne premali. Novi plafon je isti smisao kao kod E2E posla: zaustavlja vis, ne ocjenjuje brzinu. **Taj zeleni prolaz je ujedno dokaz integracionih testova iz §3** — 130 izolovanih baza, uključujući `anonymization.integration.spec.ts` sa tri nova scenarija.
+- **`Backend container + supply chain`** je pao na novoobjavljeni **CVE-2026-140044** (`busybox`/`busybox-binsh`/`ssl_client` `1.37.0-r31`, fix `r32`) u pinovanoj baznoj slici — ista klasa kao raniji `libssl3`/`libcrypto3` nalazi. Runtime stage sada podiže i busybox na `>= 1.37.0-r32`, uz obrazloženje u Dockerfile-u; posao je zelen u runu `46837266290`, a `container:check` i njegov test prolaze.
+- **`Frontend build + test` je padao na client-neutral guardu, i to zbog `master`-a, ne zbog paketa:** commit `1bf792b7` („SAMBA") upisao je konkretan domen klijenta u `ops/dev/samba-ad/.env.example` i `docker-compose.yml`. Guard je pao i na `master`-u (run `46835403479`). Fixture je sada ponovo neutralan (`example.lab`), a domen ostaje podesiv kroz `SEED_MAIL_DOMAIN`, `LDAP_BASE_DN`, `LDAP_BIND_USER` i `SAMBA_FQDN` u `.env` (koji nije u gitu).
 
-**E2E kapija na PR-u ne mjeri ovaj paket.** Stack je zajednički za sve refove i deploya se iz `master`, pa smoke podskup (`01,02,03,15,22,54,63`, jer diff sadrži i putanje koje mapa ne prepoznaje) izvršava **master** build. Zato je crven E2E na ovom PR-u dokumentovan kao stanje stacka, ne kao dokaz o izmjeni; dokaz paketa su unit + PostgreSQL integracija iz §3.
+**E2E kapija na PR-u ne mjeri ovaj paket.** Stack je zajednički za sve refove i deploya se iz `master`, pa smoke podskup (`01,02,03,15,22,54,63`, jer diff sadrži i putanje koje mapa ne prepoznaje) izvršava **master** build. Dva crvena E2E prolaza na ovom PR-u nisu bila tvrdnje o kodu: prvi je pao na `63-groups-ou-lifecycle` sa `UND_ERR_CONNECT_TIMEOUT` prema `https://api.desk.ba101.top` (stack nije bio dostupan iz runnera — istovremeni `master` push pokreće rebuild tog stacka), drugi na realtime socket testu u `15-workflow-unrouted-realtime`. Dokaz paketa su zato unit testovi i PostgreSQL integracija iz §3, a E2E se pušta ponovo kad stack bude stabilan.
 
 ## 6. Granica
 
