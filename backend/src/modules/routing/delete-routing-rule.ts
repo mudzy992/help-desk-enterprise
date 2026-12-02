@@ -3,7 +3,6 @@ import {
   changeLogActions,
   changeLogEntityTypes,
 } from '../change-log/change-log.constants';
-import type { ChangeLogPrismaClient } from '../change-log/change-log.types';
 import { recordChangeLog } from '../change-log/record-change-log';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { buildRoutingChangeSnapshot } from './build-routing-change-snapshot';

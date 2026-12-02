@@ -4,10 +4,7 @@ import {
   changeLogActions,
   changeLogEntityTypes,
 } from '../change-log/change-log.constants';
-import type {
-  ChangeLogPrismaClient,
-  JsonValue,
-} from '../change-log/change-log.types';
+import type { JsonValue } from '../change-log/change-log.types';
 import { recordChangeLog } from '../change-log/record-change-log';
 import type { ConfigSnapshot } from './config-versioning.types';
 import { withChangeLog } from '../change-log/change-log-transaction';

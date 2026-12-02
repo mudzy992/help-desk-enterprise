@@ -41,9 +41,19 @@ function extractChanges(
   }
   return changes.flatMap((change) => {
     const field = fieldByPath[change.path];
-    return field === undefined
-      ? []
-      : [{ field, from: asText(change.before), to: asText(change.after) }];
+    if (field === undefined) {
+      return [];
+    }
+    // W3.17 (`BA-clog-01`): `add` has no previous value and `remove` has no new
+    // one — reading `undefined` as "absent" keeps an explicit `null` from
+    // looking like a cleared field in the ticket timeline.
+    return [
+      {
+        field,
+        from: change.op === 'add' ? null : asText(change.before),
+        to: change.op === 'remove' ? null : asText(change.after),
+      },
+    ];
   });
 }
 

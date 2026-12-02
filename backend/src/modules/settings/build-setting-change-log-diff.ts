@@ -3,7 +3,11 @@ import {
   changeLogActions,
   changeLogEntityTypes,
 } from '../change-log/change-log.constants';
-import type { ChangeLogDiffPayload, JsonValue } from '../change-log/change-log.types';
+import type {
+  ChangeLogDiffEntry,
+  ChangeLogDiffPayload,
+  JsonValue,
+} from '../change-log/change-log.types';
 import { redactIfSecret } from './settings.redaction';
 import type { SettingDependentReset } from './plan-dependent-resets';
 import type { SettingDefinition, SettingValue } from './settings.types';
@@ -43,21 +47,13 @@ export function buildSettingChangeLogDiff(input: {
             resetDependents: resetEntries as JsonValue,
           },
     changes: [
-      ...diff.changes.map((entry) =>
-        entry.path === 'value'
-          ? {
-              ...entry,
-              before: loggedValue(input.definition, entry.before),
-              after: loggedValue(input.definition, entry.after),
-            }
-          : entry,
-      ),
+      ...diff.changes.map((entry) => redactDiffEntry(input.definition, entry)),
       ...(resetEntries.length === 0
         ? []
         : [
             {
+              op: 'add' as const,
               path: 'resetDependents',
-              before: [] as JsonValue,
               after: resetEntries as JsonValue,
             },
           ]),
@@ -110,6 +106,31 @@ function toLoggedSettingValue(
     return null;
   }
   return redactIfSecret(definition.visibility, value) as JsonValue;
+}
+
+/**
+ * W3.17 (`BA-clog-01`): redaction rewrites the side that exists. An `add` has no
+ * `before` and a `remove` has no `after`, and writing one back as `null` would
+ * recreate exactly the overloaded value the op model removed.
+ */
+function redactDiffEntry(
+  definition: SettingDefinition,
+  entry: ChangeLogDiffEntry,
+): ChangeLogDiffEntry {
+  if (entry.path !== 'value') {
+    return entry;
+  }
+  if (entry.op === 'add') {
+    return { ...entry, after: loggedValue(definition, entry.after) };
+  }
+  if (entry.op === 'remove') {
+    return { ...entry, before: loggedValue(definition, entry.before) };
+  }
+  return {
+    ...entry,
+    before: loggedValue(definition, entry.before),
+    after: loggedValue(definition, entry.after),
+  };
 }
 
 function loggedValue(

@@ -1,5 +1,4 @@
 import { changeLogEntityTypes } from '../change-log/change-log.constants';
-import type { ChangeLogPrismaClient } from '../change-log/change-log.types';
 import { recordChangeLog } from '../change-log/record-change-log';
 import { requireChangeReason } from '../change-log/require-change-reason';
 import { PrismaService } from '../../common/prisma/prisma.service';

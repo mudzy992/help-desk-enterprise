@@ -1,3 +1,5 @@
+import type { ChangeLogDiffChange } from "@/lib/change-log/change-log-diff-view";
+
 export const configVersionStatuses = {
   draft: "DRAFT",
   validated: "VALIDATED",
@@ -102,11 +104,7 @@ export type ConfigValidationResult = {
   readonly errors: readonly ConfigValidationIssue[];
 };
 
-export type ConfigVersionDiffChange = {
-  readonly path: string;
-  readonly before: unknown;
-  readonly after: unknown;
-};
+export type ConfigVersionDiffChange = ChangeLogDiffChange;
 
 export type ConfigVersionDiff = {
   readonly action: string;

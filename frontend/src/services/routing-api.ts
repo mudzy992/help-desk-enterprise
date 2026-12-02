@@ -1,3 +1,4 @@
+import type { ChangeLogDiffChange } from "@/lib/change-log/change-log-diff-view";
 import { apiRequest, apiRequestValidated } from "@/services/api";
 import { parseRoutingCoveragePage } from "@/services/critical-api-parsers";
 
@@ -142,11 +143,7 @@ export type RoutingChangeLogEntry = {
   readonly createdAt: string;
   readonly diff: {
     readonly action: string;
-    readonly changes: readonly {
-      readonly path: string;
-      readonly before: unknown;
-      readonly after: unknown;
-    }[];
+    readonly changes: readonly ChangeLogDiffChange[];
   };
 };
 

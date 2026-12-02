@@ -310,7 +310,7 @@ cijeli Val 2 ima tačno 57 paketa (`W2.9`–`W2.66`), bez rupe i bez dvostruke o
 | Paket | Nalaz | Nalaz (naslov) |
 | --- | --- | --- |
 | `W3.16` | `BA-clog-05` | Transaction atomarnost nije dio API ugovora; mutation i log mogu commitati odvojeno — izvršen ([413](implementation/413-w316-ba-clog-05-change-log-transaction.md)) |
-| `W3.17` | `BA-clog-01` | Missing path se predstavlja kao null; add/remove null promjene potpuno nestaju |
+| `W3.17` | `BA-clog-01` | Missing path se predstavlja kao null; add/remove null promjene potpuno nestaju — izvršen ([414](implementation/414-w317-ba-clog-01-missing-null-op-model.md)) |
 | `W3.18` | `BA-clog-02` | Prazni objekti/nizovi nemaju path; create/delete/replace može imati netačan ili prazan diff |
 | `W3.19` | `BA-clog-03` | Recorder ne provodi reason/action/entity/resource invariants i dopušta međusobno kontradiktoran red |
 | `W3.20` | `BA-clog-04` | Nema centralne redakcije/allowliste; before/after/changes mogu trajno duplicirati secret/PII |

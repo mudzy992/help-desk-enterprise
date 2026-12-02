@@ -144,7 +144,11 @@
       "copied": "ID zahtjeva kopiran"
     },
     "retry": "Pokušaj ponovo",
-    "save": "Sačuvaj"
+    "save": "Sačuvaj",
+    "changeLog": {
+      "notSet": "nije postojalo",
+      "removed": "uklonjeno"
+    }
   },
   "notifications": {
     "title": "Obavještenja",

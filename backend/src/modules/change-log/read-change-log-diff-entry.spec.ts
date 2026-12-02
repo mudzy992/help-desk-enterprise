@@ -1,0 +1,71 @@
+import {
+  readChangeLogDiffEntries,
+  readChangeLogDiffEntry,
+} from './read-change-log-diff-entry';
+
+/*
+  W3.17 (`BA-clog-01`). Rows written before the op model hold `{path, before,
+  after}` with `null` meaning both "missing" and "null". The reader refuses to
+  invent the distinction (legacy rows are `replace`) but enforces it for rows
+  that do carry `op`, so a malformed `add` cannot resurface a phantom `before`.
+*/
+describe('readChangeLogDiffEntry (W3.17)', () => {
+  it('reads each op with only the side it is allowed to have', () => {
+    expect(readChangeLogDiffEntry({ op: 'add', path: 'a', after: null })).toEqual({
+      op: 'add',
+      path: 'a',
+      after: null,
+    });
+    expect(readChangeLogDiffEntry({ op: 'remove', path: 'a', before: null })).toEqual({
+      op: 'remove',
+      path: 'a',
+      before: null,
+    });
+    expect(
+      readChangeLogDiffEntry({ op: 'replace', path: 'a', before: null, after: 1 }),
+    ).toEqual({ op: 'replace', path: 'a', before: null, after: 1 });
+  });
+
+  it('reads a legacy entry as replace instead of guessing which side was missing', () => {
+    expect(readChangeLogDiffEntry({ path: 'a', before: null, after: 1 })).toEqual({
+      op: 'replace',
+      path: 'a',
+      before: null,
+      after: 1,
+    });
+    expect(readChangeLogDiffEntry({ path: 'a', before: 1, after: null })).toEqual({
+      op: 'replace',
+      path: 'a',
+      before: 1,
+      after: null,
+    });
+  });
+
+  it('drops entries that cannot describe a change', () => {
+    expect(readChangeLogDiffEntry(null)).toBeNull();
+    expect(readChangeLogDiffEntry('a')).toBeNull();
+    expect(readChangeLogDiffEntry([])).toBeNull();
+    expect(readChangeLogDiffEntry({ op: 'add', path: 'a' })).toBeNull();
+    expect(readChangeLogDiffEntry({ op: 'remove', path: 'a' })).toBeNull();
+    expect(readChangeLogDiffEntry({ op: 'replace', path: 'a', before: 1 })).toBeNull();
+    expect(readChangeLogDiffEntry({ op: 'move', path: 'a', after: 1 })).toBeNull();
+    expect(readChangeLogDiffEntry({ op: 'add', after: 1 })).toBeNull();
+    expect(readChangeLogDiffEntry({ op: 'add', path: '', after: 1 })).toBeNull();
+    expect(readChangeLogDiffEntry({ path: 'a', before: 1 })).toBeNull();
+  });
+
+  it('treats an unreadable payload as no changes rather than throwing', () => {
+    expect(readChangeLogDiffEntries(undefined)).toEqual([]);
+    expect(readChangeLogDiffEntries({})).toEqual([]);
+    expect(
+      readChangeLogDiffEntries([
+        { op: 'add', path: 'a', after: null },
+        { op: 'move', path: 'b', after: 2 },
+        { path: 'c', before: 1, after: 2 },
+      ]),
+    ).toEqual([
+      { op: 'add', path: 'a', after: null },
+      { op: 'replace', path: 'c', before: 1, after: 2 },
+    ]);
+  });
+});
