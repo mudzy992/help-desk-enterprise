@@ -16,6 +16,7 @@ import type {
   RoutingMutationContext,
   RoutingRuleRecord,
 } from './routing.types';
+import { asChangeLogTransaction } from '../change-log/change-log-transaction';
 
 export async function persistRoutingRuleChange(
   prisma: PrismaService,
@@ -41,7 +42,7 @@ export async function persistRoutingRuleChange(
       buildRoutingChangeSnapshot(client, beforeResolution),
       buildRoutingChangeSnapshot(client, afterResolution),
     ]);
-    await recordChangeLog(transaction as unknown as ChangeLogPrismaClient, {
+    await recordChangeLog(asChangeLogTransaction(transaction), {
       entityType: changeLogEntityTypes.routingRule,
       entityId: created.id,
       reason,

@@ -1,5 +1,4 @@
 import { changeLogEntityTypes } from '../change-log/change-log.constants';
-import type { ChangeLogPrismaClient } from '../change-log/change-log.types';
 import { recordChangeLog } from '../change-log/record-change-log';
 import { buildSettingChangeLogDiff } from '../settings/build-setting-change-log-diff';
 import { invalidateConfigurationCachesAfter } from '../settings/invalidate-configuration-caches';
@@ -11,6 +10,7 @@ import type { SettingValue, SettingsRegistry } from '../settings/settings.types'
 import type { PrismaService } from '../../common/prisma/prisma.service';
 import type { InstallSettingsWriteTransaction } from './install-complete.types';
 import { upsertInstallSetting } from './upsert-install-setting';
+import { asChangeLogTransaction } from '../change-log/change-log-transaction';
 
 /**
  * F4: the install steps keep a one-line „what did I do“ marker in
@@ -55,7 +55,7 @@ export async function persistInstallMarker(
         definition,
         input.value,
       );
-      await recordChangeLog(transaction as unknown as ChangeLogPrismaClient, {
+      await recordChangeLog(asChangeLogTransaction(transaction), {
         entityType: changeLogEntityTypes.setting,
         entityId: definition.key,
         reason: input.reason,

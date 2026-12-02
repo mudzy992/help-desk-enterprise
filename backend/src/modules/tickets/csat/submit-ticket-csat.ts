@@ -34,6 +34,7 @@ import type {
   TicketCsatConfiguration,
   TicketCsatRecord,
 } from "./csat.types";
+import { asChangeLogTransaction } from "../../change-log/change-log-transaction";
 
 export async function submitTicketCsat(input: {
   readonly prisma: PrismaService;
@@ -119,7 +120,7 @@ export async function submitTicketCsat(input: {
         // its own row, so record a minimal diff directly: rating null → rating
         // and hasComment false/true. The free-text comment is PII and is NOT
         // copied into audit metadata.
-        await recordChangeLog(tx as unknown as ChangeLogPrismaClient, {
+        await recordChangeLog(asChangeLogTransaction(tx), {
           entityType: changeLogEntityTypes.ticket,
           entityId: ticket.id,
           reason: ticketChangeLogReasons.csatSubmit,

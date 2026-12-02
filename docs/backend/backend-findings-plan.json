@@ -844,7 +844,7 @@
     {
       "id": "BA-clog-05",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.16, [413](../implementation/413-w316-ba-clog-05-change-log-transaction.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3

@@ -7,7 +7,6 @@ import {
   changeLogEntityTypes,
 } from '../../change-log/change-log.constants';
 import { recordChangeLog } from '../../change-log/record-change-log';
-import type { ChangeLogPrismaClient } from '../../change-log/change-log.types';
 import { insertSystemTicketEvent } from '../insert-system-ticket-event';
 import type { TicketPersistedMessageSink } from '../collaboration.types';
 import {
@@ -15,6 +14,7 @@ import {
   confidentialChangeLogReasons,
 } from './confidential.constants';
 import type { TicketConfidentialConfiguration } from './confidential.types';
+import { withChangeLog } from '../../change-log/change-log-transaction';
 
 export async function recordConfidentialAccessAudit(
   prisma: PrismaService,
@@ -34,28 +34,30 @@ export async function recordConfidentialAccessAudit(
   if (!input.configuration.auditViews && input.result === 'allowed') {
     return;
   }
-  await recordChangeLog(prisma as unknown as ChangeLogPrismaClient, {
-    entityType: changeLogEntityTypes.ticket,
-    entityId: input.ticketId,
-    reason: changelogReason(input),
-    actorUserId: input.actorUserId,
-    diff: buildChangeLogDiff({
-      action:
-        input.result === 'break_glass'
-          ? changeLogActions.create
-          : changeLogActions.update,
-      resourceType: changeLogEntityTypes.ticket,
-      resourceId: input.ticketId,
-      before: {},
-      after: {
-        result: input.result,
-        ...(input.via === undefined ? {} : { via: input.via }),
-        ...(input.correlationId === undefined ? {} : { correlationId: input.correlationId }),
-        ...(input.reason === undefined || input.reason.length === 0
-          ? {}
-          : { reason: input.reason }),
-      },
-    }),
+  await withChangeLog(prisma, async (transaction) => {
+    await recordChangeLog(transaction, {
+      entityType: changeLogEntityTypes.ticket,
+      entityId: input.ticketId,
+      reason: changelogReason(input),
+      actorUserId: input.actorUserId,
+      diff: buildChangeLogDiff({
+        action:
+          input.result === 'break_glass'
+            ? changeLogActions.create
+            : changeLogActions.update,
+        resourceType: changeLogEntityTypes.ticket,
+        resourceId: input.ticketId,
+        before: {},
+        after: {
+          result: input.result,
+          ...(input.via === undefined ? {} : { via: input.via }),
+          ...(input.correlationId === undefined ? {} : { correlationId: input.correlationId }),
+          ...(input.reason === undefined || input.reason.length === 0
+            ? {}
+            : { reason: input.reason }),
+        },
+      }),
+    });
   });
   await recordAuditEntry(prisma, {
     action: systemAction(input.result),

@@ -1,6 +1,5 @@
 import { invalidateConfigurationCachesAfter } from '../settings/invalidate-configuration-caches';
 import { changeLogEntityTypes } from '../change-log/change-log.constants';
-import type { ChangeLogPrismaClient } from '../change-log/change-log.types';
 import { recordChangeLog } from '../change-log/record-change-log';
 import { requireChangeReason } from '../change-log/require-change-reason';
 import { buildSettingChangeLogDiff } from '../settings/build-setting-change-log-diff';
@@ -17,6 +16,7 @@ import type {
 } from './install-complete.types';
 import { isInstallSetupComplete } from './is-install-setup-complete';
 import { upsertInstallSetting } from './upsert-install-setting';
+import { asChangeLogTransaction } from '../change-log/change-log-transaction';
 
 export async function persistInstallCompletion(
   prisma: InstallCompletionPrisma,
@@ -70,7 +70,7 @@ export async function persistInstallCompletion(
       completedByDefinition,
       input.actorUserId,
     );
-    await recordChangeLog(transaction as unknown as ChangeLogPrismaClient, {
+    await recordChangeLog(asChangeLogTransaction(transaction), {
       entityType: changeLogEntityTypes.setting,
       entityId: completedAtDefinition.key,
       reason,

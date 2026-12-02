@@ -6,13 +6,13 @@ import {
 import { ChangeLogError } from '../change-log/change-log.error';
 import type {
   ChangeLogAction,
-  ChangeLogPrismaClient,
   JsonValue,
 } from '../change-log/change-log.types';
 import { recordChangeLog } from '../change-log/record-change-log';
 import { requireChangeReason } from '../change-log/require-change-reason';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { SlaError } from './sla.error';
+import { withChangeLog } from '../change-log/change-log-transaction';
 
 export async function recordSlaChange(
   prisma: PrismaService,
@@ -26,18 +26,20 @@ export async function recordSlaChange(
     readonly actorUserId: string | null;
   },
 ): Promise<void> {
-  await recordChangeLog(prisma as unknown as ChangeLogPrismaClient, {
-    entityType: input.entityType,
-    entityId: input.entityId,
-    reason: readRequiredReason(input.reason),
-    actorUserId: input.actorUserId,
-    diff: buildChangeLogDiff({
-      action: input.action,
-      resourceType: input.entityType,
-      resourceId: input.entityId,
-      before: input.before,
-      after: input.after,
-    }),
+  await withChangeLog(prisma, async (transaction) => {
+    await recordChangeLog(transaction, {
+      entityType: input.entityType,
+      entityId: input.entityId,
+      reason: readRequiredReason(input.reason),
+      actorUserId: input.actorUserId,
+      diff: buildChangeLogDiff({
+        action: input.action,
+        resourceType: input.entityType,
+        resourceId: input.entityId,
+        before: input.before,
+        after: input.after,
+      }),
+    });
   });
 }
 
