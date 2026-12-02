@@ -144,5 +144,8 @@ function readChangeLogDiff(entry: {
     before: diff?.before ?? null,
     after: diff?.after ?? null,
     changes: readChangeLogDiffEntries(diff?.changes),
+    ...(Array.isArray(diff?.redactedPaths)
+      ? { redactedPaths: diff.redactedPaths.filter((path) => typeof path === 'string') }
+      : {}),
   };
 }

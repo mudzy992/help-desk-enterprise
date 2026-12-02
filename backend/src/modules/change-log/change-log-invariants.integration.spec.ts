@@ -92,6 +92,30 @@ describeIfDatabase('change log row invariants (W3.19)', () => {
     ).toBe(0);
   });
 
+  it('never stores a secret-shaped value, only the marker and the path', async () => {
+    const entityId = `${marker}-secret`;
+    await withChangeLog(prisma, async (transaction) => {
+      await recordChangeLog(transaction, {
+        entityType: changeLogEntityTypes.setting,
+        entityId,
+        reason: 'Rotate credentials',
+        actorUserId: null,
+        diff: buildChangeLogDiff({
+          action: changeLogActions.update,
+          resourceType: changeLogEntityTypes.setting,
+          resourceId: entityId,
+          before: { apiKey: 'old-plaintext-key' },
+          after: { apiKey: 'new-plaintext-key' },
+        }),
+      });
+    });
+    const row = await prisma.changeLog.findFirstOrThrow({ where: { entityId } });
+    const serialized = JSON.stringify(row.diff);
+    expect(serialized).not.toContain('plaintext-key');
+    expect(serialized).toContain('[REDACTED]');
+    expect(row.diff).toMatchObject({ redactedPaths: ['apiKey'] });
+  });
+
   it('stores the normalised reason of a consistent row', async () => {
     await withChangeLog(prisma, async (transaction) => {
       await recordChangeLog(transaction, {
