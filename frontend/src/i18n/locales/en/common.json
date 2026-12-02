@@ -7867,6 +7867,7 @@
         "QUEUED": "Queued",
         "RUNNING": "Running",
         "COMPLETED": "Completed",
+        "PARTIAL": "Partially erased — retry owed",
         "FAILED": "Failed",
         "CANCELLED": "Cancelled"
       },

@@ -130,7 +130,7 @@ Nedostaju stvarni fault/race dokazi: mid-erasure crash na svakoj fazi, retention
 | ID            | Severity | Nalaz                                                     | Status   |
 | ------------- | -------- | --------------------------------------------------------- | -------- |
 | BA-privacy-01 | P1       | Legal hold write koristi `privacy.view`                   | zatvoreno (W3.12, [409](../implementation/409-w312-ba-privacy-01-legal-hold-manage.md)) |
-| BA-privacy-02 | P1       | Anonimizacija je trajno parcijalna pri mid-flight kvaru   | otvoreno |
+| BA-privacy-02 | P1       | Anonimizacija je trajno parcijalna pri mid-flight kvaru   | zatvoreno (W3.13, [410](../implementation/410-w313-ba-privacy-02-erasure-step-manifest.md)) |
 | BA-privacy-03 | P1       | Retention Redis lock može isteći i obrisati tuđi lease    | otvoreno |
 | BA-privacy-04 | P1       | Audit redaction nije atomska niti chain-safe              | otvoreno |
 | BA-privacy-05 | P2       | Blob/filesystem i DB lifecycle nisu durable koordinirani  | otvoreno |
@@ -166,6 +166,18 @@ i pada u read-only režim. Step-up za `clear` ostaje otvoren kao zaseban paket (
 **Korekcija:** durable per-step saga/manifest, idempotentni executori, preflight snapshot, resumable checkpoints i reconciliation; jasno terminalno `PARTIAL`.  
 **Acceptance:** crash poslije svake faze nastavlja do istog kompletnog rezultata bez dodatnog gubitka.  
 **Owner/veličina:** privacy + vlasnici svih domena, XL.
+
+**Status (W3.13, 2026-12-04):** zatvoreno. [`410`](../implementation/410-w313-ba-privacy-02-erasure-step-manifest.md).
+Anonimizacija je podijeljena u **sedam faza** (`guard → content → audit → finalize → principal-context → ledger → reconcile`) sa
+trajnim redom po fazi u novoj tabeli `PrivacyErasureStep` (migracija `20271202190000_w313_erasure_step_manifest`, aditivna). Red se
+piše `RUNNING` **prije** faze i zatvara poslije nje, pa se zna i koja je faza bila u toku kad je proces umro. `COMPLETED` se upisuje
+samo kad su sve faze zatvorene **i** `reconcile` ne nađe ostatke; djelimičan run je novo terminalno stanje **`PARTIAL`** sa imenom
+dužne faze (`error = "<faza>: <razlog>"`), a worker ga sam nastavlja (do tri pokušaja po fazi) i ponavlja samo faze koje nisu
+zatvorene. `finalizeUser` više ne piše `COMPLETED`/`completedAt` — to je sada odluka manifesta. Dokaz: `erasure-manifest.spec.ts`
+**13** (uključuje `it.each` pad poslije svake faze) i `anonymization.integration.spec.ts` **+3** nad stvarnim PostgreSQL-om
+(kvar u `finalize` ⇒ `PARTIAL` ⇒ resume ⇒ `COMPLETED` bez ponavljanja zatvorenih faza i sa jednim audit redom; `reconcile_leftovers`
+⇒ `PARTIAL`; faza koja trajno pada prestaje da se nastavlja). Frontend prikazuje `PARTIAL` kao `warning` i nastavlja polling,
+`GET …/erasures/:id` nosi `steps[]`.
 
 ### BA-privacy-03 — Retention Redis lock može isteći i obrisati tuđi lease
 

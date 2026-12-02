@@ -3148,7 +3148,7 @@
     {
       "id": "BA-privacy-02",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.13, [410](../implementation/410-w313-ba-privacy-02-erasure-step-manifest.md))",
       "source": "11-privacy.md",
       "owner": "WS-E",
       "wave": 3

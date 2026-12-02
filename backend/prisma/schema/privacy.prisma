@@ -38,7 +38,8 @@ model PrivacyErasure {
   id                   String    @id @default(cuid())
   userId               String
   pseudonym            String    @db.VarChar(64)
-  /// PENDING_APPROVAL | QUEUED | RUNNING | COMPLETED | FAILED | CANCELLED
+  /// PENDING_APPROVAL | QUEUED | RUNNING | COMPLETED | PARTIAL | FAILED | CANCELLED
+  /// (`PARTIAL` is W3.13: some phases closed and the failed one is named in `error`.)
   status               String    @db.VarChar(20)
   tombstones           String[]  @default([])
   deleteOwnAttachments Boolean   @default(false)
@@ -54,9 +55,37 @@ model PrivacyErasure {
   completedAt          DateTime?
   updatedAt            DateTime  @updatedAt
 
+  steps                PrivacyErasureStep[]
+
   @@index([userId])
   @@index([status, createdAt])
   @@index([tombstones], type: Gin)
+}
+
+/// W3.13 (`BA-privacy-02`): the durable per-phase manifest of one erasure.
+///
+/// The row is written **before** its phase runs (`RUNNING`) and closed after it
+/// (`COMPLETED` or `FAILED`), so a process that dies mid-phase leaves a record that
+/// says which phase was in flight. A retry skips the closed phases, continues at the
+/// open one, and the erasure may only claim `COMPLETED` when every phase has closed.
+model PrivacyErasureStep {
+  id         String    @id @default(cuid())
+  erasureId  String
+  /// guard | content | audit | finalize | principal-context | ledger | reconcile
+  stepKey    String    @db.VarChar(40)
+  /// RUNNING | COMPLETED | FAILED
+  status     String    @db.VarChar(16)
+  attempts   Int       @default(0)
+  /// What the phase did: counts, scope snapshot, ledger result, reconciliation counters.
+  detail     Json?
+  error      String?   @db.VarChar(1000)
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  updatedAt  DateTime  @updatedAt
+  erasure    PrivacyErasure @relation(fields: [erasureId], references: [id], onDelete: Cascade)
+
+  @@unique([erasureId, stepKey])
+  @@index([status])
 }
 
 /// Paket 2.6 (§5): an encrypted personal data export (ZIP).

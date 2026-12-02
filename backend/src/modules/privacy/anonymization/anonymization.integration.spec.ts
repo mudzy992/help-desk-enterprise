@@ -550,4 +550,161 @@ describeIfDatabase('anonymization (integration)', () => {
     expect(await runPrivacyReplay(prisma, ledger, { apply: false, exportLedger: true }, (l) => lines.push(l))).toBe(0);
     expect(lines).toContain('export_ledger added=0');
   });
+
+  /*
+    W3.13 (`BA-privacy-02`): a run that dies between phases is neither `FAILED`
+    (which claims nothing was erased about a person whose sessions and texts are
+    already gone) nor silently restarted from scratch. The manifest says which
+    phases hold, and the worker continues at the open one.
+  */
+  const crashSubject = async (suffix: string) => {
+    const user = await prisma.user.create({
+      data: {
+        email: `crash.${suffix}.${stamp}@example.com`,
+        displayName: `Korisnik ${suffix}`,
+        isActive: false,
+        directoryObjectGuid: `guid-${suffix}-${stamp}`,
+        directoryDeactivatedAt: new Date(Date.now() - 300 * day),
+      },
+    });
+    const erasure = await prisma.privacyErasure.create({
+      data: {
+        userId: user.id,
+        pseudonym: `Bivši korisnik #EF${suffix}`,
+        status: 'QUEUED',
+        requestedByUserId: ids.admin,
+      },
+    });
+    return { user, erasure };
+  };
+  // Order by phase, not by timestamp: two rows written in the same millisecond must
+  // not make the assertion flaky.
+  const stepOrder = ['guard', 'content', 'audit', 'finalize', 'principal-context', 'ledger', 'reconcile'];
+  const stepRows = async (erasureId: string) =>
+    (await prisma.privacyErasureStep.findMany({ where: { erasureId } })).sort(
+      (left, right) => stepOrder.indexOf(left.stepKey) - stepOrder.indexOf(right.stepKey),
+    );
+
+  it('a crash in finalize leaves PARTIAL naming the owed phase, and the worker resumes without redoing the closed ones', async () => {
+    const { user, erasure } = await crashSubject('fin');
+    const finalize = jest
+      .spyOn(service as unknown as { finalizeUser: () => Promise<unknown> }, 'finalizeUser')
+      .mockRejectedValueOnce(new Error('simulated process death'));
+
+    const first = await service.execute(erasure.id);
+    finalize.mockRestore();
+
+    // The person was scrubbed; the record must not say "Failed".
+    expect(first?.status).toBe('PARTIAL');
+    expect(first?.error).toMatch(/^finalize: /);
+    expect(first?.report).toMatchObject({
+      stepsCompleted: ['guard', 'content', 'audit'],
+      stepsOwed: 'finalize',
+    });
+    const firstSteps = await stepRows(erasure.id);
+    expect(firstSteps.map((step) => `${step.stepKey}:${step.status}`)).toEqual([
+      'guard:COMPLETED',
+      'content:COMPLETED',
+      'audit:COMPLETED',
+      'finalize:FAILED',
+    ]);
+    expect(
+      [...(first?.steps ?? [])]
+        .sort((left, right) => stepOrder.indexOf(left.stepKey) - stepOrder.indexOf(right.stepKey))
+        .map((step) => step.stepKey),
+    ).toEqual(['guard', 'content', 'audit', 'finalize']);
+    // A phase that was never reached has no row, so nobody can read its absence as success.
+    expect(firstSteps.find((step) => step.stepKey === 'ledger')).toBeUndefined();
+
+    const resumed = await service.maintain(new Date());
+    const view = resumed.find((item) => item.id === erasure.id)!;
+    expect(view.status).toBe('COMPLETED');
+    expect(view.error).toBeNull();
+    expect(view.completedAt).not.toBeNull();
+    expect(view.report).toMatchObject({ steps: ['guard', 'content', 'audit', 'finalize', 'principal-context', 'ledger', 'reconcile'] });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).anonymizedAt).not.toBeNull();
+
+    const secondSteps = await stepRows(erasure.id);
+    expect(secondSteps.map((step) => `${step.stepKey}:${step.status}`)).toEqual([
+      'guard:COMPLETED',
+      'content:COMPLETED',
+      'audit:COMPLETED',
+      'finalize:COMPLETED',
+      'principal-context:COMPLETED',
+      'ledger:COMPLETED',
+      'reconcile:COMPLETED',
+    ]);
+    // Closed phases were not run twice: their attempt counters are untouched. Only the
+    // phase that failed was retried, and it was retried exactly once.
+    expect(secondSteps.map((step) => `${step.stepKey}:${step.attempts}`)).toEqual([
+      'guard:1',
+      'content:1',
+      'audit:1',
+      'finalize:2',
+      'principal-context:1',
+      'ledger:1',
+      'reconcile:1',
+    ]);
+    // No duplicated finalization audit entry.
+    expect(
+      await prisma.auditLog.count({
+        where: { action: auditLogActions.privacySubjectAnonymized, entityId: user.id },
+      }),
+    ).toBe(1);
+  });
+
+  it('reconcile leftovers downgrade a finished run to PARTIAL, and the retry closes it once the leftovers are gone', async () => {
+    const { user, erasure } = await crashSubject('rec');
+    const reconcile = jest.spyOn(service as unknown as { reconcile: () => Promise<Record<string, number>> }, 'reconcile');
+    reconcile.mockResolvedValueOnce({
+      sessions: 0,
+      notifications: 0,
+      roles: 0,
+      groups: 0,
+      attachments: 0,
+      userNotAnonymized: 0,
+      userStillActive: 1,
+    });
+
+    const first = await service.execute(erasure.id);
+    reconcile.mockRestore();
+
+    expect(first?.status).toBe('PARTIAL');
+    expect(first?.error).toContain('reconcile: reconcile_leftovers:userStillActive=1');
+    expect(first?.report).toMatchObject({ stepsOwed: 'reconcile' });
+    expect((await stepRows(erasure.id)).find((step) => step.stepKey === 'reconcile')?.status).toBe('FAILED');
+
+    // The retry re-runs only `reconcile`; every destructive phase is already closed.
+    const resumed = await service.maintain(new Date());
+    expect(resumed.find((item) => item.id === erasure.id)?.status).toBe('COMPLETED');
+    const steps = await stepRows(erasure.id);
+    expect(steps.find((step) => step.stepKey === 'content')?.attempts).toBe(1);
+    expect(steps.find((step) => step.stepKey === 'reconcile')).toMatchObject({ status: 'COMPLETED', attempts: 2 });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).isActive).toBe(false);
+  });
+
+  it('a phase that keeps failing stops being resumed by the worker', async () => {
+    const { erasure } = await crashSubject('cap');
+    const reconcile = jest.spyOn(service as unknown as { reconcile: () => Promise<Record<string, number>> }, 'reconcile');
+    reconcile.mockResolvedValue({
+      sessions: 0,
+      notifications: 0,
+      roles: 0,
+      groups: 0,
+      attachments: 0,
+      userNotAnonymized: 0,
+      userStillActive: 1,
+    });
+    await service.execute(erasure.id); // attempt 1
+    await service.maintain(new Date()); // attempt 2
+    await service.maintain(new Date()); // attempt 3 — the cap
+    const afterCap = await service.maintain(new Date());
+    reconcile.mockRestore();
+
+    const row = await prisma.privacyErasure.findUniqueOrThrow({ where: { id: erasure.id } });
+    expect(row.status).toBe('PARTIAL');
+    // The worker stops burning cycles on a phase that needs a human.
+    expect(afterCap.find((item) => item.id === erasure.id)).toBeUndefined();
+    expect((await stepRows(erasure.id)).find((step) => step.stepKey === 'reconcile')?.attempts).toBe(3);
+  });
 });
