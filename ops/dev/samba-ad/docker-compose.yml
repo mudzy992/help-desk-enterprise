@@ -32,20 +32,21 @@ services:
     image: ghcr.io/ldapaccountmanager/lam:latest
     depends_on:
       - samba-ad
+    entrypoint: >
+      /bin/bash -c "
+      cp /tmp/samba-ca.pem /usr/local/share/ca-certificates/samba-ca.crt &&
+      update-ca-certificates &&
+      exec /usr/local/bin/start.sh
+      "
     environment:
-      # Glavna lozinka za ulaz u "LAM configuration" (admin postavke samog alata)
       LAM_PASSWORD: ${LAM_MASTER_PASSWORD:-Promijeni-LAM-2026!}
-      # Osnovne postavke za vaš Samba AD domen
       LDAP_DOMAIN: ${SEED_MAIL_DOMAIN:-test.epbih.lab}
       LDAP_BASE_DN: ${LDAP_BASE_DN:-dc=test,dc=epbih,dc=lab}
       LDAP_SERVER: ldaps://dc1.test.epbih.lab:636
       LDAP_USER: ${LDAP_BIND_USER:-cn=Administrator,cn=Users,dc=test,dc=epbih,dc=lab}
-      # Dozvoljava korištenje samopotpisanog CA certifikata koji generiše Samba
-      LDAP_TLS_CACERT: /etc/ssl/certs/samba-ca.pem
       TZ: Europe/Sarajevo
     volumes:
-      # Montira eksportovani CA certifikat iz Sambe kako bi LDAPS konekcija radila bez greške
-      - ./export/samba-ca.pem:/etc/ssl/certs/samba-ca.pem:ro
+      - ./export/samba-ca.pem:/tmp/samba-ca.pem:ro
       - lam-config:/var/lib/ldap-account-manager/config
     expose:
       - "80"
@@ -63,4 +64,3 @@ networks:
   db_net:
     external: true
   default:
-
