@@ -48,6 +48,8 @@ const statusTones: Record<ErasureStatus, BadgeTone> = {
   QUEUED: "info",
   RUNNING: "info",
   COMPLETED: "success",
+  // W3.13: something was erased and a phase is owed — neither success nor failure.
+  PARTIAL: "warning",
   FAILED: "danger",
   CANCELLED: "neutral",
 };
@@ -110,8 +112,13 @@ export function PrivacyAnonymizationPanel({
 
   // A queued or running erasure finishes in the worker — follow it without a manual refresh.
   const active =
-    erasures?.some((erasure) => erasure.status === "QUEUED" || erasure.status === "RUNNING") ??
-    false;
+    erasures?.some(
+      (erasure) =>
+        erasure.status === "QUEUED" ||
+        erasure.status === "RUNNING" ||
+        // A PARTIAL erasure is resumed by the worker, so keep following it.
+        erasure.status === "PARTIAL",
+    ) ?? false;
   useVisibilityAwarePolling({
     poll: async () => {
       if (!(await reload())) throw new Error("Privacy anonymization polling failed");

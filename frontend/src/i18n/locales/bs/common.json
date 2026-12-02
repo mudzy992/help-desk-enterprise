@@ -7907,6 +7907,7 @@
         "QUEUED": "U redu",
         "RUNNING": "U toku",
         "COMPLETED": "Završeno",
+        "PARTIAL": "Djelimično obrisano — ponovni pokušaj",
         "FAILED": "Neuspjelo",
         "CANCELLED": "Otkazano"
       },

@@ -1,7 +1,7 @@
 import type { PoolConfig } from 'pg';
 
 export const expectedSchemaMigration =
-  '20271202180000_ou_distinguished_name_lower_unique';
+  '20271202190000_w313_erasure_step_manifest';
 
 export function assertDatabaseTransport(
   connectionString: string,

@@ -30,6 +30,13 @@ import { purgePendingAssetTransferFiles } from '../../assets/transfers/purge-ass
 import { createTextScrubber, type TextScrubber } from './text-scrubber';
 import { computeTombstones, readTombstoneKey } from './tombstones';
 import { PRIVACY_ERASURE_LEDGER, type ErasureLedger } from './erasure-ledger';
+import {
+  erasureStepKeys,
+  mergeStepDetails,
+  runErasureSaga,
+  type ErasureOutcome,
+} from './erasure-manifest';
+import { ErasureStepJournal } from './erasure-step-journal';
 
 type AssetTransferAnonymizationResult = AssetTransferSnapshotScrubResult & {
   readonly textReplacements: number;
@@ -61,6 +68,21 @@ export type ErasureView = {
   readonly approvalDeadline: string | null;
   readonly createdAt: string;
   readonly completedAt: string | null;
+  /**
+   * W3.13 (`BA-privacy-02`): the durable per-phase manifest. Present on the detail
+   * read; `null` in the list, which stays a light index.
+   */
+  readonly steps: readonly ErasureStepView[] | null;
+};
+
+export type ErasureStepView = {
+  readonly stepKey: string;
+  readonly status: string;
+  readonly attempts: number;
+  readonly error: string | null;
+  readonly startedAt: string;
+  readonly finishedAt: string | null;
+  readonly detail: Record<string, unknown> | null;
 };
 
 export type SubjectAssessment = {
@@ -73,7 +95,9 @@ export type SubjectAssessment = {
   readonly deleteOwnAttachmentsDefault: boolean;
 };
 
-const openStatuses: ErasureStatus[] = ['PENDING_APPROVAL', 'QUEUED', 'RUNNING'];
+const openStatuses: ErasureStatus[] = ['PENDING_APPROVAL', 'QUEUED', 'RUNNING', 'PARTIAL'];
+/** A phase that failed this many times waits for an operator instead of the worker. */
+export const erasureStepMaxAttempts = 3;
 const principalInvalidationTimeoutMs = 5_000;
 const erasureSelect = {
   id: true,
@@ -264,13 +288,26 @@ export class AnonymizationService {
       take: privacyLimits.candidatesListed,
       select: erasureSelect,
     })) as ErasureRecord[];
-    return rows.map(toErasureView);
+    return rows.map((row) => toErasureView(row));
   }
 
   async getErasure(id: string): Promise<ErasureView> {
     const row = (await this.prisma.privacyErasure.findUnique({ where: { id }, select: erasureSelect })) as ErasureRecord | null;
     if (row === null) throw new PrivacyError(privacyErrorCodes.notFound);
-    return toErasureView(row);
+    const steps = await this.prisma.privacyErasureStep.findMany({
+      where: { erasureId: id },
+      select: {
+        stepKey: true,
+        status: true,
+        attempts: true,
+        error: true,
+        startedAt: true,
+        finishedAt: true,
+        detail: true,
+      },
+      orderBy: { startedAt: 'asc' },
+    });
+    return toErasureView(row, steps);
   }
 
   /** Worker: approvals past their deadline are cancelled; forgotten or crashed jobs are resumed. */
@@ -279,16 +316,35 @@ export class AnonymizationService {
       where: { status: 'PENDING_APPROVAL', approvalDeadline: { lt: now } },
       data: { status: 'CANCELLED', error: 'approval_expired' },
     });
-    const pending = await this.prisma.privacyErasure.findMany({
+    /*
+      W3.13 (`BA-privacy-02`): a `PARTIAL` erasure is resumed like a stale run, but
+      only while the failed phase is under `erasureStepMaxAttempts` — a phase that
+      keeps failing waits for an operator instead of burning the worker forever.
+    */
+    const candidates = await this.prisma.privacyErasure.findMany({
       where: {
         OR: [
           { status: 'QUEUED', updatedAt: { lt: new Date(now.getTime() - 5 * 60_000) } },
           { status: 'RUNNING', startedAt: { lt: new Date(now.getTime() - privacyLimits.staleJobMs) } },
+          { status: 'PARTIAL' },
         ],
       },
-      select: { id: true },
-      take: 5,
+      select: { id: true, status: true },
+      take: 10,
     });
+    const pending: { id: string }[] = [];
+    for (const candidate of candidates) {
+      if (candidate.status !== 'PARTIAL') {
+        pending.push({ id: candidate.id });
+        continue;
+      }
+      const failedSteps = await this.prisma.privacyErasureStep.findMany({
+        where: { erasureId: candidate.id, status: 'FAILED' },
+        select: { attempts: true },
+      });
+      const attempts = failedSteps.reduce((max, step) => Math.max(max, step.attempts), 0);
+      if (attempts < erasureStepMaxAttempts) pending.push({ id: candidate.id });
+    }
     const finished: ErasureView[] = [];
     for (const row of pending) {
       const view = await this.execute(row.id).catch((error: unknown) => {
@@ -301,9 +357,15 @@ export class AnonymizationService {
   }
 
   /**
-   * Worker: runs one erasure. Idempotent — a crashed run is resumed (RUNNING
-   * older than 30 min is taken over). The `User` row changes last, in one
-   * transaction with the tombstones and the COMPLETED status.
+   * Worker: runs one erasure through its durable phase manifest.
+   *
+   * W3.13 (`BA-privacy-02`): the run no longer guesses. Each phase is recorded
+   * before it starts and closed after it; a resumed run skips the closed phases
+   * and continues at the open one. The erasure may claim `COMPLETED` only when
+   * every phase — including `reconcile`, which re-reads the cheapest "is anything
+   * still there" counters — has closed. A failure after at least one closed phase
+   * is `PARTIAL`: the record names the phase that failed, the retry continues from
+   * it, and an operator reads exactly what was and was not erased.
    */
   async execute(erasureId: string, now: Date = new Date()): Promise<ErasureView | null> {
     const claimed = await this.prisma.privacyErasure.updateMany({
@@ -312,6 +374,8 @@ export class AnonymizationService {
         OR: [
           { status: 'QUEUED' },
           { status: 'RUNNING', startedAt: { lt: new Date(now.getTime() - privacyLimits.staleJobMs) } },
+          // A `PARTIAL` erasure is owed a retry; the phase counter bounds it.
+          { status: 'PARTIAL' },
         ],
       },
       data: { status: 'RUNNING', startedAt: now, error: null },
@@ -321,87 +385,248 @@ export class AnonymizationService {
       where: { id: erasureId },
       select: erasureSelect,
     })) as ErasureRecord;
-    try {
-      const blockers = (await this.blockers(erasure.userId, null)).filter(
-        (reason) => reason !== anonymizationBlockReasons.erasureInProgress,
-      );
-      if (blockers.includes(anonymizationBlockReasons.alreadyAnonymized)) {
-        return this.finish(erasureId, 'COMPLETED', { note: 'already_anonymized' });
-      }
-      if (blockers.length > 0) {
-        return this.finish(erasureId, 'FAILED', null, `blocked:${blockers.join(',')}`);
-      }
-      const key = readTombstoneKey();
-      if (key === null) return this.finish(erasureId, 'FAILED', null, 'tombstone_key_missing');
 
-      const subject = await this.loadSubject(erasure.userId);
-      const replacement = erasure.pseudonym;
-      const scrubber = subject.scrubberFor(replacement);
-      const { counts, pausedScheduleIds } = await this.executor.execute({
-        userId: erasure.userId,
-        email: subject.email,
-        replacement,
-        scrubber,
-        deleteOwnAttachments: erasure.deleteOwnAttachments,
-      });
-      const scope = await this.executor.ticketScope(erasure.userId);
-      /*
-        W2.47 (`BA-users-09`): the tombstones are computed **before** the audit redaction, because
-        the redaction now looks for them too. The deletion entry for this person carries the keyed
-        e-mail fingerprint instead of the e-mail; without this list the erasure would never find it.
-      */
-      const tombstones = computeTombstones(key, {
-        email: subject.email,
-        directoryObjectGuid: subject.directoryObjectGuid,
-        entraObjectId: subject.entraObjectId,
-      });
-      const audit = await redactAuditForSubject(this.prisma, {
-        userId: erasure.userId,
-        email: subject.email,
-        ticketIds: scope.scrub,
-        scrubber,
-        erasureId,
-        actorUserId: erasure.requestedByUserId,
-        fingerprints: tombstones,
-      });
-      const report = { ...counts, auditRedacted: audit.redacted, auditSealed: audit.sealed };
-      const assetTransferScrub = await this.finalizeUser(
-        erasure,
-        tombstones,
-        report,
-        scrubber,
-        pausedScheduleIds,
-        now,
-      );
-      // Role/group rows and authzVersion commit together. Update the cache pointer
-      // and publish socket revocation only after that transaction commits.
-      await this.notifyPrincipalContextChanged(
-        erasure.userId,
-        assetTransferScrub.authzVersion,
-      );
-      await this.appendLedger(erasure, tombstones, now);
-      if (assetTransferScrub.signedFilesQueued > 0) {
-        try {
-          const purge = await purgePendingAssetTransferFiles(this.prisma, this.attachmentStorage, {
-            limit: 100,
+    const journal = new ErasureStepJournal(this.prisma);
+    const subject = await this.loadSubject(erasure.userId);
+    const scrubber = subject.scrubberFor(erasure.pseudonym);
+    const tombstoneKey = readTombstoneKey();
+
+    /*
+      What a phase needs from the ones before it. On a fresh run these are filled
+      while the saga walks; on a resumed run they come from the closed rows, so a
+      phase that already ran in an earlier process is not asked to run again just
+      to hand its numbers forward.
+    */
+    let report: Record<string, number> = {};
+    let auditCounts: Record<string, number> = {};
+    let pausedScheduleIds: readonly string[] = [];
+
+    const saga = await runErasureSaga({
+      store: journal,
+      erasureId,
+      handlers: {
+        guard: async () => {
+          const blockers = (await this.blockers(erasure.userId, null)).filter(
+            (reason) => reason !== anonymizationBlockReasons.erasureInProgress,
+          );
+          if (blockers.includes(anonymizationBlockReasons.alreadyAnonymized)) {
+            throw new Error('already_anonymized');
+          }
+          if (blockers.length > 0) throw new Error(`blocked:${blockers.join(',')}`);
+          if (tombstoneKey === null) throw new Error('tombstone_key_missing');
+          // The preflight snapshot: what this run believes it will touch.
+          const scope = await this.executor.ticketScope(erasure.userId);
+          return {
+            scrubTickets: scope.scrub.length,
+            heldTickets: scope.held.length,
+            deleteOwnAttachments: erasure.deleteOwnAttachments,
+          };
+        },
+        content: async () => {
+          const result = await this.executor.execute({
+            userId: erasure.userId,
+            email: subject.email,
+            replacement: erasure.pseudonym,
+            scrubber,
+            deleteOwnAttachments: erasure.deleteOwnAttachments,
           });
-          if (purge.failures > 0 || purge.remaining > 0) {
-            this.logger.warn(
-              `privacy_erasure_transfer_purge_pending erasure=${erasureId} purged=${purge.purged} remaining=${purge.remaining} failures=${purge.failures}`,
+          report = { ...result.counts };
+          pausedScheduleIds = result.pausedScheduleIds;
+          return { counts: result.counts, pausedScheduleIds: [...result.pausedScheduleIds] };
+        },
+        audit: async () => {
+          if (tombstoneKey === null) throw new Error('tombstone_key_missing');
+          const scope = await this.executor.ticketScope(erasure.userId);
+          const tombstones = computeTombstones(tombstoneKey, {
+            email: subject.email,
+            directoryObjectGuid: subject.directoryObjectGuid,
+            entraObjectId: subject.entraObjectId,
+          });
+          const audit = await redactAuditForSubject(this.prisma, {
+            userId: erasure.userId,
+            email: subject.email,
+            ticketIds: scope.scrub,
+            scrubber,
+            erasureId,
+            actorUserId: erasure.requestedByUserId,
+            fingerprints: tombstones,
+          });
+          auditCounts = { auditRedacted: audit.redacted, auditSealed: audit.sealed };
+          return { tombstones, ...auditCounts };
+        },
+        finalize: async () => {
+          const contentDetail = mergeStepDetails(await journal.load(erasureId), 'content');
+          const auditDetail = mergeStepDetails(await journal.load(erasureId), 'audit');
+          const content = (contentDetail.counts ?? {}) as Record<string, number>;
+          const audit = {
+            auditRedacted: Number(auditDetail.auditRedacted ?? 0),
+            auditSealed: Number(auditDetail.auditSealed ?? 0),
+          };
+          const counts = Object.keys(content).length > 0 ? content : report;
+          const auditNumbers = Object.keys(auditCounts).length > 0 ? auditCounts : audit;
+          const paused =
+            pausedScheduleIds.length > 0
+              ? [...pausedScheduleIds]
+              : ((contentDetail.pausedScheduleIds ?? []) as string[]);
+          const tombstones = (mergeStepDetails(await journal.load(erasureId), 'audit').tombstones ?? []) as string[];
+          const result = await this.finalizeUser(
+            erasure,
+            tombstones,
+            { ...counts, ...auditNumbers },
+            scrubber,
+            paused,
+            now,
+          );
+          return {
+            authzVersion: result.authzVersion,
+            signedFilesQueued: result.signedFilesQueued,
+            transfers: result.transfers,
+          };
+        },
+        'principal-context': async () => {
+          const detail = mergeStepDetails(await journal.load(erasureId), 'finalize');
+          const authzVersion = Number(detail.authzVersion ?? 0);
+          await this.notifyPrincipalContextChanged(erasure.userId, authzVersion);
+          return { authzVersion };
+        },
+        ledger: async () => {
+          const detail = mergeStepDetails(await journal.load(erasureId), 'audit');
+          const tombstones = (detail.tombstones ?? []) as string[];
+          const finalizeDetail = mergeStepDetails(await journal.load(erasureId), 'finalize');
+          await this.appendLedger(erasure, tombstones, now);
+          // The purge is compensating, not part of the claim: a failure here only
+          // logs, exactly as before — maintenance retries the deletion.
+          const purged = await this.purgeQueuedTransferFiles(
+            erasureId,
+            Number(finalizeDetail.signedFilesQueued ?? 0),
+          );
+          return {
+            appended: this.ledger !== undefined,
+            tombstones: tombstones.length,
+            purged,
+          };
+        },
+        reconcile: async () => {
+          const leftovers = await this.reconcile(erasure);
+          const remaining = Object.values(leftovers).filter((value) => value > 0);
+          if (remaining.length > 0) {
+            throw new Error(
+              `reconcile_leftovers:${Object.entries(leftovers)
+                .filter(([, value]) => value > 0)
+                .map(([key, value]) => `${key}=${value}`)
+                .join(',')}`,
             );
           }
-        } catch (error) {
-          // The committed marker makes the file unavailable; maintenance retries deletion.
-          this.logger.warn(
-            `privacy_erasure_transfer_purge_failed erasure=${erasureId} reason=${errorText(error)}`,
-          );
-        }
-      }
+          return leftovers;
+        },
+      },
+    });
+
+    if (saga.outcome.status === 'COMPLETED') {
+      await this.finishCompleted(erasureId, report, saga.details);
       return this.getErasure(erasureId);
-    } catch (error) {
-      this.logger.warn(`privacy_erasure_failed erasure=${erasureId} reason=${errorText(error)}`);
-      return this.finish(erasureId, 'FAILED', null, errorText(error));
     }
+    if (saga.error === 'already_anonymized') {
+      // Another run got there first; there is nothing left to erase and nothing
+      // owed, so this erasure is closed as completed rather than as a failure.
+      return this.finish(erasureId, 'COMPLETED', { note: 'already_anonymized' });
+    }
+    if (saga.outcome.failedStep === 'guard' && saga.executed.length === 0) {
+      this.logger.warn(`privacy_erasure_blocked erasure=${erasureId} reason=${saga.error ?? 'unknown'}`);
+      return this.finish(erasureId, 'FAILED', null, saga.error);
+    }
+    this.logger.warn(
+      `privacy_erasure_partial erasure=${erasureId} step=${saga.outcome.failedStep ?? 'unknown'} reason=${saga.error ?? 'unknown'}`,
+    );
+    return this.finishPartial(erasureId, saga.outcome, saga.error, saga.details, report);
+  }
+
+  /**
+   * W3.13: the cheapest proof that the subject is really gone.
+   *
+   * `reconcile` does not repeat the inventory — it asks the tables that a completed
+   * erasure must have emptied (sessions, personal notifications, roles, memberships,
+   * and — when asked — the person's own attachments) plus the `User` row itself.
+   * A non-zero counter turns the run into `PARTIAL` instead of the old habit of
+   * reporting `COMPLETED` because no exception was thrown.
+   */
+  private async reconcile(erasure: ErasureRecord): Promise<Record<string, number>> {
+    const userId = erasure.userId;
+    const [sessions, notifications, roles, groups, attachments, user] = await Promise.all([
+      this.prisma.userSession.count({ where: { userId } }),
+      this.prisma.notification.count({ where: { userId } }),
+      this.prisma.userRole.count({ where: { userId } }),
+      this.prisma.groupMember.count({ where: { userId } }),
+      erasure.deleteOwnAttachments
+        ? this.prisma.ticketAttachment.count({ where: { uploadedByUserId: userId } })
+        : Promise.resolve(0),
+      this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { anonymizedAt: true, isActive: true },
+      }),
+    ]);
+    return {
+      sessions,
+      notifications,
+      roles,
+      groups,
+      attachments,
+      userNotAnonymized: user?.anonymizedAt === null || user === null ? 1 : 0,
+      userStillActive: user?.isActive === true ? 1 : 0,
+    };
+  }
+
+  private async finishCompleted(
+    erasureId: string,
+    report: Record<string, number>,
+    details: Readonly<Record<string, Record<string, unknown>>>,
+  ): Promise<void> {
+    const content = (details.content?.counts ?? {}) as Record<string, number>;
+    await this.prisma.privacyErasure.update({
+      where: { id: erasureId },
+      data: {
+        status: 'COMPLETED',
+        error: null,
+        completedAt: new Date(),
+        report: {
+          ...(Object.keys(content).length > 0 ? content : report),
+          auditRedacted: Number(details.audit?.auditRedacted ?? 0),
+          auditSealed: Number(details.audit?.auditSealed ?? 0),
+          pausedScheduleIds: (details.content?.pausedScheduleIds ?? []) as string[],
+          steps: erasureStepKeys.filter((key) => details[key] !== undefined),
+        } as never,
+      },
+    });
+  }
+
+  /**
+   * `PARTIAL`: something was erased, the run stopped at a named phase. The report
+   * keeps the counts of the closed phases and states which phase is owed, so the
+   * operator is not told "FAILED" about a subject whose sessions are already gone.
+   */
+  private async finishPartial(
+    erasureId: string,
+    outcome: ErasureOutcome,
+    error: string | null,
+    details: Readonly<Record<string, Record<string, unknown>>>,
+    report: Record<string, number>,
+  ): Promise<ErasureView> {
+    const content = (details.content?.counts ?? {}) as Record<string, number>;
+    await this.prisma.privacyErasure.update({
+      where: { id: erasureId },
+      data: {
+        status: 'PARTIAL',
+        error: `${outcome.failedStep ?? 'unknown'}: ${error ?? 'unknown'}`.slice(0, 1000),
+        report: {
+          ...(Object.keys(content).length > 0 ? content : report),
+          auditRedacted: Number(details.audit?.auditRedacted ?? 0),
+          auditSealed: Number(details.audit?.auditSealed ?? 0),
+          stepsCompleted: outcome.status === 'PARTIAL' ? outcome.completed : [],
+          stepsOwed: outcome.status === 'PARTIAL' ? outcome.failedStep : null,
+        } as never,
+      },
+    });
+    return this.getErasure(erasureId);
   }
 
   private async finalizeUser(
@@ -467,10 +692,15 @@ export class AnonymizationService {
             },
           );
           await transaction.assetSignatory.deleteMany({ where: { userId: erasure.userId } });
+          /*
+            W3.13 (`BA-privacy-02`): the commit records *what it changed*, not the
+            final verdict. `COMPLETED` is written by the manifest once every phase —
+            including `reconcile` — has closed, so a process that dies after this
+            transaction cannot leave a row claiming completeness it never proved.
+          */
           await transaction.privacyErasure.update({
             where: { id: erasure.id },
             data: {
-              status: 'COMPLETED',
               tombstones,
               report: {
                 ...report,
@@ -479,7 +709,6 @@ export class AnonymizationService {
                 assetTransferFilesQueued: assetTransfers.signedFilesQueued,
                 pausedScheduleIds: [...pausedScheduleIds],
               },
-              completedAt: now,
               error: null,
             },
           });
@@ -558,6 +787,32 @@ export class AnonymizationService {
       .catch((error: unknown) => this.logger.error(`privacy_ledger_append_failed erasure=${erasure.id} reason=${errorText(error)}`));
   }
 
+  /**
+   * W3.13: kept from the pre-saga flow, moved into the `ledger` phase so the
+   * manifest still records it. Queued transfer files whose records were scrubbed
+   * are removed best-effort; a committed marker already makes them unavailable,
+   * so a failure here never changes the erasure outcome.
+   */
+  private async purgeQueuedTransferFiles(erasureId: string, signedFilesQueued: number): Promise<number> {
+    if (signedFilesQueued <= 0) return 0;
+    try {
+      const purge = await purgePendingAssetTransferFiles(this.prisma, this.attachmentStorage, {
+        limit: 100,
+      });
+      if (purge.failures > 0 || purge.remaining > 0) {
+        this.logger.warn(
+          `privacy_erasure_transfer_purge_pending erasure=${erasureId} purged=${purge.purged} remaining=${purge.remaining} failures=${purge.failures}`,
+        );
+      }
+      return purge.purged;
+    } catch (error) {
+      this.logger.warn(
+        `privacy_erasure_transfer_purge_failed erasure=${erasureId} reason=${errorText(error)}`,
+      );
+      return 0;
+    }
+  }
+
   private async finish(
     erasureId: string,
     status: 'COMPLETED' | 'FAILED',
@@ -609,7 +864,18 @@ export class AnonymizationService {
 /** Placeholder shown in preview examples (the real tag is allocated on request). */
 export const previewReplacement = 'Bivši korisnik #····';
 
-export function toErasureView(row: ErasureRecord): ErasureView {
+export function toErasureView(
+  row: ErasureRecord,
+  steps: readonly {
+    readonly stepKey: string;
+    readonly status: string;
+    readonly attempts: number;
+    readonly error: string | null;
+    readonly startedAt: Date;
+    readonly finishedAt: Date | null;
+    readonly detail: unknown;
+  }[] | null = null,
+): ErasureView {
   return {
     id: row.id,
     userId: row.userId,
@@ -625,6 +891,21 @@ export function toErasureView(row: ErasureRecord): ErasureView {
     approvalDeadline: row.approvalDeadline?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     completedAt: row.completedAt?.toISOString() ?? null,
+    steps:
+      steps === null
+        ? null
+        : steps.map((step) => ({
+            stepKey: step.stepKey,
+            status: step.status,
+            attempts: step.attempts,
+            error: step.error,
+            startedAt: step.startedAt.toISOString(),
+            finishedAt: step.finishedAt?.toISOString() ?? null,
+            detail:
+              typeof step.detail === 'object' && step.detail !== null && !Array.isArray(step.detail)
+                ? (step.detail as Record<string, unknown>)
+                : null,
+          })),
   };
 }
 

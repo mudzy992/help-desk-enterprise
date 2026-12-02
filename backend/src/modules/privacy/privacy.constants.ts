@@ -31,6 +31,12 @@ export const erasureStatuses = [
   'QUEUED',
   'RUNNING',
   'COMPLETED',
+  /**
+   * W3.13 (`BA-privacy-02`): some phases of the erasure closed and one failed.
+   * Distinct from `FAILED` (nothing was erased) because the subject is in neither
+   * state: the record names the phase that is owed and the worker resumes it.
+   */
+  'PARTIAL',
   'FAILED',
   'CANCELLED',
 ] as const;

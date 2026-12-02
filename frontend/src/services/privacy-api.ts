@@ -177,7 +177,25 @@ export type SubjectAssessment = {
 };
 
 export type ErasureStatus =
-  "PENDING_APPROVAL" | "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
+  | "PENDING_APPROVAL"
+  | "QUEUED"
+  | "RUNNING"
+  | "COMPLETED"
+  // W3.13 (`BA-privacy-02`): some phases closed, one failed and is owed a retry.
+  | "PARTIAL"
+  | "FAILED"
+  | "CANCELLED";
+
+/** The durable per-phase manifest of one erasure (W3.13). */
+export type ErasureStep = {
+  readonly stepKey: string;
+  readonly status: "RUNNING" | "COMPLETED" | "FAILED";
+  readonly attempts: number;
+  readonly error: string | null;
+  readonly startedAt: string;
+  readonly finishedAt: string | null;
+  readonly detail: Readonly<Record<string, unknown>> | null;
+};
 
 export type Erasure = {
   readonly id: string;
@@ -194,6 +212,8 @@ export type Erasure = {
   readonly approvalDeadline: string | null;
   readonly createdAt: string;
   readonly completedAt: string | null;
+  /** Present on the detail read; the list stays a light index. */
+  readonly steps?: readonly ErasureStep[] | null;
 };
 
 export type RequestAnonymizationInput = {
