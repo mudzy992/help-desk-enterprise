@@ -3,6 +3,7 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { EmptyState } from "@/components/ui/empty-state";
 import { tableHeadClassName, tableRowClassName, tableWrapClassName } from "@/components/ui/control";
 import {
+  changeLogDiffPath,
   changeLogDiffSides,
   type ChangeLogDiffChange,
 } from "@/lib/change-log/change-log-diff-view";
@@ -23,7 +24,7 @@ export function SlaChangeLogPanel({ entries }: SlaChangeLogPanelProperties) {
     const after = sides.after.present
       ? stringifyChange(sides.after.value)
       : t("ui.changeLog.removed");
-    return `${change.path}: ${before} → ${after}`;
+    return `${changeLogDiffPath(change)}: ${before} → ${after}`;
   };
   if (entries.length === 0) {
     return <EmptyState title={t("sla.changeLogEmptyTitle")} body={t("sla.changeLogEmptyBody")} />;

@@ -73,6 +73,9 @@ Arrays se flatteniraju po indeksu. Insert na početak proizvodi replace za svaki
 
 JSON Pointer/RFC 6902 ili versionirani domain diff schema treba razlikovati container existence, add/remove/replace i opcionalno keyed collection semantics.
 
+**Status (W3.18, 2026-12-03): zatvoreno za kontejnere.** [`415`](../implementation/415-w318-ba-clog-02-empty-containers.md).
+`buildDeterministicDiff` više ne flattenira u mapu leafova; poredi čvorove rekurzivno. Isti tip na obje strane ⇒ rekurzija po djeci (kontejner ne dobija svoj red); kontejner naspram primitiva ili objekt naspram niza ⇒ **jedan** `replace` sa obje cijele vrijednosti; postoji samo jedna strana ⇒ `add`/`remove` sa vrijednošću kakva jeste, uključujući `{}` i `[]`. Root ima path `''` (JSON Pointer root), pa je i `{}` ↔ `[]` na rootu i root primitive sada vidljiv; `readChangeLogDiffEntry` zato prihvata prazan path. Odsutno podstablo je jedan red sa cijelom vrijednošću, a `flatten-json-paths.ts` je uklonjen jer ga je koristio samo stari diff. Dokaz: `build-deterministic-diff.containers.spec.ts` **10**. **Array semantika ostaje pozicijska** — `BA-clog-07`.
+
 ## 5. Path kolizije
 
 Path se spaja tačkom bez escaping-a. Objekt `{ "a.b": 1 }` i `{ a: { b: 1 } }` oba daju `a.b`. Numeric object key i array indeks takođe se ne razlikuju. Ključevi sa tačkom već su mogući u dynamic form/config JSON-u.
@@ -205,7 +208,7 @@ Nisu dokazani: missing/null, empty object/array, array insert/reorder, dotted/nu
 | ID          | Severity | Nalaz                                                                                              | Status   |
 | ----------- | -------- | -------------------------------------------------------------------------------------------------- | -------- |
 | BA-clog-01  | P1       | Missing path se predstavlja kao null; add/remove null promjene potpuno nestaju                     | zatvoreno (W3.17, [414](../implementation/414-w317-ba-clog-01-missing-null-op-model.md)) |
-| BA-clog-02  | P1       | Prazni objekti/nizovi nemaju path; create/delete/replace može imati netačan ili prazan diff         | otvoreno |
+| BA-clog-02  | P1       | Prazni objekti/nizovi nemaju path; create/delete/replace može imati netačan ili prazan diff         | zatvoreno (W3.18, [415](../implementation/415-w318-ba-clog-02-empty-containers.md)) |
 | BA-clog-03  | P1       | Recorder ne provodi reason/action/entity/resource invariants i dopušta međusobno kontradiktoran red | otvoreno |
 | BA-clog-04  | P1       | Nema centralne redakcije/allowliste; before/after/changes mogu trajno duplicirati secret/PII        | otvoreno |
 | BA-clog-05  | P1       | Transaction atomarnost nije dio API ugovora; mutation i log mogu commitati odvojeno                | zatvoreno (W3.16, [413](../implementation/413-w316-ba-clog-05-change-log-transaction.md)) |

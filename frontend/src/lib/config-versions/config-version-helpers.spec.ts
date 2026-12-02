@@ -91,6 +91,9 @@ describe("config version helpers", () => {
     expect(formatConfigDiffChange({ op: "remove", path: "sla.rules", before: null }, absent)).toBe(
       "sla.rules: — → (removed)",
     );
+    expect(formatConfigDiffChange({ op: "replace", path: "", before: {}, after: [] }, absent)).toBe(
+      "$: {} → []",
+    );
   });
 
   it("maps backend error codes", () => {
