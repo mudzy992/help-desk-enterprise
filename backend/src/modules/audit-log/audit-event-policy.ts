@@ -6,15 +6,24 @@ import { getAuditScopePolicy } from './audit-action-scope-registry';
 import { auditLogActions, auditLogEntityTypes } from './audit-log.constants';
 import type { RecordAuditEntryInput } from './audit-log.types';
 
+import {
+  directIdentifierKeyPattern,
+  pseudonymizedValue,
+  redactedValue,
+  secretKeyPattern,
+} from '../../common/redaction/sensitive-value-policy';
+
 const actionRegistry = new Set<string>(Object.values(auditLogActions));
 const entityTypeRegistry = new Set<string>(Object.values(auditLogEntityTypes));
-const secretKey = /(?:password|passwd|secret|token|authorization|cookie|private.?key|credential|recovery.?code)/i;
-const directIdentifierKey = /^(?:e-?mail|displayName|firstName|lastName|phone|phoneNumber|ip|ipAddress|address)$/i;
+// W3.20 (`BA-clog-04`): the secret vocabulary is shared with the change log, so
+// a key added for one cannot keep leaking through the other.
+const secretKey = secretKeyPattern;
+const directIdentifierKey = directIdentifierKeyPattern;
 export const auditMetadataMaxBytes = 16 * 1024;
 export const auditMetadataMaxDepth = 8;
 export const auditMetadataMaxKeys = 128;
-export const auditRedactedValue = '[REDACTED]';
-export const auditPseudonymizedValue = '[PSEUDONYMIZED]';
+export const auditRedactedValue = redactedValue;
+export const auditPseudonymizedValue = pseudonymizedValue;
 
 export type AuditActorClass = 'human' | 'system';
 export type PreparedAuditEntry = RecordAuditEntryInput & { readonly actionSchemaVersion: number };

@@ -836,7 +836,7 @@
     {
       "id": "BA-clog-04",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.20, [417](../implementation/417-w320-ba-clog-04-central-redaction.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3

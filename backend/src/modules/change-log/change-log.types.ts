@@ -53,6 +53,12 @@ export type ChangeLogDiffPayload = {
   readonly before: JsonValue;
   readonly after: JsonValue;
   readonly changes: readonly ChangeLogDiffEntry[];
+  /**
+   * W3.20 (`BA-clog-04`): paths whose value the recorder replaced with
+   * `[REDACTED]`. Present only when something was redacted, so an ordinary row
+   * does not grow a field that is always empty.
+   */
+  readonly redactedPaths?: readonly string[];
 };
 
 export type RecordChangeLogInput = {

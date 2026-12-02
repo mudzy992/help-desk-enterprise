@@ -313,7 +313,7 @@ cijeli Val 2 ima tačno 57 paketa (`W2.9`–`W2.66`), bez rupe i bez dvostruke o
 | `W3.17` | `BA-clog-01` | Missing path se predstavlja kao null; add/remove null promjene potpuno nestaju — izvršen ([414](implementation/414-w317-ba-clog-01-missing-null-op-model.md)) |
 | `W3.18` | `BA-clog-02` | Prazni objekti/nizovi nemaju path; create/delete/replace može imati netačan ili prazan diff — izvršen ([415](implementation/415-w318-ba-clog-02-empty-containers.md)) |
 | `W3.19` | `BA-clog-03` | Recorder ne provodi reason/action/entity/resource invariants i dopušta međusobno kontradiktoran red — izvršen ([416](implementation/416-w319-ba-clog-03-recorder-invariants.md)) |
-| `W3.20` | `BA-clog-04` | Nema centralne redakcije/allowliste; before/after/changes mogu trajno duplicirati secret/PII |
+| `W3.20` | `BA-clog-04` | Nema centralne redakcije/allowliste; before/after/changes mogu trajno duplicirati secret/PII — izvršen ([417](implementation/417-w320-ba-clog-04-central-redaction.md)) |
 
 ### 5.3 P1 — SIEM webhook (3)
 

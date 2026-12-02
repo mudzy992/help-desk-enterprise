@@ -3,6 +3,7 @@ import type {
   RecordChangeLogInput,
 } from './change-log.types';
 import { assertChangeLogInvariants } from './change-log-invariants';
+import { redactChangeLogDiff } from './change-log-redaction';
 import {
   asChangeLogTransaction,
   type ChangeLogTransaction,
@@ -24,7 +25,12 @@ export async function recordChangeLog(
   transaction: ChangeLogTransaction,
   input: RecordChangeLogInput,
 ): Promise<void> {
-  const command = assertChangeLogInvariants(input);
+  // W3.20 (`BA-clog-04`): redaction happens before validation and persistence, so
+  // no caller can leave a secret-shaped value in `before`, `after` or `changes`.
+  const command = assertChangeLogInvariants({
+    ...input,
+    diff: redactChangeLogDiff(input.diff).diff,
+  });
   const prisma = asChangeLogTransaction(transaction);
   await prisma.changeLog.create({
     data: {
