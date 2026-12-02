@@ -1,13 +1,23 @@
 import type {
   ChangeLogDiffPayload,
-  ChangeLogPrismaClient,
   RecordChangeLogInput,
 } from './change-log.types';
+import {
+  asChangeLogTransaction,
+  type ChangeLogTransaction,
+} from './change-log-transaction';
 
+/**
+ * W3.16 (`BA-clog-05`): the parameter is a `ChangeLogTransaction`, not "anything
+ * with `.changeLog.create`". The brand only exists inside a transaction, and the
+ * runtime check refuses a root client, so the log cannot commit before or after
+ * the mutation it describes.
+ */
 export async function recordChangeLog(
-  prisma: ChangeLogPrismaClient,
+  transaction: ChangeLogTransaction,
   input: RecordChangeLogInput,
 ): Promise<void> {
+  const prisma = asChangeLogTransaction(transaction);
   await prisma.changeLog.create({
     data: {
       entityType: input.entityType,

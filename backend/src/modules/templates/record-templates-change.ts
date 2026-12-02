@@ -2,10 +2,10 @@ import type { PrismaService } from '../../common/prisma/prisma.service';
 import { buildChangeLogDiff } from '../change-log/build-change-log-diff';
 import type {
   ChangeLogAction,
-  ChangeLogPrismaClient,
   JsonValue,
 } from '../change-log/change-log.types';
 import { recordChangeLog } from '../change-log/record-change-log';
+import { withChangeLog } from '../change-log/change-log-transaction';
 
 /** A3: every change of a template, playbook or ticket checklist is logged. */
 export async function recordTemplatesChange(
@@ -20,18 +20,20 @@ export async function recordTemplatesChange(
     readonly actorUserId: string | null;
   },
 ): Promise<void> {
-  await recordChangeLog(prisma as unknown as ChangeLogPrismaClient, {
-    entityType: input.entityType,
-    entityId: input.entityId,
-    reason: input.reason,
-    actorUserId: input.actorUserId,
-    diff: buildChangeLogDiff({
-      action: input.action,
-      resourceType: input.entityType,
-      resourceId: input.entityId,
-      before: toJson(input.before),
-      after: toJson(input.after),
-    }),
+  await withChangeLog(prisma, async (transaction) => {
+    await recordChangeLog(transaction, {
+      entityType: input.entityType,
+      entityId: input.entityId,
+      reason: input.reason,
+      actorUserId: input.actorUserId,
+      diff: buildChangeLogDiff({
+        action: input.action,
+        resourceType: input.entityType,
+        resourceId: input.entityId,
+        before: toJson(input.before),
+        after: toJson(input.after),
+      }),
+    });
   });
 }
 

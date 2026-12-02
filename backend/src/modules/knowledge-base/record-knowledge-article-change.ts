@@ -4,12 +4,13 @@ import {
   changeLogActions,
   changeLogEntityTypes,
 } from '../change-log/change-log.constants';
-import type { ChangeLogAction, ChangeLogPrismaClient } from '../change-log/change-log.types';
+import type { ChangeLogAction } from '../change-log/change-log.types';
 import { recordChangeLog } from '../change-log/record-change-log';
 import { requireChangeReason } from '../change-log/require-change-reason';
 import { KnowledgeBaseError } from './knowledge-base.error';
 import type { KnowledgeArticleRecord } from './knowledge-base.types';
 import { toKnowledgeArticleSnapshot } from './to-knowledge-article-response';
+import { withChangeLog } from '../change-log/change-log-transaction';
 
 export async function recordKnowledgeArticleChange(
   prisma: PrismaService,
@@ -27,18 +28,20 @@ export async function recordKnowledgeArticleChange(
   } catch {
     throw new KnowledgeBaseError('REASON_REQUIRED');
   }
-  await recordChangeLog(prisma as unknown as ChangeLogPrismaClient, {
-    entityType: changeLogEntityTypes.knowledgeArticle,
-    entityId: input.after.id,
-    reason,
-    actorUserId: input.actorUserId,
-    diff: buildChangeLogDiff({
-      action: input.action,
-      resourceType: changeLogEntityTypes.knowledgeArticle,
-      resourceId: input.after.id,
-      before: input.before === null ? {} : toKnowledgeArticleSnapshot(input.before),
-      after: toKnowledgeArticleSnapshot(input.after),
-    }),
+  await withChangeLog(prisma, async (transaction) => {
+    await recordChangeLog(transaction, {
+      entityType: changeLogEntityTypes.knowledgeArticle,
+      entityId: input.after.id,
+      reason,
+      actorUserId: input.actorUserId,
+      diff: buildChangeLogDiff({
+        action: input.action,
+        resourceType: changeLogEntityTypes.knowledgeArticle,
+        resourceId: input.after.id,
+        before: input.before === null ? {} : toKnowledgeArticleSnapshot(input.before),
+        after: toKnowledgeArticleSnapshot(input.after),
+      }),
+    });
   });
 }
 

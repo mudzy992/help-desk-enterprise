@@ -1,5 +1,4 @@
 import { changeLogEntityTypes } from '../change-log/change-log.constants';
-import type { ChangeLogPrismaClient } from '../change-log/change-log.types';
 import { recordChangeLog } from '../change-log/record-change-log';
 import { buildSettingChangeLogDiff } from '../settings/build-setting-change-log-diff';
 import { settingKeys } from '../settings/setting-keys';
@@ -10,6 +9,7 @@ import {
   isUsableJwtSigningSecret,
 } from './install-jwt-signing-secret';
 import { upsertInstallSetting } from './upsert-install-setting';
+import { withChangeLog } from '../change-log/change-log-transaction';
 
 export async function ensureInstallJwtSigningSecret(
   transaction: InstallSettingsWriteTransaction,
@@ -31,17 +31,19 @@ export async function ensureInstallJwtSigningSecret(
   }
   const secret = generateInstallJwtSigningSecret();
   await upsertInstallSetting(transaction, definition, secret);
-  await recordChangeLog(transaction as unknown as ChangeLogPrismaClient, {
-    entityType: changeLogEntityTypes.setting,
-    entityId: definition.key,
-    reason: input.reason,
-    actorUserId: input.actorUserId,
-    diff: buildSettingChangeLogDiff({
-      definition,
-      action: stored === null ? 'create' : 'update',
-      beforeValue: readStoredJwtSigningSecret(stored?.value),
-      afterValue: secret,
-    }),
+  await withChangeLog(transaction, async (settingTransaction) => {
+    await recordChangeLog(settingTransaction, {
+      entityType: changeLogEntityTypes.setting,
+      entityId: definition.key,
+      reason: input.reason,
+      actorUserId: input.actorUserId,
+      diff: buildSettingChangeLogDiff({
+        definition,
+        action: stored === null ? 'create' : 'update',
+        beforeValue: readStoredJwtSigningSecret(stored?.value),
+        afterValue: secret,
+      }),
+    });
   });
   return { created: true };
 }

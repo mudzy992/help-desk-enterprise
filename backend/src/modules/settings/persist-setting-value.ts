@@ -25,6 +25,7 @@ import type {
   SettingsRegistry,
   SettingValue,
 } from './settings.types';
+import { asChangeLogTransaction } from '../change-log/change-log-transaction';
 
 export type PersistSettingValuesOptions = {
   /**
@@ -203,7 +204,7 @@ async function writeSetting(
   if (options.skipChangeLog === true) {
     return;
   }
-  await recordChangeLog(transaction as unknown as ChangeLogPrismaClient, {
+  await recordChangeLog(asChangeLogTransaction(transaction), {
     entityType: changeLogEntityTypes.setting,
     entityId: definition.key,
     reason,

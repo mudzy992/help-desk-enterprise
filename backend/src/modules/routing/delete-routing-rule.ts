@@ -15,6 +15,7 @@ import type {
   RoutingMutationContext,
   RoutingResolution,
 } from './routing.types';
+import { asChangeLogTransaction } from '../change-log/change-log-transaction';
 
 export type RoutingRuleDeleteImpact = {
   readonly ruleId: string;
@@ -76,7 +77,7 @@ export async function deleteRoutingRule(
       buildRoutingChangeSnapshot(client, impact.before),
       buildRoutingChangeSnapshot(client, impact.after),
     ]);
-    await recordChangeLog(transaction as unknown as ChangeLogPrismaClient, {
+    await recordChangeLog(asChangeLogTransaction(transaction), {
       entityType: changeLogEntityTypes.routingRule,
       entityId: ruleId,
       reason,

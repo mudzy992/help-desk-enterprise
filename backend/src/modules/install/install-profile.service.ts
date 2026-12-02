@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { changeLogEntityTypes } from '../change-log/change-log.constants';
-import type { ChangeLogPrismaClient } from '../change-log/change-log.types';
 import { recordChangeLog } from '../change-log/record-change-log';
 import { buildSettingChangeLogDiff } from '../settings/build-setting-change-log-diff';
 import { invalidateConfigurationCachesAfter } from '../settings/invalidate-configuration-caches';
@@ -39,6 +38,7 @@ import {
 } from './steps/install-step.types';
 import { resolveInstallStepSkippedKey } from './steps/install-step.registry';
 import { upsertInstallSetting } from './upsert-install-setting';
+import { asChangeLogTransaction } from '../change-log/change-log-transaction';
 
 /**
  * Install wizard v2 (F1): the package step. It reads the catalogue
@@ -134,7 +134,7 @@ export class InstallProfileService {
             ...clearedSkippedKeys,
             ...plan.resetSettingKeys,
           ]);
-          await recordChangeLog(transaction as unknown as ChangeLogPrismaClient, {
+          await recordChangeLog(asChangeLogTransaction(transaction), {
             entityType: changeLogEntityTypes.setting,
             entityId: definition.key,
             reason: installProfileConstants.changeLogReason,

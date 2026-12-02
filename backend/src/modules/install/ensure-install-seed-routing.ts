@@ -3,7 +3,6 @@ import {
   changeLogActions,
   changeLogEntityTypes,
 } from '../change-log/change-log.constants';
-import type { ChangeLogPrismaClient } from '../change-log/change-log.types';
 import { recordChangeLog } from '../change-log/record-change-log';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { buildRoutingChangeSnapshot } from '../routing/build-routing-change-snapshot';
@@ -13,6 +12,7 @@ import type { RoutingConfiguration } from '../routing/routing.types';
 import { installSeedConstants } from './install-seed.constants';
 import { findInstallRoutingRule } from './find-install-routing-rule';
 import type { InstallSeedRoutingRule } from './install-seed.types';
+import { withChangeLog } from '../change-log/change-log-transaction';
 
 export type EnsuredInstallSeedRouting = InstallSeedRoutingRule & {
   readonly created: boolean;
@@ -56,18 +56,20 @@ export async function ensureInstallSeedRouting(
     buildRoutingChangeSnapshot(prisma, beforeResolution),
     buildRoutingChangeSnapshot(prisma, afterResolution),
   ]);
-  await recordChangeLog(prisma as unknown as ChangeLogPrismaClient, {
-    entityType: changeLogEntityTypes.routingRule,
-    entityId: created.id,
-    reason: installSeedConstants.changeLogReason,
-    actorUserId: input.actorUserId,
-    diff: buildChangeLogDiff({
-      action: changeLogActions.create,
-      resourceType: changeLogEntityTypes.routingRule,
-      resourceId: created.id,
-      before,
-      after,
-    }),
+  await withChangeLog(prisma, async (transaction) => {
+    await recordChangeLog(transaction, {
+      entityType: changeLogEntityTypes.routingRule,
+      entityId: created.id,
+      reason: installSeedConstants.changeLogReason,
+      actorUserId: input.actorUserId,
+      diff: buildChangeLogDiff({
+        action: changeLogActions.create,
+        resourceType: changeLogEntityTypes.routingRule,
+        resourceId: created.id,
+        before,
+        after,
+      }),
+    });
   });
   return {
     id: created.id,

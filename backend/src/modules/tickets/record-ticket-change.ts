@@ -5,7 +5,6 @@ import {
 } from '../change-log/change-log.constants';
 import type {
   ChangeLogAction,
-  ChangeLogPrismaClient,
   JsonValue,
 } from '../change-log/change-log.types';
 import { recordChangeLog } from '../change-log/record-change-log';
@@ -16,6 +15,7 @@ import type { TicketRedactionConfiguration } from './redaction/redaction.types';
 import { redactConfidentialSnapshotFields } from './safe-logging/format-safe-ticket-log';
 import type { TicketSafeLoggingConfiguration } from './safe-logging/safe-logging.types';
 import type { TicketRecord } from './tickets.types';
+import { withChangeLog } from '../change-log/change-log-transaction';
 
 export async function recordTicketChange(
   prisma: PrismaService,
@@ -29,18 +29,20 @@ export async function recordTicketChange(
     readonly safeLogging?: TicketSafeLoggingConfiguration;
   },
 ): Promise<void> {
-  await recordChangeLog(prisma as unknown as ChangeLogPrismaClient, {
-    entityType: changeLogEntityTypes.ticket,
-    entityId: input.after.id,
-    reason: input.reason,
-    actorUserId: input.actorUserId,
-    diff: buildChangeLogDiff({
-      action: input.action,
-      resourceType: changeLogEntityTypes.ticket,
-      resourceId: input.after.id,
-      before: toSnapshot(input.before, input.redaction, input.safeLogging),
-      after: toSnapshot(input.after, input.redaction, input.safeLogging),
-    }),
+  await withChangeLog(prisma, async (transaction) => {
+    await recordChangeLog(transaction, {
+      entityType: changeLogEntityTypes.ticket,
+      entityId: input.after.id,
+      reason: input.reason,
+      actorUserId: input.actorUserId,
+      diff: buildChangeLogDiff({
+        action: input.action,
+        resourceType: changeLogEntityTypes.ticket,
+        resourceId: input.after.id,
+        before: toSnapshot(input.before, input.redaction, input.safeLogging),
+        after: toSnapshot(input.after, input.redaction, input.safeLogging),
+      }),
+    });
   });
 }
 

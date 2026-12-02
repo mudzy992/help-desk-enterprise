@@ -116,6 +116,9 @@ Enterprise invariant mora biti: za state-changing operaciju koja zahtijeva chang
 
 Potrebna je repository-wide traceability matrica entity/action → mutation function → transaction test. Sam broj call siteova ne dokazuje coverage; mutation koja nikada ne pozove helper ostaje nevidljiva.
 
+**Status (W3.16, 2026-12-03):** zatvoreno. [`413`](../implementation/413-w316-ba-clog-05-change-log-transaction.md).
+`recordChangeLog` prihvata samo `ChangeLogTransaction`; `asChangeLogTransaction` **odbija root klijent** (`CHANGE_LOG_OUTSIDE_TRANSACTION`, prije ijednog upisa) jer Prisma uklanja `$connect`/`$disconnect` sa interaktivnog transaction klijenta — pa je to runtime provjera, ne konvencija. `withChangeLog(client, cb)` otvara transakciju za root klijenta, a već otvorenu transakciju **adoptira** (nested `$transaction` bi bila druga, odvojena transakcija). Sedam log helpera ide kroz `withChangeLog`; jedini stvarno neatomaran tok (`addLink`/`removeLink`: link, log i sistemski događaji + realtime publish prije commita) sada je jedna transakcija sa publish-om poslije commita. Traceability matrica (`change-log-contracts.ts`, 14 mjesta upisa) je **izvršna**: spec čita izvor i pada ako entity tip nema mjesto upisa, ako modul ne postoji, ako garancija iz matrice nema svoj marker u kodu ili ako bilo koji `recordChangeLog(...)` dobije sirov klijent. Dokaz: `record-change-log.transaction.spec.ts` **5**, `change-log-contracts.spec.ts` **5**, `change-log-transaction.integration.spec.ts` **4** (stvarni PostgreSQL: root klijent odbijen, zajednički commit, zajednički rollback).
+
 ## 9. Tamper evidence i append-only zaštita
 
 Za razliku od `AuditLog`, `ChangeLog` nema hash chain, previous hash, checkpoint, verifier niti append-only DB role/trigger. Prisma schema ne sprečava update/delete. Aplikacija trenutno možda nema javni update/delete API za changelog, ali kompromitovan app credential ili bug može retroaktivno promijeniti historiju.
@@ -202,7 +205,7 @@ Nisu dokazani: missing/null, empty object/array, array insert/reorder, dotted/nu
 | BA-clog-02  | P1       | Prazni objekti/nizovi nemaju path; create/delete/replace može imati netačan ili prazan diff         | otvoreno |
 | BA-clog-03  | P1       | Recorder ne provodi reason/action/entity/resource invariants i dopušta međusobno kontradiktoran red | otvoreno |
 | BA-clog-04  | P1       | Nema centralne redakcije/allowliste; before/after/changes mogu trajno duplicirati secret/PII        | otvoreno |
-| BA-clog-05  | P1       | Transaction atomarnost nije dio API ugovora; mutation i log mogu commitati odvojeno                | otvoreno |
+| BA-clog-05  | P1       | Transaction atomarnost nije dio API ugovora; mutation i log mogu commitati odvojeno                | zatvoreno (W3.16, [413](../implementation/413-w316-ba-clog-05-change-log-transaction.md)) |
 | BA-clog-06  | P2       | Dot path bez escaping-a kolidira sa literal dotted keyem i array/numeric segmentima                | otvoreno |
 | BA-clog-07  | P2       | Array indeks diff pretvara insert/reorder u netačnu/noisy seriju replace promjena                  | otvoreno |
 | BA-clog-08  | P2       | Nema append-only DB zaštite, hash chain/checkpoint ni integrity verifier                           | otvoreno |

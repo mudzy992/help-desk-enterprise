@@ -6,10 +6,10 @@ import {
 } from '../change-log/change-log.constants';
 import type {
   ChangeLogAction,
-  ChangeLogPrismaClient,
   JsonValue,
 } from '../change-log/change-log.types';
 import { recordChangeLog } from '../change-log/record-change-log';
+import { withChangeLog } from '../change-log/change-log-transaction';
 
 export async function recordCollaborationChange(
   prisma: PrismaService,
@@ -23,18 +23,20 @@ export async function recordCollaborationChange(
     readonly actorUserId: string | null;
   },
 ): Promise<void> {
-  await recordChangeLog(prisma as unknown as ChangeLogPrismaClient, {
-    entityType: input.entityType,
-    entityId: input.entityId,
-    reason: input.reason,
-    actorUserId: input.actorUserId,
-    diff: buildChangeLogDiff({
-      action: input.action,
-      resourceType: input.entityType,
-      resourceId: input.entityId,
-      before: input.before,
-      after: input.after,
-    }),
+  await withChangeLog(prisma, async (transaction) => {
+    await recordChangeLog(transaction, {
+      entityType: input.entityType,
+      entityId: input.entityId,
+      reason: input.reason,
+      actorUserId: input.actorUserId,
+      diff: buildChangeLogDiff({
+        action: input.action,
+        resourceType: input.entityType,
+        resourceId: input.entityId,
+        before: input.before,
+        after: input.after,
+      }),
+    });
   });
 }
 

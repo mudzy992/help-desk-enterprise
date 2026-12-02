@@ -17,6 +17,7 @@ import { insertSystemTicketEvent } from '../insert-system-ticket-event';
 import { loadAccessibleTicket } from '../load-accessible-ticket';
 import { publishForTicketId } from '../publish-for-ticket-id';
 import { recordCollaborationChange } from '../record-collaboration-change';
+import { withChangeLog } from '../../change-log/change-log-transaction';
 import { TicketAccessPolicyBinder } from '../ticket-access-policy-binder';
 import { TicketRealtimeHub } from '../ticket-realtime.hub';
 import { ticketChangeLogReasons } from '../tickets.constants';
@@ -443,22 +444,32 @@ export class TicketsAgentCollaborationService implements OnModuleInit, OnModuleD
           throw new TicketsError('LINK_LIMIT_REACHED');
         }
       }
-      const link = await this.prisma.ticketLink.create({
-        data: {
-          ticketAId,
-          ticketBId,
-          note: note.length === 0 ? null : note,
-          createdByUserId: context.actorUserId,
-        },
+      /*
+        W3.16 (`BA-clog-05`): the link row, its change log entry and the system
+        events on both tickets commit together or not at all; realtime publishing
+        waits until they have.
+      */
+      const { link, published } = await withChangeLog(this.prisma, async (transaction) => {
+        const client = transaction as unknown as PrismaService;
+        const created = await client.ticketLink.create({
+          data: {
+            ticketAId,
+            ticketBId,
+            note: note.length === 0 ? null : note,
+            createdByUserId: context.actorUserId,
+          },
+        });
+        const events = await this.recordLinkChange(client, {
+          linkId: created.id,
+          action: 'add',
+          ticket,
+          other,
+          note: created.note,
+          actorUserId: context.actorUserId,
+        });
+        return { link: created, published: events };
       });
-      await this.recordLinkChange({
-        linkId: link.id,
-        action: 'add',
-        ticket,
-        other,
-        note: link.note,
-        actorUserId: context.actorUserId,
-      });
+      await this.publishLinkEvents(published);
       return this.listLinks(ticket.id, context);
     });
   }
@@ -479,9 +490,11 @@ export class TicketsAgentCollaborationService implements OnModuleInit, OnModuleD
       }
       const otherId = link.ticketAId === ticket.id ? link.ticketBId : link.ticketAId;
       const other = (await this.prisma.ticket.findUnique({ where: { id: otherId } })) as TicketRecord | null;
-      await this.prisma.ticketLink.delete({ where: { id: link.id } });
-      if (other !== null) {
-        await this.recordLinkChange({
+      const published = await withChangeLog(this.prisma, async (transaction) => {
+        const client = transaction as unknown as PrismaService;
+        await client.ticketLink.delete({ where: { id: link.id } });
+        if (other === null) return [];
+        return this.recordLinkChange(client, {
           linkId: link.id,
           action: 'remove',
           ticket,
@@ -489,25 +502,29 @@ export class TicketsAgentCollaborationService implements OnModuleInit, OnModuleD
           note: link.note,
           actorUserId: context.actorUserId,
         });
-      }
+      });
+      await this.publishLinkEvents(published);
       return this.listLinks(ticket.id, context);
     });
   }
 
-  private async recordLinkChange(input: {
-    readonly linkId: string;
-    readonly action: 'add' | 'remove';
-    readonly ticket: TicketRecord;
-    readonly other: TicketRecord;
-    readonly note: string | null;
-    readonly actorUserId: string;
-  }): Promise<void> {
+  private async recordLinkChange(
+    client: PrismaService,
+    input: {
+      readonly linkId: string;
+      readonly action: 'add' | 'remove';
+      readonly ticket: TicketRecord;
+      readonly other: TicketRecord;
+      readonly note: string | null;
+      readonly actorUserId: string;
+    },
+  ): Promise<{ readonly ticketId: string; readonly event: TicketMessageRecord }[]> {
     const snapshot = {
       ticketAId: input.ticket.id < input.other.id ? input.ticket.id : input.other.id,
       ticketBId: input.ticket.id < input.other.id ? input.other.id : input.ticket.id,
       note: input.note,
     };
-    await recordCollaborationChange(this.prisma, {
+    await recordCollaborationChange(client, {
       entityType: changeLogEntityTypes.ticketLink,
       entityId: input.linkId,
       action: input.action === 'add' ? changeLogActions.create : changeLogActions.delete,
@@ -520,17 +537,30 @@ export class TicketsAgentCollaborationService implements OnModuleInit, OnModuleD
     const action =
       input.action === 'add' ? ticketSystemEventActions.linked : ticketSystemEventActions.unlinked;
     // D5/D6: a system event on both tickets (staff-only system events reach :staff rooms).
+    const published: { ticketId: string; event: TicketMessageRecord }[] = [];
     for (const [self, peer] of [
       [input.ticket, input.other],
       [input.other, input.ticket],
     ] as const) {
-      const event = await insertSystemTicketEvent(this.prisma, {
+      published.push({
         ticketId: self.id,
-        action,
-        actorUserId: input.actorUserId,
-        detail: peer.ticketNumber,
+        event: await insertSystemTicketEvent(client, {
+          ticketId: self.id,
+          action,
+          actorUserId: input.actorUserId,
+          detail: peer.ticketNumber,
+        }),
       });
-      await publishForTicketId(this.prisma, this.realtimeHub, self.id, [event]);
+    }
+    return published;
+  }
+
+  /** Realtime fan-out happens only after the link and its log committed. */
+  private async publishLinkEvents(
+    published: readonly { readonly ticketId: string; readonly event: TicketMessageRecord }[],
+  ): Promise<void> {
+    for (const item of published) {
+      await publishForTicketId(this.prisma, this.realtimeHub, item.ticketId, [item.event]);
     }
   }
 
