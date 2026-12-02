@@ -1,4 +1,4 @@
-import { buildChangeLogDiff } from '../change-log/build-change-log-diff';
+import { createChangeLogCommand } from '../change-log/change-log-command';
 import {
   changeLogActions,
   changeLogErrorCodes,
@@ -27,19 +27,18 @@ export async function recordSlaChange(
   },
 ): Promise<void> {
   await withChangeLog(prisma, async (transaction) => {
-    await recordChangeLog(transaction, {
-      entityType: input.entityType,
-      entityId: input.entityId,
-      reason: readRequiredReason(input.reason),
-      actorUserId: input.actorUserId,
-      diff: buildChangeLogDiff({
+    await recordChangeLog(
+      transaction,
+      createChangeLogCommand({
+        entityType: input.entityType,
+        entityId: input.entityId,
         action: input.action,
-        resourceType: input.entityType,
-        resourceId: input.entityId,
+        reason: readRequiredReason(input.reason),
         before: input.before,
         after: input.after,
+        actorUserId: input.actorUserId,
       }),
-    });
+    );
   });
 }
 

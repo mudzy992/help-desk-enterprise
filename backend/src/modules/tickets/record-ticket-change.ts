@@ -1,4 +1,4 @@
-import { buildChangeLogDiff } from '../change-log/build-change-log-diff';
+import { createChangeLogCommand } from '../change-log/change-log-command';
 import {
   changeLogActions,
   changeLogEntityTypes,
@@ -30,19 +30,18 @@ export async function recordTicketChange(
   },
 ): Promise<void> {
   await withChangeLog(prisma, async (transaction) => {
-    await recordChangeLog(transaction, {
-      entityType: changeLogEntityTypes.ticket,
-      entityId: input.after.id,
-      reason: input.reason,
-      actorUserId: input.actorUserId,
-      diff: buildChangeLogDiff({
+    await recordChangeLog(
+      transaction,
+      createChangeLogCommand({
+        entityType: changeLogEntityTypes.ticket,
+        entityId: input.after.id,
         action: input.action,
-        resourceType: changeLogEntityTypes.ticket,
-        resourceId: input.after.id,
+        reason: input.reason,
         before: toSnapshot(input.before, input.redaction, input.safeLogging),
         after: toSnapshot(input.after, input.redaction, input.safeLogging),
+        actorUserId: input.actorUserId,
       }),
-    });
+    );
   });
 }
 

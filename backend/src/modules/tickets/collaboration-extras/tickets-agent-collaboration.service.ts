@@ -449,7 +449,7 @@ export class TicketsAgentCollaborationService implements OnModuleInit, OnModuleD
         events on both tickets commit together or not at all; realtime publishing
         waits until they have.
       */
-      const { link, published } = await withChangeLog(this.prisma, async (transaction) => {
+      const published = await withChangeLog(this.prisma, async (transaction) => {
         const client = transaction as unknown as PrismaService;
         const created = await client.ticketLink.create({
           data: {
@@ -467,7 +467,7 @@ export class TicketsAgentCollaborationService implements OnModuleInit, OnModuleD
           note: created.note,
           actorUserId: context.actorUserId,
         });
-        return { link: created, published: events };
+        return events;
       });
       await this.publishLinkEvents(published);
       return this.listLinks(ticket.id, context);

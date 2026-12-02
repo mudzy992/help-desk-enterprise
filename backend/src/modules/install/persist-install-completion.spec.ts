@@ -52,18 +52,19 @@ describe('persistInstallCompletion', () => {
       reason: installCompleteConstants.changeLogReason,
       actorUserId: 'admin-1',
     });
-    expect(completedAtLog?.diff.before).toEqual({
-      key: settingKeys.privateInstallCompletedAt,
-      visibility: 'private',
-      value: '',
-    });
+    // W3.19 (`BA-clog-03`): the completed-at setting was created by this call, so
+    // the row has no previous state.
+    expect(completedAtLog?.diff.action).toBe('create');
+    expect(completedAtLog?.diff.before).toEqual({});
     expect(completedAtLog?.diff.after).toEqual({
       key: settingKeys.privateInstallCompletedAt,
       visibility: 'private',
       value: firstCompletedAt,
     });
     expect(completedAtLog?.diff.changes).toEqual([
-      { op: 'replace', path: 'value', before: '', after: firstCompletedAt },
+      { op: 'add', path: 'key', after: settingKeys.privateInstallCompletedAt },
+      { op: 'add', path: 'value', after: firstCompletedAt },
+      { op: 'add', path: 'visibility', after: 'private' },
     ]);
     expect(jwtLog?.diff.after).toMatchObject({
       key: settingKeys.privateAuthJwtSigningSecret,

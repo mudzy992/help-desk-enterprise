@@ -33,6 +33,16 @@ export const changeLogDiffOperations = {
 
 export const changeLogErrorCodes = {
   reasonRequired: 'REASON_REQUIRED',
+  /** W3.19 (`BA-clog-03`): a row without a subject is not a row. */
+  subjectRequired: 'SUBJECT_REQUIRED',
+  /** The action is not one of `changeLogActions` (JSON in the diff is untyped). */
+  actionInvalid: 'ACTION_INVALID',
+  /** `diff.resourceType`/`resourceId` disagree with `entityType`/`entityId`. */
+  resourceMismatch: 'RESOURCE_MISMATCH',
+  /** The diff payload is not a well-formed, JSON-serialisable op list. */
+  diffInvalid: 'DIFF_INVALID',
+  /** `create` without an `after` (or `delete` without a `before`) describes nothing. */
+  diffContradictsAction: 'DIFF_CONTRADICTS_ACTION',
 } as const;
 
 export const maximumChangeReasonLength = 512;

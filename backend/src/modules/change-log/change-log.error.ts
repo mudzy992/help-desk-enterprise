@@ -6,7 +6,7 @@ export type ChangeLogErrorCode =
 export class ChangeLogError extends Error {
   constructor(
     readonly code: ChangeLogErrorCode,
-    message = code,
+    message: string = code,
   ) {
     super(message);
     this.name = 'ChangeLogError';

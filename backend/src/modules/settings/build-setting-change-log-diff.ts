@@ -24,21 +24,22 @@ export function buildSettingChangeLogDiff(input: {
    */
   readonly resetDependents?: readonly Omit<SettingDependentReset, 'causedBy'>[];
 }): ChangeLogDiffPayload {
+  const created = input.action === 'create';
   const diff = buildChangeLogDiff({
-    action:
-      input.action === 'create'
-        ? changeLogActions.create
-        : changeLogActions.update,
+    action: created ? changeLogActions.create : changeLogActions.update,
     resourceType: changeLogEntityTypes.setting,
     resourceId: input.definition.key,
-    before: toRawSettingState(input.definition, input.beforeValue),
+    // W3.19 (`BA-clog-03`): a created setting did not exist before, so its
+    // "before" is empty. Passing the state with a `null` value made the row say
+    // "created" with `changes: []` whenever the new value was the empty one.
+    before: created ? {} : toRawSettingState(input.definition, input.beforeValue),
     after: toRawSettingState(input.definition, input.afterValue),
   });
   const after = toLoggedSettingState(input.definition, input.afterValue);
   const resetEntries = toLoggedResetEntries(input.resetDependents ?? []);
   return {
     ...diff,
-    before: toLoggedSettingState(input.definition, input.beforeValue),
+    before: created ? {} : toLoggedSettingState(input.definition, input.beforeValue),
     after:
       resetEntries.length === 0
         ? after
