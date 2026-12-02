@@ -330,7 +330,12 @@ jobs:
         (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true') ||
         (github.event_name == 'workflow_dispatch' &&
           (inputs.backend_integration == 'force' || needs.changes.outputs.code == 'true')))
-    timeout-minutes: 25
+    # 130 isolated databases are created, migrated and dropped one at a time; the
+    # green run 46754999692 measured 18m54s for the suite alone, so a 25-minute
+    # ceiling turned ordinary runner variance into a red gate (run 46831256785 was
+    # cancelled at 23m20s of the suite step). The ceiling exists to stop a hang,
+    # not to grade speed — same wording as the E2E job above.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17-alpine

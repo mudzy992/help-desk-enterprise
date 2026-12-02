@@ -86,7 +86,16 @@ Lokalno: `jest src/modules/privacy` — **29 suite / 167 testova** prolazi, 3 in
 
 **Jedna regresija uhvaćena u CI-ju i popravljena ovdje:** prva verzija `finishCompleted`/`finishPartial` **zamjenjivala** je `report` brojevima sadržaja, pa su nestali brojevi koje je `finalizeUser` commitovao u svojoj transakciji (`assetTransfers`, `assetTransferFilesQueued`, `assetTransferTextReplacements`) — postojeći integracioni test to je uhvatio. Sada `mergeReport` spaja **zapisan** report sa onim što manifest zna (i tako resumed run, u kojem je `finalize` preskočen, zadržava iste brojeve).
 
-## 5. Granica
+## 5. CI napomene (iz ovog runa)
+
+Dva CI nalaza su popravljena u istom paketu jer su blokirala zelenu kapiju, a nijedan nije bio posljedica logike paketa:
+
+- **`Backend PostgreSQL + Redis integration` je imao plafon od 25 min.** Zeleni run `46754999692` izmjerio je **18m54s** samo za korak sa 130 izolovanih baza; run `46831256785` je otkazan na **23m20s**. Plafon sada **45 min** uz isti smisao kao E2E posao — zaustavlja vis, ne ocjenjuje brzinu.
+- **`Backend container + supply chain`** je pao na novoobjavljeni **CVE-2026-140044** (`busybox`/`busybox-binsh`/`ssl_client` `1.37.0-r31`, fix `r32`) u pinovanoj baznoj slici — ista klasa kao raniji `libssl3`/`libcrypto3` nalazi. Runtime stage sada podiže i busybox na `>= 1.37.0-r32`, uz obrazloženje u Dockerfile-u; `container:check` i njegov test prolaze.
+
+**E2E kapija na PR-u ne mjeri ovaj paket.** Stack je zajednički za sve refove i deploya se iz `master`, pa smoke podskup (`01,02,03,15,22,54,63`, jer diff sadrži i putanje koje mapa ne prepoznaje) izvršava **master** build. Zato je crven E2E na ovom PR-u dokumentovan kao stanje stacka, ne kao dokaz o izmjeni; dokaz paketa su unit + PostgreSQL integracija iz §3.
+
+## 6. Granica
 
 - **`reconcile` nije ponovna inventura.** Provjerava tabele koje erasure mora isprazniti; tekst tiketa i storage fajlovi se ne skeniraju ponovo (to je `BA-privacy-05`, cross-store durability, i `BA-privacy-10`, ledger).
 - **`PARTIAL` ne znači „ništa nije urađeno".** Zato nosi ime faze i `report.stepsCompleted`; UI ga prikazuje kao `warning`, ne kao grešku.
