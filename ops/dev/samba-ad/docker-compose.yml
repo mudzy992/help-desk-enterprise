@@ -7,11 +7,16 @@
 # DC je dostupan backendu i workeru kao ldaps://dc1.test.example.lab:636 preko
 # mreže db_net (ista eksterna mreža kao u glavnom docker-compose.yml). Port
 # se NE objavljuje na hostu.
+#
+# Domen je parametrizovan (`SEED_MAIL_DOMAIN`, `LDAP_BASE_DN`, `SAMBA_FQDN`).
+# Konkretan domen instalacije ide u `.env` (nije u gitu); u ovom fajlu stoje
+# samo neutralne `example.lab` vrijednosti, jer `scripts/check-client-neutral.mjs`
+# zabranjuje ime i domen jednog klijenta u praćenim fajlovima.
 services:
   samba-ad:
     build: .
     hostname: ${SAMBA_HOSTNAME:-dc1}
-    domainname: ${SEED_MAIL_DOMAIN:-test.epbih.lab}
+    domainname: ${SEED_MAIL_DOMAIN:-test.example.lab}
     privileged: false
     cap_add:
       - SYS_ADMIN
@@ -24,8 +29,7 @@ services:
     networks:
       db_net:
         aliases:
-          - dc1.test.epbih.lab
-          - dc1.test.example.lab
+          - ${SAMBA_FQDN:-dc1.test.example.lab}
     restart: unless-stopped
 
   samba-lam:
@@ -36,10 +40,10 @@ services:
       # Glavna lozinka za ulaz u "LAM configuration" (admin postavke samog alata)
       LAM_PASSWORD: ${LAM_MASTER_PASSWORD:-Promijeni-LAM-2026!}
       # Osnovne postavke za vaš Samba AD domen
-      LDAP_DOMAIN: ${SEED_MAIL_DOMAIN:-test.epbih.lab}
-      LDAP_BASE_DN: ${LDAP_BASE_DN:-dc=test,dc=epbih,dc=lab}
-      LDAP_SERVER: ldaps://dc1.test.epbih.lab:636
-      LDAP_USER: ${LDAP_BIND_USER:-cn=Administrator,cn=Users,dc=test,dc=epbih,dc=lab}
+      LDAP_DOMAIN: ${SEED_MAIL_DOMAIN:-test.example.lab}
+      LDAP_BASE_DN: ${LDAP_BASE_DN:-dc=test,dc=example,dc=lab}
+      LDAP_SERVER: ldaps://${SAMBA_FQDN:-dc1.test.example.lab}:636
+      LDAP_USER: ${LDAP_BIND_USER:-cn=Administrator,cn=Users,dc=test,dc=example,dc=lab}
       # Dozvoljava korištenje samopotpisanog CA certifikata koji generiše Samba
       LDAP_TLS_CACERT: /etc/ssl/certs/samba-ca.pem
       TZ: Europe/Sarajevo
