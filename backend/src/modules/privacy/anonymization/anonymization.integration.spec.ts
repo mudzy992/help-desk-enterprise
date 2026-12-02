@@ -515,7 +515,7 @@ describeIfDatabase('anonymization (integration)', () => {
         action: auditLogActions.privacyRetentionRun,
         entityType: auditLogEntityTypes.retentionRun,
         entityId: subjectId,
-        metadata: { marker, index, subject: { email: marker } },
+        metadata: { marker, index },
         actorUserId: null,
       }));
     }
