@@ -11,6 +11,7 @@ import {
   isValidAuditWebhookUrl,
   type AuditWebhookPostResult,
   type AuditWebhookPoster,
+  type AuditWebhookRequestInput,
 } from './security-audit-webhook.poster';
 import {
   SecurityAuditWebhookDelivery,
@@ -87,8 +88,10 @@ function makeDelivery(config: AuditWebhookConfig, store: AuditWebhookStore, post
 
 const enabledConfig: AuditWebhookConfig = {
   enabled: true,
-  url: 'http://siem.internal:8080/hook',
+  url: 'https://siem.internal.example/hook',
   secret: 's3cret',
+  allowInsecureHttp: false,
+  allowedTargets: 'siem.internal.example',
 };
 const okPost = () => jest.fn<PostResult, [PostInput]>(async () => ({ ok: true as const }));
 
@@ -120,6 +123,8 @@ describe('audit webhook: kind filter and batch body', () => {
 });
 
 describe('audit webhook: url and poster', () => {
+  const publicResolve = async () => [{ address: '93.184.216.34', family: 4 as const }];
+
   it('accepts http and https only, without credentials', () => {
     expect(isValidAuditWebhookUrl('https://siem.example/x')).toBe(true);
     expect(isValidAuditWebhookUrl('http://10.0.0.5:9000/in')).toBe(true);
@@ -128,45 +133,135 @@ describe('audit webhook: url and poster', () => {
     expect(isValidAuditWebhookUrl('not a url')).toBe(false);
   });
 
-  it('posts signed headers, refuses redirects and reduces failures to codes', async () => {
-    const calls: Array<{ url: string; init: RequestInit }> = [];
-    const fetchOk = async (url: string, init: RequestInit) => {
-      calls.push({ url, init });
-      return new Response(null, { status: 204 });
-    };
-    const poster = createAuditWebhookPoster(fetchOk as never);
+  it('posts signed headers to the pinned address and reduces failures to codes', async () => {
+    const calls: AuditWebhookRequestInput[] = [];
+    const poster = createAuditWebhookPoster({
+      resolve: publicResolve,
+      request: async (input) => {
+        calls.push(input);
+        return { status: 204 };
+      },
+    });
     const result = await poster({
-      url: 'http://siem.internal/hook',
+      url: 'https://siem.example/hook',
       secret: 's3cret',
       body: '{}',
       now,
+      targetPolicy: { allowInsecureHttp: false, allowedTargets: '' },
     });
     expect(result).toEqual({ ok: true });
-    const headers = calls[0].init.headers as Record<string, string>;
-    expect(calls[0].init.redirect).toBe('error');
-    expect(headers['x-helpdesk-timestamp']).toBe(String(Math.floor(now.getTime() / 1000)));
-    expect(headers['x-helpdesk-signature']).toMatch(/^sha256=[0-9a-f]{64}$/);
+    expect(calls[0].address).toBe('93.184.216.34');
+    expect(calls[0].family).toBe(4);
+    expect(calls[0].url.hostname).toBe('siem.example');
+    expect(calls[0].headers['x-helpdesk-timestamp']).toBe(String(Math.floor(now.getTime() / 1000)));
+    expect(calls[0].headers['x-helpdesk-signature']).toMatch(/^sha256=[0-9a-f]{64}$/);
 
-    const http500 = createAuditWebhookPoster((async () => new Response('secret body', { status: 500 })) as never);
-    expect(await http500({ url: 'http://x/hook', secret: 's', body: '{}', now })).toEqual({
-      ok: false,
-      code: 'HTTP_500',
+    const statusPoster = (status: number) =>
+      createAuditWebhookPoster({ resolve: publicResolve, request: async () => ({ status }) });
+    expect(
+      await statusPoster(302)({
+        url: 'https://x.example/hook',
+        secret: 's',
+        body: '{}',
+        now,
+        targetPolicy: { allowInsecureHttp: false, allowedTargets: '' },
+      }),
+    ).toEqual({ ok: false, code: 'REDIRECT_REFUSED' });
+    expect(
+      await statusPoster(500)({
+        url: 'https://x.example/hook',
+        secret: 's',
+        body: '{}',
+        now,
+        targetPolicy: { allowInsecureHttp: false, allowedTargets: '' },
+      }),
+    ).toEqual({ ok: false, code: 'HTTP_500' });
+
+    const network = createAuditWebhookPoster({
+      resolve: publicResolve,
+      request: async () => {
+        throw new TypeError('socket hang up');
+      },
     });
+    expect(
+      await network({
+        url: 'https://x.example/hook',
+        secret: 's',
+        body: '{}',
+        now,
+        targetPolicy: { allowInsecureHttp: false, allowedTargets: '' },
+      }),
+    ).toEqual({ ok: false, code: 'NETWORK' });
 
-    const network = createAuditWebhookPoster((async () => {
-      throw new TypeError('fetch failed');
-    }) as never);
-    expect(await network({ url: 'http://x/hook', secret: 's', body: '{}', now })).toEqual({
-      ok: false,
-      code: 'NETWORK',
+    const timeout = createAuditWebhookPoster({
+      resolve: publicResolve,
+      request: async () => {
+        const error = new Error('timed out');
+        error.name = 'AbortError';
+        throw error;
+      },
     });
+    expect(
+      await timeout({
+        url: 'https://x.example/hook',
+        secret: 's',
+        body: '{}',
+        now,
+        targetPolicy: { allowInsecureHttp: false, allowedTargets: '' },
+      }),
+    ).toEqual({ ok: false, code: 'TIMEOUT' });
 
-    const invalid = createAuditWebhookPoster(fetchOk as never);
-    expect(await invalid({ url: 'ftp://x', secret: 's', body: '{}', now })).toEqual({ ok: false, code: 'INVALID_URL' });
+    const never = jest.fn(async () => ({ status: 200 }));
+    const invalid = createAuditWebhookPoster({ resolve: publicResolve, request: never });
+    expect(
+      await invalid({
+        url: 'ftp://x',
+        secret: 's',
+        body: '{}',
+        now,
+        targetPolicy: { allowInsecureHttp: false, allowedTargets: '' },
+      }),
+    ).toEqual({ ok: false, code: 'INVALID_URL' });
+    // A target the policy refuses is never dialled at all.
+    expect(
+      await invalid({
+        url: 'http://siem.example/hook',
+        secret: 's',
+        body: '{}',
+        now,
+        targetPolicy: { allowInsecureHttp: false, allowedTargets: '' },
+      }),
+    ).toEqual({ ok: false, code: 'INSECURE_HTTP' });
+    expect(never).not.toHaveBeenCalled();
   });
 });
 
 describe('audit webhook: delivery tick', () => {
+  it('hands the configured egress policy to the poster with every batch', async () => {
+    const rows = [row(1)];
+    const { store } = makeStore(rows, { cursor: auditWebhookEpochCursor });
+    const post = okPost();
+    await makeDelivery(
+      { ...enabledConfig, allowInsecureHttp: true, allowedTargets: 'siem.internal.example, 10.0.0.0/8' },
+      store,
+      post,
+    ).runTick(now);
+    expect(post.mock.calls[0][0].targetPolicy).toEqual({
+      allowInsecureHttp: true,
+      allowedTargets: 'siem.internal.example, 10.0.0.0/8',
+    });
+  });
+
+  it('shows a blocked target as a failed delivery with its code, without dropping rows', async () => {
+    const rows = [row(1), row(2)];
+    const { store, current } = makeStore(rows, { cursor: auditWebhookEpochCursor });
+    const post = jest.fn<PostResult, [PostInput]>(async () => ({ ok: false as const, code: 'BLOCKED_TARGET' }));
+    const result = await makeDelivery(enabledConfig, store, post).runTick(now);
+    expect(result).toEqual({ status: 'failed', code: 'BLOCKED_TARGET', dropped: 0 });
+    expect(current()).toMatchObject({ pendingSince: now, lastErrorCode: 'BLOCKED_TARGET' });
+    expect(current().cursor).toEqual(auditWebhookEpochCursor);
+  });
+
   it('does nothing and parks the cursor on the newest row while disabled (no backfill)', async () => {
     const rows = [row(1), row(2)];
     const { store, current } = makeStore(rows);

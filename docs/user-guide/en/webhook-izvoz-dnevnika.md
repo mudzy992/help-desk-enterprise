@@ -42,8 +42,14 @@ export and opens a dialog with the fields: **export switched on**, **recipient a
 
 ### Switching on
 
-1. In the dialog, enter the **recipient address**. `http` and `https` are allowed; the URL must not contain a user name or
-   password; at most 2048 characters. **Internal addresses are allowed.** Requests are never redirected.
+1. In the dialog, enter the **recipient address**. It must be `https`; the URL must not contain a user name or
+   password; at most 2048 characters. Requests are never redirected.
+   - A **public address** (e.g. `https://siem.example.com/hook`) works straight away.
+   - An **internal/private address** (e.g. `https://siem.internal/hook`) passes only when you add it to the
+     **target allowlist** — an exact host name, `*.domain` or a CIDR block (e.g. `10.0.0.0/8`).
+   - Loopback (`localhost`, `127.0.0.1`), link-local and cloud metadata addresses are always blocked, allowlist or not.
+   - Plaintext `http` works only when you deliberately switch on the **allow plaintext http** exception; the body then
+     travels without TLS.
 2. Enter the **signing secret**. It is not shown again after saving.
 3. Save the address and the secret, and only then switch the **export** on. Switching it on without an address and a secret
    is refused by the application.

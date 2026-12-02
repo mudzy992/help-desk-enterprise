@@ -62,7 +62,7 @@ Processor hvata DB/settings/delivery exception i ne baca ga dalje, pa BullMQ job
 | BullMQ processor | worker queue                | globalno              | pokreće delivery      | exception se guta            |
 | config loader    | interni worker DI           | tri private settings  | čita decrypted secret | nije HTTP ruta               |
 | Prisma store     | interni worker DI           | `auth.*`,`security.*` | puni audit metadata   | globalni export              |
-| HTTP poster      | interni worker              | operatorov URL        | potpisani batch       | proizvoljan HTTP(S) target   |
+| HTTP poster      | interni worker              | operatorov URL (egress policy) | potpisani batch | samo allowlistani HTTPS cilj |
 | status service   | security metrics controller | agregatno             | bez URL/secret/body   | SuperAdmin guard u consumeru |
 
 Modul nema vlastiti javni kontroler. Vertikalna kontrola konfiguracije nasljeđuje SuperAdmin settings API. Horizontalni/OU scope nije primjenjiv jer je namjena globalni SIEM export; to mora ostati eksplicitna enterprise policy odluka. Najveća privilege granica je egress: kompromitovan ili zlonamjeran SuperAdmin može usmjeriti globalne audit podatke i server-side POST prema proizvoljnom mrežnom cilju.
@@ -126,7 +126,7 @@ Nema direktnog E2E testa sa stvarnim PostgreSQL + Redis/BullMQ + HTTP receiverom
 | ---------------------------- | -------- | ----------------------------------------------------------- | -------- |
 | BA-security-audit-webhook-01 | P1       | 24h failure nepovratno odbacuje sigurnosni backlog          | otvoreno |
 | BA-security-audit-webhook-02 | P1       | Aktivacija preskače događaje nastale prije prvog ticka      | otvoreno |
-| BA-security-audit-webhook-03 | P1       | Proizvoljan HTTP(S) cilj omogućava SSRF i plaintext izvoz   | otvoreno |
+| BA-security-audit-webhook-03 | P1       | Proizvoljan HTTP(S) cilj omogućava SSRF i plaintext izvoz   | zatvoreno (W3.21, [418](../implementation/418-w321-ba-security-audit-webhook-03-egress-policy.md)) |
 | BA-security-audit-webhook-04 | P2       | Settle cursor može preskočiti kasno commitovane redove      | otvoreno |
 | BA-security-audit-webhook-05 | P2       | State nema CAS/lock za paralelne tickove                    | otvoreno |
 | BA-security-audit-webhook-06 | P2       | Processor skriva infrastrukturni kvar od BullMQ/statusa     | otvoreno |
@@ -164,6 +164,9 @@ Nema direktnog E2E testa sa stvarnim PostgreSQL + Redis/BullMQ + HTTP receiverom
 **Korekcija:** HTTPS-by-default/required, eksplicitni egress allowlist ili administrativno odobren CIDR/hostname, DNS resolve + connect-time IP policy protiv rebindinga, blokada metadata/loopback, opcioni mTLS. Internal HTTP samo formalni risk exception.  
 **Acceptance:** testovi blokiraju zabranjene IPv4/IPv6/DNS-rebinding ciljeve; network policy i TLS receiver identity su dokazani.  
 **Owner/veličina/zavisnosti:** security/platform, L.
+
+**Status (W3.21, 2026-12-04): zatvoreno.** [`418`](../implementation/418-w321-ba-security-audit-webhook-03-egress-policy.md).
+Cilj se sada validira **prije svakog slanja** i adresa se **pinuje** za konekciju (`lookup` u `node:https` zahtjevu vraća upravo provjerenu adresu), pa DNS odgovor promijenjen između provjere i spajanja ne stiže do socketa. Slojevi: `https` obavezan osim uz novi formalni izuzetak `allowInsecureHttp`; loopback, link-local (**uključujući svaki metadata endpoint**, `::ffff:` i NAT64 oblike), unspecified i multicast su blokirani **i preko allowliste**; privatni rasponi i imena hostova prolaze samo uz novu `allowedTargets` allowlistu (tačno ime, `*.domena`, CIDR, najviše 32 unosa); svi A/AAAA odgovori moraju proći. `fetch` je zamijenjen `node:https`/`node:http` transportom jer `fetch` ne dopušta pinovanje; `3xx` je sada eksplicitan `REDIRECT_REFUSED`. **mTLS nije uveden** (TLS identitet se dokazuje standardnom verifikacijom certifikata prema imenu hosta) i ostaje zaseban paket; egress firewall van aplikacije ostaje odbrana u dubini. Prazna allowlista = samo javne adrese, pa postojeće javno-HTTPS instalacije rade bez izmjene. Dokaz: `security-audit-webhook.target-policy.spec.ts` **42** (16 zabranjenih IPv4/IPv6, 10 privatnih, 6 javnih, rebinding, DNS greška, allowlist semantika, validatori postavki) + `security-audit-webhook.spec.ts` **30** (pinovana adresa u transportu, svi kodovi neuspjeha, politika uz svaki batch).
 
 ### BA-security-audit-webhook-04 — Settle cursor može preskočiti kasno commitovane redove
 

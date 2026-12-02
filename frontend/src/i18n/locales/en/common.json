@@ -967,7 +967,7 @@
       "policyBody": "Session lifetime and cut-off, the breached-password check and the human check. A row opens a dialog and the change is recorded in the journal below.",
       "auditWebhookRow": "Audit export to a webhook",
       "auditWebhookHint": "Signed auth and security events to your endpoint",
-      "auditWebhookBody": "When on, auth and security audit events written from now on are posted to the address below, signed with the signing secret (HMAC-SHA256). The export is off by default; turning it off skips events written meanwhile. Internal addresses are allowed. Enter the address and the secret first, then switch the export on."
+      "auditWebhookBody": "When on, auth and security audit events written from now on are posted to the address below, signed with the signing secret (HMAC-SHA256). The export is off by default; turning it off skips events written meanwhile. The address must be https; plaintext http is an exception that has to be switched on. Private and internal addresses pass only when they are allowlisted. Enter the address and the secret first, then switch the export on."
     },
     "forbiddenTitle": "No access to administration",
     "forbiddenBody": "Organizational units, users, and system settings are available to administrators.",
@@ -2578,6 +2578,8 @@
         "private.security.auditWebhook.enabled": "Audit webhook — export switched on",
         "private.security.auditWebhook.url": "Audit webhook — endpoint URL",
         "private.security.auditWebhook.secret": "Audit webhook — signing secret",
+        "private.security.auditWebhook.allowedTargets": "Audit webhook — egress allowlist",
+        "private.security.auditWebhook.allowInsecureHttp": "Audit webhook — allow plaintext http",
         "private.ops.thresholds.captchaFailedWarnPerHour": "CAPTCHA — refused challenges per hour, warning",
         "private.ops.thresholds.captchaFailedCriticalPerHour": "CAPTCHA — refused challenges per hour, critical",
         "private.ops.thresholds.captchaSkippedWarnPerHour": "CAPTCHA — skipped checks per hour, warning",
@@ -3099,7 +3101,9 @@
         "private.security.captcha.siteKey": "The public key from the Cloudflare Turnstile dashboard (Widget → Site key). It is not a secret: it is rendered on the sign-in page. Leave it empty while the provider is **none**.",
         "private.security.captcha.secretKey": "The secret key from the Cloudflare Turnstile dashboard (Widget → Secret key). Only the server uses it to verify a solved challenge; it is never shown in the browser and never written to a log. If the key is missing or Cloudflare is unreachable, a sign-in is not blocked — only the login rate limit stays.",
         "private.security.auditWebhook.enabled": "Sends the auth and security audit events to the endpoint, signed with the secret. Only events written after it is switched on are sent. Turning it off stops the export and skips the events written meanwhile.",
-        "private.security.auditWebhook.url": "Receiver address (http or https). The URL must not contain a user name or password. Internal addresses are allowed. Requests are never redirected.",
+        "private.security.auditWebhook.url": "Receiver address. It must be https and must not contain a user name or password; plaintext http works only with the risk exception switched on. Requests are never redirected.",
+        "private.security.auditWebhook.allowedTargets": "Explicit egress allowlist: hostnames (exact or *.domain) or CIDR blocks, comma separated. Empty means public addresses only. Loopback, link-local and metadata addresses stay blocked even through the allowlist.",
+        "private.security.auditWebhook.allowInsecureHttp": "Risk exception: lets audit content leave the server without TLS. Switch it on only for an isolated network and a documented risk.",
         "private.security.auditWebhook.secret": "HMAC-SHA256 key. Each request carries x-helpdesk-timestamp and x-helpdesk-signature (sha256=hex of timestamp.body). The value is never shown again.",
         "private.ops.thresholds.captchaFailedWarnPerHour": "How many refused CAPTCHA challenges an hour raise the warning alarm (auth.captchaFailed.high). A refusal means the client sent a solution Cloudflare did not accept.",
         "private.ops.thresholds.captchaFailedCriticalPerHour": "Refused challenges per hour that raise the critical alarm; keep it above the warning level.",
