@@ -452,7 +452,9 @@ export class AnonymizationService {
             fingerprints: tombstones,
           });
           auditCounts = { auditRedacted: audit.redacted, auditSealed: audit.sealed };
-          return { tombstones, ...auditCounts };
+          // W3.15 (`BA-privacy-04`): the epoch that recorded the chain rewrite is
+          // part of the erasure's own manifest, so the proof is resumable too.
+          return { tombstones, ...auditCounts, auditEpochId: audit.epochId, auditEpochSequence: audit.epochSequence };
         },
         finalize: async () => {
           const contentDetail = mergeStepDetails(await journal.load(erasureId), 'content');

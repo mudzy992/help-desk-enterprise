@@ -31,10 +31,33 @@ describe('redactAuditForSubject — fingerprint lookup', () => {
       }),
       auditLog: {
         update: jest.fn(({ data }: { data: unknown }) => Promise.resolve(data)),
-        findMany: jest.fn().mockResolvedValue([]),
-        findFirst: jest.fn().mockResolvedValue(null),
+        // W3.15: a redacted row is rewritten through the chain pass, so the fake
+        // serves the row once as the chain page and once as the anchor lookup.
+        findMany: jest.fn().mockResolvedValue(
+          rows.map((row) => ({
+            createdAt: new Date('2026-12-03T09:00:00.000Z'),
+            action: 'test.entry',
+            entityType: 'ticket',
+            entityId: String(row.entityId),
+            actorUserId: row.actorUserId as string | null,
+            requestId: null,
+            organizationalUnitId: null,
+            metadataDigest: null,
+            hashAlgorithm: 'sha256',
+            chainPartition: 'global',
+            actionSchemaVersion: 1,
+            redactedAt: null,
+            previousHash: null,
+            ...row,
+          })),
+        ),
+        findFirst: jest.fn().mockResolvedValue(
+          rows.length === 0 ? null : { id: String(rows[0].id), createdAt: new Date('2026-12-03T09:00:00.000Z') },
+        ),
         create: jest.fn(({ data }: { data: unknown }) => Promise.resolve(data)),
       },
+      auditChainEpoch: { create: jest.fn().mockResolvedValue({ id: 'epoch-1', sequence: 1 }) },
+      auditChainEpochEntry: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
     };
     const prisma = {
       $transaction: jest.fn(async (callback: (client: unknown) => Promise<void>) => callback(transaction)),

@@ -63,6 +63,25 @@ export class AuditLogRepository {
     return new Map(users.map((user) => [user.id, user.displayName]));
   }
 
+  /**
+   * W3.15 (`BA-privacy-04`): the newest chain epoch, so every anchor can name the
+   * rewrite it was published after. `null` while no redaction ever happened.
+   */
+  async findLatestChainEpoch(): Promise<{ sequence: number; postHeadsDigest: string } | null> {
+    return this.prisma.auditChainEpoch.findFirst({
+      orderBy: { sequence: 'desc' },
+      select: { sequence: true, postHeadsDigest: true },
+    });
+  }
+
+  /** Records that the anchor sink accepted an anchor carrying this epoch. */
+  async markChainEpochAnchored(sequence: number, anchoredAt: Date): Promise<void> {
+    await this.prisma.auditChainEpoch.updateMany({
+      where: { sequence, anchoredAt: null },
+      data: { anchoredAt },
+    });
+  }
+
   async findChainHeads(): Promise<readonly AuditLogRecord[]> {
     const records = await this.prisma.$queryRaw<Array<Record<string, unknown>>>`
       SELECT DISTINCT ON ("chainPartition") *

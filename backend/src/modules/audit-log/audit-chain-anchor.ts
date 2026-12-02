@@ -2,8 +2,20 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+/**
+ * W3.15 (`BA-privacy-04`): a redaction rewrites hashes, so the head named by the
+ * previous anchor stops matching — which is exactly what tampering looks like.
+ * An anchor therefore also names the chain epoch it was published after, so the
+ * rewrite it blesses is a recorded one and not a re-derivation nobody can see.
+ */
+export type AuditChainEpochRef = {
+  readonly sequence: number;
+  readonly postHeadsDigest: string;
+};
+
 export type AuditChainAnchor = {
-  readonly version: 1;
+  readonly version: 1 | 2;
+  readonly chainEpoch?: AuditChainEpochRef;
   readonly chainHeadId: string;
   readonly chainHeadHash: string;
   readonly chainHeadCreatedAt: string;
@@ -13,7 +25,7 @@ export type AuditChainAnchor = {
 };
 
 export type AuditAnchorVerification =
-  | { readonly valid: true; readonly lagMs: number }
+  | { readonly valid: true; readonly lagMs: number; readonly chainEpoch?: AuditChainEpochRef }
   | { readonly valid: false; readonly reason: 'MISSING' | 'INVALID_SIGNATURE' | 'HEAD_MISMATCH' | 'STALE'; readonly lagMs?: number };
 
 type UnsignedAnchor = Omit<AuditChainAnchor, 'signature'>;
@@ -26,6 +38,7 @@ function payload(anchor: UnsignedAnchor): string {
     chainHeadCreatedAt: anchor.chainHeadCreatedAt,
     anchoredAt: anchor.anchoredAt,
     keyId: anchor.keyId,
+    ...(anchor.chainEpoch === undefined ? {} : { chainEpoch: anchor.chainEpoch }),
   });
 }
 
@@ -39,9 +52,12 @@ export function createAuditChainAnchor(input: {
   readonly keyId: string;
   readonly chainHead: { readonly id: string; readonly hash: string; readonly createdAt: Date };
   readonly now?: Date;
+  readonly chainEpoch?: AuditChainEpochRef | null;
 }): AuditChainAnchor {
+  const epoch = input.chainEpoch ?? undefined;
   const unsigned: UnsignedAnchor = {
-    version: 1,
+    version: epoch === undefined ? 1 : 2,
+    ...(epoch === undefined ? {} : { chainEpoch: epoch }),
     chainHeadId: input.chainHead.id,
     chainHeadHash: input.chainHead.hash,
     chainHeadCreatedAt: input.chainHead.createdAt.toISOString(),
@@ -57,6 +73,7 @@ export async function publishAuditChainAnchor(input: {
   readonly keyId: string;
   readonly chainHead: { readonly id: string; readonly hash: string; readonly createdAt: Date };
   readonly now?: Date;
+  readonly chainEpoch?: AuditChainEpochRef | null;
 }): Promise<AuditChainAnchor> {
   const anchor = createAuditChainAnchor(input);
   await mkdir(path.dirname(input.filePath), { recursive: true });
@@ -94,5 +111,9 @@ export async function verifyAuditChainAnchor(input: {
   if (!Number.isFinite(lagMs) || lagMs < 0 || lagMs > input.maxLagMs) {
     return { valid: false, reason: 'STALE', lagMs };
   }
-  return { valid: true, lagMs };
+  return {
+    valid: true,
+    lagMs,
+    ...(anchor.chainEpoch === undefined ? {} : { chainEpoch: anchor.chainEpoch }),
+  };
 }

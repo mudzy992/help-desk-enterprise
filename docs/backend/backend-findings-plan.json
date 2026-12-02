@@ -3164,7 +3164,7 @@
     {
       "id": "BA-privacy-04",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.15, [412](../implementation/412-w315-ba-privacy-04-audit-redaction-epoch.md))",
       "source": "11-privacy.md",
       "owner": "WS-E",
       "wave": 3

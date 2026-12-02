@@ -17,6 +17,10 @@ import { AnonymizationService } from './anonymization.service';
 import { loadReturningAnonymizedCheck } from './returning-anonymized';
 import { ErasureLedger } from './erasure-ledger';
 import { runPrivacyReplay } from '../../../cli/privacy-replay';
+import {
+  auditChainHeadsDigest,
+  verifyAuditRedactionEpochs,
+} from '../../audit-log/audit-chain-epoch';
 
 const url = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = url ? describe : describe.skip;
@@ -419,6 +423,42 @@ describeIfDatabase('anonymization (integration)', () => {
     const result = verifyAuditLogChain({ records: records as never, hashAlgorithm: defaultAuditHashAlgorithm });
     expect(result.valid).toBe(true);
     expect(result.checkedCount).toBe(records.length);
+
+    /*
+      W3.15 (`BA-privacy-04`): the rewrite the chain just verified is a *recorded*
+      one. Every redacted row is covered by the epoch — the manifest is a table, so
+      completeness does not depend on how many rows a metadata field could hold.
+    */
+    const epoch = await prisma.auditChainEpoch.findFirstOrThrow({
+      orderBy: { sequence: 'desc' },
+      include: { entries: { select: { rowId: true, ordinal: true } } },
+    });
+    expect(epoch.erasureId).toBe(ids.erasure);
+    expect(epoch.kind).toBe('REDACTION');
+    expect(epoch.entries).toHaveLength(epoch.redactedCount);
+    expect(epoch.entries.map((entry) => entry.ordinal).sort((left, right) => left - right)).toEqual(
+      [...Array(epoch.redactedCount).keys()],
+    );
+    const redactedIds = (await prisma.auditLog.findMany({
+      where: { redactedAt: { not: null } },
+      select: { id: true },
+    })).map((row) => row.id);
+    const covered = new Set(epoch.entries.map((entry) => entry.rowId));
+    expect(redactedIds.length).toBeGreaterThan(0);
+    expect(redactedIds.every((id) => covered.has(id))).toBe(true);
+    // Heads are signed, and the marker names exactly that digest.
+    expect(epoch.preHeadsDigest).toBe(auditChainHeadsDigest(epoch.preHeads as Record<string, string>));
+    expect(epoch.postHeadsDigest).toBe(auditChainHeadsDigest(epoch.postHeads as Record<string, string>));
+    const marker = await prisma.auditLog.findFirstOrThrow({
+      where: { action: 'audit.redacted', entityId: ids.erasure },
+    });
+    expect(marker.metadata).toMatchObject({
+      epochId: epoch.id,
+      epochSequence: epoch.sequence,
+      postHeadsDigest: epoch.postHeadsDigest,
+    });
+    // The verifier the API exposes agrees; CI has no WORM sink, hence anchoring off.
+    expect(await verifyAuditRedactionEpochs(prisma as never, { anchorEnabled: false })).toMatchObject({ ok: true });
   });
 
   it('rolls every metadata update and summary event back on a mid-batch failure', async () => {
@@ -455,8 +495,82 @@ describeIfDatabase('anonymization (integration)', () => {
     expect(rows).toHaveLength(2);
     expect(rows.every((row) => row.redactedAt === null && JSON.stringify(row.metadata).includes(marker))).toBe(true);
     expect(await prisma.auditLog.count({ where: { action: auditLogActions.auditRedacted, entityId: erasureId } })).toBe(0);
+    // W3.15: the epoch rolls back with the rewrite — a crash cannot leave evidence
+    // claiming a redaction that never committed.
+    expect(await prisma.auditChainEpoch.count({ where: { erasureId } })).toBe(0);
     const chain = (await prisma.auditLog.findMany()).sort(compareAuditLogChainOrder);
     expect(verifyAuditLogChain({ records: chain as never, hashAlgorithm: defaultAuditHashAlgorithm }).valid).toBe(true);
+  });
+
+  it('waits for a running redaction instead of appending into a chain being rewritten', async () => {
+    // W3.15 (`BA-privacy-04`) race: the redaction holds the maintenance lock
+    // exclusive, appends take it shared. An append that slipped in the middle would
+    // be re-linked by the rewrite it never saw, or keep a `previousHash` that no
+    // longer exists.
+    const marker = `race-${stamp}@example.invalid`;
+    const subjectId = `race-subject-${stamp}`;
+    const erasureId = `race-erasure-${stamp}`;
+    for (const index of [1, 2, 3]) {
+      await prisma.$transaction((transaction) => appendAuditLog(transaction as never, {
+        action: auditLogActions.privacyRetentionRun,
+        entityType: auditLogEntityTypes.retentionRun,
+        entityId: subjectId,
+        metadata: { marker, index },
+        actorUserId: null,
+      }));
+    }
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let paused = false;
+    // Pause the redaction on its first row update: by then it already holds the
+    // exclusive maintenance lock, which is exactly the window an append must not
+    // enter.
+    const pausedClient = prisma.$extends({
+      query: {
+        auditLog: {
+          async update({ args, query }: { args: unknown; query: (args: unknown) => Promise<unknown> }) {
+            if (!paused) {
+              paused = true;
+              await gate;
+            }
+            return query(args);
+          },
+        },
+      },
+    });
+    const scrubber = {
+      scrub: (text: string) => ({ text, count: 0 }),
+      scrubJson: (value: unknown) => ({ value, count: 1 }),
+    };
+    const redaction = redactAuditForSubject(pausedClient as never, {
+      userId: subjectId,
+      email: marker,
+      ticketIds: [],
+      scrubber: scrubber as never,
+      erasureId,
+      actorUserId: null,
+    });
+    for (let waited = 0; waited < 200 && !paused; waited += 10) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(paused).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    let appended = false;
+    const append = prisma.$transaction((transaction) => appendAuditLog(transaction as never, {
+      action: auditLogActions.privacyRetentionRun,
+      entityType: auditLogEntityTypes.retentionRun,
+      entityId: `${subjectId}-late`,
+      metadata: { marker: `${marker}-late`, index: 9 },
+      actorUserId: null,
+    })).then(() => { appended = true; });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(appended).toBe(false);
+    release();
+    await Promise.all([redaction, append]);
+    expect(appended).toBe(true);
+    const chain = (await prisma.auditLog.findMany()).sort(compareAuditLogChainOrder);
+    expect(verifyAuditLogChain({ records: chain as never, hashAlgorithm: defaultAuditHashAlgorithm }).valid).toBe(true);
+    expect(await verifyAuditRedactionEpochs(prisma as never, { anchorEnabled: false })).toMatchObject({ ok: true });
   });
 
   it('is idempotent and recognises a returning person', async () => {
