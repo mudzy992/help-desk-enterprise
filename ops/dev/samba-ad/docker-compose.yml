@@ -10,24 +10,57 @@
 services:
   samba-ad:
     build: .
-    hostname: dc1
-    domainname: test.example.lab
+    hostname: ${SAMBA_HOSTNAME:-dc1}
+    domainname: ${SEED_MAIL_DOMAIN:-test.epbih.lab}
     privileged: false
-    cap_add: [SYS_ADMIN]
-    env_file: .env
+    cap_add:
+      - SYS_ADMIN
+    env_file:
+      - .env
     volumes:
       - samba-data:/var/lib/samba
       - samba-etc:/etc/samba
       - ./export:/export
     networks:
       db_net:
-        aliases: [dc1.test.example.lab]
+        aliases:
+          - dc1.test.epbih.lab
+          - dc1.test.example.lab
+    restart: unless-stopped
+
+  samba-lam:
+    image: ghcr.io/ldapaccountmanager/lam:latest
+    depends_on:
+      - samba-ad
+    environment:
+      # Glavna lozinka za ulaz u "LAM configuration" (admin postavke samog alata)
+      LAM_PASSWORD: ${LAM_MASTER_PASSWORD:-Promijeni-LAM-2026!}
+      # Osnovne postavke za vaš Samba AD domen
+      LDAP_DOMAIN: ${SEED_MAIL_DOMAIN:-test.epbih.lab}
+      LDAP_BASE_DN: ${LDAP_BASE_DN:-dc=test,dc=epbih,dc=lab}
+      LDAP_SERVER: ldaps://dc1.test.epbih.lab:636
+      LDAP_USER: ${LDAP_BIND_USER:-cn=Administrator,cn=Users,dc=test,dc=epbih,dc=lab}
+      # Dozvoljava korištenje samopotpisanog CA certifikata koji generiše Samba
+      LDAP_TLS_CACERT: /etc/ssl/certs/samba-ca.pem
+      TZ: Europe/Sarajevo
+    volumes:
+      # Montira eksportovani CA certifikat iz Sambe kako bi LDAPS konekcija radila bez greške
+      - ./export/samba-ca.pem:/etc/ssl/certs/samba-ca.pem:ro
+      - lam-config:/var/lib/ldap-account-manager/config
+    expose:
+      - "80"
+    networks:
+      - db_net
+      - default
     restart: unless-stopped
 
 volumes:
   samba-data:
   samba-etc:
+  lam-config:
 
 networks:
   db_net:
     external: true
+  default:
+
