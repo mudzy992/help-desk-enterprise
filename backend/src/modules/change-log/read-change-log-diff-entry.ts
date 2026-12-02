@@ -13,6 +13,10 @@ import type {
  * legacy row is read as `replace`, which is the only operation that keeps both
  * values without claiming to know which side was missing. New rows carry `op`
  * and are read as written.
+ *
+ * W3.18 (`BA-clog-02`): the empty path is the root of the value (a whole
+ * snapshot replaced, `{}` <-> `[]`), so it is a valid path and not a malformed
+ * entry.
  */
 export function readChangeLogDiffEntries(
   changes: unknown,
@@ -34,7 +38,7 @@ export function readChangeLogDiffEntry(
   }
   const record = raw as { readonly [key: string]: unknown };
   const path = record.path;
-  if (typeof path !== 'string' || path.length === 0) {
+  if (typeof path !== 'string') {
     return null;
   }
   const op = record.op;

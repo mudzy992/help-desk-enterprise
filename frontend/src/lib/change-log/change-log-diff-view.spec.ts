@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeLogDiffSides } from "./change-log-diff-view";
+import { changeLogDiffPath, changeLogDiffSides } from "./change-log-diff-view";
 
 /*
   W3.17 (`BA-clog-01`). A row may carry a real `null` on either side; only the
@@ -32,5 +32,10 @@ describe("changeLogDiffSides", () => {
       before: { present: true, value: null },
       after: { present: true, value: 1 },
     });
+  });
+
+  it("labels the root of the value so a whole-value change is not a blank cell", () => {
+    expect(changeLogDiffPath({ op: "replace", path: "", before: {}, after: [] })).toBe("$");
+    expect(changeLogDiffPath({ op: "add", path: "a.b", after: {} })).toBe("a.b");
   });
 });

@@ -50,8 +50,17 @@ describe('readChangeLogDiffEntry (W3.17)', () => {
     expect(readChangeLogDiffEntry({ op: 'replace', path: 'a', before: 1 })).toBeNull();
     expect(readChangeLogDiffEntry({ op: 'move', path: 'a', after: 1 })).toBeNull();
     expect(readChangeLogDiffEntry({ op: 'add', after: 1 })).toBeNull();
-    expect(readChangeLogDiffEntry({ op: 'add', path: '', after: 1 })).toBeNull();
+    expect(readChangeLogDiffEntry({ op: 'add', path: 7, after: 1 })).toBeNull();
     expect(readChangeLogDiffEntry({ path: 'a', before: 1 })).toBeNull();
+  });
+
+  it('keeps the empty path as the root of the value (W3.18)', () => {
+    expect(readChangeLogDiffEntry({ op: 'replace', path: '', before: [], after: {} })).toEqual({
+      op: 'replace',
+      path: '',
+      before: [],
+      after: {},
+    });
   });
 
   it('treats an unreadable payload as no changes rather than throwing', () => {

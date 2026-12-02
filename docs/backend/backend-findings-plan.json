@@ -820,7 +820,7 @@
     {
       "id": "BA-clog-02",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.18, [415](../implementation/415-w318-ba-clog-02-empty-containers.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3

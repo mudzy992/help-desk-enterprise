@@ -1,5 +1,5 @@
 import type { ChangeLogDiffChange } from "@/lib/change-log/change-log-diff-view";
-import { changeLogDiffSides } from "@/lib/change-log/change-log-diff-view";
+import { changeLogDiffPath, changeLogDiffSides } from "@/lib/change-log/change-log-diff-view";
 import type { BadgeTone } from "@/lib/ui/presentation-types";
 import {
   configVersionStatuses,
@@ -53,7 +53,7 @@ export function formatConfigDiffChange(
   const sides = changeLogDiffSides(input);
   const before = sides.before.present ? stringifyDiffValue(sides.before.value) : absent.before;
   const after = sides.after.present ? stringifyDiffValue(sides.after.value) : absent.after;
-  return `${input.path}: ${before} → ${after}`;
+  return `${changeLogDiffPath(input)}: ${before} → ${after}`;
 }
 
 export function stringifyDiffValue(value: unknown): string {

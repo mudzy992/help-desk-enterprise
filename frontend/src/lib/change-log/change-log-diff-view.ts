@@ -21,6 +21,14 @@ export type ChangeLogDiffSide = {
   readonly value: unknown;
 };
 
+/**
+ * W3.18 (`BA-clog-02`): the empty path is the root of the value (a whole
+ * snapshot replaced, `{}` <-> `[]`), and a blank cell reads as a rendering bug.
+ */
+export function changeLogDiffPath(change: ChangeLogDiffChange): string {
+  return change.path.length === 0 ? "$" : change.path;
+}
+
 export function changeLogDiffSides(change: ChangeLogDiffChange): {
   readonly before: ChangeLogDiffSide;
   readonly after: ChangeLogDiffSide;

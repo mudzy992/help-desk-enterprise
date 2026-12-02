@@ -4,7 +4,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { tableRowClassName, tableWrapClassName } from "@/components/ui/control";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Card, CardHeader } from "@/components/ui/card";
-import { changeLogDiffSides } from "@/lib/change-log/change-log-diff-view";
+import { changeLogDiffPath, changeLogDiffSides } from "@/lib/change-log/change-log-diff-view";
 import type { RoutingChangeLogEntry } from "@/services/routing-api";
 import { ScrollRegion } from "@/components/ui/scroll-region";
 
@@ -57,9 +57,9 @@ export function RoutingChangeLogPanel({ entries }: RoutingChangeLogPanelProperti
                     entry.diff.changes.map((change) => {
                       const sides = changeLogDiffSides(change);
                       return (
-                        <tr key={`${entry.id}-${change.path}`}>
+                        <tr key={`${entry.id}-${changeLogDiffPath(change)}`}>
                           <td className="px-3 py-1.5 text-[11.5px] text-muted-foreground">
-                            {change.path}
+                            {changeLogDiffPath(change)}
                           </td>
                           <td
                             className={
