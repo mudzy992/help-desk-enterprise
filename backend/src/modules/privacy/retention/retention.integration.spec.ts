@@ -26,15 +26,38 @@ const url = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = url ? describe : describe.skip;
 const day = 86_400_000;
 
+/**
+ * W3.14 (`BA-privacy-03`): the retention lock is a tokenized lease, so the fake
+ * needs the same three calls: `SET … NX`, compare-and-pexpire, compare-and-delete.
+ * A one-argument `set` still seeds a foreign holder, which is how the
+ * "already running" case is expressed.
+ */
 function fakeRedis() {
-  const keys = new Set<string>();
+  const entries = new Map<string, { token: string; expiresAt: number }>();
   return {
-    set: jest.fn(async (key: string, ..._args: unknown[]) => {
-      if (keys.has(key)) return null;
-      keys.add(key);
+    set: jest.fn(async (key: string, value = '1', _mode?: 'PX', ttlMs?: number, condition?: 'NX') => {
+      const current = entries.get(key);
+      const alive = current !== undefined && current.expiresAt > Date.now();
+      if (condition === 'NX' && alive) return null;
+      entries.set(key, { token: String(value), expiresAt: Date.now() + (ttlMs ?? 24 * 60 * 60_000) });
       return 'OK';
     }),
-    del: jest.fn(async (key: string) => (keys.delete(key) ? 1 : 0)),
+    del: jest.fn(async (key: string) => (entries.delete(key) ? 1 : 0)),
+    eval: jest.fn(async (script: string, _numberOfKeys: number, key: string, ...args: unknown[]) => {
+      const entry = entries.get(key);
+      const alive = entry !== undefined && entry.expiresAt > Date.now();
+      if (!alive || entry.token !== String(args[0])) return 0;
+      if (script.includes('PEXPIRE')) {
+        entry.expiresAt = Date.now() + Number(args[1]);
+        return 1;
+      }
+      entries.delete(key);
+      return 1;
+    }),
+    holder: (key: string) => {
+      const entry = entries.get(key);
+      return entry !== undefined && entry.expiresAt > Date.now() ? entry.token : null;
+    },
   };
 }
 
@@ -898,6 +921,37 @@ describeIfDatabase('retention (integration)', () => {
 
     await prisma.changeLog.deleteMany({ where: { id: { in: [orphan.id, liveLog.id] } } });
     await prisma.knowledgeArticle.delete({ where: { id: liveArticle.id } });
+  });
+
+  it('fences a retention run on the lease token: a stale owner cannot write the outcome', async () => {
+    // W3.14 (`BA-privacy-03`): the run row carries the token that owns it. The
+    // lease expiry is what makes this reachable — the old worker is still alive and
+    // still holds a `RUNNING` row, while the category already belongs to a new one.
+    const run = await prisma.retentionRun.create({
+      data: {
+        category: 'sessions',
+        mode: 'EXECUTE',
+        status: 'RUNNING',
+        configDays: 90,
+        startedAt: new Date(),
+        leaseToken: 'owner-A',
+      },
+    });
+
+    const stale = await prisma.retentionRun.updateMany({
+      where: { id: run.id, leaseToken: 'owner-B' },
+      data: { status: 'COMPLETED', itemCount: 999, finishedAt: new Date() },
+    });
+    expect(stale.count).toBe(0);
+    const untouched = await prisma.retentionRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(untouched).toMatchObject({ status: 'RUNNING', itemCount: 0, leaseToken: 'owner-A' });
+
+    const owner = await prisma.retentionRun.updateMany({
+      where: { id: run.id, leaseToken: 'owner-A' },
+      data: { status: 'COMPLETED', finishedAt: new Date() },
+    });
+    expect(owner.count).toBe(1);
+    await prisma.retentionRun.delete({ where: { id: run.id } });
   });
 
   it('nightly sweep runs once per night inside the window, in order', async () => {

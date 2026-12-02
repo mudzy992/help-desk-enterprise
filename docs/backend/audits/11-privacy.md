@@ -131,7 +131,7 @@ Nedostaju stvarni fault/race dokazi: mid-erasure crash na svakoj fazi, retention
 | ------------- | -------- | --------------------------------------------------------- | -------- |
 | BA-privacy-01 | P1       | Legal hold write koristi `privacy.view`                   | zatvoreno (W3.12, [409](../implementation/409-w312-ba-privacy-01-legal-hold-manage.md)) |
 | BA-privacy-02 | P1       | Anonimizacija je trajno parcijalna pri mid-flight kvaru   | zatvoreno (W3.13, [410](../implementation/410-w313-ba-privacy-02-erasure-step-manifest.md)) |
-| BA-privacy-03 | P1       | Retention Redis lock može isteći i obrisati tuđi lease    | otvoreno |
+| BA-privacy-03 | P1       | Retention Redis lock može isteći i obrisati tuđi lease    | zatvoreno (W3.14, [411](../implementation/411-w314-ba-privacy-03-retention-lease.md)) |
 | BA-privacy-04 | P1       | Audit redaction nije atomska niti chain-safe              | otvoreno |
 | BA-privacy-05 | P2       | Blob/filesystem i DB lifecycle nisu durable koordinirani  | otvoreno |
 | BA-privacy-06 | P2       | Export download se auditira prije uspješne isporuke       | otvoreno |
@@ -186,6 +186,16 @@ zatvorene. `finalizeUser` više ne piše `COMPLETED`/`completedAt` — to je sad
 **Korekcija:** tokenized renewable lease ili DB advisory lock, heartbeat/fencing token i owner-only release; TTL > bounded job uz renewal.  
 **Acceptance:** posao duži od 30 min ostaje ekskluzivan; stale owner ne može obrisati novi lease.  
 **Owner/veličina:** privacy/platform, M.
+
+**Status (W3.14, 2026-12-02):** zatvoreno. [`411`](../implementation/411-w314-ba-privacy-03-retention-lease.md).
+Lock je zamijenjen **lease-om sa tokenom**: `SET key <token> PX 5min NX`, renew je compare-and-pexpire, release je
+compare-and-delete (stari `DEL` je mogao obrisati **novi** lease). Posao se obnavlja prije svakog batcha i **staje** kad
+ključ pređe drugom vlasniku (`RetentionLeaseLostError`), pa run duži od TTL-a ostaje ekskluzivan, a `RUNNING` redovi
+napušteni poslije pet minuta se markiraju `FAILED` odmah po preuzimanju lease-a (skopirano na kategoriju). Ishod runa je
+**fencovan** novom kolonom `RetentionRun.leaseToken` (aditivna migracija `20271202200000_w314_retention_lease_fencing`):
+zombi worker ne može upisati `COMPLETED`/`PARTIAL` u tuđi run. Dokaz: `retention-lease.spec.ts` **6**,
+`retention.service.lease.spec.ts` **5** (run od 40 batch-eva ≈ 66 min ostaje ekskluzivan; prekid poslije gubitka lease-a;
+fencing na `count = 0`), `retention.integration.spec.ts` **+1** nad stvarnim PostgreSQL-om.
 
 ### BA-privacy-04 — Audit redaction nije atomska niti chain-safe
 

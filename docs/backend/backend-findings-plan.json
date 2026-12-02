@@ -3156,7 +3156,7 @@
     {
       "id": "BA-privacy-03",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.14, [411](../implementation/411-w314-ba-privacy-03-retention-lease.md))",
       "source": "11-privacy.md",
       "owner": "WS-E",
       "wave": 3
