@@ -51,12 +51,8 @@ export function formatConfigDiffChange(
   absent: { readonly before: string; readonly after: string },
 ): string {
   const sides = changeLogDiffSides(input);
-  const before = sides.before.present
-    ? stringifyDiffValue(sides.before.value)
-    : absent.before;
-  const after = sides.after.present
-    ? stringifyDiffValue(sides.after.value)
-    : absent.after;
+  const before = sides.before.present ? stringifyDiffValue(sides.before.value) : absent.before;
+  const after = sides.after.present ? stringifyDiffValue(sides.after.value) : absent.after;
   return `${input.path}: ${before} → ${after}`;
 }
 

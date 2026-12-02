@@ -52,9 +52,7 @@ export function SlaChangeLogPanel({ entries }: SlaChangeLogPanelProperties) {
               <td className="px-4 text-[12px] text-muted-foreground">
                 {entry.diff.changes.length === 0
                   ? entry.diff.action
-                  : entry.diff.changes
-                      .map((change) => formatChange(change))
-                      .join("; ")}
+                  : entry.diff.changes.map((change) => formatChange(change)).join("; ")}
               </td>
             </tr>
           ))}
