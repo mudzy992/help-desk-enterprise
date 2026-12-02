@@ -1,5 +1,7 @@
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { changeLogActions } from './change-log.constants';
 import type { ChangeLogDiffPayload } from './change-log.types';
+import { readChangeLogDiffEntries } from './read-change-log-diff-entry';
 
 export type ChangeLogListEntry = {
   readonly id: string;
@@ -119,6 +121,28 @@ function toChangeLogListEntry(entry: {
     actorUserId: entry.actorUserId,
     actorDisplayName: entry.actor?.displayName ?? null,
     createdAt: entry.createdAt.toISOString(),
-    diff: entry.diff as ChangeLogDiffPayload,
+    diff: readChangeLogDiff(entry),
+  };
+}
+
+/**
+ * W3.17 (`BA-clog-01`): every reader gets entries with `op`, including rows
+ * written before the op model existed (see `readChangeLogDiffEntry`). Parsing
+ * here instead of in each caller keeps the ticket history, routing, SLA and
+ * config-version views on one interpretation of the same JSON.
+ */
+function readChangeLogDiff(entry: {
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly diff: unknown;
+}): ChangeLogDiffPayload {
+  const diff = entry.diff as Partial<ChangeLogDiffPayload> | null | undefined;
+  return {
+    action: diff?.action ?? changeLogActions.update,
+    resourceType: diff?.resourceType ?? entry.entityType,
+    resourceId: diff?.resourceId ?? entry.entityId,
+    before: diff?.before ?? null,
+    after: diff?.after ?? null,
+    changes: readChangeLogDiffEntries(diff?.changes),
   };
 }

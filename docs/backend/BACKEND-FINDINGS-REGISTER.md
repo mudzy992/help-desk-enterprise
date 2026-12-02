@@ -797,7 +797,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 42 | `docs` | `BA-docs-13` | P3 | Search `total` je broj nakon slice-a, ne ukupan broj pogodaka | otvoreno | [42-docs.md](audits/42-docs.md) |
 | 42 | `docs` | `BA-docs-14` | P3 | Ručni `parseInt` prihvata djelimične vrijednosti poput `10junk`; nema search DTO-a | otvoreno | [42-docs.md](audits/42-docs.md) |
 | 42 | `docs` | `BA-docs-15` | P3 | 1/4 suitea compile-blockiran; nema scoped-role/manifest-security/load/E2E dokaza | otvoreno | [42-docs.md](audits/42-docs.md) |
-| 43 | `change-log` | `BA-clog-01` | P1 | Missing path se predstavlja kao null; add/remove null promjene potpuno nestaju | otvoreno | [43-change-log.md](audits/43-change-log.md) |
+| 43 | `change-log` | `BA-clog-01` | P1 | Missing path se predstavlja kao null; add/remove null promjene potpuno nestaju | zatvoreno (W3.17) | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-02` | P1 | Prazni objekti/nizovi nemaju path; create/delete/replace može imati netačan ili prazan diff | otvoreno | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-03` | P1 | Recorder ne provodi reason/action/entity/resource invariants i dopušta međusobno kontradiktoran red | otvoreno | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-04` | P1 | Nema centralne redakcije/allowliste; before/after/changes mogu trajno duplicirati secret/PII | otvoreno | [43-change-log.md](audits/43-change-log.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **399**
-- Otvoreno: **299** (P1 69 / P2 163 / P3 67)
+- Zatvoreno: **400**
+- Otvoreno: **298** (P1 68 / P2 163 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

@@ -2,6 +2,10 @@ import { useTranslation } from "react-i18next";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { EmptyState } from "@/components/ui/empty-state";
 import { tableHeadClassName, tableRowClassName, tableWrapClassName } from "@/components/ui/control";
+import {
+  changeLogDiffSides,
+  type ChangeLogDiffChange,
+} from "@/lib/change-log/change-log-diff-view";
 import type { SlaChangeLogEntry } from "@/services/sla-api";
 import { ScrollRegion } from "@/components/ui/scroll-region";
 
@@ -11,6 +15,16 @@ interface SlaChangeLogPanelProperties {
 
 export function SlaChangeLogPanel({ entries }: SlaChangeLogPanelProperties) {
   const { t, i18n } = useTranslation();
+  const formatChange = (change: ChangeLogDiffChange): string => {
+    const sides = changeLogDiffSides(change);
+    const before = sides.before.present
+      ? stringifyChange(sides.before.value)
+      : t("ui.changeLog.notSet");
+    const after = sides.after.present
+      ? stringifyChange(sides.after.value)
+      : t("ui.changeLog.removed");
+    return `${change.path}: ${before} → ${after}`;
+  };
   if (entries.length === 0) {
     return <EmptyState title={t("sla.changeLogEmptyTitle")} body={t("sla.changeLogEmptyBody")} />;
   }
@@ -38,12 +52,7 @@ export function SlaChangeLogPanel({ entries }: SlaChangeLogPanelProperties) {
               <td className="px-4 text-[12px] text-muted-foreground">
                 {entry.diff.changes.length === 0
                   ? entry.diff.action
-                  : entry.diff.changes
-                      .map(
-                        (change) =>
-                          `${change.path}: ${stringifyChange(change.before)} → ${stringifyChange(change.after)}`,
-                      )
-                      .join("; ")}
+                  : entry.diff.changes.map((change) => formatChange(change)).join("; ")}
               </td>
             </tr>
           ))}

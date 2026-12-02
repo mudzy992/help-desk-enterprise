@@ -1,3 +1,5 @@
+import type { ChangeLogDiffChange } from "@/lib/change-log/change-log-diff-view";
+
 export type WeeklyHours = {
   readonly [weekday: string]: readonly { readonly start: string; readonly end: string }[];
 };
@@ -56,11 +58,7 @@ export type SlaChangeLogEntry = {
   readonly createdAt: string;
   readonly diff: {
     readonly action: string;
-    readonly changes: readonly {
-      readonly path: string;
-      readonly before: unknown;
-      readonly after: unknown;
-    }[];
+    readonly changes: readonly ChangeLogDiffChange[];
   };
 };
 

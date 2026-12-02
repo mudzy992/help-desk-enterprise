@@ -55,7 +55,7 @@ describe('SettingsService change log', () => {
       value: 'entra_ad',
     });
     expect(entry.diff.changes).toEqual([
-      { path: 'value', before: 'local', after: 'entra_ad' },
+      { op: 'replace', path: 'value', before: 'local', after: 'entra_ad' },
     ]);
     expect(JSON.stringify(entry.diff)).toBe(
       JSON.stringify(JSON.parse(JSON.stringify(entry.diff))),
@@ -96,6 +96,7 @@ describe('SettingsService change log', () => {
     });
     expect(entry.diff.changes).toEqual([
       {
+        op: 'replace',
         path: 'value',
         before: null,
         after: redactedSecretPlaceholder,

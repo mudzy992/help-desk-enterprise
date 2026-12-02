@@ -142,7 +142,11 @@
       "copied": "Request ID copied"
     },
     "retry": "Try again",
-    "save": "Save"
+    "save": "Save",
+    "changeLog": {
+      "notSet": "did not exist",
+      "removed": "removed"
+    }
   },
   "notifications": {
     "title": "Notifications",

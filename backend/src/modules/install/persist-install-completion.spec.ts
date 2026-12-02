@@ -63,7 +63,7 @@ describe('persistInstallCompletion', () => {
       value: firstCompletedAt,
     });
     expect(completedAtLog?.diff.changes).toEqual([
-      { path: 'value', before: '', after: firstCompletedAt },
+      { op: 'replace', path: 'value', before: '', after: firstCompletedAt },
     ]);
     expect(jwtLog?.diff.after).toMatchObject({
       key: settingKeys.privateAuthJwtSigningSecret,

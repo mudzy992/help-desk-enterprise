@@ -812,7 +812,7 @@
     {
       "id": "BA-clog-01",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.17, [414](../implementation/414-w317-ba-clog-01-missing-null-op-model.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3

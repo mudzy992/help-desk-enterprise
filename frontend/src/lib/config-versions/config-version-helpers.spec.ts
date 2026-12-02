@@ -81,8 +81,15 @@ describe("config version helpers", () => {
     const items = [version("DRAFT", "d"), version("ACTIVE", "a")];
     expect(filterConfigVersions(items, "ALL")).toHaveLength(2);
     expect(filterConfigVersions(items, "ACTIVE").map((item) => item.id)).toEqual(["a"]);
-    expect(formatConfigDiffChange({ path: "sla.rules", before: 1, after: 2 })).toBe(
-      "sla.rules: 1 → 2",
+    const absent = { before: "(not set)", after: "(removed)" };
+    expect(
+      formatConfigDiffChange({ op: "replace", path: "sla.rules", before: 1, after: 2 }, absent),
+    ).toBe("sla.rules: 1 → 2");
+    expect(formatConfigDiffChange({ op: "add", path: "sla.rules", after: null }, absent)).toBe(
+      "sla.rules: (not set) → —",
+    );
+    expect(formatConfigDiffChange({ op: "remove", path: "sla.rules", before: null }, absent)).toBe(
+      "sla.rules: — → (removed)",
     );
   });
 

@@ -20,6 +20,17 @@ export const changeLogActions = {
   delete: 'delete',
 } as const;
 
+/**
+ * W3.17 (`BA-clog-01`): an entry says what happened to a path instead of
+ * overloading `null`. A missing side is **absent**, not `null`, so
+ * `{}` -> `{field: null}` is an `add` and `{field: null}` -> `{}` is a `remove`.
+ */
+export const changeLogDiffOperations = {
+  add: 'add',
+  remove: 'remove',
+  replace: 'replace',
+} as const;
+
 export const changeLogErrorCodes = {
   reasonRequired: 'REASON_REQUIRED',
 } as const;

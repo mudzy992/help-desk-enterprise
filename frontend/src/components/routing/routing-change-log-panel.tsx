@@ -4,6 +4,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { tableRowClassName, tableWrapClassName } from "@/components/ui/control";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Card, CardHeader } from "@/components/ui/card";
+import { changeLogDiffSides } from "@/lib/change-log/change-log-diff-view";
 import type { RoutingChangeLogEntry } from "@/services/routing-api";
 import { ScrollRegion } from "@/components/ui/scroll-region";
 
@@ -53,19 +54,38 @@ export function RoutingChangeLogPanel({ entries }: RoutingChangeLogPanelProperti
                       </td>
                     </tr>
                   ) : (
-                    entry.diff.changes.map((change) => (
-                      <tr key={`${entry.id}-${change.path}`}>
-                        <td className="px-3 py-1.5 text-[11.5px] text-muted-foreground">
-                          {change.path}
-                        </td>
-                        <td className="px-3 py-1.5 text-[11.5px] text-danger line-through decoration-danger/40 tnum">
-                          {stringifyChange(change.before)}
-                        </td>
-                        <td className="px-3 py-1.5 text-[11.5px] text-ok tnum">
-                          {stringifyChange(change.after)}
-                        </td>
-                      </tr>
-                    ))
+                    entry.diff.changes.map((change) => {
+                      const sides = changeLogDiffSides(change);
+                      return (
+                        <tr key={`${entry.id}-${change.path}`}>
+                          <td className="px-3 py-1.5 text-[11.5px] text-muted-foreground">
+                            {change.path}
+                          </td>
+                          <td
+                            className={
+                              sides.before.present
+                                ? "px-3 py-1.5 text-[11.5px] text-danger line-through decoration-danger/40 tnum"
+                                : "px-3 py-1.5 text-[11.5px] italic text-muted-foreground"
+                            }
+                          >
+                            {sides.before.present
+                              ? stringifyChange(sides.before.value)
+                              : t("ui.changeLog.notSet")}
+                          </td>
+                          <td
+                            className={
+                              sides.after.present
+                                ? "px-3 py-1.5 text-[11.5px] text-ok tnum"
+                                : "px-3 py-1.5 text-[11.5px] italic text-muted-foreground"
+                            }
+                          >
+                            {sides.after.present
+                              ? stringifyChange(sides.after.value)
+                              : t("ui.changeLog.removed")}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

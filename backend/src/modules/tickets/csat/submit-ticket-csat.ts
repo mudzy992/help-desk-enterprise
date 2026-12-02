@@ -5,7 +5,6 @@ import {
   changeLogActions,
   changeLogEntityTypes,
 } from "../../change-log/change-log.constants";
-import type { ChangeLogPrismaClient } from "../../change-log/change-log.types";
 import { recordChangeLog } from "../../change-log/record-change-log";
 import { ticketSystemEventActions } from "../collaboration.constants";
 import type { TicketPersistedMessageSink } from "../collaboration.types";

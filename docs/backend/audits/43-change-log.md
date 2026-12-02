@@ -56,6 +56,9 @@ Change log više ne može dokazati da je polje eksplicitno očišćeno ili fizi�
 
 Potreban je eksplicitni sentinel/op model (`add/remove/replace`) umjesto overloadovanog null-a. Persisted entry treba imati `op`, `path` kao JSON Pointer i samo relevantne before/after vrijednosti.
 
+**Status (W3.17, 2026-12-03): zatvoreno.** [`414`](../implementation/414-w317-ba-clog-01-missing-null-op-model.md).
+`ChangeLogDiffEntry` je diskriminovana unija `add {path, after}` / `remove {path, before}` / `replace {path, before, after}`; strana koja ne postoji **nije zapisana** umjesto da bude `null`. `buildDeterministicDiff` odlučuje po prisustvu patha u flatten mapi, ne po vrijednosti, pa `{}` → `{field: null}` postaje `add` sa `after: null`, a `{field: null}` → `{}` postaje `remove` sa `before: null` — obje promjene su prije bile nevidljive. Legacy redovi bez `op` čitaju se kao `replace` (informacija je nepovratno izgubljena, pa se ne izmišlja) kroz `readChangeLogDiffEntry`, koji odbacuje neispravne zapise; `listChangeLogs` normalizuje na jednom mjestu. Potrošači: ticket history, setting redakcija i tri frontend prikaza (routing, SLA, config version) sada razlikuju „nije postojalo"/„uklonjeno" od eksplicitnog `null`. Dokaz: `build-deterministic-diff.missing-null.spec.ts` **7**, `read-change-log-diff-entry.spec.ts` **4**, frontend `change-log-diff-view.spec.ts` **4**. **Path escaping (JSON Pointer) nije dio ovog paketa** — ostaje `BA-clog-06`.
+
 ## 4. Prazne strukture i array semantika
 
 `flattenJsonPaths` emituje samo primitive leaf. Prazan objekt ili array ne emituje ništa. Zato:
@@ -201,7 +204,7 @@ Nisu dokazani: missing/null, empty object/array, array insert/reorder, dotted/nu
 
 | ID          | Severity | Nalaz                                                                                              | Status   |
 | ----------- | -------- | -------------------------------------------------------------------------------------------------- | -------- |
-| BA-clog-01  | P1       | Missing path se predstavlja kao null; add/remove null promjene potpuno nestaju                     | otvoreno |
+| BA-clog-01  | P1       | Missing path se predstavlja kao null; add/remove null promjene potpuno nestaju                     | zatvoreno (W3.17, [414](../implementation/414-w317-ba-clog-01-missing-null-op-model.md)) |
 | BA-clog-02  | P1       | Prazni objekti/nizovi nemaju path; create/delete/replace može imati netačan ili prazan diff         | otvoreno |
 | BA-clog-03  | P1       | Recorder ne provodi reason/action/entity/resource invariants i dopušta međusobno kontradiktoran red | otvoreno |
 | BA-clog-04  | P1       | Nema centralne redakcije/allowliste; before/after/changes mogu trajno duplicirati secret/PII        | otvoreno |
