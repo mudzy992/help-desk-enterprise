@@ -101,7 +101,8 @@ export const auditActionCompatibilityRegistry: Readonly<Record<string, AuditActi
   [auditLogActions.privacyRetentionRun]: compatibility([auditLogEntityTypes.retentionRun]),
   [auditLogActions.privacyLegalHoldSet]: compatibility([auditLogEntityTypes.ticket, auditLogEntityTypes.user]),
   [auditLogActions.privacyLegalHoldCleared]: compatibility([auditLogEntityTypes.ticket, auditLogEntityTypes.user]),
-  [auditLogActions.auditRedacted]: compatibility([auditLogEntityTypes.privacyErasure]),
+  // W3.15 (`BA-privacy-04`): v2 replaces the capped id list with the chain epoch.
+  [auditLogActions.auditRedacted]: compatibility([auditLogEntityTypes.privacyErasure], 2),
   [auditLogActions.cliCommandExecuted]: compatibility([auditLogEntityTypes.cliCommand]),
   [auditLogActions.securityMfaSecretsReencrypted]: compatibility([auditLogEntityTypes.securityKey]),
   [auditLogActions.auditRetentionPurged]: compatibility([auditLogEntityTypes.auditLog]),

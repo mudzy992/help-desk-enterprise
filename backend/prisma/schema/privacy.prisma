@@ -146,6 +146,61 @@ model RetentionRun {
 
 /// Paket 2.6 (§6.5): audit rows up to `throughId` were purged; verification of
 /// the remaining chain starts from `throughHash` instead of the genesis hash.
+/// W3.15 (`BA-privacy-04`): one recorded rewrite of the audit chain.
+///
+/// Redaction clears metadata and sets `redactedAt`, and both are committed into
+/// the v4+ row hash — so a redacted row and every later row in its partition must
+/// be re-linked. That rewrite is legitimate only if it is itself an append-only
+/// record: which rows changed, what they hashed to before, and which heads the
+/// chain had on both sides. Without this row the rewrite is indistinguishable
+/// from tampering that re-derived the whole chain.
+model AuditChainEpoch {
+  id              String   @id @default(cuid())
+  /// Monotone order of rewrites; the external anchor names the latest one.
+  sequence        Int      @unique @default(autoincrement())
+  /// REDACTION today. A column, not a comment: a future maintenance pass is not a lie.
+  kind            String   @db.VarChar(24)
+  /// The privacy erasure that authorized the rewrite.
+  erasureId       String?
+  actorUserId     String?
+  redactedCount   Int
+  sealedCount     Int
+  /// `{ partition: hash }` before the first rewritten row and after the last one.
+  preHeads        Json
+  postHeads       Json
+  /// Canonical SHA-256 of the two head maps; this is what the anchor signs.
+  preHeadsDigest  String
+  postHeadsDigest String
+  /// Chain-order bounds of the rewritten window.
+  firstRowId      String
+  lastRowId       String
+  /// Set only when the anchor sink accepted an anchor carrying this epoch.
+  anchoredAt      DateTime?
+  createdAt       DateTime @default(now())
+  entries         AuditChainEpochEntry[]
+
+  @@index([createdAt])
+}
+
+/// The complete manifest of a rewrite — no 2000-row cap, every row recorded.
+model AuditChainEpochEntry {
+  id                 String   @id @default(cuid())
+  epochId            String
+  rowId              String
+  /// Position in chain order inside the epoch; completeness is checkable.
+  ordinal            Int
+  /// The row as it was before the rewrite: its link, its hash, its state.
+  previousHash       String?
+  previousRowHash    String
+  hashVersion        Int
+  previousRedactedAt DateTime?
+  epoch              AuditChainEpoch @relation(fields: [epochId], references: [id], onDelete: Cascade)
+
+  @@unique([epochId, rowId])
+  @@index([rowId])
+  @@index([epochId, ordinal])
+}
+
 model AuditChainCheckpoint {
   id               String   @id @default(cuid())
   throughId        String

@@ -156,7 +156,14 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
   [auditLogActions.privacyRetentionRun]: schema(['bytes', 'category', 'configDays', 'hashAlgorithm', 'index', 'items', 'marker', 'mode', 'phase', 'status'], 'restricted'),
   [auditLogActions.privacyLegalHoldSet]: schema(['reason', 'target'], 'restricted'),
   [auditLogActions.privacyLegalHoldCleared]: schema(['reason', 'target'], 'restricted'),
-  [auditLogActions.auditRedacted]: schema(['entries', 'entriesTruncated', 'redacted', 'sealed'], 'restricted'),
+  // W3.15 (`BA-privacy-04`): the manifest moved out of metadata (it was capped at
+  // 2000 ids) and into `AuditChainEpochEntry`, which is complete. The entry now
+  // names that epoch and the two head maps it signed, instead of a partial list.
+  [auditLogActions.auditRedacted]: schema(
+    ['epochId', 'epochSequence', 'postHeadsDigest', 'preHeadsDigest', 'redacted', 'sealed'],
+    'restricted',
+    2,
+  ),
   // W1.5: the operator audit of a destructive CLI. `confirmation` is the phrase
   // that was typed (the target fingerprint, never a credential), `counts` are the
   // numbers the run committed and `outcome` separates start from completion.

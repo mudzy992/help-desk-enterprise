@@ -99,8 +99,21 @@ export class AuditAnchorRuntimeService implements OnApplicationBootstrap, OnModu
       const aggregateHash = createHash('sha256').update(canonicalHeads).digest('hex');
       const latest = [...heads].sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())[0]!;
       const head = { id: `partitions-${aggregateHash}`, hash: aggregateHash, createdAt: latest.createdAt };
-      const anchor = createAuditChainAnchor({ key: this.configuration.key!, keyId: this.configuration.keyId!, chainHead: head, now });
+      /*
+        W3.15 (`BA-privacy-04`): the anchor names the latest chain epoch, so the
+        head it signs is tied to the recorded rewrite that produced it. Without it
+        a post-redaction anchor would bless any chain that happened to be there.
+      */
+      const epoch = await this.repository.findLatestChainEpoch();
+      const anchor = createAuditChainAnchor({
+        key: this.configuration.key!,
+        keyId: this.configuration.keyId!,
+        chainHead: head,
+        now,
+        chainEpoch: epoch,
+      });
       await this.sink!.putImmutable(anchor);
+      if (epoch !== null) await this.repository.markChainEpochAnchored(epoch.sequence, now);
       this.lastPublishedAt = now.getTime();
       this.lastPublishedHeadId = head.id;
     } catch (error) {

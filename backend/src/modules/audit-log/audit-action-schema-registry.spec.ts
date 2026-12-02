@@ -22,6 +22,9 @@ const bumpedSchemaVersions = new Map<string, number>([
   // W2.50 (BA-security-06): the bulk reset reports `skippedUsers` (targets that left the eligible
   // set between the listing and their block).
   [auditLogActions.authAdminBulkPasswordReset, 2],
+  // W3.15 (BA-privacy-04): the redaction entry names its chain epoch instead of a
+  // truncated id list; completeness lives in `AuditChainEpochEntry`.
+  [auditLogActions.auditRedacted, 2],
 ]);
 
 describe('audit action schema registry', () => {

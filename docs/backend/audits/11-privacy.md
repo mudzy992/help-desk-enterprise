@@ -132,7 +132,7 @@ Nedostaju stvarni fault/race dokazi: mid-erasure crash na svakoj fazi, retention
 | BA-privacy-01 | P1       | Legal hold write koristi `privacy.view`                   | zatvoreno (W3.12, [409](../implementation/409-w312-ba-privacy-01-legal-hold-manage.md)) |
 | BA-privacy-02 | P1       | Anonimizacija je trajno parcijalna pri mid-flight kvaru   | zatvoreno (W3.13, [410](../implementation/410-w313-ba-privacy-02-erasure-step-manifest.md)) |
 | BA-privacy-03 | P1       | Retention Redis lock može isteći i obrisati tuđi lease    | zatvoreno (W3.14, [411](../implementation/411-w314-ba-privacy-03-retention-lease.md)) |
-| BA-privacy-04 | P1       | Audit redaction nije atomska niti chain-safe              | otvoreno |
+| BA-privacy-04 | P1       | Audit redaction nije atomska niti chain-safe              | zatvoreno (W3.15, [412](../implementation/412-w315-ba-privacy-04-audit-redaction-epoch.md)) |
 | BA-privacy-05 | P2       | Blob/filesystem i DB lifecycle nisu durable koordinirani  | otvoreno |
 | BA-privacy-06 | P2       | Export download se auditira prije uspješne isporuke       | otvoreno |
 | BA-privacy-07 | P2       | Fresh-session fallback ne dokazuje SSO MFA                | otvoreno |
@@ -204,6 +204,17 @@ fencing na `count = 0`), `retention.integration.spec.ts` **+1** nad stvarnim Pos
 **Korekcija:** immutable encrypted/redaction overlay ili chain epoch pod lockom, durable batch manifest i external anchor; nikad in-place hashirani sadržaj bez formalnog protokola.  
 **Acceptance:** crash/race/verify test dokazuje authorization, kompletnost i chain authenticity.  
 **Owner/veličina:** privacy + audit-log, L/XL; BA-audit-log-01/04.
+
+**Status (W3.15, 2026-12-03):** zatvoreno. [`412`](../implementation/412-w315-ba-privacy-04-audit-redaction-epoch.md).
+Prepisivanje hash-eva je sada **zapisano kao epoch**: `AuditChainEpoch` nosi autorizaciju (`erasureId`, `actorUserId`),
+glave prije/poslije sa kanonskim digestom, a `AuditChainEpochEntry` po jedan red za **svaki** prepisani red sa hash-em
+koji je nosio prije — dakle bez starog cap-a od 2000. Sve se piše u istoj transakciji pod ekskluzivnim maintenance
+lockom (append ga uzima shared i čeka), pa pad ostavlja ili sve ili ništa. Anchor je v2 i imenuje epoch
+(`chainEpoch: {sequence, postHeadsDigest}`), a `epoch.anchoredAt` se postavlja tek kad WORM sink prihvati anchor.
+`POST /audit-log/verify` poslije chain verifikacije provjerava pokrivenost, poništene redakcije, nestale redove
+(uz retention checkpoint), rupe u ordinalima i anchorovanost. Dokaz: `audit-chain-epoch.spec.ts` **12**,
+`audit-redaction.epoch.spec.ts` **6** (uključujući 2100 redova i crash), `anonymization.integration.spec.ts`
+(stvarni PostgreSQL: pokrivenost, rollback bez epohe, race sa append-om), `audit-anchor-runtime.service.spec.ts` **+1**.
 
 ### BA-privacy-05 — Blob/filesystem i DB lifecycle nisu durable koordinirani
 

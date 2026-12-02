@@ -36,6 +36,11 @@ import {
   toAuditLogExportRow,
 } from './serialize-audit-log-export';
 import { verifyAuditLogChainIncrementally } from './verify-audit-log-chain';
+import {
+  verifyAuditRedactionEpochs,
+  type AuditChainEpochReadClient,
+} from './audit-chain-epoch';
+import { readAuditAnchorRuntimeStatus } from './audit-anchor-runtime.service';
 
 @Injectable()
 export class AuditLogService {
@@ -254,11 +259,32 @@ export class AuditLogService {
     if (!configuration.tamperEvidentEnabled) {
       return { enabled: false, status: 'disabled' };
     }
-    return verifyAuditLogChainIncrementally({
+    const chain = await verifyAuditLogChainIncrementally({
       readPage: (after, take) => this.repository.listChainPage({ after, take }),
       pageSize: auditLogStreamPageSize,
       hashAlgorithm: configuration.hashAlgorithm,
       start: await this.repository.findLatestCheckpoint(),
     });
+    if (!chain.valid) return chain;
+    /*
+      W3.15 (`BA-privacy-04`): a redaction legally rewrites hashes downstream, so a
+      chain that verifies is not yet a chain nobody rewrote. The epochs say which
+      rewrites happened; this step says whether they cover every redacted row, are
+      still the truth, and reached the external anchor.
+    */
+    const redactionEpochs = await verifyAuditRedactionEpochs(
+      this.prisma as unknown as AuditChainEpochReadClient,
+      { anchorEnabled: readAuditAnchorRuntimeStatus().enabled },
+    );
+    if (!redactionEpochs.ok) {
+      return {
+        ...chain,
+        valid: false,
+        firstMismatchId: redactionEpochs.rowId ?? redactionEpochs.epochId ?? 'redaction-epoch',
+        firstMismatchIndex: chain.checkedCount,
+        redactionEpochs,
+      };
+    }
+    return { ...chain, redactionEpochs };
   }
 }

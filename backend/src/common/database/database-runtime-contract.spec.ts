@@ -53,6 +53,6 @@ describe('database runtime contract', () => {
     expect(query.values).toEqual([expectedSchemaMigration]);
     expect(query.text).toContain('finished_at IS NULL');
     // Deliberately literal: a new migration must be a conscious edit here, not something the test infers.
-    expect(expectedSchemaMigration).toBe('20271202200000_w314_retention_lease_fencing');
+    expect(expectedSchemaMigration).toBe('20271203090000_w315_audit_chain_epoch');
   });
 });

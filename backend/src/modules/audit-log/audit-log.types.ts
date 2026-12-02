@@ -1,5 +1,6 @@
 import type { Readable } from 'node:stream';
 import type { JsonValue } from '../change-log/change-log.types';
+import type { AuditRedactionEpochVerification } from './audit-chain-epoch';
 import type {
   allowedAuditExportFormats,
   allowedAuditHashAlgorithms,
@@ -105,6 +106,12 @@ export type AuditLogVerifyDetails = {
     readonly throughCreatedAt: string;
     readonly purgedCount: number;
   } | null;
+  /**
+   * W3.15 (`BA-privacy-04`): does every redacted row still have the epoch that
+   * recorded its rewrite, and is that epoch anchored. A chain can verify perfectly
+   * and still be a re-derivation — this is what tells the two apart.
+   */
+  readonly redactionEpochs?: AuditRedactionEpochVerification;
 };
 
 export type AuditLogExportResult = {
