@@ -99,6 +99,7 @@ export class OpsSignalCollector implements OnModuleDestroy {
       captchaFailedLastHour,
       captchaSkippedLastHour,
       auditWebhookPendingSinceMs,
+      auditWebhookQuarantine,
       mailProviderBlock,
       sla,
       assetOperations,
@@ -109,6 +110,7 @@ export class OpsSignalCollector implements OnModuleDestroy {
       redis === 'ok' ? this.securityMetric(nowMs, 'captcha-failed') : Promise.resolve(null),
       redis === 'ok' ? this.securityMetric(nowMs, 'captcha-skipped') : Promise.resolve(null),
       database === 'ok' ? this.auditWebhookPendingSince() : Promise.resolve(null),
+      this.auditWebhookQuarantine(database === 'ok'),
       redis === 'ok' ? this.mailProviderBlock() : Promise.resolve(null),
       database === 'ok'
         ? withTimeout(
@@ -145,6 +147,8 @@ export class OpsSignalCollector implements OnModuleDestroy {
       captchaFailedLastHour,
       captchaSkippedLastHour,
       auditWebhookPendingSinceMs,
+      auditWebhookPendingQuarantine: auditWebhookQuarantine.pending,
+      auditWebhookExpiredQuarantine: auditWebhookQuarantine.expired,
       mailProviderBlock,
       sla,
       assetOperations,
@@ -337,6 +341,30 @@ export class OpsSignalCollector implements OnModuleDestroy {
    * compares are literally the same strings; a read failure yields `null` (the
    * observation stays inactive instead of firing on a number nobody measured).
    */
+  /**
+   * W3.22 (`BA-security-audit-webhook-01`): how many skipped ranges wait for a
+   * replay and how many expired without one. `null` on a read failure or when the
+   * database probe is down - an unknown number never opens the alarm.
+   */
+  private async auditWebhookQuarantine(
+    databaseOk: boolean,
+  ): Promise<{ pending: number | null; expired: number | null }> {
+    if (!databaseOk) return { pending: null, expired: null };
+    try {
+      const [pending, expired] = await withTimeout(
+        () =>
+          Promise.all([
+            this.prisma.securityAuditWebhookDeadLetter.count({ where: { state: 'PENDING' } }),
+            this.prisma.securityAuditWebhookDeadLetter.count({ where: { state: 'EXPIRED' } }),
+          ]),
+        opsProbeTimeouts.databaseMs,
+      );
+      return { pending, expired };
+    } catch {
+      return { pending: null, expired: null };
+    }
+  }
+
   /**
    * Paket 5.4.2 (stavka 4): the start of the audit webhook's failing streak, epoch ms.
    * `null` when nothing is pending or the state row cannot be read.

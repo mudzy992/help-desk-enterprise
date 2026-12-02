@@ -124,7 +124,7 @@ Nema direktnog E2E testa sa stvarnim PostgreSQL + Redis/BullMQ + HTTP receiverom
 
 | ID                           | Severity | Nalaz                                                       | Status   |
 | ---------------------------- | -------- | ----------------------------------------------------------- | -------- |
-| BA-security-audit-webhook-01 | P1       | 24h failure nepovratno odbacuje sigurnosni backlog          | otvoreno |
+| BA-security-audit-webhook-01 | P1       | 24h failure nepovratno odbacuje sigurnosni backlog          | zatvoreno (W3.22, [419](../implementation/419-w322-ba-security-audit-webhook-01-quarantine-replay.md)) |
 | BA-security-audit-webhook-02 | P1       | Aktivacija preskače događaje nastale prije prvog ticka      | otvoreno |
 | BA-security-audit-webhook-03 | P1       | Proizvoljan HTTP(S) cilj omogućava SSRF i plaintext izvoz   | zatvoreno (W3.21, [418](../implementation/418-w321-ba-security-audit-webhook-03-egress-policy.md)) |
 | BA-security-audit-webhook-04 | P2       | Settle cursor može preskočiti kasno commitovane redove      | otvoreno |
@@ -146,6 +146,9 @@ Nema direktnog E2E testa sa stvarnim PostgreSQL + Redis/BullMQ + HTTP receiverom
 **Korekcija:** durable outbox/DLQ sa event ID/cursor rangeom, bounded retention po eksplicitnoj policy, operator replay i alarm; cursor se ne smije pretvarati da je drop delivery.  
 **Acceptance:** outage >24h ne briše payload/range; nakon oporavka replay isporučuje svaki događaj ili dokumentovan terminalni quarantine.  
 **Owner/veličina/zavisnosti:** security/audit + platform, L; audit-log immutable ID/schema.
+
+**Status (W3.22, 2026-12-04): zatvoreno.** [`419`](../implementation/419-w322-ba-security-audit-webhook-01-quarantine-replay.md).
+Give-up više ne briše backlog: raspon se upisuje u `SecurityAuditWebhookDeadLetter` (**prije** pomjeranja cursora) sa granicama `from`/`to`, brojem događaja, prvim/zadnjim event ID-jem, razlogom, zadnjom greškom i eksplicitnom retention granicom od **30 dana**. Payload se ne kopira — audit redovi su immutable i raspon ih imenuje tačno; ako ih retention ukloni, raspon postaje `EXPIRED` sa `missingEvents`, tj. jaz je prijavljen. Prvi **zdrav** tick automatski ponovo šalje do 2 raspona (najstariji prvi, prekid na prvom neuspjehu, `replayAttempts`), pa oporavak ne traži ručnu komandu; **odbijeno je** uvođenje manual replay endpointa jer bi oporavak postao obaveza koju neko mora da se sjeti — umjesto toga status nosi `quarantine.pending`/`quarantine.expired`, a postojeći alarm `security.auditWebhook.stalled` je UPOZORENJE dok raspon čeka i KRITIČNO kad istekne. `rangeKey` (`<fromId>..<toId>`, unique) čini upis idempotentnim. Migracija `20271204100000_w322_audit_webhook_dead_letter` je aditivna (tri brojača + nova tabela, `CHECK ... NOT VALID`). Dokaz: +5 delivery testova, +2 status-model, novi `security-audit-webhook.quarantine.integration.spec.ts` (PostgreSQL; registrovan u `run-isolated-integration.mjs`), +2 ops-signal. Paralelni tickovi ostaju `-05`, settle `-04`, aktivacija `-02`.
 
 ### BA-security-audit-webhook-02 — Aktivacija preskače događaje nastale prije prvog ticka
 

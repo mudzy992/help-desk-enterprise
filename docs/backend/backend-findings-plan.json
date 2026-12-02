@@ -3908,7 +3908,7 @@
     {
       "id": "BA-security-audit-webhook-01",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.22, [419](../implementation/419-w322-ba-security-audit-webhook-01-quarantine-replay.md))",
       "source": "10-security-audit-webhook.md",
       "owner": "WS-C",
       "wave": 3

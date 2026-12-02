@@ -159,10 +159,10 @@ model AuditLog {
 
 /// Paket 5.4.2 (stavka 3): delivery state of the security-audit webhook.
 /// A singleton row (`id = "default"`): the cursor of the last delivered (or
-/// dropped) audit row, the start of the current failure streak and the
+/// quarantined) audit row, the start of the current failure streak and the
 /// counters an operator needs to see that the export is healthy.
 model SecurityAuditWebhookState {
-  id              String   @id @default("default")
+  id              String @id @default("default")
   cursorCreatedAt DateTime?
   cursorId        String?
   /// First failed attempt of the current streak; cleared on success or drop.
@@ -170,10 +170,64 @@ model SecurityAuditWebhookState {
   lastSuccessAt   DateTime?
   /// Short machine code of the last failure (e.g. HTTP_500, TIMEOUT); never a body.
   lastErrorCode   String?
-  sentTotal       Int      @default(0)
-  failedTotal     Int      @default(0)
-  droppedTotal    Int      @default(0)
+  sentTotal       Int    @default(0)
+  failedTotal     Int    @default(0)
+  /// Rows skipped by an earlier give-up, kept as replayable ranges (W3.22).
+  droppedTotal    Int    @default(0)
+  /// Quarantine counters (W3.22): ranges written, replayed and terminally expired.
+  quarantinedTotal Int   @default(0)
+  replayedTotal    Int   @default(0)
+  expiredTotal     Int   @default(0)
   updatedAt       DateTime @updatedAt
+}
+
+/// W3.22 (`BA-security-audit-webhook-01`): a cursor range the give-up skipped.
+///
+/// The delivery used to move the cursor past a failing backlog after 24 hours and
+/// keep only a counter, so the only record of those events was a number. The
+/// range now lives here, with its bounds, its size and its terminal fate, so the
+/// export can replay it after the receiver recovers and an operator can see what
+/// was skipped and when.
+///
+/// The events themselves are not copied: the audit rows are immutable and stay
+/// in `AuditLog`, and the quarantine names the exact range. Retention here is
+/// therefore bounded by the audit log's own retention; a range whose rows are
+/// gone is marked `EXPIRED` with the missing count instead of pretending it was
+/// delivered.
+model SecurityAuditWebhookDeadLetter {
+  id             String @id @default(cuid())
+  /// Natural key `${fromId}..${toId}`, unique so a retried tick cannot quarantine
+  /// the same range twice after a crash between the write and the cursor move.
+  rangeKey       String @unique
+  fromCreatedAt  DateTime
+  fromId         String
+  toCreatedAt    DateTime
+  toId           String
+  /// How many exported events the skipped range held.
+  eventCount     Int
+  firstEventId   String
+  lastEventId    String
+  state          SecurityAuditWebhookDeadLetterState @default(PENDING)
+  /// Why the range was quarantined; today only the give-up window.
+  reason         String
+  lastErrorCode  String
+  quarantinedAt  DateTime @default(now())
+  /// Explicit retention boundary: after this the range is terminal (`EXPIRED`).
+  expiresAt      DateTime
+  replayAttempts Int      @default(0)
+  replayedAt     DateTime?
+  replayedEvents Int?
+  /// Events of the range that no longer exist when the range expired.
+  missingEvents  Int?
+
+  @@index([state, quarantinedAt])
+  @@index([state, expiresAt])
+}
+
+enum SecurityAuditWebhookDeadLetterState {
+  PENDING
+  REPLAYED
+  EXPIRED
 }
 
 model IntegrationJob {

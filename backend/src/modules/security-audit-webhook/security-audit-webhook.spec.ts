@@ -22,6 +22,7 @@ import {
 import {
   securityAuditWebhookBatchSize,
   securityAuditWebhookGiveUpMilliseconds,
+  securityAuditWebhookQuarantineRetentionMilliseconds,
   securityAuditWebhookSettleMilliseconds,
 } from './security-audit-webhook.constants';
 import { securityAuditWebhookSettings } from '../settings/definitions/security-audit-webhook-settings';
@@ -50,6 +51,19 @@ function row(
   };
 }
 
+type FakeQuarantineRow = {
+  id: string;
+  key: string;
+  from: { createdAt: Date; id: string };
+  to: { createdAt: Date; id: string };
+  eventCount: number;
+  expiresAt: Date;
+  state: 'PENDING' | 'REPLAYED' | 'EXPIRED';
+  replayAttempts: number;
+  replayedEvents: number | null;
+  missingEvents: number | null;
+};
+
 function makeStore(rows: AuditWebhookRow[], initial: Partial<AuditWebhookState> = {}) {
   let state: AuditWebhookState = {
     cursor: null,
@@ -59,11 +73,17 @@ function makeStore(rows: AuditWebhookRow[], initial: Partial<AuditWebhookState> 
     droppedTotal: 0,
     lastSuccessAt: null,
     lastErrorCode: null,
+    quarantinedTotal: 0,
+    replayedTotal: 0,
+    expiredTotal: 0,
     ...initial,
   };
   const saves: AuditWebhookState[] = [];
+  const quarantine: FakeQuarantineRow[] = [];
   const isAfter = (r: AuditWebhookRow, c: { createdAt: Date; id: string }) =>
     r.createdAt.getTime() > c.createdAt.getTime() || (r.createdAt.getTime() === c.createdAt.getTime() && r.id > c.id);
+  const atOrBefore = (r: AuditWebhookRow, c: { createdAt: Date; id: string }) =>
+    r.createdAt.getTime() < c.createdAt.getTime() || (r.createdAt.getTime() === c.createdAt.getTime() && r.id <= c.id);
   const eligible = (r: AuditWebhookRow) => isAuditWebhookAction(r.action) && r.createdAt.getTime() <= settled.getTime();
   const store: AuditWebhookStore = {
     loadState: async () => state,
@@ -78,8 +98,62 @@ function makeStore(rows: AuditWebhookRow[], initial: Partial<AuditWebhookState> 
     },
     findBatch: async (cursor, before, take) => rows.filter((r) => eligible(r) && isAfter(r, cursor)).slice(0, take),
     countAfter: async (cursor) => rows.filter((r) => eligible(r) && isAfter(r, cursor)).length,
+    quarantineRange: async (input) => {
+      const key = `${input.from.id}..${input.to.id}`;
+      if (quarantine.some((entry) => entry.key === key)) return;
+      quarantine.push({
+        id: `q${quarantine.length + 1}`,
+        key,
+        from: input.from,
+        to: input.to,
+        eventCount: input.eventCount,
+        expiresAt: input.expiresAt,
+        state: 'PENDING',
+        replayAttempts: 0,
+        replayedEvents: null,
+        missingEvents: null,
+      });
+    },
+    listPendingQuarantine: async (take) =>
+      quarantine
+        .filter((entry) => entry.state === 'PENDING')
+        .slice(0, take)
+        .map((entry) => ({
+          id: entry.id,
+          from: entry.from,
+          to: entry.to,
+          eventCount: entry.eventCount,
+          expiresAt: entry.expiresAt,
+        })),
+    findQuarantineBatch: async (range, after, take) =>
+      rows
+        .filter((r) => eligible(r) && atOrBefore(r, range.to) && isAfter(r, after))
+        .slice(0, take),
+    markQuarantineAttempt: async (id) => {
+      const entry = quarantine.find((candidate) => candidate.id === id);
+      if (entry !== undefined) entry.replayAttempts += 1;
+    },
+    markQuarantineReplayed: async (id, replayedEvents) => {
+      const entry = quarantine.find((candidate) => candidate.id === id);
+      if (entry !== undefined) {
+        entry.state = 'REPLAYED';
+        entry.replayedEvents = replayedEvents;
+        entry.missingEvents = 0;
+      }
+    },
+    markQuarantineExpired: async (id, missingEvents) => {
+      const entry = quarantine.find((candidate) => candidate.id === id);
+      if (entry !== undefined) {
+        entry.state = 'EXPIRED';
+        entry.missingEvents = missingEvents;
+      }
+    },
+    countQuarantine: async () => ({
+      pending: quarantine.filter((entry) => entry.state === 'PENDING').length,
+      expired: quarantine.filter((entry) => entry.state === 'EXPIRED').length,
+    }),
   };
-  return { store, saves, current: () => state };
+  return { store, saves, quarantine, rows, current: () => state };
 }
 
 function makeDelivery(config: AuditWebhookConfig, store: AuditWebhookStore, post: jest.Mock) {
@@ -331,9 +405,9 @@ describe('audit webhook: delivery tick', () => {
     expect(JSON.parse(post.mock.calls[1][0].body).events).toEqual(JSON.parse(post.mock.calls[0][0].body).events);
   });
 
-  it('after 24 h of failure drops the pending rows, counts them and jumps the cursor', async () => {
+  it('after 24 h of failure quarantines the range, counts it and jumps the cursor', async () => {
     const rows = [row(1), row(2), row(3)];
-    const { store, current } = makeStore(rows, {
+    const { store, current, quarantine } = makeStore(rows, {
       cursor: auditWebhookEpochCursor,
       pendingSince: new Date(now.getTime() - securityAuditWebhookGiveUpMilliseconds),
     });
@@ -347,11 +421,108 @@ describe('audit webhook: delivery tick', () => {
       pendingSince: null,
       droppedTotal: 3,
       failedTotal: 1,
+      quarantinedTotal: 1,
     });
+    // W3.22: the range is written down; the counter is no longer the only trace.
+    expect(quarantine).toHaveLength(1);
+    expect(quarantine[0]).toMatchObject({
+      from: auditWebhookEpochCursor,
+      to: { createdAt: rows[2].createdAt, id: rows[2].id },
+      eventCount: 3,
+      state: 'PENDING',
+    });
+    expect(quarantine[0].expiresAt.getTime()).toBe(
+      now.getTime() + securityAuditWebhookQuarantineRetentionMilliseconds,
+    );
     expect(current().cursor).toEqual({
       createdAt: rows[2].createdAt,
       id: rows[2].id,
     });
+  });
+
+  it('replays the quarantined range once the receiver answers again', async () => {
+    const rows = [row(1), row(2), row(3)];
+    const { store, current, quarantine } = makeStore(rows, {
+      cursor: auditWebhookEpochCursor,
+      pendingSince: new Date(now.getTime() - securityAuditWebhookGiveUpMilliseconds),
+    });
+    const post = jest.fn<PostResult, [PostInput]>(async () => ({
+      ok: false as const,
+      code: 'HTTP_503',
+    }));
+    await makeDelivery(enabledConfig, store, post).runTick(now);
+    expect(quarantine[0].state).toBe('PENDING');
+
+    post.mockImplementation(async () => ({ ok: true as const }));
+    const later = new Date(now.getTime() + 2 * 60_000);
+    const result = await makeDelivery(enabledConfig, store, post).runTick(later);
+    expect(result).toEqual({ status: 'sent', events: 3 });
+    expect(quarantine[0]).toMatchObject({ state: 'REPLAYED', replayedEvents: 3, missingEvents: 0 });
+    expect(current()).toMatchObject({ replayedTotal: 1 });
+    expect(current().replayedTotal).toBe(1);
+    // The replayed batch carries the original events, not a marker.
+    const replayed = JSON.parse(post.mock.calls[post.mock.calls.length - 1][0].body);
+    expect(replayed.events.map((event: { id: string }) => event.id)).toEqual(['row0001', 'row0002', 'row0003']);
+  });
+
+  it('keeps the range pending when the replay also fails, recording the attempt', async () => {
+    const rows = [row(1), row(2)];
+    const { store, quarantine } = makeStore(rows, {
+      cursor: auditWebhookEpochCursor,
+      pendingSince: new Date(now.getTime() - securityAuditWebhookGiveUpMilliseconds),
+    });
+    const post = jest.fn<PostResult, [PostInput]>(async () => ({
+      ok: false as const,
+      code: 'HTTP_503',
+    }));
+    await makeDelivery(enabledConfig, store, post).runTick(now);
+    const later = new Date(now.getTime() + 60_000);
+    await makeDelivery(enabledConfig, store, post).runTick(later);
+    expect(quarantine[0].state).toBe('PENDING');
+    expect(quarantine[0].replayAttempts).toBe(1);
+  });
+
+  it('expires a range past its retention with the number of events that could not be replayed', async () => {
+    const rows = [row(1), row(2)];
+    const { store, current, quarantine } = makeStore(rows, {
+      cursor: auditWebhookEpochCursor,
+      pendingSince: new Date(now.getTime() - securityAuditWebhookGiveUpMilliseconds),
+    });
+    const post = jest.fn<PostResult, [PostInput]>(async () => ({
+      ok: false as const,
+      code: 'TIMEOUT',
+    }));
+    await makeDelivery(enabledConfig, store, post).runTick(now);
+
+    // Thirty days later the retention boundary has passed: nothing is sent and
+    // the gap is recorded instead of being silently forgotten.
+    const muchLater = new Date(now.getTime() + securityAuditWebhookQuarantineRetentionMilliseconds + 1);
+    const ok = okPost();
+    await makeDelivery(enabledConfig, store, ok).runTick(muchLater);
+    expect(ok).not.toHaveBeenCalled();
+    expect(quarantine[0]).toMatchObject({ state: 'EXPIRED', missingEvents: 2 });
+    expect(current().expiredTotal).toBe(1);
+  });
+
+  it('expires a range whose audit rows are gone, and says how many are missing', async () => {
+    const rows = [row(1), row(2), row(3)];
+    const { store, current, quarantine, rows: sourceRows } = makeStore(rows, {
+      cursor: auditWebhookEpochCursor,
+      pendingSince: new Date(now.getTime() - securityAuditWebhookGiveUpMilliseconds),
+    });
+    const post = jest.fn<PostResult, [PostInput]>(async () => ({
+      ok: false as const,
+      code: 'TIMEOUT',
+    }));
+    await makeDelivery(enabledConfig, store, post).runTick(now);
+    // Retention of the audit table removed two of the three rows.
+    sourceRows.splice(1, 2);
+
+    const ok = okPost();
+    const later = new Date(now.getTime() + 60_000);
+    await makeDelivery(enabledConfig, store, ok).runTick(later);
+    expect(quarantine[0]).toMatchObject({ state: 'EXPIRED', missingEvents: 2 });
+    expect(current().expiredTotal).toBe(1);
   });
 
   it('stops after a failure so a broken endpoint is not hammered within one tick', async () => {

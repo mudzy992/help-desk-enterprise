@@ -28,6 +28,9 @@ export const integrationSpecs = Object.freeze([
   "src/modules/changes/change-downtime-outbox.integration.spec.ts",
   "src/modules/change-log/change-log-transaction.integration.spec.ts",
   "src/modules/change-log/change-log-invariants.integration.spec.ts",
+  // W3.22 (BA-security-audit-webhook-01): a skipped range is a durable row and a
+  // replay after recovery sends the original events and marks it REPLAYED.
+  "src/modules/security-audit-webhook/security-audit-webhook.quarantine.integration.spec.ts",
   "src/modules/changes/change-approvals-concurrency.integration.spec.ts",
   "src/modules/groups/fallback-cardinality.integration.spec.ts",
   "src/modules/groups/group-membership-revoke.integration.spec.ts",

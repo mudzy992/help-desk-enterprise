@@ -1,0 +1,229 @@
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '../../generated/prisma/client';
+import type { PrismaService } from '../../common/prisma/prisma.service';
+import {
+  SecurityAuditWebhookDelivery,
+  type AuditWebhookConfig,
+} from './security-audit-webhook.delivery';
+import type { AuditWebhookPoster } from './security-audit-webhook.poster';
+import { SecurityAuditWebhookPrismaStore } from './security-audit-webhook.store';
+import { securityAuditWebhookStateId } from './security-audit-webhook.constants';
+
+/*
+  W3.22 (`BA-security-audit-webhook-01`) against a real PostgreSQL.
+
+  The unit specs prove the delivery's decisions; this one proves the storage side
+  of the promise the audit asked for: a range skipped after a long outage leaves a
+  durable row with its bounds, and a replay after recovery moves that row to
+  `REPLAYED` while the receiver gets the original events.
+
+  Every test starts from an empty quarantine, state row and audit slice, so the
+  range one test writes cannot leak into the next one's counts.
+*/
+
+const url = process.env.PRIVACY_IT_DATABASE_URL;
+const describeIfDatabase = url ? describe : describe.skip;
+
+describeIfDatabase('audit webhook quarantine (W3.22)', () => {
+  jest.setTimeout(120_000);
+  let prisma: PrismaClient;
+  let store: SecurityAuditWebhookPrismaStore;
+  const stamp = Date.now();
+  const marker = `w322-${stamp}`;
+  const now = new Date();
+
+  const config: AuditWebhookConfig = {
+    enabled: true,
+    url: 'https://siem.example/hook',
+    secret: 's3cret',
+    allowInsecureHttp: false,
+    allowedTargets: '',
+  };
+
+  beforeAll(() => {
+    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url! }) });
+    store = new SecurityAuditWebhookPrismaStore(prisma as unknown as PrismaService);
+  });
+
+  beforeEach(async () => {
+    // The harness gives this spec its own database; these three tables are ours.
+    await prisma.securityAuditWebhookDeadLetter.deleteMany();
+    await prisma.securityAuditWebhookState.deleteMany({ where: { id: securityAuditWebhookStateId } });
+    await prisma.auditLog.deleteMany({ where: { entityId: { startsWith: marker } } });
+  });
+
+  afterAll(async () => {
+    await prisma.securityAuditWebhookDeadLetter.deleteMany();
+    await prisma.securityAuditWebhookState.deleteMany({ where: { id: securityAuditWebhookStateId } });
+    await prisma.auditLog.deleteMany({ where: { entityId: { startsWith: marker } } });
+    await prisma.$disconnect();
+  });
+
+  /** Rows old enough to be settled (`settle` is 10 s), ordered by `createdAt`. */
+  async function seedRows(count: number, ageSeconds: number): Promise<string[]> {
+    const ids: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const row = await prisma.auditLog.create({
+        data: {
+          action: 'auth.login_failed',
+          entityType: 'user',
+          entityId: `${marker}-${ageSeconds}-${index}`,
+          metadata: { attempt: index },
+          requestId: `req-${marker}-${ageSeconds}-${index}`,
+          hash: `${marker}-hash-${ageSeconds}-${index}`,
+          hashVersion: 6,
+          chainPartition: 'global',
+          createdAt: new Date(now.getTime() - ageSeconds * 1000 + index),
+        },
+      });
+      ids.push(row.id);
+    }
+    return ids;
+  }
+
+  function deliveryWith(post: AuditWebhookPoster): SecurityAuditWebhookDelivery {
+    return new SecurityAuditWebhookDelivery(store, { load: async () => config } as never, post);
+  }
+
+  const failingPoster = () =>
+    jest.fn<ReturnType<AuditWebhookPoster>, Parameters<AuditWebhookPoster>>(async () => ({
+      ok: false as const,
+      code: 'HTTP_503',
+    }));
+
+  it('writes one durable row per range, idempotent on the range key', async () => {
+    const ids = await seedRows(2, 200);
+    const from = { createdAt: new Date(now.getTime() - 300_000), id: 'w322-range-start' };
+    const to = { createdAt: new Date(now.getTime() - 198_000), id: ids[1] };
+    const input = {
+      from,
+      to,
+      eventCount: 2,
+      firstEventId: ids[0],
+      lastEventId: ids[1],
+      reason: 'GIVE_UP',
+      lastErrorCode: 'HTTP_503',
+      expiresAt: new Date(now.getTime() + 86_400_000),
+    };
+    await store.quarantineRange(input);
+    await store.quarantineRange(input);
+
+    const rows = await prisma.securityAuditWebhookDeadLetter.findMany({
+      where: { rangeKey: `w322-range-start..${ids[1]}` },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ eventCount: 2, state: 'PENDING', lastErrorCode: 'HTTP_503' });
+
+    const pending = await store.listPendingQuarantine(5);
+    expect(pending.map((range) => range.id)).toContain(rows[0].id);
+    const batch = await store.findQuarantineBatch(
+      { id: rows[0].id, from, to, eventCount: 2, expiresAt: input.expiresAt },
+      from,
+      10,
+    );
+    expect(batch.map((row) => row.id)).toEqual(ids);
+  });
+
+  it('leaves a quarantined range behind instead of a bare counter when the give-up fires', async () => {
+    const ids = await seedRows(3, 120);
+    await prisma.securityAuditWebhookState.create({
+      data: {
+        id: securityAuditWebhookStateId,
+        cursorCreatedAt: new Date(now.getTime() - 150_000),
+        cursorId: 'w322-before-rows',
+        pendingSince: new Date(now.getTime() - 25 * 60 * 60 * 1000),
+      },
+    });
+
+    const result = await deliveryWith(failingPoster()).runTick(now);
+    expect(result).toMatchObject({ status: 'failed', code: 'HTTP_503' });
+
+    const quarantined = await prisma.securityAuditWebhookDeadLetter.findFirst({
+      where: { firstEventId: ids[0] },
+    });
+    expect(quarantined).not.toBeNull();
+    expect(quarantined).toMatchObject({
+      state: 'PENDING',
+      firstEventId: ids[0],
+      lastEventId: ids[2],
+      eventCount: 3,
+      reason: 'GIVE_UP',
+      lastErrorCode: 'HTTP_503',
+    });
+    expect(quarantined!.expiresAt.getTime()).toBeGreaterThan(now.getTime());
+
+    const state = await prisma.securityAuditWebhookState.findUniqueOrThrow({
+      where: { id: securityAuditWebhookStateId },
+    });
+    expect(state.cursorId).toBe(ids[2]);
+    expect(state.quarantinedTotal).toBe(1);
+  });
+
+  it('replays the quarantined events after the receiver recovers and marks the range replayed', async () => {
+    const ids = await seedRows(3, 90);
+    await prisma.securityAuditWebhookState.create({
+      data: {
+        id: securityAuditWebhookStateId,
+        cursorCreatedAt: new Date(now.getTime() - 120_000),
+        cursorId: 'w322-before-replay-rows',
+        pendingSince: new Date(now.getTime() - 25 * 60 * 60 * 1000),
+      },
+    });
+    await deliveryWith(failingPoster()).runTick(now);
+    const quarantined = await prisma.securityAuditWebhookDeadLetter.findFirstOrThrow({
+      where: { firstEventId: ids[0] },
+    });
+
+    const sent: string[][] = [];
+    const ok = jest.fn<ReturnType<AuditWebhookPoster>, Parameters<AuditWebhookPoster>>(async ({ body }) => {
+      sent.push((JSON.parse(body) as { events: { id: string }[] }).events.map((event) => event.id));
+      return { ok: true as const };
+    });
+
+    const later = new Date(now.getTime() + 5 * 60_000);
+    await deliveryWith(ok).runTick(later);
+
+    const replayed = await prisma.securityAuditWebhookDeadLetter.findUniqueOrThrow({
+      where: { id: quarantined.id },
+    });
+    expect(replayed.state).toBe('REPLAYED');
+    expect(replayed.replayedEvents).toBe(3);
+    expect(replayed.missingEvents).toBe(0);
+    expect(replayed.replayedAt).not.toBeNull();
+    // The receiver got the original events, not a marker or a summary.
+    expect(sent.flat()).toEqual(expect.arrayContaining(ids));
+
+    const state = await prisma.securityAuditWebhookState.findUniqueOrThrow({
+      where: { id: securityAuditWebhookStateId },
+    });
+    expect(state.replayedTotal).toBe(1);
+  });
+
+  it('keeps the range pending when the receiver is still down', async () => {
+    const ids = await seedRows(2, 60);
+    await prisma.securityAuditWebhookState.create({
+      data: {
+        id: securityAuditWebhookStateId,
+        cursorCreatedAt: new Date(now.getTime() - 90_000),
+        cursorId: 'w322-before-still-down',
+        pendingSince: new Date(now.getTime() - 25 * 60 * 60 * 1000),
+      },
+    });
+    await deliveryWith(failingPoster()).runTick(now);
+    const later = new Date(now.getTime() + 60_000);
+    await deliveryWith(failingPoster()).runTick(later);
+
+    const quarantined = await prisma.securityAuditWebhookDeadLetter.findFirstOrThrow({
+      where: { firstEventId: ids[0] },
+    });
+    expect(quarantined.state).toBe('PENDING');
+    // The second tick tried the replay against the same dead receiver and left
+    // the range where it was, with the attempt recorded.
+    expect(quarantined.replayAttempts).toBe(1);
+  });
+
+  it('counts the quarantine for the status card and the alarm', async () => {
+    const counts = await store.countQuarantine();
+    expect(counts).toEqual({ pending: 0, expired: 0 });
+  });
+});

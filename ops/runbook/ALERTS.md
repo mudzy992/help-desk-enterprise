@@ -365,6 +365,10 @@ događaj već **15 minuta** (UPOZORENJE) ili **60 minuta** (KRITIČNO), računaj
 u nizu. Pragovi su fiksni. Alarm ne čita postavku „uključen“: kad se izvoz isključi, čekanje se
 briše i alarm se zatvara.
 
+Od **W3.22** isti alarm pokriva i karantenu: UPOZORENJE dok god postoji raspon koji čeka ponovno
+slanje (isporuka može biti zdrava — preskočeni podaci nisu), a KRITIČNO čim postoji raspon koji je
+istekao bez ponovnog slanja.
+
 **Postupak:**
 1. Pročitaj zadnju grešku na pločici **Izvoz na webhook** (kartica *Sigurnosne metrike*, samo SUPER_ADMIN)
    ili u logu workera (`security_audit_webhook_failed code=<kod>`). Adresa i tajna se nikad ne loguju.
@@ -374,9 +378,15 @@ briše i alarm se zatvara.
    Rok za odgovor je 5 sekundi.
 4. `INVALID_URL`: adresa nije ispravna. Ispravi postavku primaoca (samo `http` ili `https`, bez
    korisničkog imena i lozinke).
-5. Događaji se ne gube dok je prekid kraći od **24 sata**. Nakon toga se čekajući događaji odbacuju
-   (`droppedTotal` na pločici) i prijemnik ih ne dobija.
-6. Alarm se zatvara sam kad se isporuka vrati (dvije uzastopne provjere). Prag ne mijenjaj: pragovi
+5. **W3.22 — događaji se više ne odbacuju.** Nakon 24 sata neuspjeha raspon se pomjera u **karantenu**
+   (`SecurityAuditWebhookDeadLetter`) sa granicama kursora, brojem događaja i zadnjom greškom; novi
+   događaji nastavljaju da teku. Karantena se **automatski ponovo šalje** u prvom zdravom ticku
+   (najviše 2 raspona po ticku), pa prijemnik dobija i preskočene događaje. Raspon se čuva **30 dana**;
+   ako do tada nije ponovo poslan (ili su audit redovi uklonjeni), prelazi u `EXPIRED` sa brojem
+   događaja koji nedostaju — to je **KRITIČNO** i traži ručnu provjeru jaza u SIEM-u.
+6. Na pločici *Izvoz na webhook* provjeri polja `quarantine.pending` (čeka ponovno slanje) i
+   `quarantine.expired` (trajno izgubljeno); alarm je UPOZORENJE dok nešto čeka, KRITIČNO kad nešto istekne.
+7. Alarm se zatvara sam kad se isporuka vrati (dvije uzastopne provjere). Prag ne mijenjaj: pragovi
    su fiksni i ne postoje u postavkama.
 
 ---
