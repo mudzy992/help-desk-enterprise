@@ -5,6 +5,10 @@ import { auditLogActions, auditLogEntityTypes } from '../modules/audit-log/audit
 import { recordAuditEntry } from '../modules/audit-log/record-audit-entry';
 import { readMfaEncryptionKey, readPreviousMfaEncryptionKey } from '../modules/authentication/security/mfa-secret-cipher';
 import { reencryptMfaSecrets, type MfaReencryptStore } from '../modules/authentication/security/reencrypt-mfa-secrets';
+import {
+  reencryptSettingsSecrets,
+  type SettingsSecretReencryptStore,
+} from '../modules/settings/settings-secret-reencrypt';
 import { readConfiguredInstallToken } from '../modules/install/install-token';
 import { deriveReplyTokenSecret } from '../modules/notifications/email/reply-token';
 import { deriveTombstoneKey } from '../modules/privacy/anonymization/tombstones';
@@ -19,6 +23,7 @@ import type { PrismaService } from '../common/prisma/prisma.service';
     node dist/src/cli/secrets.js status
     node dist/src/cli/secrets.js pins
     node dist/src/cli/secrets.js reencrypt-mfa [--apply] [--reason "..."]
+    node dist/src/cli/secrets.js reencrypt-settings [--apply] [--reason "..."]
 
   Exit codes: 0 ok · 1 action needed / failed · 2 usage or configuration error.
 */
@@ -182,6 +187,69 @@ async function reencryptMfa(env: Env, apply: boolean, reason: string | null): Pr
   }
 }
 
+function settingsStore(prisma: PrismaClient): SettingsSecretReencryptStore {
+  return {
+    listRows: (afterKey, take) =>
+      prisma.appSetting.findMany({
+        where: { isSecret: true, ...(afterKey === null ? {} : { key: { gt: afterKey } }) },
+        select: { key: true, value: true, updatedAt: true },
+        orderBy: { key: 'asc' },
+        take,
+      }),
+    compareAndSet: async (key, expectedUpdatedAt, nextValue) => {
+      const result = await prisma.appSetting.updateMany({
+        where: { key, updatedAt: expectedUpdatedAt },
+        data: { value: nextValue },
+      });
+      return result.count === 1;
+    },
+  };
+}
+
+async function reencryptSettings(env: Env, apply: boolean, reason: string | null): Promise<number> {
+  if (apply && (!reason || reason.length < 5)) {
+    console.error('--apply needs --reason "<at least 5 characters>"');
+    return 2;
+  }
+  const prisma = prismaFromEnv();
+  if (prisma === null) {
+    console.error('DATABASE_URL is required');
+    return 2;
+  }
+  try {
+    const report = await reencryptSettingsSecrets({
+      store: settingsStore(prisma),
+      env,
+      apply,
+    });
+    console.log(
+      `scanned=${report.scannedRows} already_current=${report.alreadyCurrent} ${apply ? 'reencrypted' : 'to_reencrypt'}=${report.reencrypted}` +
+        ` concurrent_skip=${report.skippedConcurrentChange} unreadable=${report.unreadable.length}${apply ? '' : ' (dry run; add --apply)'}`,
+    );
+    for (const row of report.unreadable) console.log(`unreadable key=${row.key}`);
+    if (apply) {
+      await recordAuditEntry(prisma as unknown as PrismaService, {
+        action: auditLogActions.securitySettingsSecretsReencrypted,
+        entityType: auditLogEntityTypes.securityKey,
+        entityId: 'SETTINGS_ENCRYPTION_KEY',
+        actorUserId: null,
+        metadata: {
+          reason,
+          via: 'server',
+          reencrypted: report.reencrypted,
+          alreadyCurrent: report.alreadyCurrent,
+          unreadable: report.unreadable.length,
+          concurrentSkip: report.skippedConcurrentChange,
+        } as never,
+      });
+    }
+    // Done only when nothing is left on another key: a concurrent skip needs a re-run.
+    return report.unreadable.length === 0 && report.skippedConcurrentChange === 0 ? 0 : 1;
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
 function readArgument(name: string): string | null {
   const index = process.argv.indexOf(`--${name}`);
   const value = index >= 0 ? process.argv[index + 1] : undefined;
@@ -193,7 +261,10 @@ async function main(): Promise<number> {
   if (command === 'status') return status(process.env);
   if (command === 'pins') return pins(process.env);
   if (command === 'reencrypt-mfa') return reencryptMfa(process.env, process.argv.includes('--apply'), readArgument('reason'));
-  console.error('Usage: secrets <status | pins | reencrypt-mfa [--apply --reason "..."]>');
+  if (command === 'reencrypt-settings') return reencryptSettings(process.env, process.argv.includes('--apply'), readArgument('reason'));
+  console.error(
+    'Usage: secrets <status | pins | reencrypt-mfa | reencrypt-settings> [--apply --reason "..."]',
+  );
   return 2;
 }
 

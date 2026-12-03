@@ -209,7 +209,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 
 | ID             | Severity | Naslov                                                                                        | Status   | Veličina |
 | -------------- | -------- | --------------------------------------------------------------------------------------------- | -------- | -------- |
-| BA-settings-01 | P1       | Secret vrijednosti se čuvaju kao plaintext JSON bez envelope encryptiona                      | otvoreno | L        |
+| BA-settings-01 | P1       | Secret vrijednosti se čuvaju kao plaintext JSON bez envelope encryptiona                      | zatvoreno (W3.24, [421](../implementation/421-w324-ba-settings-01-secret-envelope-encryption.md)) | L        |
 | BA-settings-02 | P1       | Security konfiguracija i realtime događaj nisu cluster-atomic niti distribuirano invalidirani | otvoreno | L        |
 | BA-settings-03 | P1       | Concurrent dependency write skew može commitovati nevažeće globalno stanje                    | otvoreno | L        |
 | BA-settings-04 | P2       | `readOnly` je samo UI metadata i API dopušta izmjenu install-owned ključeva                   | otvoreno | M        |
@@ -230,6 +230,9 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 - **Korekcija:** envelope encryption sa versioniranim KEK/DEK ili external secret manager; ciphertext + key version u DB-u; stroga decryption boundary, rotation i backup/redaction politika.
 - **Acceptance:** SQL/backup vidi samo ciphertext/reference; key rotation bez downtimea; application decrypt audit/metric; secret nikad ne ulazi u snapshot/export/log.
 - **Owner:** security/platform + settings owner.
+
+**Status (W3.24, 2026-12-05): zatvoreno.** [`421`](../implementation/421-w324-ba-settings-01-secret-envelope-encryption.md).
+Tajna se šifruje **prije** `AppSetting` reda, u jednom sloju (`settings-secret-storage.ts`), kao `enc:v1:<iv>:<tag>:<ct>` (AES-256-GCM, slučajan 96-bitni IV po zapisu); `SELECT value`, dump i replica vide samo ciphertext. Ključ se uzima lancem: `SETTINGS_ENCRYPTION_KEY` (32 bajta base64 ili `base64:<bytes>`) → HKDF iz `MFA_ENCRYPTION_KEY` (label `service-desk:settings-secret:v1`) → development konstanta izvan productiona. Srednji red je ono što paket čini deploy-safe: postojeća instalacija šifruje od prvog upisa bez nove varijable, a production izvedeni ključ **uvijek** postoji jer boot bez `MFA_ENCRYPTION_KEY` ionako pada. Legacy plaintext redovi se čitaju nepromijenjeni i pretvaraju sljedećim upisom ili `secrets.js reencrypt-settings --apply` (CAS na `updatedAt`, `concurrent_skip` umjesto pregazivanja, `unreadable` se nikad ne prepisuje). Bez ijednog ključa upis tajne **pada** — nema tihog plaintext fallbacka — a neotvoriv envelope je greška, ne `undefined` (prazna tajna bi izgledala kao isključena integracija). Lista postavki ne dekriptuje uopšte (`[REDACTED]`/`isSet`). Signali: brojači `decrypts`/`failures` u procesu i audit `security.settings_secrets.reencrypted` pri rotaciji. **Nema migracije** — `value Json`, `isSecret` i `updatedAt` postoje od prve šeme. Dokaz: 27 novih unit testova (cipher 13, storage 8, rotacija 6) + PostgreSQL integracioni spec koji čita red sirovim SQL-om; instalacijski i change-log specovi podignuti sa „plaintext u redu" na „ciphertext + vrijednost se otvara ključem". KMS/secret manager i centralne size granice (`-10`) ostaju otvoreni; mjesto za KMS je `readSettingsSecretKey`.
 
 ### BA-settings-02 — Process-local konfiguracijska propagacija
 

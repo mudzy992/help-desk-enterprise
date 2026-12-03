@@ -11,6 +11,10 @@ import {
 import { createSettingState } from './setting-state';
 import { mapVisibilityToPersistence } from './settings.persistence-map';
 import {
+  readStoredSettingValue,
+  toStoredSettingValue,
+} from './settings-secret-storage';
+import {
   getSettingDefaultValue,
   validateSettingValue,
 } from './settings-value';
@@ -160,7 +164,22 @@ async function readState(
   });
   return createSettingState({
     registry,
-    storedByKey: new Map(rows.map((row) => [row.key, row.value] as const)),
+    // W3.24: dependency evaluation reads secret values too (a switch is on
+    // because its secret is set), so the state is built from plaintext. A row
+    // whose key left the registry is passed through untouched: it is not a
+    // secret this code can classify, and refusing the write would make an old
+    // row block every later settings save.
+    storedByKey: new Map(
+      rows.map((row) => {
+        const definition = registry.getDefinition(row.key);
+        return [
+          row.key,
+          definition === undefined
+            ? row.value
+            : readStoredSettingValue(definition, row.value),
+        ] as const;
+      }),
+    ),
   });
 }
 
@@ -183,18 +202,24 @@ async function writeSetting(
   const beforeValue =
     stored === null
       ? getSettingDefaultValue(definition)
-      : validateSettingValue(definition, stored.value);
+      : validateSettingValue(
+          definition,
+          readStoredSettingValue(definition, stored.value),
+        );
+  // W3.24 (`BA-settings-01`): a secret leaves this function encrypted. Nothing
+  // above the storage boundary sees the envelope.
+  const storedValue = toStoredSettingValue(definition, validated);
   await transaction.appSetting.upsert({
     where: { key: definition.key },
     create: {
       key: definition.key,
-      value: validated,
+      value: storedValue,
       scope: persistence.scope,
       isSecret: persistence.isSecret,
       description: definition.description,
     },
     update: {
-      value: validated,
+      value: storedValue,
       scope: persistence.scope,
       isSecret: persistence.isSecret,
       description: definition.description,

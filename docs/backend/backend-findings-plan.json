@@ -4276,7 +4276,7 @@
     {
       "id": "BA-settings-01",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.24, [421](../implementation/421-w324-ba-settings-01-secret-envelope-encryption.md))",
       "source": "07-settings.md",
       "owner": "WS-C",
       "wave": 3

@@ -9,6 +9,11 @@ import type { PrismaService } from '../../common/prisma/prisma.service';
 import { createInMemoryInstallSuperAdminPrisma } from './create-in-memory-install-super-admin-prisma';
 import { createInstallSuperAdmin } from './create-install-super-admin';
 import { InstallSmtpService } from './install-smtp.service';
+import {
+  decryptSettingSecret,
+  isEncryptedSettingSecret,
+  readSettingsSecretDecryptionKeys,
+} from '../settings/settings-secret-cipher';
 
 jest.mock('../../common/prisma/prisma.service', () => ({
   PrismaService: class PrismaService {},
@@ -49,6 +54,7 @@ async function createHarness(withSuperAdmin = true) {
     );
   }
   return { service, settingsMemory, settingsService };
+
 }
 
 describe('InstallSmtpService', () => {
@@ -94,9 +100,7 @@ describe('InstallSmtpService', () => {
     });
     expect(saved).not.toHaveProperty('password');
     expect(JSON.stringify(saved)).not.toContain(smtpPassword);
-    expect(
-      settingsMemory.getStored(settingKeys.privateSmtpPassword),
-    ).toMatchObject({ isSecret: true, value: smtpPassword });
+    expectSecretAtRest(settingsMemory.getStored(settingKeys.privateSmtpPassword), smtpPassword);
     expect(JSON.stringify(settingsMemory.changeLogs)).not.toContain(smtpPassword);
     expect(JSON.stringify(settingsMemory.changeLogs)).toContain(
       redactedSecretPlaceholder,
@@ -175,3 +179,17 @@ describe('InstallSmtpService', () => {
     ).toBeUndefined();
   });
 });
+
+/**
+ * W3.24 (`BA-settings-01`): a secret row must be ciphertext at rest, and only a
+ * configured key may open it back to the value the operator typed.
+ */
+function expectSecretAtRest(stored: unknown, plain: string): void {
+  const row = stored as { readonly isSecret?: boolean; readonly value?: unknown };
+  expect(row.isSecret).toBe(true);
+  expect(isEncryptedSettingSecret(row.value)).toBe(true);
+  expect(row.value as string).not.toContain(plain);
+  expect(
+    decryptSettingSecret(row.value as string, readSettingsSecretDecryptionKeys()),
+  ).toBe(plain);
+}

@@ -169,6 +169,7 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
   // numbers the run committed and `outcome` separates start from completion.
   [auditLogActions.cliCommandExecuted]: schema(['command', 'confirmation', 'counts', 'environment', 'mode', 'outcome', 'reason', 'targetFingerprint']),
   [auditLogActions.securityMfaSecretsReencrypted]: schema(['alreadyCurrent', 'concurrentSkip', 'reason', 'reencrypted', 'unreadable', 'via']),
+  [auditLogActions.securitySettingsSecretsReencrypted]: schema(['alreadyCurrent', 'concurrentSkip', 'reason', 'reencrypted', 'unreadable', 'via']),
   [auditLogActions.auditRetentionPurged]: schema(['purged', 'purgedTotal', 'throughCreatedAt', 'throughHash', 'throughId']),
   [auditLogActions.opsAlertAcknowledged]: schema(['key', 'severity']),
   [auditLogActions.opsAlertsSilenced]: schema(['minutes', 'reason', 'until']),

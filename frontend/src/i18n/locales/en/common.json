@@ -350,6 +350,7 @@
             "privacy_legal_hold_cleared": "Legal hold — cleared",
             "audit_redacted": "Audit log — redacted",
             "security_mfa_secrets_reencrypted": "MFA secrets — re-encrypted",
+            "security_settings_secrets_reencrypted": "Settings secrets — re-encrypted",
             "audit_retention_purged": "Audit retention — old records purged",
             "ops_alert_acknowledged": "Operations alert — acknowledged",
             "ops_alerts_silenced": "Operations alerts — silenced",
