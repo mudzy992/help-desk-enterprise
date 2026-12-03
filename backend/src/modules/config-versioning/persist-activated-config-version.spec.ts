@@ -93,6 +93,7 @@ async function activate(
     actorUserId: 'user-1',
     auditAction: 'config_version.activate',
     registry: {} as never,
+    domains: ['settings', 'routing', 'sla', 'catalog', 'templates'],
   });
 }
 

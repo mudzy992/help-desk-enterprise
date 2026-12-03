@@ -191,6 +191,23 @@ describe('verifyAppliedConfigSnapshot', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('only verifies the domains the apply touched', async () => {
+    // Routing is out of scope, so a live rule the snapshot does not name is not a
+    // parity failure: the activation never claimed to manage routing.
+    const snapshot: ConfigSnapshot = { ...fixture, routing: { ...fixture.routing, rules: [] } };
+    const transaction = transactionDouble(snapshot, {
+      routingRule: [{ id: 'rule-stale', originUnitId: 'ou-root', serviceId: 'service-vpn', groupId: 'group-it' }],
+    });
+
+    await expect(
+      verifyAppliedConfigSnapshot(transaction as never, {
+        snapshot,
+        registry: registryDouble(),
+        domains: ['settings', 'sla'],
+      }),
+    ).resolves.toBeUndefined();
+  });
+
   it('ignores the settings the apply is documented to skip', async () => {
     const snapshot: ConfigSnapshot = {
       ...fixture,

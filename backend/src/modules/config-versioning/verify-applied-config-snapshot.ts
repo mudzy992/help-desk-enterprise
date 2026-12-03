@@ -2,7 +2,11 @@ import type { Prisma } from '../../generated/prisma/client';
 import { mapVisibilityToPersistence } from '../settings/settings.persistence-map';
 import type { SettingsRegistry } from '../settings/settings.types';
 import { computeCatalogStateHash, stableJsonStringify } from './catalog-state-hash';
-import type { ConfigApplyDomain } from './config-apply-contract';
+import {
+  configApplyDomains,
+  type ConfigApplyDomain,
+} from './config-apply-contract';
+import { isConfigApplyDomainInScope } from './config-versioning-scopes';
 import { configVersioningErrorCodes } from './config-versioning.constants';
 import { ConfigVersioningError } from './config-versioning.error';
 import type { ConfigSnapshot } from './config-versioning.types';
@@ -38,18 +42,27 @@ export type ConfigParityIssue = {
 export type ConfigParityInput = {
   readonly snapshot: ConfigSnapshot;
   readonly registry: SettingsRegistry;
+  /**
+   * W3.29 (`BA-config-versioning-06`): only the domains the apply actually touched
+   * are verified. Demanding parity for a domain the activation deliberately did not
+   * write would refuse a correct activation.
+   */
+  readonly domains?: readonly ConfigApplyDomain[];
 };
 
 export async function verifyAppliedConfigSnapshot(
   transaction: Prisma.TransactionClient,
   input: ConfigParityInput,
 ): Promise<void> {
+  const domains = input.domains ?? configApplyDomains;
+  const inScope = (domain: ConfigApplyDomain): boolean =>
+    isConfigApplyDomainInScope(domains, domain);
   const issues: ConfigParityIssue[] = [
-    ...(await verifySettings(transaction, input)),
-    ...(await verifyRouting(transaction, input)),
-    ...(await verifySla(transaction, input)),
-    ...(await verifyCatalog(transaction, input)),
-    ...(await verifyTemplates(transaction, input)),
+    ...(inScope('settings') ? await verifySettings(transaction, input) : []),
+    ...(inScope('routing') ? await verifyRouting(transaction, input) : []),
+    ...(inScope('sla') ? await verifySla(transaction, input) : []),
+    ...(inScope('catalog') ? await verifyCatalog(transaction, input) : []),
+    ...(inScope('templates') ? await verifyTemplates(transaction, input) : []),
   ];
   if (issues.length === 0) {
     return;

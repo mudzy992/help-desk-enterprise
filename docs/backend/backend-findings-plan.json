@@ -1012,7 +1012,7 @@
     {
       "id": "BA-config-versioning-06",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.29, [426](../implementation/426-w329-ba-config-versioning-06-scope-gated-collect-apply.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3

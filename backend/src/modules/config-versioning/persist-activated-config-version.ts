@@ -7,6 +7,7 @@ import { ConfigVersioningError } from './config-versioning.error';
 import { createConfigVersionStaleError } from './config-version-stale';
 import type { ConfigSnapshot } from './config-versioning.types';
 import { lockConfigActivation } from './lock-config-activation';
+import type { ConfigApplyDomain } from './config-apply-contract';
 import { recordConfigVersionAudit } from './record-config-version-audit';
 import { recordConfigVersionChange } from './record-config-version-change';
 
@@ -43,6 +44,12 @@ export async function persistActivatedConfigVersion(
     readonly actorUserId: string | null;
     readonly auditAction: string;
     readonly registry: SettingsRegistry;
+    /**
+     * W3.29 (`BA-config-versioning-06`): the domains this activation may write.
+     * Computed from the snapshot's scope intersected with the configured one, so an
+     * out-of-scope domain is never replaced by a snapshot that does not carry it.
+     */
+    readonly domains: readonly ConfigApplyDomain[];
   },
 ): Promise<void> {
   await lockConfigActivation(transaction);
@@ -70,6 +77,7 @@ export async function persistActivatedConfigVersion(
     input.snapshot,
     input.registry,
     { reason: input.reason, actorUserId: input.actorUserId },
+    { domains: input.domains },
   );
 
   if (previousActive !== null) {

@@ -15,6 +15,7 @@ import {
 } from './config-versioning-access';
 import { assertConfigVersionReadyForActivation } from './assert-config-version-ready-for-activation';
 import { ConfigVersioningConfigurationLoader } from './config-versioning-configuration.loader';
+import { assertConfigActivationHasDomain } from './assert-config-activation-has-domain';
 import { ConfigVersioningError } from './config-versioning.error';
 import { ConfigVersioningRepository } from './config-versioning.repository';
 import type {
@@ -25,6 +26,11 @@ import type {
 } from './config-versioning.types';
 import { buildConfigApplyPlan, type ConfigApplyPlan } from './build-config-apply-plan';
 import { describeConfigApplyContract } from './config-apply-contract';
+import {
+  configApplyDomainsForScopes,
+  effectiveConfigVersioningScopes,
+} from './config-versioning-scopes';
+import { projectConfigSnapshotToScopes } from './project-config-snapshot-to-scopes';
 import { diffConfigSnapshots } from './diff-config-snapshots';
 import {
   executeConfigRollback,
@@ -88,7 +94,9 @@ export class ConfigVersioningService {
   }
 
   async diff(id: string, againstId: string): Promise<ChangeLogDiffPayload> {
-    await requireConfigVersioningEnabled(this.configurationLoader);
+    const configuration = await requireConfigVersioningEnabled(
+      this.configurationLoader,
+    );
     const left = parseConfigSnapshot(
       (await requireConfigVersionRecord(this.repository, id)).snapshot,
     );
@@ -96,7 +104,19 @@ export class ConfigVersioningService {
     if (rightRecord === null) {
       throw new ConfigVersioningError(configVersioningErrorCodes.againstNotFound);
     }
-    return diffConfigSnapshots(left, parseConfigSnapshot(rightRecord.snapshot));
+    // W3.29: show the difference the activation would actually face. Domains out of
+    // the effective scope are not applied, so listing their differences would
+    // promise changes that cannot happen.
+    const domains = configApplyDomainsForScopes(
+      effectiveConfigVersioningScopes({
+        snapshotScopes: left.scopes,
+        configuredScopes: configuration.scopes,
+      }),
+    );
+    return diffConfigSnapshots(
+      projectConfigSnapshotToScopes(left, domains),
+      projectConfigSnapshotToScopes(parseConfigSnapshot(rightRecord.snapshot), domains),
+    );
   }
 
   /**
@@ -117,6 +137,11 @@ export class ConfigVersioningService {
       this.configurationLoader,
     );
     const record = await requireConfigVersionRecord(this.repository, id);
+    const targetScopes = parseConfigSnapshot(record.snapshot).scopes;
+    const scopes = effectiveConfigVersioningScopes({
+      snapshotScopes: targetScopes,
+      configuredScopes: configuration.scopes,
+    });
     const current = await collectConfigSnapshot(
       this.prisma,
       this.settingsService,
@@ -127,6 +152,7 @@ export class ConfigVersioningService {
       current,
       registry: this.registry,
       configuration,
+      scopes,
     });
   }
 
@@ -158,9 +184,19 @@ export class ConfigVersioningService {
     const record = await requireConfigVersionRecord(this.repository, id);
     assertConfigVersionReadyForActivation(record.status);
     const snapshot = parseConfigSnapshot(record.snapshot);
+    // W3.29 (`BA-config-versioning-06`): what this activation may touch - the
+    // snapshot's own scope intersected with the configured one, so an installation
+    // that versions `settings` only never replaces routing, and a package from
+    // another environment does not apply domains this one does not manage.
+    const scopes = effectiveConfigVersioningScopes({
+      snapshotScopes: snapshot.scopes,
+      configuredScopes: configuration.scopes,
+    });
+    const domains = configApplyDomainsForScopes(scopes);
+    assertConfigActivationHasDomain(domains);
     // The two checks above are the fast, friendly refusal; the authoritative ones
     // happen under the activation lock inside the transaction (`W3.27`).
-    assertConfigActivationAllowed(snapshot, this.registry, configuration);
+    assertConfigActivationAllowed(snapshot, this.registry, configuration, scopes);
     await invalidateConfigurationCachesAfter(
       this.prisma.$transaction((transaction) =>
         persistActivatedConfigVersion(transaction, {
@@ -171,6 +207,7 @@ export class ConfigVersioningService {
           actorUserId,
           auditAction: 'config_version.activate',
           registry: this.registry,
+          domains,
         }),
       ).catch((error: unknown) => {
         throw mapActiveVersionConflict(error);

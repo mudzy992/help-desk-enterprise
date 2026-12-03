@@ -97,6 +97,35 @@ describe('buildConfigApplyPlan', () => {
     ]);
   });
 
+  it('marks the domains outside the effective scope and leaves their counts at zero', async () => {
+    const current = createConfigSnapshotFixture();
+    const target = createConfigSnapshotFixture({
+      scopes: ['settings'],
+      routing: { ...current.routing, rules: [] },
+    });
+    const registry = registryDouble(
+      Object.fromEntries(
+        Object.keys(target.settings).map((key) => [key, { visibility: 'private' as const }]),
+      ),
+    );
+
+    const plan = await buildConfigApplyPlan({
+      record: recordOf(target),
+      current,
+      registry,
+      configuration: enabled,
+      scopes: ['settings'],
+    });
+
+    const routing = plan.domains.find((domain) => domain.domain === 'routing');
+    expect(routing?.inScope).toBe(false);
+    expect(routing?.removed).toBe(0);
+    expect(plan.scopes).toEqual(['settings']);
+    expect(plan.domains.filter((domain) => domain.inScope).map((domain) => domain.domain)).toEqual([
+      'settings',
+    ]);
+  });
+
   it('says whether activation would be blocked by validation', async () => {
     const current = createConfigSnapshotFixture();
     // A snapshot whose routing rule points at a service that does not exist is a
