@@ -4284,7 +4284,7 @@
     {
       "id": "BA-settings-02",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.25, [422](../implementation/422-w325-ba-settings-02-cluster-atomic-configuration.md))",
       "source": "07-settings.md",
       "owner": "WS-C",
       "wave": 3

@@ -31,6 +31,20 @@ export type InstallSettingsWriteTransaction = {
   readonly changeLog: {
     create: (args: { data: Record<string, unknown> }) => Promise<unknown>;
   };
+  /**
+   * W3.25 (`BA-settings-02`): the settings revision, bumped inside this same
+   * transaction. Optional only because the in-memory doubles of this narrow type
+   * do not carry the counter; a real client always has it, and the installer
+   * then never leaves a stale revision behind.
+   */
+  readonly configRevision?: {
+    upsert: (args: {
+      where: { id: string };
+      create: { id: string; revision: bigint };
+      update: { revision: { increment: bigint } };
+      select: { revision: true };
+    }) => Promise<{ revision: bigint }>;
+  };
 };
 
 /**

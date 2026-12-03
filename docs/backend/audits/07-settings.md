@@ -210,7 +210,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | ID             | Severity | Naslov                                                                                        | Status   | Veličina |
 | -------------- | -------- | --------------------------------------------------------------------------------------------- | -------- | -------- |
 | BA-settings-01 | P1       | Secret vrijednosti se čuvaju kao plaintext JSON bez envelope encryptiona                      | zatvoreno (W3.24, [421](../implementation/421-w324-ba-settings-01-secret-envelope-encryption.md)) | L        |
-| BA-settings-02 | P1       | Security konfiguracija i realtime događaj nisu cluster-atomic niti distribuirano invalidirani | otvoreno | L        |
+| BA-settings-02 | P1       | Security konfiguracija i realtime događaj nisu cluster-atomic niti distribuirano invalidirani | zatvoreno (W3.25, [422](../implementation/422-w325-ba-settings-02-cluster-atomic-configuration.md)) | L        |
 | BA-settings-03 | P1       | Concurrent dependency write skew može commitovati nevažeće globalno stanje                    | otvoreno | L        |
 | BA-settings-04 | P2       | `readOnly` je samo UI metadata i API dopušta izmjenu install-owned ključeva                   | otvoreno | M        |
 | BA-settings-05 | P2       | Svaki ADMIN može čitati globalni private registry bez settings-read permissiona               | zatvoreno | M        |
@@ -242,6 +242,9 @@ Tajna se šifruje **prije** `AppSetting` reda, u jednom sloju (`settings-secret-
 - **Korekcija:** monotoni config revision u DB-u, durable outbox i Redis/broker broadcast; critical request loader mora detektovati stale revision ili fail closed; realtime je izvedeni signal, ne izvor istine.
 - **Acceptance:** dvije instance sa zagrijanim cacheom primjenjuju novu security vrijednost na prvom narednom zahtjevu; broker fault ima retry i vidljiv lag, bez starog-policy allowa.
 - **Owner:** settings + platform/authentication owner.
+
+**Status (W3.25, 2026-12-05): zatvoreno.** [`422`](../implementation/422-w325-ba-settings-02-cluster-atomic-configuration.md).
+Tri sloja, svaki sa svojom ulogom. (1) **Durable revizija:** nova tabela `ConfigRevision` (jedan red, `BIGINT`) raste **unutar iste transakcije** kao upis postavki — `persistSettingValues`, `upsertInstallSetting`, `applySettingsSnapshot`; batch od pet ključeva je jedna revizija. (2) **Distribuirana invalidacija:** Redis Pub/Sub kanal `servicedesk:settings:updated` nosi `{version, originId, revision, entries[]}` poslije commita; svaka instanca odbacuje svoj listing **prije** nego primijeni događaje na hub (`SettingsRealtimeSubscriberService` u settings modulu, ne u websocket gateway-u, jer i worker čita postavke). Publikovanje je fail-open (500 ms, nikad ne obara snimanje), pretplata se retry-ja svakih 30 s postojećim `subscribeRedisChannel`, a nepotpuna poruka se odbija u cjelini. (3) **Bez starog-policy allowa:** osam enforcement-kritičnih ključeva (read-only režim ×4, auth mode, install marker, CAPTCHA ×2) čita se **svježe, jednim `findMany` po zahtjevu**, pa nova politika važi na prvom narednom zahtjevu i kad broker ne radi. Dokaz: 20 novih unit testova (uključujući dvije instance nad jednom bazom) + PostgreSQL integracioni spec. **Migracija `20271205100000_w325_config_revision` je aditivna i mora biti primijenjena prije rada novog koda** (in-transakcijski bump). `-09` (revision/ETag na API-ju) ostaje otvoren; revizija u bazi sada postoji kao osnova.
 
 ### BA-settings-03 — Dependency invariant nije concurrency-safe
 

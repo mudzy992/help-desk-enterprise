@@ -1,5 +1,6 @@
 import { invalidateSharedSettingsSnapshot } from '../settings/settings-snapshot';
 import { mapVisibilityToPersistence } from '../settings/settings.persistence-map';
+import { bumpSettingsRevision } from '../settings/settings-revision';
 import { toStoredSettingValue } from '../settings/settings-secret-storage';
 import { validateSettingValue } from '../settings/settings-value';
 import type { SettingDefinition, SettingValue } from '../settings/settings.types';
@@ -32,5 +33,11 @@ export async function upsertInstallSetting(
       description: definition.description,
     },
   });
-    invalidateSharedSettingsSnapshot();
+  // W3.25 (`BA-settings-02`): the wizard's writes are settings writes too; the
+  // revision moves with them so a second instance does not keep the pre-install
+  // policy. The caller's transaction owns both the row and the counter.
+  if (transaction.configRevision !== undefined) {
+    await bumpSettingsRevision(transaction as never);
+  }
+  invalidateSharedSettingsSnapshot();
 }

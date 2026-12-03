@@ -34,6 +34,9 @@ export const integrationSpecs = Object.freeze([
   // W3.24 (BA-settings-01): raw SQL sees only ciphertext, and the rotation path
   // converts a legacy plaintext row without losing the value.
   "src/modules/settings/settings-secret-storage.integration.spec.ts",
+  // W3.25 (BA-settings-02): one revision per commit, and a critical value written
+  // over another connection is what the next request serves.
+  "src/modules/settings/settings-revision.integration.spec.ts",
   "src/modules/changes/change-approvals-concurrency.integration.spec.ts",
   "src/modules/groups/fallback-cardinality.integration.spec.ts",
   "src/modules/groups/group-membership-revoke.integration.spec.ts",

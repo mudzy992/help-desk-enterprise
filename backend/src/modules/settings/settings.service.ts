@@ -1,5 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
+import type Redis from 'ioredis';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { redisTokens } from '../../common/redis/redis.tokens';
 import { listSettingsRegistry } from './list-settings-registry';
 import {
   planDependentResets,
@@ -23,11 +25,22 @@ import {
 } from './settings-snapshot';
 import { SettingsRealtimeHub } from './settings-realtime.hub';
 import { readStoredSettingValue } from './settings-secret-storage';
+import { isSecurityCriticalSetting } from './settings-critical-keys';
+import {
+  readCriticalSettingValue,
+  rememberCriticalSettingValue,
+} from './settings-critical-snapshot';
+import {
+  publishSettingsRealtime,
+  settingsRealtimeInstanceId,
+  type SettingsRealtimeMessage,
+} from './settings-realtime.bridge';
 import { toSettingsRealtimePayload } from './to-settings-realtime-payload';
 import {
   getSettingDefaultValue,
   validateSettingValue,
 } from './settings-value';
+import { settingsRevisionNumber } from './settings-revision';
 import type {
   SettingDefinition,
   SettingRegistryEntry,
@@ -35,6 +48,7 @@ import type {
   SettingsRegistry,
   SettingValue,
 } from './settings.types';
+import type { SettingsUpdatedRealtimePayload } from './settings-realtime.types';
 
 @Injectable()
 export class SettingsService {
@@ -42,6 +56,13 @@ export class SettingsService {
     @Inject(SETTINGS_REGISTRY) private readonly registry: SettingsRegistry,
     private readonly prisma: PrismaService,
     @Optional() private readonly settingsRealtimeHub?: SettingsRealtimeHub,
+    /**
+     * W3.25 (`BA-settings-02`): the cross-instance fast path. Optional for the
+     * same reason the hub is - tests, scripts and the worker build the service
+     * without a Nest container - and absent means "this instance only", never a
+     * failed save.
+     */
+    @Optional() @Inject(redisTokens.client) private readonly redis?: Redis,
   ) {}
 
   async listRegistry(): Promise<readonly SettingRegistryEntry[]> {
@@ -104,11 +125,14 @@ export class SettingsService {
     );
     // Read-after-write inside the same request must see the new value, not the snapshot
     // that was loaded before it (the install wizard writes a setting and reads it back).
-    rememberSettingValue(definition.key, validateSettingValue(definition, value));
+    const validatedValue = validateSettingValue(definition, value);
+    rememberSettingValue(definition.key, validatedValue);
+    rememberCriticalSettingValue(definition.key, validatedValue);
     const realtime = toSettingsRealtimePayload(definition);
     if (realtime !== null) {
       this.settingsRealtimeHub?.publish(realtime);
     }
+    await this.publishToOtherInstances(result.revision, realtime === null ? [] : [realtime]);
     return result;
   }
 
@@ -131,12 +155,16 @@ export class SettingsService {
       options,
     );
     const published = new Set<string>();
+    const broadcastEntries: SettingsUpdatedRealtimePayload[] = [];
     for (const { definition, value } of items) {
-      rememberSettingValue(definition.key, validateSettingValue(definition, value));
+      const validatedValue = validateSettingValue(definition, value);
+      rememberSettingValue(definition.key, validatedValue);
+      rememberCriticalSettingValue(definition.key, validatedValue);
       const realtime = toSettingsRealtimePayload(definition);
       const signature = realtime === null ? null : JSON.stringify(realtime);
       if (realtime !== null && signature !== null && !published.has(signature)) {
         published.add(signature);
+        broadcastEntries.push(realtime);
         this.settingsRealtimeHub?.publish(realtime);
       }
     }
@@ -148,11 +176,11 @@ export class SettingsService {
         rememberSettingValue(definition.key, getSettingDefaultValue(definition));
         continue;
       }
-      rememberSettingValue(
-        definition.key,
-        validateSettingValue(definition, reset.value as SettingValue),
-      );
+      const resetValue = validateSettingValue(definition, reset.value as SettingValue);
+      rememberSettingValue(definition.key, resetValue);
+      rememberCriticalSettingValue(definition.key, resetValue);
     }
+    await this.publishToOtherInstances(result.revision, broadcastEntries);
     return result;
   }
 
@@ -208,6 +236,23 @@ export class SettingsService {
   private async resolveValue(
     definition: SettingDefinition,
   ): Promise<SettingValue | undefined> {
+    if (isSecurityCriticalSetting(definition.key)) {
+      const fresh = await readCriticalSettingValue(
+        this.prisma as unknown as Parameters<typeof readCriticalSettingValue>[0],
+        definition.key,
+      );
+      if (fresh.listed) {
+        const value =
+          fresh.value === undefined || fresh.value === null
+            ? null
+            : readStoredSettingValue(definition, fresh.value);
+        return this.validateStoredValue(definition, value);
+      }
+      return this.validateStoredValue(
+        definition,
+        await this.readStoredValue(definition),
+      );
+    }
     const stored = await readSettingWithSnapshot({
       prisma: this.prisma as unknown as Parameters<
         typeof readSettingWithSnapshot
@@ -215,6 +260,18 @@ export class SettingsService {
       key: definition.key,
       readOne: () => this.readStoredValue(definition),
     });
+    return this.validateStoredValue(definition, stored);
+  }
+
+  /**
+   * The tail every read shares: a missing row falls back to the registry
+   * default (a required key without one is an error), anything present must pass
+   * the definition's own validation.
+   */
+  private validateStoredValue(
+    definition: SettingDefinition,
+    stored: unknown,
+  ): SettingValue | undefined {
     if (stored === null || stored === undefined) {
       const defaultValue = getSettingDefaultValue(definition);
       if (defaultValue !== undefined) {
@@ -226,6 +283,26 @@ export class SettingsService {
       return undefined;
     }
     return validateSettingValue(definition, stored);
+  }
+
+  /**
+   * W3.25 (`BA-settings-02`): tell every other instance what this commit
+   * changed. Best-effort and after the commit - a broker that is down must not
+   * roll back a saved setting, and the durable revision is what an instance
+   * checks when the fast path is silent.
+   */
+  private async publishToOtherInstances(
+    revision: bigint,
+    entries: readonly SettingsUpdatedRealtimePayload[],
+  ): Promise<void> {
+    if (entries.length === 0) return;
+    const message: SettingsRealtimeMessage = {
+      version: 1,
+      originId: settingsRealtimeInstanceId,
+      revision: settingsRevisionNumber(revision),
+      entries,
+    };
+    await publishSettingsRealtime(this.redis ?? null, message);
   }
 
   /**

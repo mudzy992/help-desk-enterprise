@@ -273,6 +273,18 @@ model ConfigVersion {
   @@index([status])
 }
 
+/// W3.25 (BA-settings-02): one monotonic counter for the whole settings table.
+/// Every committed settings write bumps it **inside its own transaction**, so an
+/// instance can tell whether its cache is behind without scanning rows, and a
+/// save that touches three keys is still one revision. `BigInt` on purpose: the
+/// counter is never reset and must not inherit the `INTEGER` overflow risk the
+/// webhook counters have (BA-security-audit-webhook-11).
+model ConfigRevision {
+  id        String   @id
+  revision  BigInt
+  updatedAt DateTime @updatedAt
+}
+
 model AppSetting {
   id          String       @id @default(cuid())
   key         String       @unique

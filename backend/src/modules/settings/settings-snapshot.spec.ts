@@ -229,7 +229,17 @@ describe('SettingsService with the snapshot', () => {
     ]);
 
     expect(values).toEqual(['local', 'Service Desk', false]);
-    expect(findMany).toHaveBeenCalledTimes(1);
+    // W3.25: `private.auth.mode` is security-critical, so it is read fresh in its
+    // own single query; the other two come from the one listing. Still two
+    // queries for three keys, never one per key.
+    expect(findMany).toHaveBeenCalledTimes(2);
+    // One of them is the critical set (`where.key.in`), the other the full listing.
+    const criticalCall = findMany.mock.calls.find(
+      ([args]) => args?.where !== undefined,
+    );
+    expect(criticalCall?.[0]).toMatchObject({
+      where: { key: { in: expect.arrayContaining([settingKeys.privateAuthMode]) } },
+    });
     expect(findUnique).not.toHaveBeenCalled();
   });
 

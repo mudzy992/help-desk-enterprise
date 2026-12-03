@@ -10,6 +10,7 @@ import {
 } from './plan-dependent-resets';
 import { createSettingState } from './setting-state';
 import { mapVisibilityToPersistence } from './settings.persistence-map';
+import { bumpSettingsRevision } from './settings-revision';
 import {
   readStoredSettingValue,
   toStoredSettingValue,
@@ -43,6 +44,12 @@ export type PersistSettingValuesOptions = {
 export type PersistSettingValuesResult = {
   readonly updatedKeys: readonly string[];
   readonly resets: readonly SettingDependentReset[];
+  /**
+   * W3.25 (`BA-settings-02`): the settings revision this commit produced. One
+   * number per transaction, so a batch of five keys is still one change for the
+   * cache and the realtime bridge.
+   */
+  readonly revision: bigint;
 };
 
 export async function persistSettingValue(
@@ -87,7 +94,7 @@ export async function persistSettingValues(
   const explicitKeys = new Set(items.map((item) => item.definition.key));
   const dirtyKeys = new Set(explicitKeys);
 
-  const resets = await prisma.$transaction(async (transaction) => {
+  const committed = await prisma.$transaction(async (transaction) => {
     const currentState = await readState(transaction, registry);
     const projectedState = currentState.withOverrides(
       new Map(
@@ -149,10 +156,16 @@ export async function persistSettingValues(
     if (violations.length > 0) {
       throw createDependencyUnmetError(violations);
     }
-    return applied;
+    // W3.25: the revision belongs to the same commit as the rows it describes.
+    const revision = await bumpSettingsRevision(transaction);
+    return { resets: applied, revision };
   });
 
-  return { updatedKeys: [...explicitKeys], resets };
+  return {
+    updatedKeys: [...explicitKeys],
+    resets: committed.resets,
+    revision: committed.revision,
+  };
 }
 
 async function readState(

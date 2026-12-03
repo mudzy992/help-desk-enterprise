@@ -9,6 +9,7 @@ export function createInMemorySettingsPrisma() {
       description: string;
     }
   >();
+  const revisions = new Map<string, bigint>();
   const changeLogs: Array<{
     entityType: string;
     entityId: string;
@@ -85,6 +86,33 @@ export function createInMemorySettingsPrisma() {
       },
     },
     /**
+     * W3.25 (`BA-settings-02`): the settings revision, with the same semantics
+     * as `bumpSettingsRevision` — created at 1, incremented afterwards, shared by
+     * every "instance" that uses this double (that is the point: two services
+     * over one double behave like two processes over one database).
+     */
+    configRevision: {
+      upsert: async ({
+        where,
+        create,
+        update,
+      }: {
+        where: { id: string };
+        create: { id: string; revision: bigint };
+        update: { revision: { increment: bigint } };
+        select: { revision: true };
+      }) => {
+        const current = revisions.get(where.id);
+        const next = current === undefined ? create.revision : current + update.revision.increment;
+        revisions.set(where.id, next);
+        return { revision: next };
+      },
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        const revision = revisions.get(where.id);
+        return revision === undefined ? null : { revision };
+      },
+    },
+    /**
      * Paket 5.3.3: the dependency gate throws *inside* the transaction once a
      * write would strand a dependent, so the double has to roll back like
      * Prisma does — otherwise a spec would \"see\" rows the real database never
@@ -92,6 +120,7 @@ export function createInMemorySettingsPrisma() {
      */
     $transaction: async (callback: (client: unknown) => Promise<unknown>) => {
       const settingsBefore = new Map(settings);
+      const revisionsBefore = new Map(revisions);
       const changeLogCountBefore = changeLogs.length;
       try {
         return await callback(prisma);
@@ -101,9 +130,16 @@ export function createInMemorySettingsPrisma() {
           settings.set(key, row);
         }
         changeLogs.length = changeLogCountBefore;
+        revisions.clear();
+        for (const [id, revision] of revisionsBefore) revisions.set(id, revision);
         throw error;
       }
     },
   };
-  return { prisma, changeLogs, getStored: (key: string) => settings.get(key) };
+  return {
+    prisma,
+    changeLogs,
+    getStored: (key: string) => settings.get(key),
+    getRevision: (id: string) => revisions.get(id) ?? null,
+  };
 }

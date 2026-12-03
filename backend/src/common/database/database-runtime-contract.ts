@@ -1,7 +1,7 @@
 import type { PoolConfig } from 'pg';
 
 export const expectedSchemaMigration =
-  '20271204100000_w322_audit_webhook_dead_letter';
+  '20271205100000_w325_config_revision';
 
 export function assertDatabaseTransport(
   connectionString: string,

@@ -1,6 +1,7 @@
 import { invalidateSharedSettingsSnapshot } from '../settings/settings-snapshot';
 import type { Prisma } from '../../generated/prisma/client';
 import { mapVisibilityToPersistence } from '../settings/settings.persistence-map';
+import { bumpSettingsRevision } from '../settings/settings-revision';
 import type { SettingsRegistry } from '../settings/settings.types';
 import type { ConfigSnapshot } from './config-versioning.types';
 
@@ -33,4 +34,8 @@ export async function applySettingsSnapshot(
     });
     invalidateSharedSettingsSnapshot();
   }
+  // W3.25 (`BA-settings-02`): a config restore is one change, not one per key -
+  // and it must move the revision, or an instance that cached the old package
+  // would keep serving it.
+  await bumpSettingsRevision(transaction);
 }
