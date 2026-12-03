@@ -5,9 +5,11 @@ import {
   IsArray,
   IsBoolean,
   IsDefined,
+  IsInt,
   IsOptional,
   IsString,
   MaxLength,
+  Min,
   MinLength,
   ValidateNested,
 } from 'class-validator';
@@ -45,4 +47,14 @@ export class UpdateSettingsBatchDto {
   @IsOptional()
   @IsBoolean()
   resetDependents?: boolean;
+
+  /**
+   * W3.26 (`BA-settings-03`): same optimistic check as the single-key route.
+   * The paired parent/dependent saves of the audit's scenario both carry the
+   * revision they read, so exactly one of them commits.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expectedRevision?: number;
 }

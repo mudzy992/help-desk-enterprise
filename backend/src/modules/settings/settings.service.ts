@@ -40,7 +40,10 @@ import {
   getSettingDefaultValue,
   validateSettingValue,
 } from './settings-value';
-import { settingsRevisionNumber } from './settings-revision';
+import {
+  readSettingsRevision,
+  settingsRevisionNumber,
+} from './settings-revision';
 import type {
   SettingDefinition,
   SettingRegistryEntry,
@@ -97,6 +100,15 @@ export class SettingsService {
       throw new SettingsError(`Setting ${key} is not classified as secret`);
     }
     return this.resolveValue(definition);
+  }
+
+  /**
+   * W3.26 (`BA-settings-03`): the revision a caller should send back as
+   * `expectedRevision`. Read from the database, not from the snapshot cache: a
+   * cached number would reintroduce the race it exists to prevent.
+   */
+  async readRevision(): Promise<bigint> {
+    return readSettingsRevision(this.prisma);
   }
 
   async hasStoredValue(key: string): Promise<boolean> {

@@ -38,6 +38,9 @@ const codeKeys: Partial<Record<string, ApiErrorKey>> = {
   // a setting cannot be switched on while its parents are off —
   // saying "check the input" (the generic 400 text) would hide the real reason.
   SETTING_DEPENDENCY_UNMET: "errors.settingDependency",
+  // W3.26: another administrator saved while this screen was open; nothing was
+  // written, so the text has to say "reload", not "check your input".
+  CONFIG_STALE: "errors.configStale",
   INCIDENT_STATUS_UNAVAILABLE: "errors.server",
 };
 

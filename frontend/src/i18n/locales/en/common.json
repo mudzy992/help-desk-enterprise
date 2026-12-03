@@ -3436,7 +3436,8 @@
     "requestId": "Request ID: {{requestId}}",
     "payloadTooLarge": "The request is too large. Use a smaller file and try again.",
     "rateLimited": "Too many attempts. Wait a minute and try again.",
-    "settingDependency": "The setting cannot be switched on until its conditions are met."
+    "settingDependency": "The setting cannot be switched on until its conditions are met.",
+    "configStale": "Another administrator changed the settings in the meantime. Reload the screen and try again — nothing was saved."
   },
   "dashboard": {
     "intro": "Operational overview of the tickets you can access.",

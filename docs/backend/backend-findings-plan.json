@@ -4292,7 +4292,7 @@
     {
       "id": "BA-settings-03",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.26, [423](../implementation/423-w326-ba-settings-03-serialized-configuration-writes.md))",
       "source": "07-settings.md",
       "owner": "WS-C",
       "wave": 3

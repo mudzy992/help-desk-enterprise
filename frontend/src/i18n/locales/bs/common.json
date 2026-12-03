@@ -3448,7 +3448,8 @@
     "requestId": "ID zahtjeva: {{requestId}}",
     "payloadTooLarge": "Zahtjev je prevelik. Smanjite datoteku i pokušajte ponovo.",
     "rateLimited": "Previše pokušaja. Sačekajte minutu i pokušajte ponovo.",
-    "settingDependency": "Postavka se ne može uključiti dok nisu ispunjeni uslovi (zavisnosti)."
+    "settingDependency": "Postavka se ne može uključiti dok nisu ispunjeni uslovi (zavisnosti).",
+    "configStale": "Postavke je u međuvremenu promijenio drugi administrator. Osvježite ekran i pokušajte ponovo — ništa nije sačuvano."
   },
   "dashboard": {
     "intro": "Operativni pregled tiketa kojima imate pristup.",

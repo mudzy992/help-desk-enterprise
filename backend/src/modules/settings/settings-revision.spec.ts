@@ -11,12 +11,12 @@ describe('settings revision (W3.25, BA-settings-02)', () => {
     const memory = createInMemorySettingsPrisma();
     const client = memory.prisma;
 
+    // The migration seeds revision 1, exactly as the double does.
     expect(await readSettingsRevision(client)).toBe(settingsRevisionInitialValue);
-    // A missing row is created at the initial value, an existing one is incremented.
-    expect(await bumpSettingsRevision(client)).toBe(settingsRevisionInitialValue);
     expect(await bumpSettingsRevision(client)).toBe(2n);
-    expect(await readSettingsRevision(client)).toBe(2n);
-    expect(memory.getRevision(settingsRevisionId)).toBe(2n);
+    expect(await bumpSettingsRevision(client)).toBe(3n);
+    expect(await readSettingsRevision(client)).toBe(3n);
+    expect(memory.getRevision(settingsRevisionId)).toBe(3n);
   });
 
   it('reads the initial value when the row does not exist yet', async () => {

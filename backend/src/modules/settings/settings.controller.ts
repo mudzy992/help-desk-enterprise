@@ -18,6 +18,7 @@ import { RequirePermissions } from '../authorization/require-permissions.decorat
 import { RoleGuard } from '../authorization/role.guard';
 import { UpdateSettingDto } from './dto/update-setting.dto';
 import { mapSettingsError } from './map-settings-error';
+import { settingsRevisionNumber } from './settings-revision';
 import {
   readEmailChannelSettings,
   type EmailChannelSettingsResponse,
@@ -103,7 +104,12 @@ export class SettingsController {
       const result = await this.settingsService.setSettingValues(
         body.entries.map((entry) => ({ key: entry.key, value: entry.value })),
         { reason: body.reason, actorUserId: readSettingsActorUserId(request) },
-        { resetDependents: body.resetDependents === true },
+        {
+          resetDependents: body.resetDependents === true,
+          ...(body.expectedRevision === undefined
+            ? {}
+            : { expectedRevision: BigInt(body.expectedRevision) }),
+        },
       );
       return toBatchResponse(result);
     } catch (error) {
@@ -122,7 +128,12 @@ export class SettingsController {
         body.key,
         body.value,
         { reason: body.reason, actorUserId: readSettingsActorUserId(request) },
-        { resetDependents: body.resetDependents === true },
+        {
+          resetDependents: body.resetDependents === true,
+          ...(body.expectedRevision === undefined
+            ? {}
+            : { expectedRevision: BigInt(body.expectedRevision) }),
+        },
       );
       return toBatchResponse(result);
     } catch (error) {
@@ -135,14 +146,21 @@ export type UpdateSettingsBatchResponse = {
   readonly updatedKeys: readonly string[];
   /** Dependents returned to their default, or erased when they have none. */
   readonly resetDependents: readonly SettingDependentReset[];
+  /**
+   * W3.26 (`BA-settings-03`): the revision this commit produced, so the same
+   * screen can send it back as `expectedRevision` on the next save.
+   */
+  readonly revision: number;
 };
 
 function toBatchResponse(input: {
   readonly updatedKeys: readonly string[];
   readonly resets: readonly SettingDependentReset[];
+  readonly revision: bigint;
 }): UpdateSettingsBatchResponse {
   return {
     updatedKeys: [...input.updatedKeys],
     resetDependents: input.resets.map((reset) => ({ ...reset })),
+    revision: settingsRevisionNumber(input.revision),
   };
 }

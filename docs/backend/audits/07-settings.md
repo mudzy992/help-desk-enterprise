@@ -211,7 +211,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | -------------- | -------- | --------------------------------------------------------------------------------------------- | -------- | -------- |
 | BA-settings-01 | P1       | Secret vrijednosti se čuvaju kao plaintext JSON bez envelope encryptiona                      | zatvoreno (W3.24, [421](../implementation/421-w324-ba-settings-01-secret-envelope-encryption.md)) | L        |
 | BA-settings-02 | P1       | Security konfiguracija i realtime događaj nisu cluster-atomic niti distribuirano invalidirani | zatvoreno (W3.25, [422](../implementation/422-w325-ba-settings-02-cluster-atomic-configuration.md)) | L        |
-| BA-settings-03 | P1       | Concurrent dependency write skew može commitovati nevažeće globalno stanje                    | otvoreno | L        |
+| BA-settings-03 | P1       | Concurrent dependency write skew može commitovati nevažeće globalno stanje                    | zatvoreno (W3.26, [423](../implementation/423-w326-ba-settings-03-serialized-configuration-writes.md)) | L        |
 | BA-settings-04 | P2       | `readOnly` je samo UI metadata i API dopušta izmjenu install-owned ključeva                   | otvoreno | M        |
 | BA-settings-05 | P2       | Svaki ADMIN može čitati globalni private registry bez settings-read permissiona               | zatvoreno | M        |
 | BA-settings-06 | P2       | `[REDACTED]` placeholder može biti pohranjen kao stvarni secret                               | otvoreno | S        |
@@ -254,6 +254,9 @@ Tri sloja, svaki sa svojom ulogom. (1) **Durable revizija:** nova tabela `Config
 - **Korekcija:** global/config-domain revision CAS ili serializable transaction sa retryjem; zaključati transitive dependency closure; finalno potvrditi expected revision pri commitu.
 - **Acceptance:** parallel parent/dependent matrica završava validnim stanjem; jedan request dobija `CONFIG_STALE`, nikad oba uspjeha sa invariant violationom.
 - **Owner:** settings/data owner.
+
+**Status (W3.26, 2026-12-05): zatvoreno.** [`423`](../implementation/423-w326-ba-settings-03-serialized-configuration-writes.md).
+Brava je red `ConfigRevision` iz W3.25: `lockSettingsWrites()` izvršava `SELECT ... FOR UPDATE` kao **prvu** naredbu settings transakcije, prije `readState`, pa se svi pisci postavki slažu u red i drugi čita ono što je prvi commitovao. Jedan red = nema kružnog čekanja, dakle nema deadlocka; brava je nad cijelim config domenom, što je nadskup od „transitive dependency closure". Preko toga ide optimistična provjera: `expectedRevision` se poredi **pod bravom**, pa zahtjev koji je odlučivao na zastarjelom stanju dobija `409 CONFIG_STALE` (`retryable: true`, `expectedRevision`/`actualRevision`, poruka „osvježi", ne „provjeri unos") i **ništa** nije upisano; odgovor upisa vraća novu `revision`. `runSettingsTransaction` retry-ja tačno jednom i samo `P2034`/`40001`/`40P01`; trajni konflikt je `CONFIG_STALE`, nikad 500. Dokaz: 11 novih unit testova + PostgreSQL integracija sa dvije konekcije koja izvršava matricu iz acceptance-a (dva pisca sa istom revizijom → tačno jedan commit; parent-off + dependent-on bez revizije → valjano finalno stanje). Nema nove migracije. `-09` (čitanje revizije preko API-ja) ostaje otvoren i potreban da bi ekrani slali `expectedRevision`.
 
 ### BA-settings-04 — Read-only nije server-side pravilo
 
