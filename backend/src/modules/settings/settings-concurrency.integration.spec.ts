@@ -32,6 +32,13 @@ process.env.SETTINGS_ENCRYPTION_KEY =
 
 const parentKey = settingKeys.privateAnnouncementsEnabled;
 const dependentKey = settingKeys.privateAnnouncementsAgentsMayPublish;
+// Two keys that do not constrain each other: the only thing that can refuse a
+// write to one of them is the revision check, not the dependency gate.
+const unrelatedKeys = [
+  settingKeys.publicBrandingAppName,
+  settingKeys.publicMaintenanceEnabled,
+] as const;
+const touchedKeys = [...unrelatedKeys, parentKey, dependentKey];
 
 describeIfDatabase('settings concurrency (W3.26)', () => {
   jest.setTimeout(120_000);
@@ -50,11 +57,11 @@ describeIfDatabase('settings concurrency (W3.26)', () => {
   });
 
   beforeEach(async () => {
-    await clientA.appSetting.deleteMany({ where: { key: { in: [parentKey, dependentKey] } } });
+    await clientA.appSetting.deleteMany({ where: { key: { in: touchedKeys } } });
   });
 
   afterAll(async () => {
-    await clientA.appSetting.deleteMany({ where: { key: { in: [parentKey, dependentKey] } } });
+    await clientA.appSetting.deleteMany({ where: { key: { in: touchedKeys } } });
     await clientA.$disconnect();
     await clientB.$disconnect();
   });
@@ -80,9 +87,15 @@ describeIfDatabase('settings concurrency (W3.26)', () => {
   it('lets exactly one of two writers that read the same revision commit', async () => {
     const revision = await instanceA.readRevision();
 
+    // Unrelated keys on purpose: neither write can be refused by the dependency
+    // gate, so the loser can only be refused by the revision check.
     const outcomes = await Promise.allSettled([
-      instanceA.setSettingValue(dependentKey, true, mutation, { expectedRevision: revision }),
-      instanceB.setSettingValue(parentKey, false, mutation, { expectedRevision: revision }),
+      instanceA.setSettingValue(unrelatedKeys[0], 'Naziv A', mutation, {
+        expectedRevision: revision,
+      }),
+      instanceB.setSettingValue(unrelatedKeys[1], true, mutation, {
+        expectedRevision: revision,
+      }),
     ]);
 
     const fulfilled = outcomes.filter((outcome) => outcome.status === 'fulfilled');
