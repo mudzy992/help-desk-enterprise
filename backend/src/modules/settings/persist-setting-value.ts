@@ -165,12 +165,20 @@ async function readState(
   return createSettingState({
     registry,
     // W3.24: dependency evaluation reads secret values too (a switch is on
-    // because its secret is set), so the state is built from plaintext.
+    // because its secret is set), so the state is built from plaintext. A row
+    // whose key left the registry is passed through untouched: it is not a
+    // secret this code can classify, and refusing the write would make an old
+    // row block every later settings save.
     storedByKey: new Map(
-      rows.map((row) => [
-        row.key,
-        readStoredSettingValue(registry.requireDefinition(row.key), row.value),
-      ] as const),
+      rows.map((row) => {
+        const definition = registry.getDefinition(row.key);
+        return [
+          row.key,
+          definition === undefined
+            ? row.value
+            : readStoredSettingValue(definition, row.value),
+        ] as const;
+      }),
     ),
   });
 }
