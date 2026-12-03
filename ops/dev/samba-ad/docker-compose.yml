@@ -12,9 +12,12 @@
 # Konkretan domen instalacije ide u `.env` (nije u gitu); u ovom fajlu stoje
 # samo neutralne `example.lab` vrijednosti, jer `scripts/check-client-neutral.mjs`
 # zabranjuje ime i domen jednog klijenta u praćenim fajlovima.
+
 services:
   samba-ad:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
     hostname: ${SAMBA_HOSTNAME:-dc1}
     domainname: ${SEED_MAIL_DOMAIN:-test.example.lab}
     privileged: false
@@ -25,7 +28,7 @@ services:
     volumes:
       - samba-data:/var/lib/samba
       - samba-etc:/etc/samba
-      - ./export:/export
+      - samba-export:/export
     networks:
       db_net:
         aliases:
@@ -36,12 +39,35 @@ services:
     image: ghcr.io/ldapaccountmanager/lam:latest
     depends_on:
       - samba-ad
-    entrypoint: >
-      /bin/bash -c "
-      cp /tmp/samba-ca.pem /usr/local/share/ca-certificates/samba-ca.crt &&
-      update-ca-certificates &&
-      exec /usr/local/bin/start.sh
-      "
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        echo "[samba-lam] Waiting for Samba CA certificate..."
+
+        for i in $$(seq 1 90); do
+          if [ -f /export/samba-ca.pem ] && [ -s /export/samba-ca.pem ]; then
+            break
+          fi
+
+          sleep 2
+        done
+
+        if [ ! -f /export/samba-ca.pem ] || [ ! -s /export/samba-ca.pem ]; then
+          echo "[samba-lam] ERROR: Samba CA certificate was not created."
+          exit 1
+        fi
+
+        if ! grep -q "BEGIN CERTIFICATE" /export/samba-ca.pem; then
+          echo "[samba-lam] ERROR: Invalid PEM certificate."
+          exit 1
+        fi
+
+        cp /export/samba-ca.pem /usr/local/share/ca-certificates/samba-ca.crt
+        update-ca-certificates
+
+        echo "[samba-lam] Samba CA certificate installed."
+        exec /usr/local/bin/start.sh
     environment:
       LAM_PASSWORD: ${LAM_MASTER_PASSWORD:-Promijeni-LAM-2026!}
       LDAP_DOMAIN: ${SEED_MAIL_DOMAIN:-test.example.lab}
@@ -50,7 +76,7 @@ services:
       LDAP_USER: ${LDAP_BIND_USER:-cn=Administrator,cn=Users,dc=test,dc=example,dc=lab}
       TZ: Europe/Sarajevo
     volumes:
-      - ./export/samba-ca.pem:/tmp/samba-ca.pem:ro
+      - samba-export:/export:ro
       - lam-config:/var/lib/ldap-account-manager/config
     expose:
       - "80"
@@ -62,6 +88,7 @@ services:
 volumes:
   samba-data:
   samba-etc:
+  samba-export:
   lam-config:
 
 networks:

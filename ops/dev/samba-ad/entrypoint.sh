@@ -1,42 +1,70 @@
-#!/usr/bin/env bash
-# Provisions the test domain on first start, then runs Samba in the foreground.
-set -euo pipefail
+
+#!/bin/bash
+
+set -Eeuo pipefail
 
 : "${SAMBA_REALM:=TEST.EXAMPLE.LAB}"
 : "${SAMBA_DOMAIN:=TESTEXAMPLE}"
 : "${SAMBA_ADMIN_PASSWORD:?SAMBA_ADMIN_PASSWORD must be set}"
 : "${SAMBA_HOSTNAME:=dc1}"
 
-if [ ! -f /var/lib/samba/private/sam.ldb ]; then
-  echo "[samba-ad] provisioning ${SAMBA_REALM}"
-  # A failed earlier attempt leaves smb.conf / partial databases in the volumes,
-  # and `domain provision` refuses to run over them — start clean.
-  rm -f /etc/samba/smb.conf
-  rm -rf /var/lib/samba/private/* /var/lib/samba/sysvol/* 2>/dev/null || true
-  samba-tool domain provision \
-    --use-rfc2307 \
-    --realm="${SAMBA_REALM}" \
-    --domain="${SAMBA_DOMAIN}" \
-    --server-role=dc \
-    --dns-backend=SAMBA_INTERNAL \
-    --host-name="${SAMBA_HOSTNAME}" \
-    --adminpass="${SAMBA_ADMIN_PASSWORD}" \
-    --option="tls enabled = yes" \
-    --option="ldap server require strong auth = yes"
+SAMBA_DB="/var/lib/samba/private/sam.ldb"
+SAMBA_CA="/var/lib/samba/private/tls/ca.pem"
+EXPORT_DIR="/export"
+EXPORT_CA="${EXPORT_DIR}/samba-ca.pem"
+
+echo "[samba-ad] Starting Samba AD Domain Controller"
+echo "[samba-ad] Realm: ${SAMBA_REALM}"
+echo "[samba-ad] Domain: ${SAMBA_DOMAIN}"
+echo "[samba-ad] Hostname: ${SAMBA_HOSTNAME}"
+
+mkdir -p "${EXPORT_DIR}"
+
+if [ ! -f "${SAMBA_DB}" ]; then
+    echo "[samba-ad] No existing AD database found."
+    echo "[samba-ad] Provisioning domain ${SAMBA_REALM}..."
+
+    samba-tool domain provision \
+        --use-rfc2307 \
+        --realm="${SAMBA_REALM}" \
+        --domain="${SAMBA_DOMAIN}" \
+        --server-role=dc \
+        --dns-backend=SAMBA_INTERNAL \
+        --host-name="${SAMBA_HOSTNAME}" \
+        --adminpass="${SAMBA_ADMIN_PASSWORD}" \
+        --option="tls enabled = yes" \
+        --option="ldap server require strong auth = yes"
+
+    echo "[samba-ad] Domain provisioning completed."
+else
+    echo "[samba-ad] Existing AD database detected."
+    echo "[samba-ad] Skipping domain provisioning."
 fi
 
-# Samba generates a self-signed CA on first start (private/tls/ca.pem).
-# Export it so the help-desk backend can trust it (AD_LDAPS_CA_CERT_PATH).
-(
-  for _ in $(seq 1 60); do
-    if [ -f /var/lib/samba/private/tls/ca.pem ]; then
-      cp /var/lib/samba/private/tls/ca.pem /export/samba-ca.pem
-      chmod 644 /export/samba-ca.pem
-      echo "[samba-ad] CA exported to /export/samba-ca.pem"
-      break
-    fi
-    sleep 2
-  done
-) &
+echo "[samba-ad] Checking Samba CA certificate..."
+
+if [ ! -s "${SAMBA_CA}" ]; then
+    echo "[samba-ad] ERROR: Samba CA certificate not found:"
+    echo "[samba-ad] ${SAMBA_CA}"
+    exit 1
+fi
+
+if ! openssl x509 -in "${SAMBA_CA}" -noout; then
+    echo "[samba-ad] ERROR: Samba CA certificate is invalid."
+    exit 1
+fi
+
+cp "${SAMBA_CA}" "${EXPORT_CA}"
+chmod 644 "${EXPORT_CA}"
+
+if [ ! -s "${EXPORT_CA}" ]; then
+    echo "[samba-ad] ERROR: Failed to export Samba CA certificate."
+    exit 1
+fi
+
+echo "[samba-ad] CA certificate successfully exported:"
+echo "[samba-ad] ${EXPORT_CA}"
+
+echo "[samba-ad] Starting Samba AD DC..."
 
 exec samba --interactive --no-process-group
