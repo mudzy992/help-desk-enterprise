@@ -119,11 +119,17 @@ export function configApplyContractOf(
 /** The contract as the API serves it: stable order, no functions. */
 export function describeConfigApplyContract(): {
   readonly domains: readonly ConfigApplyContract[];
+  readonly scopePolicy: string;
   readonly parityPolicy: string;
 } {
   return Object.freeze({
     domains: configApplyDomains.map((domain) => configApplyContracts[domain]),
+    // W3.29 (`BA-config-versioning-06`): the contract only applies to domains that
+    // are in scope - a replace domain outside the scope is not a delete, it is not
+    // touched at all.
+    scopePolicy:
+      'A domain is applied only when it is inside the effective scope: the snapshot’s own scope intersected with the configured one. Out-of-scope domains are never written, never replaced, and not verified.',
     parityPolicy:
-      'Every activation verifies its own writes through the same transaction before the version is promoted; a mismatch rolls the transaction back and answers 409 CONFIG_APPLY_PARITY_MISMATCH.',
+      'Every activation verifies its own writes through the same transaction before the version is promoted, for the in-scope domains only; a mismatch rolls the transaction back and answers 409 CONFIG_APPLY_PARITY_MISMATCH.',
   });
 }

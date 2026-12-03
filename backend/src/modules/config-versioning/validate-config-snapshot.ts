@@ -24,6 +24,8 @@ export function validateConfigSnapshot(
   snapshot: ConfigSnapshot,
   registry: SettingsRegistry,
   configuration: ConfigVersioningConfiguration,
+  /** W3.29: the effective scope of this activation (defaults to the configured one). */
+  scopesOverride?: readonly string[],
 ): readonly ConfigValidationIssue[] {
   const issues: ConfigValidationIssue[] = [
     ...validateMandatoryConfigSnapshot(snapshot),
@@ -31,7 +33,7 @@ export function validateConfigSnapshot(
   if (!configuration.validationEnabled) {
     return issues;
   }
-  const scopes = new Set(configuration.scopes);
+  const scopes = new Set(scopesOverride ?? configuration.scopes);
   if (scopes.has(configVersioningScopes.settings)) {
     issues.push(...validateSettingsSnapshot(snapshot, registry));
   }

@@ -143,4 +143,46 @@ describe('collectConfigSnapshot templates section (BA-templates-06)', () => {
       }),
     );
   });
+
+  it('captures only the sections its scope owns (W3.29)', async () => {
+    // The templates case above already collects with `['templates']`; this one makes
+    // the rule explicit: everything else is empty, and the catalog hash is absent
+    // because there is no catalog state in this snapshot to hash.
+    const delegateNames = [
+      'routingRule',
+      'businessHoursCalendar',
+      'slaProfile',
+      'slaRule',
+      'slaEscalationRule',
+      'priorityMatrixRule',
+      'service',
+      'formVersion',
+      'organizationalUnit',
+      'group',
+      'responseTemplate',
+      'playbook',
+    ];
+    const prisma = Object.fromEntries(
+      delegateNames.map((name) => [name, { findMany: jest.fn().mockResolvedValue([]) }]),
+    ) as Record<string, unknown>;
+    const settingsService = {
+      getPublicSettings: jest.fn().mockResolvedValue({}),
+      getPrivateSettings: jest.fn().mockResolvedValue({}),
+    };
+
+    const snapshot = await collectConfigSnapshot(
+      prisma as unknown as PrismaService,
+      settingsService as unknown as SettingsService,
+      ['settings'],
+      '2026-11-05T00:00:00.000Z',
+    );
+
+    expect(snapshot.scopes).toEqual(['settings']);
+    expect(snapshot.routing.rules).toEqual([]);
+    expect(snapshot.sla.calendars).toEqual([]);
+    expect(snapshot.catalog.services).toEqual([]);
+    expect(snapshot.forms.versions).toEqual([]);
+    expect(snapshot.templates).toBeUndefined();
+    expect(snapshot.catalogStateHash).toBeUndefined();
+  });
 });

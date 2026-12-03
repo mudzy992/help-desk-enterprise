@@ -337,7 +337,7 @@ cijeli Val 2 ima tačno 57 paketa (`W2.9`–`W2.66`), bez rupe i bez dvostruke o
 | --- | --- | --- |
 | `W3.27` | `BA-config-versioning-04` | Paralelna aktivacija nema lock/CAS ni DB invariant jednog ACTIVE reda — izvršen ([424](implementation/424-w327-ba-config-versioning-04-single-active-activation.md)) |
 | `W3.28` | `BA-config-versioning-05` | Apply/rollback je nedokumentovan replace/upsert/skip hibrid i ACTIVE nije dokaz parityja — izvršen ([425](implementation/425-w328-ba-config-versioning-05-per-domain-apply-parity.md)) |
-| `W3.29` | `BA-config-versioning-06` | Konfigurisani scopes ne ograničavaju collect/apply; sve domene se i dalje primjenjuju |
+| `W3.29` | `BA-config-versioning-06` | Konfigurisani scopes ne ograničavaju collect/apply; sve domene se i dalje primjenjuju — izvršen ([426](implementation/426-w329-ba-config-versioning-06-scope-gated-collect-apply.md)) |
 | `W3.30` | `BA-config-versioning-03` | Isključena validacija označava DRAFT validnim i dopušta neprovjeren destructive apply |
 | `W3.31` | `BA-config-versioning-07` | Export sa settings.write može iznijeti privatne/environment-bound vrijednosti bez step-upa |
 

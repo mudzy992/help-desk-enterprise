@@ -10,6 +10,8 @@ import {
   toServiceSnapshot,
 } from './serialize-config-snapshot';
 import type { ConfigSnapshot } from './config-versioning.types';
+import { configApplyDomainsForScopes } from './config-versioning-scopes';
+import { projectConfigSnapshotToScopes } from './project-config-snapshot-to-scopes';
 
 export async function collectConfigSnapshot(
   prisma: PrismaService,
@@ -89,7 +91,11 @@ export async function collectConfigSnapshot(
       orderBy: { id: 'asc' },
     }),
   ]);
-  return {
+  // W3.29 (`BA-config-versioning-06`): a snapshot carries what its scope owns, and
+  // nothing else. Before this, a settings-only installation still captured routing,
+  // SLA, catalog and templates - rows it will never apply, which then travelled
+  // into exports and packages as if the version managed them.
+  const collected = {
     schemaVersion: 1,
     capturedAt,
     scopes,
@@ -199,4 +205,12 @@ export async function collectConfigSnapshot(
       })),
     },
   };
+  const domains = configApplyDomainsForScopes(scopes);
+  const projected = projectConfigSnapshotToScopes(
+    collected as ConfigSnapshot,
+    domains,
+  );
+  return domains.includes('catalog')
+    ? projected
+    : { ...projected, catalogStateHash: undefined };
 }

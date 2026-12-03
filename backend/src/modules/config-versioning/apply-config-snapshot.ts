@@ -16,6 +16,11 @@ import { configVersioningErrorCodes } from './config-versioning.constants';
 import { ConfigVersioningError } from './config-versioning.error';
 import type { ConfigSnapshot } from './config-versioning.types';
 import { validateMandatoryConfigSnapshot } from './validate-config-snapshot';
+import {
+  configApplyDomains,
+  type ConfigApplyDomain,
+} from './config-apply-contract';
+import { isConfigApplyDomainInScope } from './config-versioning-scopes';
 import { verifyAppliedConfigSnapshot } from './verify-applied-config-snapshot';
 
 const logger = new Logger('ConfigVersionApply');
@@ -25,7 +30,16 @@ export async function applyConfigSnapshot(
   snapshot: ConfigSnapshot,
   registry: SettingsRegistry,
   audit: { readonly reason: string; readonly actorUserId: string | null },
+  /**
+   * W3.29 (`BA-config-versioning-06`): the domains this activation may touch. Omitted
+   * means "all of them" for callers that are not an activation (the apply specs and
+   * the in-memory doubles); every activation passes the effective scope set.
+   */
+  options?: { readonly domains?: readonly ConfigApplyDomain[] },
 ): Promise<ConfigSnapshot> {
+  const domains = options?.domains ?? configApplyDomains;
+  const inScope = (domain: ConfigApplyDomain): boolean =>
+    isConfigApplyDomainInScope(domains, domain);
   const mandatoryIssues = validateMandatoryConfigSnapshot(snapshot);
   if (mandatoryIssues.length > 0) {
     throw new ConfigVersioningError(
@@ -33,18 +47,35 @@ export async function applyConfigSnapshot(
       mandatoryIssues,
     );
   }
-  const currentLifecycleConfiguration =
-    await loadCurrentServiceLifecycleConfiguration(transaction, registry);
-  await assertCatalogSnapshotCurrent(transaction, snapshot);
-  await applyPhase('settings', () => applySettingsSnapshot(transaction, snapshot, registry));
-  await applyPhase('sla', () => applySlaSnapshot(transaction, snapshot));
-  const appliedCatalog = await applyPhase('catalog', () =>
-    applyCatalogSnapshot(transaction, snapshot, currentLifecycleConfiguration),
-  );
-  await applyPhase('routing', () => applyRoutingSnapshot(transaction, snapshot));
-  const appliedTemplates = await applyPhase('templates', () =>
-    applyTemplatesSnapshot(transaction, snapshot, audit),
-  );
+  // Out-of-scope domains are **not touched at all** - not written, and above all
+  // not replaced: `routing` is a replace domain, so applying an empty routing
+  // section from a settings-only snapshot would delete every rule in the database.
+  const currentLifecycleConfiguration = inScope('catalog')
+    ? await loadCurrentServiceLifecycleConfiguration(transaction, registry)
+    : null;
+  if (inScope('catalog')) {
+    await assertCatalogSnapshotCurrent(transaction, snapshot);
+  }
+  if (inScope('settings')) {
+    await applyPhase('settings', () => applySettingsSnapshot(transaction, snapshot, registry));
+  }
+  if (inScope('sla')) {
+    await applyPhase('sla', () => applySlaSnapshot(transaction, snapshot));
+  }
+  const appliedCatalog =
+    currentLifecycleConfiguration === null
+      ? {}
+      : await applyPhase('catalog', () =>
+          applyCatalogSnapshot(transaction, snapshot, currentLifecycleConfiguration),
+        );
+  if (inScope('routing')) {
+    await applyPhase('routing', () => applyRoutingSnapshot(transaction, snapshot));
+  }
+  const appliedTemplates = inScope('templates')
+    ? await applyPhase('templates', () =>
+        applyTemplatesSnapshot(transaction, snapshot, audit),
+      )
+    : undefined;
   const applied: ConfigSnapshot = {
     ...snapshot,
     ...appliedCatalog,
@@ -54,7 +85,11 @@ export async function applyConfigSnapshot(
   // mean something. Read every domain back through this same transaction and
   // compare it with what was just written; a difference rolls the whole apply back
   // instead of committing a version whose snapshot the database does not match.
-  await verifyAppliedConfigSnapshot(transaction, { snapshot: applied, registry });
+  await verifyAppliedConfigSnapshot(transaction, {
+    snapshot: applied,
+    registry,
+    domains,
+  });
   return applied;
 }
 

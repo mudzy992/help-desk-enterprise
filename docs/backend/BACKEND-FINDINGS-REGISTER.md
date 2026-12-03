@@ -563,7 +563,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 30 | `config-versioning` | `BA-config-versioning-03` | P1 | Isključena validacija označava DRAFT validnim i dopušta neprovjeren destructive apply | otvoreno | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-04` | P1 | Paralelna aktivacija nema lock/CAS ni DB invariant jednog ACTIVE reda | zatvoreno (W3.27) | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-05` | P1 | Apply/rollback je nedokumentovan replace/upsert/skip hibrid i ACTIVE nije dokaz parityja | zatvoreno (W3.28, [425](../implementation/425-w328-ba-config-versioning-05-per-domain-apply-parity.md)) | [30-config-versioning.md](audits/30-config-versioning.md) |
-| 30 | `config-versioning` | `BA-config-versioning-06` | P1 | Konfigurisani scopes ne ograničavaju collect/apply; sve domene se i dalje primjenjuju | otvoreno | [30-config-versioning.md](audits/30-config-versioning.md) |
+| 30 | `config-versioning` | `BA-config-versioning-06` | P1 | Konfigurisani scopes ne ograničavaju collect/apply; sve domene se i dalje primjenjuju | zatvoreno (W3.29, [426](../implementation/426-w329-ba-config-versioning-06-scope-gated-collect-apply.md)) | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-07` | P1 | Export sa settings.write može iznijeti privatne/environment-bound vrijednosti bez step-upa | otvoreno | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-08` | P2 | nextVersionNumber je read-max race za create/import/rollback | otvoreno | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-09` | P2 | Validate/status transition nema CAS i može vratiti stale status | otvoreno | [30-config-versioning.md](audits/30-config-versioning.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **411**
-- Otvoreno: **287** (P1 57 / P2 163 / P3 67)
+- Zatvoreno: **412**
+- Otvoreno: **286** (P1 56 / P2 163 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

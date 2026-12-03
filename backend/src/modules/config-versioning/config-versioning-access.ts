@@ -39,8 +39,10 @@ export function assertConfigActivationAllowed(
   snapshot: ConfigSnapshot,
   registry: SettingsRegistry,
   configuration: ConfigVersioningConfiguration,
+  // W3.29: validation follows the same effective scope as the apply.
+  scopes?: readonly string[],
 ): void {
-  const errors = validateConfigSnapshot(snapshot, registry, configuration);
+  const errors = validateConfigSnapshot(snapshot, registry, configuration, scopes);
   const hasMandatoryDomainErrors =
     validateMandatoryConfigSnapshot(snapshot).length > 0;
   if (

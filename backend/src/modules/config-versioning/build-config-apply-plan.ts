@@ -1,8 +1,13 @@
 import type { SettingsRegistry } from '../settings/settings.types';
 import {
   configApplyContractOf,
+  configApplyDomains,
   type ConfigApplyDomain,
 } from './config-apply-contract';
+import {
+  configApplyDomainsForScopes,
+  isConfigApplyDomainInScope,
+} from './config-versioning-scopes';
 import type { ConfigVersionRecord } from './to-config-version-response';
 import type { ConfigSnapshot } from './config-versioning.types';
 import { diffConfigSnapshots } from './diff-config-snapshots';
@@ -29,6 +34,12 @@ export type ConfigApplyPlanSkips = {
 
 export type ConfigApplyPlanDomain = {
   readonly domain: ConfigApplyDomain;
+  /**
+   * W3.29: false when the snapshot's scope and the configured scope do not include
+   * this domain. An out-of-scope domain is never written, never deleted, and its
+   * counts are zero by construction - the activation will not look at it.
+   */
+  readonly inScope: boolean;
   readonly mode: string;
   readonly parity: string;
   readonly added: number;
@@ -46,6 +57,8 @@ export type ConfigApplyPlan = {
   readonly notApplied: readonly string[];
   readonly activationReady: boolean;
   readonly validationIssueCount: number;
+  /** W3.29: the scope this activation will actually use (snapshot ∩ configuration). */
+  readonly scopes: readonly string[];
   readonly parityPolicy: string;
 };
 
@@ -71,6 +84,7 @@ export async function buildConfigApplyPlan(input: {
   readonly current: ConfigSnapshot;
   readonly registry: SettingsRegistry;
   readonly configuration: ConfigVersioningConfiguration;
+  readonly scopes?: readonly string[];
 }): Promise<ConfigApplyPlan> {
   const target = parseConfigSnapshot(input.record.snapshot);
   const diff = diffConfigSnapshots(input.current, target);
@@ -95,17 +109,23 @@ export async function buildConfigApplyPlan(input: {
     input.configuration,
   );
 
-  const domains = (
-    ['settings', 'routing', 'sla', 'catalog', 'templates'] as const
-  ).map((domain) => {
+  const effectiveDomains: readonly ConfigApplyDomain[] =
+    input.scopes === undefined
+      ? configApplyDomains
+      : configApplyDomainsForScopes(input.scopes);
+  const domains = configApplyDomains.map((domain) => {
     const contract = configApplyContractOf(domain);
-    const counts = counters.get(domain) ?? { added: 0, removed: 0, replaced: 0 };
+    const inScope = isConfigApplyDomainInScope(effectiveDomains, domain);
+    const counts = inScope
+      ? counters.get(domain) ?? { added: 0, removed: 0, replaced: 0 }
+      : { added: 0, removed: 0, replaced: 0 };
     return {
       domain,
+      inScope,
       mode: contract.mode,
       parity: contract.parity,
       ...counts,
-      skips: domain === 'settings' ? skips : [],
+      skips: domain === 'settings' && inScope ? skips : [],
       summary: contract.summary,
     };
   });
@@ -126,6 +146,7 @@ export async function buildConfigApplyPlan(input: {
       { added: 0, removed: 0, replaced: 0 },
     ),
     notApplied: ['references'],
+    scopes: input.scopes ?? [...new Set(target.scopes)],
     activationReady:
       validationIssues.length === 0 || !input.configuration.blockActivationOnError,
     validationIssueCount: validationIssues.length,

@@ -25,6 +25,11 @@ import { computeShadowDiff } from './compute-shadow-diff';
 import { parseConfigSnapshot } from './parse-config-snapshot';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
 import { mapActiveVersionConflict } from './map-active-version-conflict';
+import { assertConfigActivationHasDomain } from './assert-config-activation-has-domain';
+import {
+  configApplyDomainsForScopes,
+  effectiveConfigVersioningScopes,
+} from './config-versioning-scopes';
 import { toConfigVersionDetailResponse } from './to-config-version-response';
 
 export async function executeConfigRollback(input: {
@@ -63,7 +68,16 @@ export async function executeConfigRollback(input: {
     new Date().toISOString(),
     currentSnapshot,
   );
-  assertConfigActivationAllowed(snapshot, input.registry, input.configuration);
+  // W3.29 (`BA-config-versioning-06`): same effective scope as `activate`. The
+  // rollback snapshot carries the target's scopes, so a settings-only version
+  // rolled back on a wider installation still touches only settings.
+  const scopes = effectiveConfigVersioningScopes({
+    snapshotScopes: snapshot.scopes,
+    configuredScopes: input.configuration.scopes,
+  });
+  const domains = configApplyDomainsForScopes(scopes);
+  assertConfigActivationHasDomain(domains);
+  assertConfigActivationAllowed(snapshot, input.registry, input.configuration, scopes);
   // W3.27: the row is created **ready to be activated**, not `DRAFT`. The snapshot
   // above is checked by `assertConfigActivationAllowed` before this line, and
   // `persistActivatedConfigVersion` now re-reads the candidate under the activation
@@ -90,6 +104,7 @@ export async function executeConfigRollback(input: {
           actorUserId: input.actorUserId,
           auditAction: 'config_version.rollback',
           registry: input.registry,
+          domains,
         }),
       )
       .catch((error: unknown) => {
