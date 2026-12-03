@@ -7,10 +7,14 @@ import {
 } from './security-audit-webhook.delivery';
 import type { AuditWebhookPoster } from './security-audit-webhook.poster';
 import { SecurityAuditWebhookPrismaStore } from './security-audit-webhook.store';
-import { securityAuditWebhookStateId } from './security-audit-webhook.constants';
+import {
+  securityAuditWebhookStateId,
+} from './security-audit-webhook.constants';
+import { settingKeys } from '../settings/setting-keys';
 
 /*
-  W3.22 (`BA-security-audit-webhook-01`) against a real PostgreSQL.
+  W3.22 (`BA-security-audit-webhook-01`) and W3.23 (`BA-security-audit-webhook-02`)
+  against a real PostgreSQL.
 
   The unit specs prove the delivery's decisions; this one proves the storage side
   of the promise the audit asked for: a range skipped after a long outage leaves a
@@ -38,6 +42,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     secret: 's3cret',
     allowInsecureHttp: false,
     allowedTargets: '',
+    enabledSince: null,
   };
 
   beforeAll(() => {
@@ -50,12 +55,18 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     await prisma.securityAuditWebhookDeadLetter.deleteMany();
     await prisma.securityAuditWebhookState.deleteMany({ where: { id: securityAuditWebhookStateId } });
     await prisma.auditLog.deleteMany({ where: { entityId: { startsWith: marker } } });
+    await prisma.appSetting.deleteMany({
+      where: { key: settingKeys.privateSecurityAuditWebhookEnabled },
+    });
   });
 
   afterAll(async () => {
     await prisma.securityAuditWebhookDeadLetter.deleteMany();
     await prisma.securityAuditWebhookState.deleteMany({ where: { id: securityAuditWebhookStateId } });
     await prisma.auditLog.deleteMany({ where: { entityId: { startsWith: marker } } });
+    await prisma.appSetting.deleteMany({
+      where: { key: settingKeys.privateSecurityAuditWebhookEnabled },
+    });
     await prisma.$disconnect();
   });
 
@@ -81,8 +92,11 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     return ids;
   }
 
-  function deliveryWith(post: AuditWebhookPoster): SecurityAuditWebhookDelivery {
-    return new SecurityAuditWebhookDelivery(store, { load: async () => config } as never, post);
+  function deliveryWith(
+    deliveredConfig: AuditWebhookConfig,
+    post: AuditWebhookPoster,
+  ): SecurityAuditWebhookDelivery {
+    return new SecurityAuditWebhookDelivery(store, { load: async () => deliveredConfig } as never, post);
   }
 
   const failingPoster = () =>
@@ -135,7 +149,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
       },
     });
 
-    const result = await deliveryWith(failingPoster()).runTick(now);
+    const result = await deliveryWith(config, failingPoster()).runTick(now);
     expect(result).toMatchObject({ status: 'failed', code: 'HTTP_503' });
 
     const quarantined = await prisma.securityAuditWebhookDeadLetter.findFirst({
@@ -169,7 +183,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
         pendingSince: new Date(now.getTime() - 25 * 60 * 60 * 1000),
       },
     });
-    await deliveryWith(failingPoster()).runTick(now);
+    await deliveryWith(config, failingPoster()).runTick(now);
     const quarantined = await prisma.securityAuditWebhookDeadLetter.findFirstOrThrow({
       where: { firstEventId: ids[0] },
     });
@@ -181,7 +195,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     });
 
     const later = new Date(now.getTime() + 5 * 60_000);
-    await deliveryWith(ok).runTick(later);
+    await deliveryWith(config, ok).runTick(later);
 
     const replayed = await prisma.securityAuditWebhookDeadLetter.findUniqueOrThrow({
       where: { id: quarantined.id },
@@ -209,9 +223,9 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
         pendingSince: new Date(now.getTime() - 25 * 60 * 60 * 1000),
       },
     });
-    await deliveryWith(failingPoster()).runTick(now);
+    await deliveryWith(config, failingPoster()).runTick(now);
     const later = new Date(now.getTime() + 60_000);
-    await deliveryWith(failingPoster()).runTick(later);
+    await deliveryWith(config, failingPoster()).runTick(later);
 
     const quarantined = await prisma.securityAuditWebhookDeadLetter.findFirstOrThrow({
       where: { firstEventId: ids[0] },
@@ -220,6 +234,37 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     // The second tick tried the replay against the same dead receiver and left
     // the range where it was, with the attempt recorded.
     expect(quarantined.replayAttempts).toBe(1);
+  });
+
+  it('starts the first export at the activation watermark, not at "now minus settle" (W3.23)', async () => {
+    // The operator switched the export on 120 s ago; the first tick is running
+    // now. Everything written after the switch must be exported, and nothing
+    // written before it.
+    const activatedAt = new Date(now.getTime() - 120_000);
+    await prisma.appSetting.create({
+      data: {
+        key: settingKeys.privateSecurityAuditWebhookEnabled,
+        value: true,
+        scope: 'PRIVATE',
+        description: 'test',
+        updatedAt: activatedAt,
+      },
+    });
+    const before = await seedRows(1, 180);
+    const alignment = await seedRows(2, 100);
+    await prisma.securityAuditWebhookState.create({
+      data: { id: securityAuditWebhookStateId },
+    });
+
+    const sent: string[][] = [];
+    const ok = jest.fn<ReturnType<AuditWebhookPoster>, Parameters<AuditWebhookPoster>>(async ({ body }) => {
+      sent.push((JSON.parse(body) as { events: { id: string }[] }).events.map((event) => event.id));
+      return { ok: true as const };
+    });
+    await deliveryWith({ ...config, enabledSince: activatedAt }, ok).runTick(now);
+
+    expect(sent.flat()).toEqual(alignment);
+    expect(sent.flat()).not.toContain(before[0]);
   });
 
   it('counts the quarantine for the status card and the alarm', async () => {

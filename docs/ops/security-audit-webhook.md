@@ -10,8 +10,13 @@
 - Samo redovi čija akcija počinje sa `auth.` ili `security.` (isti skup koji vidi
   sigurnosni dnevnik). Ostali revizijski redovi se ne šalju.
 - **Samo događaji zapisani nakon uključivanja.** Nema naknadnog slanja historije.
-  Dok je izvoz isključen, kursor prati najnoviji red, pa se događaji iz perioda
-  isključenosti nikada ne šalju naknadno.
+  Trenutak uključivanja je onaj u kojem je promjena `enabled` **sačuvana**, ne
+  trenutak prvog izvoza: događaji zapisani između potvrde prekidača i prvog
+  ciklusa (ili restarta radnika) se šalju. Dok je izvoz isključen, kursor prati
+  najnoviji red, pa se događaji iz perioda isključenosti ne šalju naknadno —
+  ponovno uključivanje može izvesti najviše jedan interval iz tog perioda.
+  Duplikat prijemnik odbacuje po `events[].id`; propušten sigurnosni događaj
+  nije prihvatljiv.
 - Metapodaci reda se šalju onako kako su upisani u dnevnik (već pseudonimizovani
   tamo gdje je to propisano). Lozinke, hešovi i tajne se nikada ne upisuju u dnevnik.
 

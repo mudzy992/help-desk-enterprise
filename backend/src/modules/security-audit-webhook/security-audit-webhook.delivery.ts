@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../../common/prisma/prisma.service';
 import { settingKeys } from '../settings/setting-keys';
 import { SettingsService } from '../settings/settings.service';
 import {
@@ -93,6 +94,13 @@ export type AuditWebhookConfig = {
   readonly enabled: boolean;
   readonly url: string;
   readonly secret: string;
+  /**
+   * W3.23 (`BA-security-audit-webhook-02`): when the `enabled` setting was
+   * written - the durable activation watermark. It is the setting row's own
+   * `updatedAt`, so it commits with the value and survives a restart; the worker
+   * starts the first export from it instead of from "now minus settle".
+   */
+  readonly enabledSince: Date | null;
   /** W3.21: plaintext transport is a documented risk exception, off by default. */
   readonly allowInsecureHttp: boolean;
   /** W3.21: explicit egress allowlist (hostnames and/or CIDR blocks). */
@@ -112,18 +120,28 @@ export type AuditWebhookRoundResult =
 /** Reads the three settings of the export; the secret goes through the internal-use reader. */
 @Injectable()
 export class SecurityAuditWebhookConfigLoader {
-  constructor(private readonly settings: SettingsService) {}
+  constructor(
+    private readonly settings: SettingsService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   async load(): Promise<AuditWebhookConfig> {
-    const [enabled, url, secret, allowedTargets, allowInsecureHttp] = await Promise.all([
-      this.settings.getSetting(settingKeys.privateSecurityAuditWebhookEnabled),
+    const [enabledRow, url, secret, allowedTargets, allowInsecureHttp] = await Promise.all([
+      this.prisma.appSetting.findUnique({
+        where: { key: settingKeys.privateSecurityAuditWebhookEnabled },
+        select: { value: true, updatedAt: true },
+      }),
       this.settings.getSetting(settingKeys.privateSecurityAuditWebhookUrl),
       this.settings.getSecretForInternalUse(settingKeys.privateSecurityAuditWebhookSecret),
       this.settings.getSetting(settingKeys.privateSecurityAuditWebhookAllowedTargets),
       this.settings.getSetting(settingKeys.privateSecurityAuditWebhookAllowInsecureHttp),
     ]);
+    const enabled = enabledRow?.value === true;
     return {
-      enabled: enabled === true,
+      enabled,
+      // W3.23: the watermark exists only while the switch is on, and it is the
+      // moment the operator's change committed - not the moment a tick noticed.
+      enabledSince: enabled ? (enabledRow?.updatedAt ?? null) : null,
       url: typeof url === 'string' ? url : '',
       secret: typeof secret === 'string' ? secret : '',
       allowedTargets: typeof allowedTargets === 'string' ? allowedTargets : '',
@@ -171,9 +189,20 @@ export class SecurityAuditWebhookDelivery {
     }
 
     if (state.cursor === null) {
+      // W3.23 (`BA-security-audit-webhook-02`): the first export starts at the
+      // **activation** watermark, not at "now minus settle". Everything the
+      // operator's switch promised - events written after they confirmed it -
+      // is exported, however late the first tick (or the worker restart) comes.
+      // One millisecond back on purpose: a row written in the same millisecond
+      // as the activation is exported again rather than skipped, because a
+      // duplicate is recoverable and a missing security event is not.
+      const anchor =
+        config.enabledSince === null
+          ? settledBefore
+          : new Date(config.enabledSince.getTime() - 1);
       state = {
         ...state,
-        cursor: (await this.store.newestCursor(settledBefore)) ?? auditWebhookEpochCursor,
+        cursor: (await this.store.newestCursor(anchor)) ?? auditWebhookEpochCursor,
       };
     }
 

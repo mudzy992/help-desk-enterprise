@@ -14,6 +14,7 @@ import {
   type AuditWebhookRequestInput,
 } from './security-audit-webhook.poster';
 import {
+  SecurityAuditWebhookConfigLoader,
   SecurityAuditWebhookDelivery,
   type AuditWebhookConfig,
   type AuditWebhookState,
@@ -166,6 +167,8 @@ const enabledConfig: AuditWebhookConfig = {
   secret: 's3cret',
   allowInsecureHttp: false,
   allowedTargets: 'siem.internal.example',
+  // W3.23: a fresh activation timestamp; the anchor tests set their own.
+  enabledSince: new Date('2026-10-12T09:00:00.000Z'),
 };
 const okPost = () => jest.fn<PostResult, [PostInput]>(async () => ({ ok: true as const }));
 
@@ -536,11 +539,52 @@ describe('audit webhook: delivery tick', () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
-  it('activation sends only rows after the newest existing row', async () => {
+  it('exports the events written between the activation and the first tick (W3.23)', async () => {
+    // The operator confirmed the switch at 09:55; the first tick runs at 10:00.
+    // The old anchor ("newest settled row at tick time") lost that whole window.
+    const activatedAt = new Date('2026-10-12T09:55:00.000Z');
+    const rows = [
+      row(1, 'auth.login_failed', new Date('2026-10-12T09:50:00.000Z')),
+      row(2, 'auth.login_failed', new Date('2026-10-12T09:56:00.000Z')),
+      row(3, 'security.mfa_secrets.reencrypted', new Date('2026-10-12T09:57:30.000Z')),
+    ];
+    const { store, current } = makeStore(rows);
+    const post = okPost();
+    const result = await makeDelivery({ ...enabledConfig, enabledSince: activatedAt }, store, post).runTick(now);
+    expect(result).toEqual({ status: 'sent', events: 2 });
+    const body = JSON.parse(post.mock.calls[0][0].body);
+    expect(body.events.map((event: { id: string }) => event.id)).toEqual(['row0002', 'row0003']);
+    // The cursor lands on the last exported row, so the next tick continues there.
+    expect(current().cursor).toEqual({ createdAt: rows[2].createdAt, id: rows[2].id });
+  });
+
+  it('keeps the activation window across a worker restart and a late tick', async () => {
+    const activatedAt = new Date('2026-10-12T09:00:00.000Z');
+    const rows = [
+      row(1, 'auth.login_failed', new Date('2026-10-12T08:59:00.000Z')),
+      row(2, 'auth.login_failed', new Date('2026-10-12T09:30:00.000Z')),
+    ];
+    const { store } = makeStore(rows);
+    const post = okPost();
+    // Nothing about the state survived except what the database holds: the
+    // cursor is still null and the watermark comes from the settings row.
+    const lateTick = new Date('2026-10-12T10:00:00.000Z');
+    expect(
+      await makeDelivery({ ...enabledConfig, enabledSince: activatedAt }, store, post).runTick(lateTick),
+    ).toEqual({ status: 'sent', events: 1 });
+    const body = JSON.parse(post.mock.calls[0][0].body);
+    expect(body.events.map((event: { id: string }) => event.id)).toEqual(['row0002']);
+  });
+
+  it('falls back to the settle window when the activation time is unknown', async () => {
+    // An installation without the settings row cannot say when the switch was
+    // written; the old behaviour is the honest default and is not silent.
     const rows = [row(1)];
     const { store } = makeStore(rows);
     const post = okPost();
-    expect(await makeDelivery(enabledConfig, store, post).runTick(now)).toEqual({ status: 'idle' });
+    expect(
+      await makeDelivery({ ...enabledConfig, enabledSince: null }, store, post).runTick(now),
+    ).toEqual({ status: 'idle' });
     expect(post).not.toHaveBeenCalled();
   });
 
@@ -550,6 +594,39 @@ describe('audit webhook: delivery tick', () => {
     const post = okPost();
     expect(await makeDelivery(enabledConfig, store, post).runTick(now)).toEqual({ status: 'idle' });
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe('audit webhook: config loader carries the activation watermark (W3.23)', () => {
+  function makeLoader(row: { value: unknown; updatedAt: Date } | null) {
+    const settings = {
+      getSetting: jest.fn(async (key: string) =>
+        key === settingKeys.privateSecurityAuditWebhookUrl ? 'https://siem.example/hook' : null,
+      ),
+      getSecretForInternalUse: jest.fn(async () => 's3cret'),
+    };
+    const prisma = { appSetting: { findUnique: jest.fn(async () => row) } };
+    return new SecurityAuditWebhookConfigLoader(settings as never, prisma as never);
+  }
+
+  it('reads the watermark from the enabled setting row itself', async () => {
+    const updatedAt = new Date('2026-10-12T09:55:00.000Z');
+    const config = await makeLoader({ value: true, updatedAt }).load();
+    expect(config.enabled).toBe(true);
+    // The setting row's `updatedAt` commits with the value, so the watermark
+    // survives a restart without another place to keep it.
+    expect(config.enabledSince).toEqual(updatedAt);
+  });
+
+  it('has no watermark while the switch is off', async () => {
+    const config = await makeLoader({ value: false, updatedAt: new Date() }).load();
+    expect(config.enabled).toBe(false);
+    expect(config.enabledSince).toBeNull();
+  });
+
+  it('has no watermark when the row does not exist yet', async () => {
+    const config = await makeLoader(null).load();
+    expect(config).toMatchObject({ enabled: false, enabledSince: null });
   });
 });
 

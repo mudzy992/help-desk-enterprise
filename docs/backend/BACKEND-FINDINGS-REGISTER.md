@@ -239,7 +239,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 09 | `security` | `BA-security-10` | P3 | Step-up start nema zaseban abuse limit | zatvoreno (W2.65) | [09-security.md](audits/09-security.md) |
 | 09 | `security` | `BA-security-11` | P3 | Failure observability nema korelaciju/metrike | zatvoreno (W2.66) | [09-security.md](audits/09-security.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-01` | P1 | 24h failure nepovratno odbacuje sigurnosni backlog | zatvoreno (W3.22) | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
-| 10 | `security-audit-webhook` | `BA-security-audit-webhook-02` | P1 | Aktivacija preskače događaje nastale prije prvog ticka | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
+| 10 | `security-audit-webhook` | `BA-security-audit-webhook-02` | P1 | Aktivacija preskače događaje nastale prije prvog ticka | zatvoreno (W3.23) | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-03` | P1 | Proizvoljan HTTP(S) cilj omogućava SSRF i plaintext izvoz | zatvoreno (W3.21) | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-04` | P2 | Settle cursor može preskočiti kasno commitovane redove | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-05` | P2 | State nema CAS/lock za paralelne tickove | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **405**
-- Otvoreno: **293** (P1 63 / P2 163 / P3 67)
+- Zatvoreno: **406**
+- Otvoreno: **292** (P1 62 / P2 163 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

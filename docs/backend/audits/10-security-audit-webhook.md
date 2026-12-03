@@ -125,7 +125,7 @@ Nema direktnog E2E testa sa stvarnim PostgreSQL + Redis/BullMQ + HTTP receiverom
 | ID                           | Severity | Nalaz                                                       | Status   |
 | ---------------------------- | -------- | ----------------------------------------------------------- | -------- |
 | BA-security-audit-webhook-01 | P1       | 24h failure nepovratno odbacuje sigurnosni backlog          | zatvoreno (W3.22, [419](../implementation/419-w322-ba-security-audit-webhook-01-quarantine-replay.md)) |
-| BA-security-audit-webhook-02 | P1       | Aktivacija preskače događaje nastale prije prvog ticka      | otvoreno |
+| BA-security-audit-webhook-02 | P1       | Aktivacija preskače događaje nastale prije prvog ticka      | zatvoreno (W3.23, [420](../implementation/420-w323-ba-security-audit-webhook-02-activation-watermark.md)) |
 | BA-security-audit-webhook-03 | P1       | Proizvoljan HTTP(S) cilj omogućava SSRF i plaintext izvoz   | zatvoreno (W3.21, [418](../implementation/418-w321-ba-security-audit-webhook-03-egress-policy.md)) |
 | BA-security-audit-webhook-04 | P2       | Settle cursor može preskočiti kasno commitovane redove      | otvoreno |
 | BA-security-audit-webhook-05 | P2       | State nema CAS/lock za paralelne tickove                    | otvoreno |
@@ -158,6 +158,9 @@ Give-up više ne briše backlog: raspon se upisuje u `SecurityAuditWebhookDeadLe
 **Korekcija:** pri tranziciji false→true transakcijski/durable zapisati activation cursor/watermark prije potvrde promjene; worker koristi upravo taj anchor.  
 **Acceptance:** događaj commitovan nakon potvrđenog enablea uvijek se izvozi, uključujući restart i tick delay.  
 **Owner/veličina/zavisnosti:** settings + webhook + audit-log, M/L.
+
+**Status (W3.23, 2026-12-04): zatvoreno.** [`420`](../implementation/420-w323-ba-security-audit-webhook-02-activation-watermark.md).
+Watermark nije novo polje nego `AppSetting.updatedAt` reda `private.security.auditWebhook.enabled`: commitovan je zajedno sa vrijednošću, preživljava restart i čita se iz istog `findUnique` poziva kojim loader već čita `enabled` (0 dodatnih upita). Config nosi `enabledSince`, a prvi ciklus (`state.cursor === null`) sidri se na `enabledSince − 1 ms` umjesto na `now − settle`, pa se događaji zapisani između potvrde prekidača i prvog izvoza — tipično do interval radnika plus settle, duže uz restart — sada izvoze. Milisekunda nazad je namjerna: red iz iste milisekunde kao aktivacija se radije izveze dvaput (prijemnik odbacuje po `events[].id`) nego da nestane. Bez reda postavke (`enabledSince === null`) ostaje staro sidro i to je dokumentovana granica; ponovno uključivanje može izvesti najviše jedan interval iz perioda isključenosti, što je takođe dokumentovano. **Nema migracije** — kolona je postojala od prve šeme. Dokaz: +3 delivery testa i +3 loader testa u `security-audit-webhook.spec.ts` (**25**), +1 PostgreSQL integracioni test izolovan po specu. Paralelni ciklusi ostaju `-05`, settle `-04`.
 
 ### BA-security-audit-webhook-03 — Proizvoljan HTTP(S) cilj omogućava SSRF i plaintext izvoz
 
