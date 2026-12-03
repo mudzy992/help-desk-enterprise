@@ -33,11 +33,8 @@ jest.mock('./apply-config-snapshot', () => ({
   })),
 }));
 
-jest.mock('./record-config-version-audit', () => ({
-  recordConfigVersionAudit: jest.fn(async () => undefined),
-}));
-
 type ChangeLogRow = { data: Record<string, unknown> };
+type AuditRow = { data: { action: string; metadata: Record<string, unknown> } };
 
 function createTransactionDouble(input: {
   readonly status: string;
@@ -69,6 +66,15 @@ function createTransactionDouble(input: {
         changeLogRows.push(row);
         return row;
       }),
+    },
+    // The audit recorder is **not** mocked: `prepareAuditEntry` keeps a versioned
+    // allowlist per action, and a field this function sends but the registry does
+    // not allow rolls the whole activation back with a plain `Error` - the 500 that
+    // reached the deployed stack. These doubles are enough for the real writer.
+    $executeRaw: jest.fn(async () => 1),
+    auditLog: {
+      findFirst: jest.fn(async () => null),
+      create: jest.fn(async (_row: AuditRow) => ({})),
     },
   };
   return { transaction, changeLogRows, updates };
@@ -109,6 +115,25 @@ describe('persistActivatedConfigVersion', () => {
     expect(Object.keys(diff.before).length).toBeGreaterThan(0);
     expect(Object.keys(diff.after).length).toBeGreaterThan(0);
     expect(diff.before).toEqual(snapshot);
+  });
+
+  it('writes an audit row whose metadata the audit policy allows', async () => {
+    const double = createTransactionDouble({
+      status: 'SHADOW',
+      previousActiveId: 'version-previous',
+    });
+    await activate(double);
+
+    expect(double.transaction.auditLog.create).toHaveBeenCalledTimes(1);
+    const auditRow = double.transaction.auditLog.create.mock.calls[0]?.[0] as AuditRow;
+    expect(auditRow.data.action).toBe('config_version.activate');
+    expect(Object.keys(auditRow.data.metadata).sort()).toEqual([
+      'previouslyActiveVersion',
+      'reason',
+      'rollbackOfVersion',
+      'version',
+    ]);
+    expect(auditRow.data.metadata.previouslyActiveVersion).toBe(6);
   });
 
   it('demotes the previous ACTIVE version before it promotes the candidate', async () => {

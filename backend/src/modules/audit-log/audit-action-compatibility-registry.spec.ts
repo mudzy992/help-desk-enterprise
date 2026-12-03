@@ -18,6 +18,9 @@ const bumpedSchemaVersions = new Map<string, number>([
   [auditLogActions.authAdminBulkPasswordReset, 2],
   // W3.15 (BA-privacy-04): schema v2 — the redaction entry names its chain epoch.
   [auditLogActions.auditRedacted, 2],
+  // W3.27 (BA-config-versioning-04): the metadata names the superseded version.
+  [auditLogActions.configVersionActivated, 2],
+  [auditLogActions.configVersionRolledBack, 2],
 ]);
 
 describe('closed audit action/entity/schema compatibility registry', () => {

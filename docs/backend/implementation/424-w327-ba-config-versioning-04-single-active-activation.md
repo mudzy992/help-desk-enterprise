@@ -100,3 +100,17 @@ code=DIFF_CONTRADICTS_ACTION
 Popravka: `before` je sada **snapshot koji je kandidat nosio** (`input.snapshot`, tj. ono što je aktivacija tražila), a `after` je **snapshot koji je stvarno upisan** (`appliedSnapshot`, tj. šta je apply faza materijalizovala). Diff change-log reda je time tačno materijalizacija koju je aktivacija izvršila, a `recordConfigVersionChange` više ne prima `{}` (tip: `before: ConfigSnapshot`).
 
 Regresija je pokrivena sa `persist-activated-config-version.spec.ts`, koji **ne mockuje** `recordConfigVersionChange` — invarijanta recorder-a je sama asercija. Pouka za registar: integracioni test mehanizma ne zamjenjuje test putanje koju korisnik stvarno izvršava; ovaj modul je imao bravu pod testom, a `activate` endpoint ne.
+
+## 10. Drugi sloj istog kvara: audit allowlist
+
+Poslije popravke change-log `before`-a, deploy `7ef1389` (koji sadrži `375b611`) i dalje je vraćao 500 na aktivaciji. Uzrok je isti obrazac, jedan korak dalje: `persistActivatedConfigVersion` je u audit metadata dodao `previouslyActiveVersion`, a `audit-action-schema-registry` drži **verzionisanu allowlistu** po akciji — `config_version.activate` i `config_version.rollback` su dozvoljavali samo `reason`, `rollbackOfVersion`, `version`. `prepareAuditEntry` baca običan `Error` (`AUDIT_METADATA_FIELD_NOT_ALLOWED:…`), pa cijela transakcija (snapshot + promocija + change log) padne i endpoint vrati 500.
+
+Popravka ide po konvenciji iz tog registra, ne mimo nje:
+
+- obje akcije dobijaju `previouslyActiveVersion` u allowlistu i **schema version 2** (`audit-action-schema-registry`);
+- `audit-action-compatibility-registry` podiže `schemaVersion` na 2 za obje akcije;
+- bump je eksplicitno upisan u oba `bumpedSchemaVersions` mape u specovima — silent izmjena verzionisanog ugovora pada test;
+- `audit-action-schema-registry.spec.ts` pinuje metadata koju aktivacija/rollback **stvarno** šalju;
+- `persist-activated-config-version.spec.ts` više **ne mockuje** ni change-log ni audit recorder: dvije invarijante („update ima `before`" i „metapodaci su u allowlisti") su same asercije.
+
+Pouka je ista kao u §9, samo oštrija: ovaj modul je imao testove za bravu, CAS i indeks, a nijedan test nije prolazio kroz **recordere** koje aktivacija zove. Zato su dva defekta stigla do produkcije, oba u istom pozivu, oba nevidljiva CI-ju koji zeleno pokazuje 6378 testova.

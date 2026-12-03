@@ -231,8 +231,19 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
   [auditLogActions.assetTransferSigned]: schema(['fileName', 'number', 'replaced', 'sizeBytes']),
   [auditLogActions.assetTransferTemplateUploaded]: schema(['sha256', 'unknownTags', 'version']),
   [auditLogActions.assetSignatorySaved]: schema(['removed', 'title', 'userId']),
-  [auditLogActions.configVersionActivated]: schema(['reason', 'rollbackOfVersion', 'version']),
-  [auditLogActions.configVersionRolledBack]: schema(['reason', 'rollbackOfVersion', 'version']),
+  // W3.27 (`BA-config-versioning-04`): activation and rollback now name the version
+  // they superseded. Version 2: `previouslyActiveVersion` is a version number, the
+  // same kind of operational reference `problemUpdated` already carries.
+  [auditLogActions.configVersionActivated]: schema(
+    ['previouslyActiveVersion', 'reason', 'rollbackOfVersion', 'version'],
+    'operational',
+    2,
+  ),
+  [auditLogActions.configVersionRolledBack]: schema(
+    ['previouslyActiveVersion', 'reason', 'rollbackOfVersion', 'version'],
+    'operational',
+    2,
+  ),
   [auditLogActions.configVersionExported]: schema(['checksum', 'includesEnvironmentBound', 'signed', 'version']),
   [auditLogActions.configVersionImported]: schema(['appVersion', 'applyEnvironmentBound', 'checksum', 'created', 'exportedAt', 'mappings', 'signature', 'skipped', 'sourceEnvironment', 'sourceVersion']),
   [auditLogActions.problemCreated]: schema(['organizationalUnitId', 'priority', 'sequence']),

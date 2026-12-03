@@ -25,6 +25,10 @@ const bumpedSchemaVersions = new Map<string, number>([
   // W3.15 (BA-privacy-04): the redaction entry names its chain epoch instead of a
   // truncated id list; completeness lives in `AuditChainEpochEntry`.
   [auditLogActions.auditRedacted, 2],
+  // W3.27 (BA-config-versioning-04): activation and rollback name the version they
+  // superseded, so an investigation can follow the chain without the change log.
+  [auditLogActions.configVersionActivated, 2],
+  [auditLogActions.configVersionRolledBack, 2],
 ]);
 
 describe('audit action schema registry', () => {
@@ -36,6 +40,26 @@ describe('audit action schema registry', () => {
       expect(schema?.version).toBe(bumpedSchemaVersions.get(action) ?? 1);
       expect(schema?.allowedKeys).toBeInstanceOf(Set);
       expect(['operational', 'pseudonymous', 'restricted']).toContain(schema?.sensitivity);
+    }
+  });
+
+  it('accepts the metadata an activation and a rollback actually send (BA-config-versioning-04)', () => {
+    // W3.27: `persistActivatedConfigVersion` started sending
+    // `previouslyActiveVersion`. Without this allowlist every activation wrote the
+    // snapshot and the version row, and then the whole transaction rolled back with
+    // `AUDIT_METADATA_FIELD_NOT_ALLOWED:config_version.activate:previouslyActiveVersion`
+    // — a 500 on the endpoint, with unit tests none the wiser. Both sides of the
+    // pair are pinned: activation and rollback share the same metadata builder.
+    for (const action of [auditLogActions.configVersionActivated, auditLogActions.configVersionRolledBack]) {
+      expect(() =>
+        prepareAuditEntry({
+          action,
+          entityType: auditLogEntityTypes.configVersion,
+          entityId: 'version-7',
+          actorUserId: 'user-1',
+          metadata: { reason: 'E2E activate', rollbackOfVersion: null, version: 7, previouslyActiveVersion: 6 },
+        }),
+      ).not.toThrow();
     }
   });
 

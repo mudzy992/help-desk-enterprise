@@ -168,8 +168,9 @@ export const auditActionCompatibilityRegistry: Readonly<Record<string, AuditActi
   [auditLogActions.assetTransferSigned]: compatibility([auditLogEntityTypes.assetTransfer]),
   [auditLogActions.assetTransferTemplateUploaded]: compatibility([auditLogEntityTypes.assetTransfer]),
   [auditLogActions.assetSignatorySaved]: compatibility([auditLogEntityTypes.assetSignatory]),
-  [auditLogActions.configVersionActivated]: compatibility([auditLogEntityTypes.configVersion]),
-  [auditLogActions.configVersionRolledBack]: compatibility([auditLogEntityTypes.configVersion]),
+  // W3.27: schema version 2 - the metadata now names the superseded version.
+  [auditLogActions.configVersionActivated]: compatibility([auditLogEntityTypes.configVersion], 2),
+  [auditLogActions.configVersionRolledBack]: compatibility([auditLogEntityTypes.configVersion], 2),
   [auditLogActions.configVersionExported]: compatibility([auditLogEntityTypes.configVersion]),
   [auditLogActions.configVersionImported]: compatibility([auditLogEntityTypes.configVersion]),
   [auditLogActions.problemCreated]: compatibility([auditLogEntityTypes.problem]),
