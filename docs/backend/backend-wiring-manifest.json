@@ -2,15 +2,15 @@
   "schemaVersion": 2,
   "generatedFrom": "backend/src/**/*.controller.ts + explicit guards + backend/route-policy-overrides.json + app.module.ts + worker.module.ts",
   "controllerFiles": 99,
-  "routeCount": 638,
+  "routeCount": 640,
   "classificationCounts": {
     "worker": 1,
-    "authenticated": 618,
+    "authenticated": 620,
     "public": 19,
     "webhook": 1
   },
   "guardBoundaryCounts": {
-    "explicit": 618,
+    "explicit": 620,
     "inherited-or-public": 20
   },
   "routes": [
@@ -2374,6 +2374,22 @@
     {
       "source": "backend/src/modules/config-versioning/config-versioning.controller.ts",
       "controller": "ConfigVersioningController",
+      "handler": "applyPlan",
+      "method": "GET",
+      "path": "/config-versions/:id/apply-plan",
+      "classGuards": [
+        "SessionAuthenticationGuard",
+        "RoleGuard"
+      ],
+      "methodGuards": [],
+      "guardBoundary": "explicit",
+      "classification": "authenticated",
+      "policyOwner": "config-versioning",
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
+    },
+    {
+      "source": "backend/src/modules/config-versioning/config-versioning.controller.ts",
+      "controller": "ConfigVersioningController",
       "handler": "diff",
       "method": "GET",
       "path": "/config-versions/:id/diff",
@@ -2441,6 +2457,22 @@
       "handler": "validate",
       "method": "POST",
       "path": "/config-versions/:id/validate",
+      "classGuards": [
+        "SessionAuthenticationGuard",
+        "RoleGuard"
+      ],
+      "methodGuards": [],
+      "guardBoundary": "explicit",
+      "classification": "authenticated",
+      "policyOwner": "config-versioning",
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
+    },
+    {
+      "source": "backend/src/modules/config-versioning/config-versioning.controller.ts",
+      "controller": "ConfigVersioningController",
+      "handler": "applyContract",
+      "method": "GET",
+      "path": "/config-versions/apply-contract",
       "classGuards": [
         "SessionAuthenticationGuard",
         "RoleGuard"

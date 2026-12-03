@@ -135,6 +135,18 @@ export class ConfigVersioningController {
     return this.execute(() => this.configVersioningService.list());
   }
 
+  /** W3.28: the documented per-domain apply contract (replace / upsert / skip). */
+  @Get('apply-contract')
+  applyContract() {
+    return this.execute(async () => this.configVersioningService.applyContract());
+  }
+
+  /** W3.28: dry run of an activation - what changes, what is deleted, what is skipped. */
+  @Get(':id/apply-plan')
+  applyPlan(@Param('id') id: string) {
+    return this.execute(() => this.configVersioningService.applyPlan(id));
+  }
+
   @Get(':id/diff')
   diff(@Param('id') id: string, @Query() query: DiffConfigVersionQueryDto) {
     return this.execute(() => this.configVersioningService.diff(id, query.againstId));

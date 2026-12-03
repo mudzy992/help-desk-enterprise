@@ -16,6 +16,7 @@ import { configVersioningErrorCodes } from './config-versioning.constants';
 import { ConfigVersioningError } from './config-versioning.error';
 import type { ConfigSnapshot } from './config-versioning.types';
 import { validateMandatoryConfigSnapshot } from './validate-config-snapshot';
+import { verifyAppliedConfigSnapshot } from './verify-applied-config-snapshot';
 
 const logger = new Logger('ConfigVersionApply');
 
@@ -44,11 +45,17 @@ export async function applyConfigSnapshot(
   const appliedTemplates = await applyPhase('templates', () =>
     applyTemplatesSnapshot(transaction, snapshot, audit),
   );
-  return {
+  const applied: ConfigSnapshot = {
     ...snapshot,
     ...appliedCatalog,
     ...(appliedTemplates === undefined ? {} : { templates: appliedTemplates }),
   };
+  // W3.28 (`BA-config-versioning-05`): the last step is the one that makes ACTIVE
+  // mean something. Read every domain back through this same transaction and
+  // compare it with what was just written; a difference rolls the whole apply back
+  // instead of committing a version whose snapshot the database does not match.
+  await verifyAppliedConfigSnapshot(transaction, { snapshot: applied, registry });
+  return applied;
 }
 
 async function applyPhase<T>(

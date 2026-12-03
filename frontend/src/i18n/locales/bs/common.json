@@ -5833,6 +5833,7 @@
     "errorNotFound": "Verzija konfiguracije nije pronađena.",
     "errorAlreadyActive": "Ova verzija je već aktivna.",
     "errorStale": "Neko je u međuvremenu aktivirao drugu verziju konfiguracije. Osvježite stranicu i pokušajte ponovo — ništa nije primijenjeno.",
+    "errorParity": "Aktivacija nije izvršena: stanje u bazi se ne poklapa sa snapshotom verzije. Ništa nije aktivirano — provjerite zapis i pokušajte ponovo.",
     "errorNoPrevious": "Nema prethodne verzije za rollback.",
     "errorValidation": "Validacija verzije nije uspjela. Pregledajte listu grešaka.",
     "errorGeneric": "Verzije konfiguracije trenutno nisu dostupne.",

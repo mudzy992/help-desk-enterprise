@@ -1,0 +1,128 @@
+import { buildConfigApplyPlan } from './build-config-apply-plan';
+import { createConfigSnapshotFixture } from './create-config-snapshot-fixture';
+import type { ConfigSnapshot } from './config-versioning.types';
+import type { SettingsRegistry } from '../settings/settings.types';
+
+/*
+ * W3.28 (`BA-config-versioning-05`): "what will this activation do" has to be
+ * answerable before it happens, including the rows it will delete (routing is a
+ * replace domain) and the rows it will skip (settings the registry does not know).
+ */
+function registryDouble(
+  definitions: Record<string, { visibility: 'public' | 'private' | 'secret' }>,
+): SettingsRegistry {
+  return {
+    getDefinition: (key: string) => {
+      const found = definitions[key];
+      return found === undefined
+        ? undefined
+        : { ...found, description: key, key };
+    },
+  } as unknown as SettingsRegistry;
+}
+
+const enabled = {
+  enabled: true,
+  allowRollback: true,
+  blockActivationOnError: false,
+  scopes: ['settings', 'routing', 'sla', 'service_catalog', 'service_forms', 'templates'],
+} as never;
+
+function recordOf(snapshot: ConfigSnapshot) {
+  return {
+    id: 'version-7',
+    version: 7,
+    status: 'VALIDATED' as const,
+    snapshot,
+  } as never;
+}
+
+describe('buildConfigApplyPlan', () => {
+  it('counts the changes of every domain and keeps the apply contract next to them', async () => {
+    const current = createConfigSnapshotFixture();
+    const target = createConfigSnapshotFixture({
+      settings: { ...current.settings, 'private.ticket.unroutedQueue.enabled': false },
+      routing: { ...current.routing, rules: [] },
+    });
+    const registry = registryDouble(
+      Object.fromEntries(
+        Object.keys(target.settings).map((key) => [key, { visibility: 'private' as const }]),
+      ),
+    );
+
+    const plan = await buildConfigApplyPlan({
+      record: recordOf(target),
+      current,
+      registry,
+      configuration: enabled,
+    });
+
+    const routing = plan.domains.find((domain) => domain.domain === 'routing');
+    const settings = plan.domains.find((domain) => domain.domain === 'settings');
+    expect(routing?.mode).toBe('replace');
+    expect(routing?.removed).toBe(1);
+    expect(settings?.replaced).toBe(1);
+    expect(plan.totals.removed).toBeGreaterThanOrEqual(1);
+    expect(plan.notApplied).toEqual(['references']);
+    expect(plan.parityPolicy).toContain('CONFIG_APPLY_PARITY_MISMATCH');
+  });
+
+  it('names the settings that will be skipped instead of applied', async () => {
+    const current = createConfigSnapshotFixture();
+    const target = createConfigSnapshotFixture({
+      settings: {
+        ...current.settings,
+        'private.removed.in.this.build': true,
+        'private.a.secret.looking.key': 'shh',
+      },
+    });
+    const registry = registryDouble({
+      ...Object.fromEntries(
+        Object.keys(current.settings).map((key) => [key, { visibility: 'private' as const }]),
+      ),
+      'private.a.secret.looking.key': { visibility: 'secret' as const },
+    });
+
+    const plan = await buildConfigApplyPlan({
+      record: recordOf(target),
+      current,
+      registry,
+      configuration: enabled,
+    });
+
+    const settings = plan.domains.find((domain) => domain.domain === 'settings');
+    expect(settings?.skips).toEqual([
+      { key: 'private.removed.in.this.build', reason: 'unknown-setting' },
+      { key: 'private.a.secret.looking.key', reason: 'secret' },
+    ]);
+  });
+
+  it('says whether activation would be blocked by validation', async () => {
+    const current = createConfigSnapshotFixture();
+    // A snapshot whose routing rule points at a service that does not exist is a
+    // validation issue; with `blockActivationOnError` the plan says so up front.
+    const target = createConfigSnapshotFixture({
+      routing: {
+        ...current.routing,
+        rules: [
+          { id: 'rule-9', originUnitId: 'ou-root', serviceId: 'service-missing', groupId: 'group-it' },
+        ],
+      },
+    });
+    const registry = registryDouble(
+      Object.fromEntries(
+        Object.keys(target.settings).map((key) => [key, { visibility: 'private' as const }]),
+      ),
+    );
+
+    const plan = await buildConfigApplyPlan({
+      record: recordOf(target),
+      current,
+      registry,
+      configuration: { ...(enabled as object), blockActivationOnError: true } as never,
+    });
+
+    expect(plan.validationIssueCount).toBeGreaterThan(0);
+    expect(plan.activationReady).toBe(false);
+  });
+});

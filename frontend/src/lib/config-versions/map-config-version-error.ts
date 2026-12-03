@@ -62,6 +62,12 @@ export function mapConfigVersionError(error: unknown): ConfigVersionErrorKey {
   if (error.code === "CONFIG_STALE") {
     return "configVersions.errorStale";
   }
+  // W3.28: the activation refused to promote itself because the database does not
+  // hold what the snapshot says. Nothing changed, so the message is "not applied",
+  // not "invalid input".
+  if (error.code === "CONFIG_APPLY_PARITY_MISMATCH") {
+    return "configVersions.errorParity";
+  }
   if (error.code === "CONFIG_VERSION_ALREADY_ACTIVE") {
     return "configVersions.errorAlreadyActive";
   }

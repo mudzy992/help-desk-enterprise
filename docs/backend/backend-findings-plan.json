@@ -1004,7 +1004,7 @@
     {
       "id": "BA-config-versioning-05",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.28, [425](../implementation/425-w328-ba-config-versioning-05-per-domain-apply-parity.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3

@@ -23,6 +23,8 @@ import type {
   ConfigVersionDetailResponse,
   ConfigVersionResponse,
 } from './config-versioning.types';
+import { buildConfigApplyPlan, type ConfigApplyPlan } from './build-config-apply-plan';
+import { describeConfigApplyContract } from './config-apply-contract';
 import { diffConfigSnapshots } from './diff-config-snapshots';
 import {
   executeConfigRollback,
@@ -95,6 +97,37 @@ export class ConfigVersioningService {
       throw new ConfigVersioningError(configVersioningErrorCodes.againstNotFound);
     }
     return diffConfigSnapshots(left, parseConfigSnapshot(rightRecord.snapshot));
+  }
+
+  /**
+   * W3.28 (`BA-config-versioning-05`): the per-domain semantics the apply phase
+   * really has, as data. Nothing installation-specific, so it needs no permission
+   * beyond `configVersionRead` (the controller's class-level guard).
+   */
+  applyContract(): ReturnType<typeof describeConfigApplyContract> {
+    return describeConfigApplyContract();
+  }
+
+  /**
+   * W3.28: what activating this version would do, domain by domain, including the
+   * rows it would **delete** and the rows it would skip. Read-only.
+   */
+  async applyPlan(id: string): Promise<ConfigApplyPlan> {
+    const configuration = await requireConfigVersioningEnabled(
+      this.configurationLoader,
+    );
+    const record = await requireConfigVersionRecord(this.repository, id);
+    const current = await collectConfigSnapshot(
+      this.prisma,
+      this.settingsService,
+      configuration.scopes,
+    );
+    return buildConfigApplyPlan({
+      record,
+      current,
+      registry: this.registry,
+      configuration,
+    });
   }
 
   async validate(id: string): Promise<{

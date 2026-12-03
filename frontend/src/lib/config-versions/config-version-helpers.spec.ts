@@ -119,5 +119,9 @@ describe("config version helpers", () => {
     expect(mapConfigVersionError(new ApiError(409, "CONFIG_STALE", "x"))).toBe(
       "configVersions.errorStale",
     );
+    // W3.28: parity refusal means "nothing was activated", a different instruction.
+    expect(mapConfigVersionError(new ApiError(409, "CONFIG_APPLY_PARITY_MISMATCH", "x"))).toBe(
+      "configVersions.errorParity",
+    );
   });
 });

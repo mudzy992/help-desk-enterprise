@@ -47,6 +47,8 @@ export function mapConfigVersioningError(error: unknown): HttpException {
   if (
     error.code === configVersioningErrorCodes.alreadyActive ||
     error.code === configVersioningErrorCodes.catalogStateConflict ||
+    // W3.28: the live state disagreed with the snapshot, so nothing was promoted.
+    error.code === configVersioningErrorCodes.applyParityMismatch ||
     error.code === configVersioningErrorCodes.stale
   ) {
     return new ConflictException(body);

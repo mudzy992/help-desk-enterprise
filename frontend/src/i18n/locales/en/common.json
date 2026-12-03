@@ -5813,6 +5813,7 @@
     "errorNotFound": "The config version was not found.",
     "errorAlreadyActive": "This config version is already active.",
     "errorStale": "Another administrator activated a different configuration version in the meantime. Reload the page and try again — nothing was applied.",
+    "errorParity": "The activation was not applied: the stored state does not match the version snapshot. Nothing was activated - check the record and try again.",
     "errorNoPrevious": "There is no previous version to restore.",
     "errorValidation": "Config version validation failed. Review the error list.",
     "errorGeneric": "Config versions are currently unavailable.",

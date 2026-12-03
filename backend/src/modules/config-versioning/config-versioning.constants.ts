@@ -36,6 +36,11 @@ export const configVersioningErrorCodes = {
   noPreviousVersion: 'NO_PREVIOUS_CONFIG_VERSION',
   reasonRequired: 'REASON_REQUIRED',
   applyFailed: 'CONFIG_APPLY_FAILED',
+  /**
+   * W3.28 (`BA-config-versioning-05`): the transaction wrote a different state
+   * than the snapshot describes. Nothing is promoted - the caller gets the paths.
+   */
+  applyParityMismatch: 'CONFIG_APPLY_PARITY_MISMATCH',
   catalogStateConflict: 'CONFIG_CATALOG_STATE_CONFLICT',
   catalogInvariantViolation: 'CONFIG_CATALOG_INVARIANT_VIOLATION',
   templatesInvariantViolation: 'CONFIG_TEMPLATES_INVARIANT_VIOLATION',
@@ -69,6 +74,8 @@ export const configVersioningErrorMessages: Record<
   NO_PREVIOUS_CONFIG_VERSION: 'No previous config version is available to restore',
   REASON_REQUIRED: 'A reason is required for this config version change',
   CONFIG_APPLY_FAILED: 'Config version could not be applied to live state',
+  CONFIG_APPLY_PARITY_MISMATCH:
+    'The applied state does not match the config version snapshot; nothing was activated',
   CONFIG_CATALOG_STATE_CONFLICT:
     'Service catalog changed after this config snapshot was captured; create or import a fresh snapshot',
   CONFIG_CATALOG_INVARIANT_VIOLATION:
