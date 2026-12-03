@@ -9,6 +9,11 @@ export type ApiErrorKey =
   | "errors.setupRequired"
   | "errors.readOnly"
   | "errors.settingDependency"
+  /**
+   * W3.26 (`BA-settings-03`): another administrator saved first, so this write
+   * was refused instead of overwriting a configuration nobody looked at.
+   */
+  | "errors.configStale"
   | "errors.server"
   | "errors.network"
   | "errors.payloadTooLarge"
