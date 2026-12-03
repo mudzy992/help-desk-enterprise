@@ -5,6 +5,7 @@ import type { PrismaService } from '../../common/prisma/prisma.service';
 import { applicationSettings } from './definitions/application-settings';
 import { createSettingsRegistry } from './registry/create-settings-registry';
 import { settingKeys } from './setting-keys';
+import { listSettingsRegistry } from './list-settings-registry';
 import { SettingsService } from './settings.service';
 import { reencryptSettingsSecrets } from './settings-secret-reencrypt';
 import type { SettingsSecretReencryptStore } from './settings-secret-reencrypt';
@@ -57,7 +58,7 @@ describeIfDatabase('settings secret storage (W3.24)', () => {
     });
 
     const raw = await prisma.$queryRaw<{ value: unknown }[]>`
-      SELECT value FROM app_setting WHERE key = ${secretKey}
+      SELECT value FROM "AppSetting" WHERE key = ${secretKey}
     `;
     const stored = raw[0]?.value;
     expect(typeof stored).toBe('string');
@@ -65,7 +66,15 @@ describeIfDatabase('settings secret storage (W3.24)', () => {
     expect(JSON.stringify(raw)).not.toContain(secretValue);
 
     expect(await service.getSecretForInternalUse(secretKey)).toBe(secretValue);
-    const listed = await service.getPrivateSettings();
+    // The settings screen never decrypts: it shows the placeholder and "is set".
+    const listed = await listSettingsRegistry(
+      prisma as unknown as PrismaService,
+      registry,
+    );
+    expect(listed.find((row) => row.key === secretKey)).toMatchObject({
+      value: '[REDACTED]',
+      isSet: true,
+    });
     expect(JSON.stringify(listed)).not.toContain(secretValue);
   });
 
@@ -104,7 +113,7 @@ describeIfDatabase('settings secret storage (W3.24)', () => {
     expect(applied.skippedConcurrentChange).toBe(0);
 
     const raw = await prisma.$queryRaw<{ value: unknown }[]>`
-      SELECT value FROM app_setting WHERE key = ${secretKey}
+      SELECT value FROM "AppSetting" WHERE key = ${secretKey}
     `;
     expect(raw[0]?.value as string).toMatch(/^enc:v1:/);
     expect(JSON.stringify(raw)).not.toContain(secretValue);
