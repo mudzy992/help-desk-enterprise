@@ -13,6 +13,7 @@ export type ConfigVersionErrorKey =
    * while this screen was open. Nothing was applied; the answer is "reload".
    */
   | "configVersions.errorStale"
+  | "configVersions.errorParity"
   | "configVersions.errorNoPrevious"
   | "configVersions.errorValidation"
   | "configVersions.errorPackageInvalid"
