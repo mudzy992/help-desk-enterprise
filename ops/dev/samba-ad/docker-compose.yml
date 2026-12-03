@@ -41,10 +41,10 @@ services:
     environment:
       LAM_PASSWORD: ${LAM_MASTER_PASSWORD:-Promijeni-LAM-2026!}
       LAM_DISABLE_TLS_CHECK: "true"
-      LDAP_DOMAIN: ${SEED_MAIL_DOMAIN:-test.epbih.lab}
-      LDAP_BASE_DN: ${LDAP_BASE_DN:-dc=test,dc=epbih,dc=lab}
-      LDAP_SERVER: ldaps://${SAMBA_FQDN:-dc1.test.epbih.lab}:636
-      LDAP_USER: ${LDAP_BIND_USER:-cn=Administrator,cn=Users,dc=test,dc=epbih,dc=lab}
+      LDAP_DOMAIN: ${SEED_MAIL_DOMAIN:-test.example.lab}
+      LDAP_BASE_DN: ${LDAP_BASE_DN:-dc=test,dc=example,dc=lab}
+      LDAP_SERVER: ldaps://${SAMBA_FQDN:-dc1.test.example.lab}:636
+      LDAP_USER: ${LDAP_BIND_USER:-cn=Administrator,cn=Users,dc=test,dc=example,dc=lab}
       TZ: Europe/Sarajevo
     volumes:
       - lam-config:/var/lib/ldap-account-manager/config
