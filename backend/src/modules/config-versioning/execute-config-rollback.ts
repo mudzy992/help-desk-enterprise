@@ -64,11 +64,20 @@ export async function executeConfigRollback(input: {
     currentSnapshot,
   );
   assertConfigActivationAllowed(snapshot, input.registry, input.configuration);
+  // W3.27: the row is created **ready to be activated**, not `DRAFT`. The snapshot
+  // above is checked by `assertConfigActivationAllowed` before this line, and
+  // `persistActivatedConfigVersion` now re-reads the candidate under the activation
+  // lock and refuses anything that is not `VALIDATED`/`SHADOW` - a rollback that
+  // created its own `DRAFT` could therefore never activate it, and the endpoint
+  // answered `CONFIG_VALIDATION_FAILED`. That is finding `-10` (a rollback version
+  // is born outside the transaction) showing its first symptom; moving the create
+  // into the transaction stays open, the status does not.
   const created = await input.repository.create({
     version: await input.repository.nextVersionNumber(),
     snapshot,
     releaseNotes: `Rollback of version ${current.version} to ${target.version}`,
     createdByUserId: input.actorUserId,
+    status: 'VALIDATED',
   });
   await invalidateConfigurationCachesAfter(
     input.prisma

@@ -114,3 +114,13 @@ Popravka ide po konvenciji iz tog registra, ne mimo nje:
 - `persist-activated-config-version.spec.ts` više **ne mockuje** ni change-log ni audit recorder: dvije invarijante („update ima `before`" i „metapodaci su u allowlisti") su same asercije.
 
 Pouka je ista kao u §9, samo oštrija: ovaj modul je imao testove za bravu, CAS i indeks, a nijedan test nije prolazio kroz **recordere** koje aktivacija zove. Zato su dva defekta stigla do produkcije, oba u istom pozivu, oba nevidljiva CI-ju koji zeleno pokazuje 6378 testova.
+
+## 11. Treći sloj: rollback je pravio `DRAFT` koji sam ne može aktivirati
+
+Kad su oba 500-a nestala, E2E `09-config-ops` je prošao aktivaciju i pao na **rollback**-u sa `CONFIG_VALIDATION_FAILED`. Uzrok je direktna posljedica ovog paketa: `persistActivatedConfigVersion` sada **pod bravom** ponovo čita kandidata i traži `VALIDATED`/`SHADOW`. `executeConfigRollback` je svoj red pravio kao `DRAFT` (`repository.create` bez statusa → default `DRAFT`), pa ga vlastiti kreator nikad nije mogao aktivirati. Prije W3.27 provjera je gledala zapis pročitan **izvan** transakcije i rollback je prolazio.
+
+Popravka: rollback red se stvara kao `VALIDATED`, i to je tačno njegovo stanje — snapshot je već provjerio `assertConfigActivationAllowed` prije nego red postoji. Ostaje da se `create` premjesti **u** transakciju (to je nalaz `-10`, „rollback DRAFT nastaje izvan transakcije"); status više nije prepreka.
+
+Pokriveno sa `execute-config-rollback.spec.ts` (3 testa): red se kreira sa `status: 'VALIDATED'`, aktivacija dobija `previousStatus: 'ROLLED_BACK'` i `auditAction: 'config_version.rollback'`, verzija koja nije ACTIVE se odbija, rollback koji je isključen se odbija.
+
+Pouka se ponavlja treći put u istom paketu: **promjena ugovora pod bravom mijenja i pozivaoce**. Zato su sada pod testom svi pozivaoci koji ulaze u `persistActivatedConfigVersion` — `activate` (kroz servis), `rollback` (kroz `executeConfigRollback`) i same recordere.
