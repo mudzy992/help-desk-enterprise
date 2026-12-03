@@ -24,7 +24,10 @@ const describeIfDatabase = url ? describe : describe.skip;
 
 // The spec owns its database, but the key must be explicit: the harness sets
 // NODE_ENV=production for some runs, where the development fallback is refused.
+// It is also installed into `process.env`, because the service reads the key the
+// same way the application does - the rotation below must not use a second one.
 const encryptionKey = randomBytes(32).toString('base64');
+const previousKey = process.env.SETTINGS_ENCRYPTION_KEY;
 
 describeIfDatabase('settings secret storage (W3.24)', () => {
   jest.setTimeout(120_000);
@@ -34,11 +37,13 @@ describeIfDatabase('settings secret storage (W3.24)', () => {
   const secretKey = settingKeys.privateSmtpPassword;
   const secretValue = `smtp-${Date.now()}-secret`;
   const env = {
+    ...process.env,
     NODE_ENV: 'test',
     SETTINGS_ENCRYPTION_KEY: encryptionKey,
   } as NodeJS.ProcessEnv;
 
   beforeAll(() => {
+    process.env.SETTINGS_ENCRYPTION_KEY = encryptionKey;
     prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url! }) });
     service = new SettingsService(
       registry,
@@ -49,6 +54,8 @@ describeIfDatabase('settings secret storage (W3.24)', () => {
   afterAll(async () => {
     await prisma.appSetting.deleteMany({ where: { key: secretKey } });
     await prisma.$disconnect();
+    if (previousKey === undefined) delete process.env.SETTINGS_ENCRYPTION_KEY;
+    else process.env.SETTINGS_ENCRYPTION_KEY = previousKey;
   });
 
   it('stores a secret as ciphertext and returns it only through the internal reader', async () => {
