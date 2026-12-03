@@ -147,9 +147,13 @@ describe('critical settings (W3.25/W3.26, BA-settings-02)', () => {
       expect.arrayContaining([
         settingKeys.privateReadOnlyModeEnabled,
         settingKeys.privateAuthMode,
-        settingKeys.privateInstallCompletedAt,
+        settingKeys.privateSecurityCaptchaProvider,
       ]),
     );
+    // The install latch is read by a global guard on every request and can only
+    // be stale in the fail-closed direction, so freshness there would cost the
+    // whole application a query per request for nothing (see the W3.26 note).
+    expect(isSecurityCriticalSetting(settingKeys.privateInstallCompletedAt)).toBe(false);
     expect(isSecurityCriticalSetting(settingKeys.privateReadOnlyModeEnabled)).toBe(true);
     // Branding, prefixes and templates are not enforcement.
     expect(isSecurityCriticalSetting(settingKeys.publicBrandingAppName)).toBe(false);

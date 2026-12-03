@@ -46,7 +46,9 @@ Migracija `20271205100000_w325_config_revision` je aditivna: nova tabela, počet
 
 Lista je na jednom mjestu (`settings-critical-keys.ts`) i namjerno mala — ključ ulazi tamo kad **zastarjela vrijednost mijenja odluku**, ne kad je vrijednost „važna":
 
-`private.readOnlyMode.{enabled,modulesCsv,activeModulesCsv,bypassRolesCsv}`, `private.auth.mode`, `private.install.completedAt`, `private.security.captcha.{provider,secretKey}`.
+`private.readOnlyMode.{enabled,modulesCsv,activeModulesCsv,bypassRolesCsv}`, `private.auth.mode`, `private.security.captcha.{provider,secretKey}`.
+
+`private.install.completedAt` je **izostavljen** (W3.26): čita ga globalni setup guard na **svakom** zahtjevu, a to je jednosmjerni latch — zastarjela vrijednost može biti samo „još nije završeno", što pada na sigurnu stranu (503 dok druga instanca ne dovrši). Svježina tu ne otvara ništa, a koštala je cijelu aplikaciju jedan upit po zahtjevu; vidi [`423`](423-w326-ba-settings-03-serialized-configuration-writes.md) §6.
 
 `settings-critical-snapshot.ts` ih čita **svježe u zahtjevu**; `rememberCriticalSettingValue` pokriva read-after-write u istom zahtjevu. Van zahtjeva (boot, worker, CLI) nema keša i ostaje pojedinačno čitanje. Tabela se ne može listati → fallback na staro ponašanje, nikad na praznu vrijednost.
 
