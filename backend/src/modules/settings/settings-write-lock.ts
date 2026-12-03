@@ -26,12 +26,23 @@ type RawQuery = (
   ...values: readonly unknown[]
 ) => Promise<unknown>;
 
+/**
+ * `$queryRaw` is a prototype method that reaches for `this` (`_createPrismaPromise`),
+ * so it must be called *on* the transaction. Extracting it into a variable - which
+ * is what a naive helper does - throws at runtime, and the install wizard found
+ * that out for us (`/install/login-provider` -> 500). Every call below therefore
+ * goes through the receiver.
+ */
 function rawQueryOf(transaction: unknown): RawQuery | null {
   if (transaction === null || typeof transaction !== 'object') {
     return null;
   }
   const candidate = (transaction as { $queryRaw?: unknown }).$queryRaw;
-  return typeof candidate === 'function' ? (candidate as RawQuery) : null;
+  if (typeof candidate !== 'function') {
+    return null;
+  }
+  return (strings, ...values) =>
+    Reflect.apply(candidate, transaction, [strings, ...values]) as Promise<unknown>;
 }
 
 /**

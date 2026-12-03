@@ -59,6 +59,15 @@ type SettingsSnapshotSource = {
 const snapshots = new Map<string, SettingsSnapshot | null>();
 
 /**
+ * W3.26 (`BA-settings-02`, second pass): requests that already forced a fresh
+ * listing. The critical read (see `settings-critical-snapshot.ts`) re-drops the
+ * cross-request listing once and then *shares* the result with every other
+ * settings read in the same request - which is why enforcement freshness costs
+ * no extra query: one listing per request, exactly as before.
+ */
+const freshened = new Set<string>();
+
+/**
  * Returns the stored value for `key`, reading the whole table once per request.
  *
  * `readOne` is the caller's own single-key read and stays the fallback for everything
@@ -82,6 +91,46 @@ export async function readSettingWithSnapshot(input: {
     return input.readOne();
   }
   return snapshot.get(input.key);
+}
+
+/**
+ * Reads a value out of a listing that is **fresh as of this request**.
+ *
+ * The shared listing may be up to `SETTINGS_SNAPSHOT_TTL_MS` old, which is fine
+ * for branding and prefixes and unacceptable for a policy decision. The first
+ * call in a request drops that shared listing, lists the table once, and keeps
+ * the result for the rest of the request; later calls (critical or ordinary) read
+ * the same map. So a request pays one query either way, and every key it reads
+ * comes from a snapshot no older than its first settings read.
+ *
+ * `listed: false` means "there is no listing to answer from" (no request id, a
+ * client that cannot list, or a failed query); the caller then uses its own read.
+ */
+export async function readFreshListingValue(input: {
+  readonly prisma: SettingsSnapshotSource;
+  readonly key: string;
+}): Promise<{ readonly listed: false } | { readonly listed: true; readonly value: unknown }> {
+  const requestId = getRequestId();
+  if (requestId === undefined) {
+    return { listed: false };
+  }
+  if (typeof input.prisma?.appSetting?.findMany !== 'function') {
+    return { listed: false };
+  }
+  if (!freshened.has(requestId)) {
+    freshened.add(requestId);
+    snapshots.delete(requestId);
+    invalidateSharedSettingsSnapshot();
+  }
+  if (!snapshots.has(requestId)) {
+    snapshots.set(requestId, await loadSnapshot(input.prisma));
+    trimSnapshots();
+  }
+  const snapshot = snapshots.get(requestId);
+  if (snapshot === null || snapshot === undefined) {
+    return { listed: false };
+  }
+  return { listed: true, value: snapshot.get(input.key) };
 }
 
 /**
@@ -115,6 +164,7 @@ export function setSharedSettingsSnapshotTtlMs(ttlMs: number): void {
 /** Test helper — drops all snapshots so cases cannot see each other's requests. */
 export function resetSettingsSnapshots(): void {
   snapshots.clear();
+  freshened.clear();
   invalidateSharedSettingsSnapshot();
   sharedTtlMs = readSharedTtl();
 }

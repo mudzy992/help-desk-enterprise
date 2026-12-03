@@ -50,6 +50,26 @@ describe('settings write lock (W3.26, BA-settings-03)', () => {
     ]);
   });
 
+  it('calls $queryRaw on the transaction, never as a detached function', async () => {
+    // Prisma's `$queryRaw` is a prototype method that uses `this`; a helper that
+    // pulls it into a variable throws at runtime (and the install wizard 500'd).
+    const transaction: Record<string, unknown> = {
+      configRevision: { findUnique: async () => ({ revision: 1n }) },
+    };
+    transaction.$queryRaw = function (this: unknown, strings: TemplateStringsArray) {
+      if (this !== transaction) {
+        throw new TypeError('Cannot read properties of undefined (reading "_createPrismaPromise")');
+      }
+      expect(strings.join('?')).toContain('FOR UPDATE');
+      return Promise.resolve([{ revision: 1n }]);
+    };
+
+    await expect(lockSettingsWrites(transaction)).resolves.toEqual({
+      revision: 1n,
+      locked: true,
+    });
+  });
+
   it('is a no-op for a transaction without raw SQL (the in-memory double)', async () => {
     const locked = await lockSettingsWrites({
       configRevision: { findUnique: async () => ({ revision: 9n }) },

@@ -62,7 +62,7 @@ if (options.expectedRevision !== undefined && options.expectedRevision !== curre
 
 | nivo | fajl | šta pokriva |
 | --- | --- | --- |
-| unit | `settings-write-lock.spec.ts` (3) | brava je prva naredba i koristi `FOR UPDATE`; hladna baza prvo upiše red pa zaključa; bez raw SQL je no-op (in-memory double) |
+| unit | `settings-write-lock.spec.ts` (4) | brava je prva naredba i koristi `FOR UPDATE`; `$queryRaw` se zove **na** transakciji (receiver), nikad kao slobodna funkcija; hladna baza prvo upiše red pa zaključa; bez raw SQL je no-op (in-memory double) |
 | unit | `settings-transaction.spec.ts` (4) | prepoznaje `P2034`/`40001`/`40P01` i tekstove, ne i obične greške; jedan retry; trajni konflikt → `CONFIG_STALE retryable`; `SettingsError` se ne retry-ja |
 | unit | `settings-concurrency.spec.ts` (4) | brava se uzima **prije** čitanja stanja; zastarjela revizija ne mijenja ništa (ni red, ni reviziju, ni change log); aktuelna prolazi i vraća novu reviziju; 409 + `CONFIG_STALE` |
 | integracija | `settings-concurrency.integration.spec.ts` (PostgreSQL, dvije konekcije) | **matrica iz acceptance-a**: dva pisca sa istom revizijom → tačno jedan commit; parent-off + dependent-on bez revizije → stanje na kraju valjano; tri pisca → revizija raste tačno za broj commitova |
@@ -70,11 +70,20 @@ if (options.expectedRevision !== undefined && options.expectedRevision !== curre
 
 Testovi prije ovog paketa (`settings.dependencies.spec.ts`, `plan-dependent-resets.spec.ts`, install i restore) prolaze nepromijenjeni — brava je no-op tamo gdje nema raw SQL-a, a gate se nije mijenjao.
 
-## 6. Deploy
+## 6. Dvije greške koje je smoke našao u ovom paketu
+
+Perf smoke je pao na koraku čarobnjaka, i to je bilo tačno: `/install/login-provider` je vraćao **500**.
+
+1. **`$queryRaw` pozvan kao slobodna funkcija.** Prva verzija `lockSettingsWrites` je uzimala `transaction.$queryRaw` u lokalnu varijablu i zvala je kao tag. U Prisma klijentu je to metoda prototipa koja koristi `this` (`_createPrismaPromise`), pa se bez receivera ruši. Unit testovi to nisu vidjeli jer je double imao običnu funkciju; integracija nije stigla da se izvrši prije mergea. Sada svaki poziv ide kroz `Reflect.apply(candidate, transaction, [...])`, a `settings-write-lock.spec.ts` ima test koji baca ako `this` nije transakcija.
+2. **Drugi `AppSetting` upit po zahtjevu.** W3.25 je kritične ključeve čitala svojim `findMany`-jem pored listinga: tačno, ali +1 upit na svaki zahtjev koji primjenjuje politiku. Smoke: `avg db_queries_per_request=3.04` prema budžetu `2.1` (`/tickets` je pokazivao `SELECT:AppSetting, SELECT:AppSetting`). Sada `readFreshListingValue` **progura listing zahtjeva da bude svjež** i odgovara iz njega, pa zahtjev i dalje plaća jedan upit — a svježina je jača nego prije (cijeli listing, ne samo osam ključeva). Dokazi: `settings-critical-snapshot.spec.ts` (svježina uz TTL od 5 s, jedan upit, obični readovi koriste isti snapshot) i `settings-snapshot.spec.ts` (tri ključa, jedan upit).
+
+Ono što smoke **nije** mogao pokriti jesu integracioni specovi: posljednji run prije mergea ih je preskočio, pa je greška prošla. Zato su oba fajla sada u `scripts/run-isolated-integration.mjs`.
+
+## 7. Deploy
 
 **Nema nove migracije.** Tabela `ConfigRevision` je iz W3.25 (`20271205100000_w325_config_revision`); ovaj paket samo koristi njen red kao bravu i kao broj za CAS.
 
-## 7. Šta ostaje otvoreno
+## 8. Šta ostaje otvoreno
 
 - `BA-settings-04` (`readOnly` nije server-side pravilo), `-06` (`[REDACTED]` kao prava vrijednost), `-07`, `-08`, `-09` (revizija/ETag na API-ju — `revision` u odgovoru upisa je samo prvi korak), `-10`, `-11`.
 - Brava je globalna po domenu, ne po ključu: dva nepovezana upisa se čekaju. Ako to postane mjerljivo, sljedeći korak je brava po kategoriji (`settings.category.<id>`), ali to je optimizacija, ne tačnost.

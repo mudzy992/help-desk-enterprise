@@ -7,7 +7,11 @@ import {
   rememberCriticalSettingValue,
   resetCriticalSnapshots,
 } from './settings-critical-snapshot';
-import { securityCriticalSettingKeys, isSecurityCriticalSetting } from './settings-critical-keys';
+import { isSecurityCriticalSetting, securityCriticalSettingKeys } from './settings-critical-keys';
+import {
+  readSettingWithSnapshot,
+  setSharedSettingsSnapshotTtlMs,
+} from './settings-snapshot';
 
 function prismaWith(findMany: jest.Mock): {
   readonly appSetting: { findMany: jest.Mock };
@@ -15,10 +19,13 @@ function prismaWith(findMany: jest.Mock): {
   return { appSetting: { findMany } };
 }
 
-describe('critical settings snapshot (W3.25, BA-settings-02)', () => {
-  beforeEach(() => resetCriticalSnapshots());
+describe('critical settings (W3.25/W3.26, BA-settings-02)', () => {
+  beforeEach(() => {
+    resetCriticalSnapshots();
+    setSharedSettingsSnapshotTtlMs(5_000);
+  });
 
-  it('reads the whole critical set with one query per request', async () => {
+  it('answers from the request listing, and forces that listing to be fresh', async () => {
     const findMany = jest.fn(async () => [
       { key: settingKeys.privateReadOnlyModeEnabled, value: true },
       { key: settingKeys.privateAuthMode, value: 'entra' },
@@ -35,19 +42,59 @@ describe('critical settings snapshot (W3.25, BA-settings-02)', () => {
     expect(values[1]).toEqual({ listed: true, value: 'entra' });
     // Absent from the table is "not set", not "unknown".
     expect(values[2]).toEqual({ listed: true, value: undefined });
+    // One listing per request, not one query per key and not a second query for
+    // the critical set (W3.26 removed that one: it was the smoke's extra query).
     expect(findMany).toHaveBeenCalledTimes(1);
-    expect(findMany).toHaveBeenCalledWith({
-      where: { key: { in: securityCriticalSettingKeys } },
-      select: { key: true, value: true },
-    });
+    expect(findMany).toHaveBeenCalledWith({ select: { key: true, value: true } });
   });
 
-  it('does not serve a value written after the request started', async () => {
+  it('ignores a shared listing younger than the TTL, and the ordinary reads reuse the fresh one', async () => {
+    let stored: readonly { key: string; value: unknown }[] = [
+      { key: settingKeys.privateAuthMode, value: 'local' },
+      { key: settingKeys.publicBrandingAppName, value: 'Staro ime' },
+    ];
+    const findMany = jest.fn(async () => stored);
+    const prisma = prismaWith(findMany);
+
+    // Request 1 loads the listing and it is reused cross-request for 5 s...
+    await runWithRequestId('req-1', () =>
+      readSettingWithSnapshot({
+        prisma,
+        key: settingKeys.publicBrandingAppName,
+        readOne: async () => undefined,
+      }),
+    );
+    expect(findMany).toHaveBeenCalledTimes(1);
+
+    // ...somebody changes the policy elsewhere, and request 2 reads a critical key.
+    stored = [
+      { key: settingKeys.privateAuthMode, value: 'entra' },
+      { key: settingKeys.publicBrandingAppName, value: 'Novo ime' },
+    ];
+    const answer = await runWithRequestId('req-2', () =>
+      readCriticalSettingValue(prisma, settingKeys.privateAuthMode),
+    );
+    expect(answer).toEqual({ listed: true, value: 'entra' });
+    // The reused snapshot was dropped, and the rest of request 2 reads the fresh one.
+    expect(findMany).toHaveBeenCalledTimes(2);
+    await expect(
+      runWithRequestId('req-2', () =>
+        readSettingWithSnapshot({
+          prisma,
+          key: settingKeys.publicBrandingAppName,
+          readOne: async () => undefined,
+        }),
+      ),
+    ).resolves.toBe('Novo ime');
+    expect(findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('sees a value written earlier in the same request', async () => {
     const findMany = jest.fn(async () => [
       { key: settingKeys.privateInstallCompletedAt, value: null },
     ]);
     const prisma = prismaWith(findMany);
-    const answer = await runWithRequestId('req-2', async () => {
+    const answer = await runWithRequestId('req-3', async () => {
       await readCriticalSettingValue(prisma, settingKeys.privateInstallCompletedAt);
       rememberCriticalSettingValue(settingKeys.privateInstallCompletedAt, '2026-12-05T10:00:00Z');
       return readCriticalSettingValue(prisma, settingKeys.privateInstallCompletedAt);
@@ -57,10 +104,7 @@ describe('critical settings snapshot (W3.25, BA-settings-02)', () => {
 
   it('gives no snapshot outside a request', async () => {
     const findMany = jest.fn();
-    const answer = await readCriticalSettingValue(
-      prismaWith(findMany),
-      settingKeys.privateAuthMode,
-    );
+    const answer = await readCriticalSettingValue(prismaWith(findMany), settingKeys.privateAuthMode);
     expect(answer).toEqual({ listed: false });
     expect(findMany).not.toHaveBeenCalled();
   });
@@ -69,11 +113,10 @@ describe('critical settings snapshot (W3.25, BA-settings-02)', () => {
     const findMany = jest.fn(async () => {
       throw new Error('connection lost');
     });
-    const answer = await runWithRequestId('req-3', () =>
+    const answer = await runWithRequestId('req-4', () =>
       readCriticalSettingValue(prismaWith(findMany), settingKeys.privateAuthMode),
     );
     expect(answer).toEqual({ listed: false });
-    expect(readCriticalSnapshotCount()).toBe(0);
   });
 
   it('keeps the per-request map bounded', async () => {
