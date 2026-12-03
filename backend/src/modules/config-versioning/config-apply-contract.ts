@@ -82,11 +82,11 @@ export const configApplyContracts: Readonly<
     domain: 'sla',
     mode: 'upsert-with-child-replace',
     writes: ['BusinessHoursCalendar', 'CalendarHoliday', 'SlaProfile', 'SlaRule', 'SlaEscalationRule', 'PriorityMatrixRule'],
-    deletes: ['CalendarHoliday', 'SlaRule', 'SlaEscalationRule', 'PriorityMatrixRule'],
+    deletes: ['CalendarHoliday', 'SlaRule', 'SlaEscalationRule'],
     skips: [],
     parity: 'exact',
     summary:
-      'Calendars and profiles are upserted by id and each calendar\u2019s holidays are replaced; SLA rules, escalations and priority matrix rows are upserted and the ones the snapshot does not name are deleted.',
+      'Calendars and profiles are upserted by id and each calendar\u2019s holidays are replaced; SLA rules and escalations are upserted and the ones the snapshot does not name are deleted. Priority matrix rows are upserted by impact+urgency and never deleted.',
   },
   catalog: {
     domain: 'catalog',

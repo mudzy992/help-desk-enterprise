@@ -59,7 +59,7 @@ Parity je **prije** demote-a i promocije, pa neuspjeh ne ostavlja ni djelimično
 | --- | --- | --- |
 | unit | `config-apply-contract.spec.ts` (3) | svaki domen ima ugovor i parity strategiju; routing je `replace` i briše, settings ne briše i ima dva dokumentovana skip razloga; svaka sekcija snapshot-a je ili primijenjena ili eksplicitno „ne primjenjuje se" |
 | unit | `build-config-apply-plan.spec.ts` (3) | brojevi po domenu iz stvarnog diff-a; preskočene postavke imenovane sa razlogom; `activationReady` prati `blockActivationOnError` |
-| unit | `verify-applied-config-snapshot.spec.ts` (5) | prolaz kad baza odgovara snapshotu; odbijanje kad postavka nije upisana, kad je routing pravilo preživjelo replace, kad se catalog hash ne poklapa; `secret` postavka se ne traži |
+| unit | `verify-applied-config-snapshot.spec.ts` (6) | prolaz kad baza odgovara snapshotu; odbijanje kad postavka nije upisana, kad je routing pravilo preživjelo replace, kad se catalog hash ne poklapa; `secret` postavka se ne traži; **SLA profil koji snapshot ne imenuje je dozvoljen** jer ga apply ne briše |
 | frontend | `config-version-helpers.spec.ts` | `CONFIG_APPLY_PARITY_MISMATCH` → `configVersions.errorParity` |
 | API | `GET /config-versions/apply-contract`, `GET /config-versions/:id/apply-plan` | ugovor i plan bez ijednog upisa |
 
@@ -67,4 +67,5 @@ Parity je **prije** demote-a i promocije, pa neuspjeh ne ostavlja ni djelimično
 
 - `-06` (scopes ne ograničavaju collect/apply) — sljedeći paket; ugovor iz ovog paketa je mjesto gdje se scope filter prirodno priključuje.
 - `-08` (`nextVersionNumber` read-max race), `-09` (validate/status CAS), `-10` (rollback `create` van transakcije) — isti mehanizam, ostaju po planu.
-- Parity za `templates` je `set` (identitet + `isActive`), ne `exact`: tijelo šablona je već zaštićeno vlastitim writer-om i njegovo poredjenje bi značilo dupliranje normalizacije. Ako se pokaže potreba, ugovor ima polje `parity` tačno za tu promjenu.
+- Strogost poredjenja prati **apply**, ne domen: samo tabele koje faza stvarno zamjenjuje (`delete notIn`) traže „ništa drugo nije preostalo" — routing pravila, SLA pravila i eskalacije. Kalendari, profili i matrica se samo `upsert`-uju, pa dodatni živi red tamo nije parity greška; matrica se poredi po prirodnom ključu (`impact`+`urgency`), jer `upsert` po tom ključu čuva `id` reda koji je već postojao.
+Parity za `templates` je `set` (identitet + `isActive`), ne `exact`: tijelo šablona je već zaštićeno vlastitim writer-om i njegovo poredjenje bi značilo dupliranje normalizacije. Ako se pokaže potreba, ugovor ima polje `parity` tačno za tu promjenu.

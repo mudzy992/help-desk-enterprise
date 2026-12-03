@@ -2,7 +2,7 @@ import type { Prisma } from '../../generated/prisma/client';
 import { mapVisibilityToPersistence } from '../settings/settings.persistence-map';
 import type { SettingsRegistry } from '../settings/settings.types';
 import { computeCatalogStateHash, stableJsonStringify } from './catalog-state-hash';
-import { configApplyContractOf, type ConfigApplyDomain } from './config-apply-contract';
+import type { ConfigApplyDomain } from './config-apply-contract';
 import { configVersioningErrorCodes } from './config-versioning.constants';
 import { ConfigVersioningError } from './config-versioning.error';
 import type { ConfigSnapshot } from './config-versioning.types';
@@ -155,7 +155,7 @@ async function verifyRouting(
       groupId: row.groupId,
     }))
     .sort(byId);
-  return compareCollections('routing', 'routing.rules', expected, actual);
+  return compareCollections('routing', 'routing.rules', expected, actual, true);
 }
 
 async function verifySla(
@@ -231,25 +231,29 @@ async function verifySla(
     targetGroupId: rule.targetGroupId,
   })).sort(byId);
 
+  // The matrix is upserted by its natural key (`impact`+`urgency`), not by id: a
+  // row that already existed keeps its own id, so comparing ids would refuse a
+  // perfectly correct apply after an import with remapped identifiers. The key is
+  // what the apply promises, so the key is what parity compares.
   const expectedMatrix = input.snapshot.sla.priorityMatrix.map((rule) => ({
-    id: rule.id,
-    impact: rule.impact,
-    urgency: rule.urgency,
+    id: `${rule.impact}:${rule.urgency}`,
     priority: rule.priority,
   })).sort(byId);
   const actualMatrix = matrixRows.map((rule) => ({
-    id: rule.id,
-    impact: rule.impact,
-    urgency: rule.urgency,
+    id: `${rule.impact}:${rule.urgency}`,
     priority: rule.priority,
   })).sort(byId);
 
+  // `strict` follows the apply, not the domain: only the tables the phase really
+  // replaces (`delete notIn`) may be compared for "nothing else survives".
+  // Calendars, profiles and matrix rows are upserted and never deleted, so an
+  // extra live row is not a parity failure there.
   return [
-    ...compareCollections('sla', 'sla.calendars', expectedCalendars, actualCalendars),
-    ...compareCollections('sla', 'sla.profiles', expectedProfiles, actualProfiles),
-    ...compareCollections('sla', 'sla.rules', expectedRules, actualRules),
-    ...compareCollections('sla', 'sla.escalations', expectedEscalations, actualEscalations),
-    ...compareCollections('sla', 'sla.priorityMatrix', expectedMatrix, actualMatrix),
+    ...compareCollections('sla', 'sla.calendars', expectedCalendars, actualCalendars, false),
+    ...compareCollections('sla', 'sla.profiles', expectedProfiles, actualProfiles, false),
+    ...compareCollections('sla', 'sla.rules', expectedRules, actualRules, true),
+    ...compareCollections('sla', 'sla.escalations', expectedEscalations, actualEscalations, true),
+    ...compareCollections('sla', 'sla.priorityMatrix', expectedMatrix, actualMatrix, false),
   ];
 }
 
@@ -324,10 +328,8 @@ function compareCollections(
   path: string,
   expected: readonly { readonly id: string }[],
   actual: readonly { readonly id: string }[],
+  strict: boolean,
 ): ConfigParityIssue[] {
-  // The mode is part of the contract, so the comparison can say what it means:
-  // a replace-mode domain that kept a row is as wrong as one that lost a row.
-  const mode = configApplyContractOf(domain).mode;
   const expectedById = new Map(expected.map((row) => [row.id, row]));
   const actualById = new Map(actual.map((row) => [row.id, row]));
   const issues: ConfigParityIssue[] = [];
@@ -339,7 +341,7 @@ function compareCollections(
       issues.push(issue(domain, `${path}.${id}`, row, stored));
     }
   }
-  if (mode === 'replace' || mode === 'upsert-with-child-replace') {
+  if (strict) {
     for (const [id, row] of actualById) {
       if (!expectedById.has(id)) {
         issues.push(issue(domain, `${path}.${id}`, 'absent', row));

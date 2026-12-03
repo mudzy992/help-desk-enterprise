@@ -162,6 +162,35 @@ describe('verifyAppliedConfigSnapshot', () => {
     });
   });
 
+  it('tolerates a live SLA profile the snapshot does not name', async () => {
+    // Profiles are upserted and never deleted (unlike rules and escalations), so an
+    // extra live row is not a parity failure - refusing it would block a correct
+    // activation, which is the failure mode this check must not introduce.
+    const snapshot = fixture;
+    const transaction = transactionDouble(snapshot, {
+      slaProfile: [
+        ...snapshot.sla.profiles,
+        {
+          id: 'profile-extra',
+          key: 'PROBLEM',
+          name: 'Problem',
+          description: null,
+          calendarId: 'cal-1',
+          isActive: true,
+        },
+      ],
+      service: fixture.catalog.services as unknown as unknown[],
+      formVersion: fixture.forms.versions as unknown as unknown[],
+    });
+
+    await expect(
+      verifyAppliedConfigSnapshot(transaction as never, {
+        snapshot,
+        registry: registryDouble(),
+      }),
+    ).resolves.toBeUndefined();
+  });
+
   it('ignores the settings the apply is documented to skip', async () => {
     const snapshot: ConfigSnapshot = {
       ...fixture,
