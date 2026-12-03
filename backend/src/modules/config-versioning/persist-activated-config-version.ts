@@ -95,12 +95,20 @@ export async function persistActivatedConfigVersion(
     });
   }
 
+  // `before` cannot be `{}`: this row is an **update** of the candidate, and the
+  // change-log recorder (W3.19) refuses an update that has no state on either
+  // side (`DIFF_CONTRADICTS_ACTION`). It used to pass `{}` here, which made every
+  // activation in a real deployment answer 500 while unit tests stayed green —
+  // nothing in this module's tests reached the recorder. The honest pair is the
+  // snapshot the candidate carried (what activation was asked for) and the
+  // snapshot that was actually written, so the diff is exactly the materialisation
+  // the apply phase performed.
   await recordConfigVersionChange(transaction, {
     entityId: candidate.id,
     reason: input.reason,
     actorUserId: input.actorUserId,
     action: 'update',
-    before: {},
+    before: input.snapshot,
     after: appliedSnapshot,
   });
   await recordConfigVersionAudit(transaction, {

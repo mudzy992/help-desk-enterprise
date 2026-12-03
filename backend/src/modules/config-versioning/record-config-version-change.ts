@@ -16,7 +16,7 @@ export async function recordConfigVersionChange(
     readonly reason: string;
     readonly actorUserId: string | null;
     readonly action: 'create' | 'update';
-    readonly before: ConfigSnapshot | Record<string, never>;
+    readonly before: ConfigSnapshot;
     readonly after: ConfigSnapshot;
   },
 ): Promise<void> {

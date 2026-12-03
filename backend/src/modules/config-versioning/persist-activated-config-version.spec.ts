@@ -1,0 +1,154 @@
+import { configVersioningErrorCodes } from './config-versioning.constants';
+import { ConfigVersioningError } from './config-versioning.error';
+import { createConfigSnapshotFixture } from './create-config-snapshot-fixture';
+import { persistActivatedConfigVersion } from './persist-activated-config-version';
+import type { ConfigSnapshot } from './config-versioning.types';
+
+/*
+ * W3.27 (`BA-config-versioning-04`), third defect — found on the deployed stack,
+ * not in a test.
+ *
+ * The production activation answered `500 unhandled_http_exception` with
+ *
+ *   ChangeLogError: config_version: update has an empty snapshot
+ *   code=DIFF_CONTRADICTS_ACTION
+ *
+ * because this function recorded the version update with `before: {}`. The
+ * change-log recorder refuses an `update` that has no state on one of its sides,
+ * and it is right to: an update describes a row that existed before. Unit tests
+ * did not see it because nothing in this module's suite ran the recorder at all —
+ * every activation test stopped before the change-log write, and the CI
+ * integration spec drives the lock and the compare-and-set directly.
+ *
+ * These tests run the real `recordConfigVersionChange` (no mock), so the
+ * invariant itself is the assertion: the shape production uses has a `before`
+ * that the recorder accepts, and the diff it stores is the snapshot
+ * materialisation. A stale compare-and-set must still write nothing at all.
+ */
+
+jest.mock('./apply-config-snapshot', () => ({
+  applyConfigSnapshot: jest.fn(async (_transaction, snapshot: ConfigSnapshot) => ({
+    ...snapshot,
+    settings: { 'private.ticket.unroutedQueue.enabled': false },
+  })),
+}));
+
+jest.mock('./record-config-version-audit', () => ({
+  recordConfigVersionAudit: jest.fn(async () => undefined),
+}));
+
+type ChangeLogRow = { data: Record<string, unknown> };
+
+function createTransactionDouble(input: {
+  readonly status: string;
+  readonly previousActiveId?: string;
+  readonly promoteCount?: number;
+}) {
+  const changeLogRows: ChangeLogRow[] = [];
+  const updates: Record<string, unknown>[] = [];
+  const transaction = {
+    configVersion: {
+      findUnique: jest.fn(async () => ({
+        id: 'version-candidate',
+        version: 7,
+        status: input.status,
+      })),
+      findFirst: jest.fn(async () =>
+        input.previousActiveId === undefined
+          ? null
+          : { id: input.previousActiveId, version: 6 },
+      ),
+      update: jest.fn(async (args: Record<string, unknown>) => {
+        updates.push(args);
+        return {};
+      }),
+      updateMany: jest.fn(async () => ({ count: input.promoteCount ?? 1 })),
+    },
+    changeLog: {
+      create: jest.fn(async (row: ChangeLogRow) => {
+        changeLogRows.push(row);
+        return row;
+      }),
+    },
+  };
+  return { transaction, changeLogRows, updates };
+}
+
+const snapshot = createConfigSnapshotFixture();
+
+async function activate(
+  double: ReturnType<typeof createTransactionDouble>,
+): Promise<void> {
+  await persistActivatedConfigVersion(double.transaction as never, {
+    candidateId: 'version-candidate',
+    snapshot,
+    previousStatus: 'VALIDATED',
+    reason: 'E2E activate through UI',
+    actorUserId: 'user-1',
+    auditAction: 'config_version.activate',
+    registry: {} as never,
+  });
+}
+
+describe('persistActivatedConfigVersion', () => {
+  it('records the activation change with a real before state instead of an empty one', async () => {
+    const double = createTransactionDouble({
+      status: 'SHADOW',
+      previousActiveId: 'version-previous',
+    });
+
+    await expect(activate(double)).resolves.toBeUndefined();
+
+    expect(double.changeLogRows).toHaveLength(1);
+    const diff = double.changeLogRows[0]?.data.diff as {
+      action: string;
+      before: Record<string, unknown>;
+      after: Record<string, unknown>;
+    };
+    expect(diff.action).toBe('update');
+    expect(Object.keys(diff.before).length).toBeGreaterThan(0);
+    expect(Object.keys(diff.after).length).toBeGreaterThan(0);
+    expect(diff.before).toEqual(snapshot);
+  });
+
+  it('demotes the previous ACTIVE version before it promotes the candidate', async () => {
+    const double = createTransactionDouble({
+      status: 'VALIDATED',
+      previousActiveId: 'version-previous',
+    });
+
+    await activate(double);
+
+    expect(double.updates[0]).toEqual({
+      where: { id: 'version-previous' },
+      data: { status: 'VALIDATED' },
+    });
+    expect(double.transaction.configVersion.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'version-candidate', status: 'VALIDATED' },
+        data: expect.objectContaining({ status: 'ACTIVE' }),
+      }),
+    );
+  });
+
+  it('writes no change log row when the compare-and-set loses', async () => {
+    const double = createTransactionDouble({
+      status: 'SHADOW',
+      promoteCount: 0,
+    });
+
+    const failure = await activate(double).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ConfigVersioningError);
+    expect(failure).toMatchObject({ code: configVersioningErrorCodes.stale });
+    expect(double.changeLogRows).toHaveLength(0);
+  });
+
+  it('refuses a candidate that is already ACTIVE', async () => {
+    const double = createTransactionDouble({ status: 'ACTIVE' });
+
+    await expect(activate(double)).rejects.toMatchObject({
+      code: configVersioningErrorCodes.alreadyActive,
+    });
+    expect(double.changeLogRows).toHaveLength(0);
+  });
+});

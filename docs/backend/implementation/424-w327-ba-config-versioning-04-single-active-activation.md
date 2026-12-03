@@ -60,6 +60,7 @@ Aktivacija uzima **advisory** bravu, a zatim, unutar `applySettingsSnapshot`, do
 | unit | `map-active-version-conflict.spec.ts` (5) | prepoznaje samo violation na `ConfigVersion_single_active`; prevodi ga u `CONFIG_STALE`; ostale greške ne dira; 409 mapiranje; svaki kod ima poruku |
 | integracija | `config-version-activation.integration.spec.ts` (PostgreSQL, **dvije konekcije**) | (1) baza odbija drugi ACTIVE red i red ostaje `VALIDATED`; (2) druga aktivacija se izvršava **poslije** commita prve i vidi je (`second:saw=winner`), a njena promocija pada — nikad dvije ACTIVE; (3) dva **zaključana** pisca nad istim kandidatom: jedan promoviše, drugi dolazi drugi i odbija (`refused`); na kraju jedna ACTIVE verzija |
 | frontend | `map-config-version-error` + `config-version-helpers.spec.ts` + `common.json` (bs/en) | `CONFIG_STALE` → `configVersions.errorStale` |
+| unit | `persist-activated-config-version.spec.ts` (4) | stvarni `recordConfigVersionChange` (bez mocka): change-log red aktivacije ima **ne-prazan** `before`, demote ide prije promocije, izgubljeni CAS ne piše ni change-log red, već `ACTIVE` kandidat se odbija |
 
 ## 6. Šta je CI našao u prvom prolazu
 
@@ -80,3 +81,22 @@ Prvi run integracije pao je na dvije stvari, obje poučne:
 Ostaje u istom modulu, po planu: `-03` (validacija se može isključiti), `-05` (apply/rollback semantika i parity), `-06` (scopes ne ograničavaju collect/apply), `-07` (export bez step-upa), `-08` (`nextVersionNumber` je read-max race — **nije** riješen ovim paketom; unique index na `version` hvata duplikat, ali create i dalje može pasti umjesto da dobije sljedeći broj), `-09` (validate/status CAS), `-10` (rollback DRAFT nastaje izvan transakcije), `-11`–`-20`.
 
 Posebno: `-08` i `-10` su isti mehanizam kao ovaj paket, pa bi ih sljedeći paket mogao uzeti zajedno bez novog dizajna.
+
+## 9. Šta je deploy našao (treći defekt)
+
+Prvi prolaz poslije merge-a (`#115`, `master` = `c4d6fee6`) i poslije popravke casta (`#116`, `f2e30226`) pokazao je da je E2E `09-config-ops` **i dalje** crven na živom stacku, sa `activation failed (500)`. `/health` je potvrdio da stack vrti `f2e3022`, dakle problem nije bio u deploy-u. Stack trace iz kontejnera:
+
+```
+ChangeLogError: config_version: update has an empty snapshot
+code=DIFF_CONTRADICTS_ACTION
+  at changelog change-log-invariants (contradiction)
+  at createChangeLogCommand
+  at recordConfigVersionChange
+  at persistActivatedConfigVersion
+```
+
+`persistActivatedConfigVersion` je uz promociju pisao change-log red sa `action: 'update'` i `before: {}`. Recorder (W3.19) odbija `update` koji sa jedne strane nema stanje — i ispravno: update opisuje red koji je prije postojao. Zaključak: **svaka aktivacija u stvarnom deploy-u vraća 500** od W3.19, a testovi to nisu vidjeli jer nijedan test ovog modula nije prolazio kroz recorder (unit testovi su stajali prije change-log pisanja, a integracioni spec vozi bravu i CAS direktno).
+
+Popravka: `before` je sada **snapshot koji je kandidat nosio** (`input.snapshot`, tj. ono što je aktivacija tražila), a `after` je **snapshot koji je stvarno upisan** (`appliedSnapshot`, tj. šta je apply faza materijalizovala). Diff change-log reda je time tačno materijalizacija koju je aktivacija izvršila, a `recordConfigVersionChange` više ne prima `{}` (tip: `before: ConfigSnapshot`).
+
+Regresija je pokrivena sa `persist-activated-config-version.spec.ts`, koji **ne mockuje** `recordConfigVersionChange` — invarijanta recorder-a je sama asercija. Pouka za registar: integracioni test mehanizma ne zamjenjuje test putanje koju korisnik stvarno izvršava; ovaj modul je imao bravu pod testom, a `activate` endpoint ne.
