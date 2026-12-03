@@ -1,7 +1,7 @@
 
 #!/bin/bash
 
-set -Eeuo pipefail
+set -eu
 
 : "${SAMBA_REALM:=TEST.EXAMPLE.LAB}"
 : "${SAMBA_DOMAIN:=TESTEXAMPLE}"
@@ -44,8 +44,7 @@ fi
 echo "[samba-ad] Checking Samba CA certificate..."
 
 if [ ! -s "${SAMBA_CA}" ]; then
-    echo "[samba-ad] ERROR: Samba CA certificate not found:"
-    echo "[samba-ad] ${SAMBA_CA}"
+    echo "[samba-ad] ERROR: Samba CA certificate not found: ${SAMBA_CA}"
     exit 1
 fi
 
@@ -62,9 +61,7 @@ if [ ! -s "${EXPORT_CA}" ]; then
     exit 1
 fi
 
-echo "[samba-ad] CA certificate successfully exported:"
-echo "[samba-ad] ${EXPORT_CA}"
-
+echo "[samba-ad] CA certificate successfully exported: ${EXPORT_CA}"
 echo "[samba-ad] Starting Samba AD DC..."
 
 exec samba --interactive --no-process-group
