@@ -32,6 +32,12 @@ export async function lockConfigActivation(
     return false;
   }
   // `hashtext` is stable inside a cluster, and the lock is transaction-scoped.
-  await query`SELECT pg_advisory_xact_lock(hashtext(${configActivationLockKey}))`;
+  //
+  // The `::text` cast is not cosmetic: `pg_advisory_xact_lock` returns `void`, and
+  // Prisma's raw-query deserializer refuses a column it has no scalar for ("this
+  // column is marked as Unsupported in your Prisma schema"). Casting the result
+  // keeps the statement a `SELECT` (so it can be read back) while giving Prisma a
+  // type it knows. The CI integration run is where this showed up.
+  await query`SELECT pg_advisory_xact_lock(hashtext(${configActivationLockKey}))::text AS "lock"`;
   return true;
 }

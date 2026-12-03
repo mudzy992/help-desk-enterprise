@@ -22,6 +22,8 @@ describe('config activation lock (W3.27, BA-config-versioning-04)', () => {
     // Transaction-scoped on purpose: a crashed activation cannot leave it behind.
     expect(statements[0]).not.toContain('pg_advisory_lock');
     expect(statements[0]).toContain(`hashtext`);
+    // Prisma cannot deserialize `void`; the cast is what makes the statement usable.
+    expect(statements[0]).toContain('::text');
     expect(statements[0]).toContain(configActivationLockKey);
   });
 

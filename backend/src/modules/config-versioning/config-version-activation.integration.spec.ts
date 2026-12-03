@@ -167,31 +167,35 @@ describeIfDatabase('config version activation (W3.27)', () => {
     expect(await activeVersions()).toEqual([winner.version]);
   });
 
-  it('lets exactly one of two writers promote the same candidate status', async () => {
+  it('lets exactly one of two locked writers promote the candidate', async () => {
     const candidateId = (await createVersion(await nextVersion(), 'VALIDATED')).id;
 
-    const promote = async (client: PrismaClient): Promise<number> => {
-      const candidate = await client.configVersion.findUnique({
-        where: { id: candidateId },
-        select: { status: true },
+    // The production shape: lock, read the state machine under it, then promote
+    // with a status predicate. The loser does not "lose a race" - it arrives
+    // second and sees that the decision is no longer available to it.
+    const attempt = async (
+      client: PrismaClient,
+    ): Promise<'promoted' | 'refused'> =>
+      client.$transaction(async (transaction) => {
+        await lockConfigActivation(transaction);
+        const candidate = await transaction.configVersion.findUnique({
+          where: { id: candidateId },
+          select: { status: true },
+        });
+        if (candidate?.status !== 'VALIDATED') {
+          return 'refused';
+        }
+        const promoted = await transaction.configVersion.updateMany({
+          where: { id: candidateId, status: 'VALIDATED' },
+          data: { status: 'ACTIVE', activatedAt: new Date() },
+        });
+        return promoted.count === 1 ? 'promoted' : 'refused';
       });
-      const result = await client.configVersion.updateMany({
-        where: { id: candidateId, status: candidate!.status },
-        data: { status: 'ACTIVE', activatedAt: new Date() },
-      });
-      return result.count;
-    };
 
-    const [first, second] = await Promise.allSettled([promote(clientA), promote(clientB)]);
-    const counts = [first, second]
-      .filter((outcome): outcome is PromiseFulfilledResult<number> => outcome.status === 'fulfilled')
-      .map((outcome) => outcome.value);
-    const refusals = [first, second].filter((outcome) => outcome.status === 'rejected');
+    const outcomes = await Promise.all([attempt(clientA), attempt(clientB)]);
 
-    // One compare-and-set wins; the other either sees count 0 (it read after the
-    // commit) or is stopped by the unique index. Never both.
-    expect(counts.reduce((sum, count) => sum + count, 0) + refusals.length).toBe(2);
-    expect(counts.filter((count) => count === 1)).toHaveLength(1);
+    expect(outcomes.filter((outcome) => outcome === 'promoted')).toHaveLength(1);
+    expect(outcomes.filter((outcome) => outcome === 'refused')).toHaveLength(1);
     expect(await activeVersions()).toHaveLength(1);
   });
 });

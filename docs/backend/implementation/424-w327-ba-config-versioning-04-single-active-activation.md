@@ -58,17 +58,24 @@ Aktivacija uzima **advisory** bravu, a zatim, unutar `applySettingsSnapshot`, do
 | unit | `raw-query.spec.ts` (2) | `$queryRaw` se poziva **na** klijentu (receiver), `null` za double bez raw SQL-a |
 | unit | `lock-config-activation.spec.ts` (3) | jedna `pg_advisory_xact_lock(hashtext(...))` naredba, transakcijski opseg, receiver, no-op za double |
 | unit | `map-active-version-conflict.spec.ts` (5) | prepoznaje samo violation na `ConfigVersion_single_active`; prevodi ga u `CONFIG_STALE`; ostale greške ne dira; 409 mapiranje; svaki kod ima poruku |
-| integracija | `config-version-activation.integration.spec.ts` (PostgreSQL, **dvije konekcije**) | (1) baza odbija drugi ACTIVE red i red ostaje `VALIDATED`; (2) druga aktivacija se izvršava **poslije** commita prve i vidi je (`second:saw=winner`), a njena promocija pada — nikad dvije ACTIVE; (3) dva pisca nad istim kandidatom: tačno jedan `count === 1`, na kraju jedna ACTIVE verzija |
+| integracija | `config-version-activation.integration.spec.ts` (PostgreSQL, **dvije konekcije**) | (1) baza odbija drugi ACTIVE red i red ostaje `VALIDATED`; (2) druga aktivacija se izvršava **poslije** commita prve i vidi je (`second:saw=winner`), a njena promocija pada — nikad dvije ACTIVE; (3) dva **zaključana** pisca nad istim kandidatom: jedan promoviše, drugi dolazi drugi i odbija (`refused`); na kraju jedna ACTIVE verzija |
 | frontend | `map-config-version-error` + `config-version-helpers.spec.ts` + `common.json` (bs/en) | `CONFIG_STALE` → `configVersions.errorStale` |
 
-## 6. Migracija i deploy
+## 6. Šta je CI našao u prvom prolazu
+
+Prvi run integracije pao je na dvije stvari, obje poučne:
+
+1. **`pg_advisory_xact_lock` vraća `void`.** Prisma raw-query deserializer odbija kolonu za koju nema skalar („this column is marked as Unsupported in your Prisma schema"), pa je brava pucala prije nego što je ikoga zaključala. Popravka je `::text` cast (`SELECT pg_advisory_xact_lock(hashtext($1))::text AS "lock"`), a unit test sada traži taj cast — jer bez njega integracija pada tek u CI-ju, a unit testovi ostanu zeleni.
+2. **Goli `updateMany where {id, status}` nije pouzdan CAS.** Test koji je zvao `updateMany` na dvije konekcije bez brave dobio je `count = 1` **dvaput**. To je i razlog zašto je brava primarni mehanizam, a CAS sekundarna provjera pod njom — a ne obrnuto. Test je prepisan na oblik koji proizvodnja koristi (brava → čitanje → uslovna promocija) i sada je deterministički: jedan `promoted`, jedan `refused`.
+
+## 7. Migracija i deploy
 
 `20271206100000_w327_single_active_config_version` je **aditivna po šemi**, ali mijenja podatke ako baza ima duplikate (degradira sve osim najnovijeg ACTIVE reda). MORA biti primijenjena prije nego novi kod krene u rad:
 
 - `database-runtime-contract` pinuje upravo ovu migraciju, pa readiness vraća 503 dok se ne primijeni;
 - stari kod i novi indeks su kompatibilni u oba smjera (stari kod bi u teoriji mogao pokušati drugi ACTIVE — tada bi dobio grešku umjesto tihog kvara, što je i svrha).
 
-## 7. Šta ostaje otvoreno
+## 8. Šta ostaje otvoreno
 
 Ostaje u istom modulu, po planu: `-03` (validacija se može isključiti), `-05` (apply/rollback semantika i parity), `-06` (scopes ne ograničavaju collect/apply), `-07` (export bez step-upa), `-08` (`nextVersionNumber` je read-max race — **nije** riješen ovim paketom; unique index na `version` hvata duplikat, ali create i dalje može pasti umjesto da dobije sljedeći broj), `-09` (validate/status CAS), `-10` (rollback DRAFT nastaje izvan transakcije), `-11`–`-20`.
 
