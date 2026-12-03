@@ -5812,6 +5812,7 @@
     "errorReason": "A reason is required.",
     "errorNotFound": "The config version was not found.",
     "errorAlreadyActive": "This config version is already active.",
+    "errorStale": "Another administrator activated a different configuration version in the meantime. Reload the page and try again — nothing was applied.",
     "errorNoPrevious": "There is no previous version to restore.",
     "errorValidation": "Config version validation failed. Review the error list.",
     "errorGeneric": "Config versions are currently unavailable.",

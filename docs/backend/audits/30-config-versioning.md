@@ -74,6 +74,9 @@ Validate radi read pa `update(id,status=VALIDATED)` bez `where status=DRAFT`; ra
 
 Potrebni su DB advisory/global config lock, partial unique ACTIVE invariant ili singleton active pointer, status/version CAS, sekvenca/DB-generated version i rollback create+activate u jednoj transakciji.
 
+**Status (W3.27, 2026-12-06): `-04` zatvoren.** [`424`](../implementation/424-w327-ba-config-versioning-04-single-active-activation.md).
+Aktivacija sada uzima `pg_advisory_xact_lock(hashtext('config-versioning:activate'))` kao prvu naredbu transakcije, pa se kandidat, njegov status i trenutni ACTIVE čitaju **pod bravom** (prije: sve izvan transakcije). Promocija je CAS (`updateMany where {id, status}` nad statusom pročitanim pod bravom) — `count !== 1` daje `409 CONFIG_STALE` i ništa se ne upisuje. Baza dobija partial unique index `ConfigVersion_single_active` (migracija `20271206100000_w327_single_active_config_version`, koja i popravlja zatečene duplikate: najnoviji ACTIVE ostaje, ostali prelaze u `VALIDATED`), a `P2002`/`23505` na tom indeksu se prevodi u isti `CONFIG_STALE` umjesto 500. Redoslijed bravi je fiksan (advisory → revision), pa deadlocka nema po konstrukciji. Dokaz: 10 unit testova + PostgreSQL integracija sa dvije konekcije (baza odbija drugi ACTIVE; druga aktivacija se izvršava poslije commita prve i vidi je; dva pisca nad istim kandidatom — tačno jedan promoviše). **`-08` (`nextVersionNumber` read-max race), `-09` (validate/status CAS) i `-10` (rollback DRAFT van transakcije) ostaju otvoreni** i dijele isti mehanizam, pa su prirodno sljedeći paket.
+
 ## 8. Package import/export integritet
 
 Package ima hard file-size limit, strict top-level parser, canonical SHA-256 checksum, opcionu HMAC signature i timing-safe provjeru. Import nikada direktno ne aktivira; unresolved reference blokira snapshot. Natural-key mappings i provenance se čuvaju. Secret settings su isključene.
@@ -131,7 +134,7 @@ E2E 09 pokriva create, validate, shadow, UI, activate i rollback happy path. Ne 
 | BA-config-versioning-01    | P1       | ADMIN bez read permissiona dobija puni globalni privatni snapshot kroz list/get/diff        | zatvoreno |
 | BA-config-versioning-02    | P1       | Scoped settings/import permission postaje globalna activate/rollback/import moć             | zatvoreno |
 | BA-config-versioning-03    | P1       | Isključena validacija označava DRAFT validnim i dopušta neprovjeren destructive apply       | otvoreno |
-| BA-config-versioning-04    | P1       | Paralelna aktivacija nema lock/CAS ni DB invariant jednog ACTIVE reda                       | otvoreno |
+| BA-config-versioning-04    | P1       | Paralelna aktivacija nema lock/CAS ni DB invariant jednog ACTIVE reda                       | zatvoreno (W3.27, [424](../implementation/424-w327-ba-config-versioning-04-single-active-activation.md)) |
 | BA-config-versioning-05    | P1       | Apply/rollback je nedokumentovan replace/upsert/skip hibrid i ACTIVE nije dokaz parityja     | otvoreno |
 | BA-config-versioning-06    | P1       | Konfigurisani scopes ne ograničavaju collect/apply; sve domene se i dalje primjenjuju        | otvoreno |
 | BA-config-versioning-07    | P1       | Export sa settings.write može iznijeti privatne/environment-bound vrijednosti bez step-upa  | otvoreno |

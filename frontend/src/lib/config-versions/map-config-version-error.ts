@@ -8,6 +8,11 @@ export type ConfigVersionErrorKey =
   | "configVersions.errorReason"
   | "configVersions.errorNotFound"
   | "configVersions.errorAlreadyActive"
+  /**
+   * W3.27 (`BA-config-versioning-04`): somebody else activated a different version
+   * while this screen was open. Nothing was applied; the answer is "reload".
+   */
+  | "configVersions.errorStale"
   | "configVersions.errorNoPrevious"
   | "configVersions.errorValidation"
   | "configVersions.errorPackageInvalid"
@@ -53,6 +58,9 @@ export function mapConfigVersionError(error: unknown): ConfigVersionErrorKey {
   }
   if (error.code === "REASON_REQUIRED") {
     return "configVersions.errorReason";
+  }
+  if (error.code === "CONFIG_STALE") {
+    return "configVersions.errorStale";
   }
   if (error.code === "CONFIG_VERSION_ALREADY_ACTIVE") {
     return "configVersions.errorAlreadyActive";

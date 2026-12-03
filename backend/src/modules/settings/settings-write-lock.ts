@@ -1,3 +1,4 @@
+import { rawQueryOf } from '../../common/database/raw-query';
 import { readSettingsRevision, settingsRevisionId } from './settings-revision';
 
 /**
@@ -21,29 +22,9 @@ import { readSettingsRevision, settingsRevisionId } from './settings-revision';
  * The lock is a no-op for transaction doubles without raw SQL (the in-memory
  * Prisma is single-writer), so every existing unit spec keeps working unchanged.
  */
-type RawQuery = (
-  strings: TemplateStringsArray,
-  ...values: readonly unknown[]
-) => Promise<unknown>;
-
-/**
- * `$queryRaw` is a prototype method that reaches for `this` (`_createPrismaPromise`),
- * so it must be called *on* the transaction. Extracting it into a variable - which
- * is what a naive helper does - throws at runtime, and the install wizard found
- * that out for us (`/install/login-provider` -> 500). Every call below therefore
- * goes through the receiver.
- */
-function rawQueryOf(transaction: unknown): RawQuery | null {
-  if (transaction === null || typeof transaction !== 'object') {
-    return null;
-  }
-  const candidate = (transaction as { $queryRaw?: unknown }).$queryRaw;
-  if (typeof candidate !== 'function') {
-    return null;
-  }
-  return (strings, ...values) =>
-    Reflect.apply(candidate, transaction, [strings, ...values]) as Promise<unknown>;
-}
+// W3.27: the receiver-preserving helper moved to `common/database/raw-query.ts`,
+// because the config-versioning activation lock needed the same discipline and
+// two copies of a subtle rule is one copy too many.
 
 /**
  * Locks the config domain for the rest of the transaction and returns the

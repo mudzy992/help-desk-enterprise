@@ -30,6 +30,7 @@ import {
 } from './execute-config-rollback';
 import { parseConfigSnapshot } from './parse-config-snapshot';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
+import { mapActiveVersionConflict } from './map-active-version-conflict';
 import {
   toConfigVersionDetailResponse,
   toConfigVersionResponse,
@@ -124,20 +125,24 @@ export class ConfigVersioningService {
     const record = await requireConfigVersionRecord(this.repository, id);
     assertConfigVersionReadyForActivation(record.status);
     const snapshot = parseConfigSnapshot(record.snapshot);
+    // The two checks above are the fast, friendly refusal; the authoritative ones
+    // happen under the activation lock inside the transaction (`W3.27`).
     assertConfigActivationAllowed(snapshot, this.registry, configuration);
-    const previousActive = await this.repository.findActive();
-    await invalidateConfigurationCachesAfter(this.prisma.$transaction((transaction) =>
-      persistActivatedConfigVersion(transaction, {
-        candidate: record,
-        snapshot,
-        previousActive,
-        previousStatus: 'VALIDATED',
-        reason: normalizedReason,
-        actorUserId,
-        auditAction: 'config_version.activate',
-        registry: this.registry,
+    await invalidateConfigurationCachesAfter(
+      this.prisma.$transaction((transaction) =>
+        persistActivatedConfigVersion(transaction, {
+          candidateId: record.id,
+          snapshot,
+          previousStatus: 'VALIDATED',
+          reason: normalizedReason,
+          actorUserId,
+          auditAction: 'config_version.activate',
+          registry: this.registry,
+        }),
+      ).catch((error: unknown) => {
+        throw mapActiveVersionConflict(error);
       }),
-    ));
+    );
     return this.get(id);
   }
 

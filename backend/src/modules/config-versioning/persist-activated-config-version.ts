@@ -1,19 +1,43 @@
 import type { Prisma } from '../../generated/prisma/client';
 import type { SettingsRegistry } from '../settings/settings.types';
 import { applyConfigSnapshot } from './apply-config-snapshot';
+import { assertConfigVersionReadyForActivation } from './assert-config-version-ready-for-activation';
 import { configVersioningErrorCodes } from './config-versioning.constants';
 import { ConfigVersioningError } from './config-versioning.error';
+import { createConfigVersionStaleError } from './config-version-stale';
 import type { ConfigSnapshot } from './config-versioning.types';
+import { lockConfigActivation } from './lock-config-activation';
 import { recordConfigVersionAudit } from './record-config-version-audit';
 import { recordConfigVersionChange } from './record-config-version-change';
-import type { ConfigVersionRecord } from './to-config-version-response';
 
+/**
+ * W3.27 (`BA-config-versioning-04`): move the state machine exactly once.
+ *
+ * Before this, `activate` and `rollback` read the candidate, the snapshot and the
+ * current ACTIVE version **outside** the transaction, then wrote three rows inside
+ * it. Two activations could therefore each believe they were the only one:
+ *
+ * - both promote their own candidate -> two ACTIVE rows (nothing in the database
+ *   disagreed), and `findActive()` (`findFirst`) starts returning either one;
+ * - both demote the same previous version -> the winner's predecessor is marked
+ *   superseded by an activation that never happened for it;
+ * - the same version activated twice -> both pass the "not active yet" check they
+ *   read before the transaction, and the second silently overwrites the first.
+ *
+ * Now everything that decides is read **after** the activation lock, inside the
+ * transaction, and the promotion itself is a compare-and-set on the status that
+ * was read there. If it does not match, nothing is written and the caller gets
+ * `CONFIG_STALE` (409) - "somebody else activated something, look again" - which
+ * is what a second administrator needs to be told. The unique index added by
+ * `20271206100000_w327_single_active_config_version` is the last line: even a
+ * writer that never took the lock cannot store a second ACTIVE row.
+ */
 export async function persistActivatedConfigVersion(
   transaction: Prisma.TransactionClient,
   input: {
-    readonly candidate: ConfigVersionRecord;
+    readonly candidateId: string;
     readonly snapshot: ConfigSnapshot;
-    readonly previousActive: ConfigVersionRecord | null;
+    /** Status the previous ACTIVE version moves to (`VALIDATED`/`ROLLED_BACK`). */
     readonly previousStatus: 'VALIDATED' | 'ROLLED_BACK';
     readonly reason: string;
     readonly actorUserId: string | null;
@@ -21,31 +45,58 @@ export async function persistActivatedConfigVersion(
     readonly registry: SettingsRegistry;
   },
 ): Promise<void> {
-  if (input.candidate.status === 'ACTIVE') {
+  await lockConfigActivation(transaction);
+
+  const candidate = await transaction.configVersion.findUnique({
+    where: { id: input.candidateId },
+    select: { id: true, version: true, status: true },
+  });
+  if (candidate === null) {
+    throw new ConfigVersioningError(configVersioningErrorCodes.notFound);
+  }
+  if (candidate.status === 'ACTIVE') {
     throw new ConfigVersioningError(configVersioningErrorCodes.alreadyActive);
   }
+  assertConfigVersionReadyForActivation(candidate.status);
+
+  // Under the lock this is the real state of the machine, not a snapshot of it.
+  const previousActive = await transaction.configVersion.findFirst({
+    where: { status: 'ACTIVE' },
+    select: { id: true, version: true },
+  });
+
   const appliedSnapshot = await applyConfigSnapshot(
     transaction,
     input.snapshot,
     input.registry,
     { reason: input.reason, actorUserId: input.actorUserId },
   );
-  if (input.previousActive !== null) {
+
+  if (previousActive !== null) {
     await transaction.configVersion.update({
-      where: { id: input.previousActive.id },
+      where: { id: previousActive.id },
       data: { status: input.previousStatus },
     });
   }
-  await transaction.configVersion.update({
-    where: { id: input.candidate.id },
+
+  // Compare-and-set on the status read above: a stale decision writes nothing.
+  const promoted = await transaction.configVersion.updateMany({
+    where: { id: candidate.id, status: candidate.status },
     data: {
       status: 'ACTIVE',
       activatedAt: new Date(),
       snapshot: appliedSnapshot as unknown as Prisma.InputJsonValue,
     },
   });
+  if (promoted.count !== 1) {
+    throw createConfigVersionStaleError({
+      version: candidate.version,
+      expectedStatus: candidate.status,
+    });
+  }
+
   await recordConfigVersionChange(transaction, {
-    entityId: input.candidate.id,
+    entityId: candidate.id,
     reason: input.reason,
     actorUserId: input.actorUserId,
     action: 'update',
@@ -54,12 +105,13 @@ export async function persistActivatedConfigVersion(
   });
   await recordConfigVersionAudit(transaction, {
     action: input.auditAction,
-    entityId: input.candidate.id,
+    entityId: candidate.id,
     actorUserId: input.actorUserId,
     metadata: {
       reason: input.reason,
-      version: input.candidate.version,
+      version: candidate.version,
       rollbackOfVersion: input.snapshot.rollbackOfVersion,
+      previouslyActiveVersion: previousActive?.version ?? null,
     },
   });
 }

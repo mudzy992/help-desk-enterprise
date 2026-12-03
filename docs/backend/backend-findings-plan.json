@@ -996,7 +996,7 @@
     {
       "id": "BA-config-versioning-04",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.27, [424](../implementation/424-w327-ba-config-versioning-04-single-active-activation.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3

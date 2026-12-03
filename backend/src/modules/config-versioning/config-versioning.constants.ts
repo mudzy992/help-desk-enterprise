@@ -27,6 +27,12 @@ export const configVersioningErrorCodes = {
   invalidSnapshot: 'INVALID_CONFIG_SNAPSHOT',
   validationFailed: 'CONFIG_VALIDATION_FAILED',
   alreadyActive: 'CONFIG_VERSION_ALREADY_ACTIVE',
+  /**
+   * W3.27 (`BA-config-versioning-04`): the state machine moved under the caller.
+   * Same code as the settings writer's conflict (`W3.26`), because it is the same
+   * instruction to the screen: reload and decide again.
+   */
+  stale: 'CONFIG_STALE',
   noPreviousVersion: 'NO_PREVIOUS_CONFIG_VERSION',
   reasonRequired: 'REASON_REQUIRED',
   applyFailed: 'CONFIG_APPLY_FAILED',
@@ -58,6 +64,8 @@ export const configVersioningErrorMessages: Record<
   INVALID_CONFIG_SNAPSHOT: 'Config version snapshot is invalid',
   CONFIG_VALIDATION_FAILED: 'Config version validation failed',
   CONFIG_VERSION_ALREADY_ACTIVE: 'Config version is already active',
+  CONFIG_STALE:
+    'The configuration version changed while this action was being prepared; reload and try again',
   NO_PREVIOUS_CONFIG_VERSION: 'No previous config version is available to restore',
   REASON_REQUIRED: 'A reason is required for this config version change',
   CONFIG_APPLY_FAILED: 'Config version could not be applied to live state',

@@ -24,6 +24,7 @@ import type {
 import { computeShadowDiff } from './compute-shadow-diff';
 import { parseConfigSnapshot } from './parse-config-snapshot';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
+import { mapActiveVersionConflict } from './map-active-version-conflict';
 import { toConfigVersionDetailResponse } from './to-config-version-response';
 
 export async function executeConfigRollback(input: {
@@ -69,18 +70,23 @@ export async function executeConfigRollback(input: {
     releaseNotes: `Rollback of version ${current.version} to ${target.version}`,
     createdByUserId: input.actorUserId,
   });
-  await invalidateConfigurationCachesAfter(input.prisma.$transaction((transaction) =>
-    persistActivatedConfigVersion(transaction, {
-      candidate: created,
-      snapshot,
-      previousActive: current,
-      previousStatus: 'ROLLED_BACK',
-      reason: normalizedReason,
-      actorUserId: input.actorUserId,
-      auditAction: 'config_version.rollback',
-      registry: input.registry,
-    }),
-  ));
+  await invalidateConfigurationCachesAfter(
+    input.prisma
+      .$transaction((transaction) =>
+        persistActivatedConfigVersion(transaction, {
+          candidateId: created.id,
+          snapshot,
+          previousStatus: 'ROLLED_BACK',
+          reason: normalizedReason,
+          actorUserId: input.actorUserId,
+          auditAction: 'config_version.rollback',
+          registry: input.registry,
+        }),
+      )
+      .catch((error: unknown) => {
+        throw mapActiveVersionConflict(error);
+      }),
+  );
   const record = await requireConfigVersionRecord(input.repository, created.id);
   return toConfigVersionDetailResponse(record, parseConfigSnapshot(record.snapshot));
 }

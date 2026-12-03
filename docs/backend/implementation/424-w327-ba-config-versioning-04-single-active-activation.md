@@ -1,0 +1,75 @@
+# W3.27 — `BA-config-versioning-04`: tačno jedna ACTIVE verzija, i to ne slučajno
+
+**Datum:** 2026-12-06
+**Nalaz:** [`BA-config-versioning-04`](../audits/30-config-versioning.md#ba-config-versioning-04--paralelna-aktivacija-nema-lockcas-ni-db-invariant-jednog-active-reda) (P1, `config-versioning`)
+**Veze:** audit 30 §13–14; [`W3.26`](423-w326-ba-settings-03-serialized-configuration-writes.md) (isti `CONFIG_STALE`, ista disciplina zaključavanja)
+
+## 1. Nalaz
+
+Aktivacija je čitala sve odluke **izvan** transakcije, a pisala ih unutra:
+
+```ts
+const record = await repository.findById(id);            // status, snapshot
+const previousActive = await repository.findActive();    // "ko je sada ACTIVE"
+await prisma.$transaction((tx) => persist(tx, { record, previousActive }));
+```
+
+Tri stvari su mogle poći po zlu, sve tri tiho:
+
+1. **Dvije ACTIVE verzije.** Dvije aktivacije različitih kandidata pročitaju isti `previousActive`, pa svaka promoviše svoj red. Redovi se ne preklapaju, PostgreSQL nema razloga da se pobuni, oba commita prođu. `findActive()` je `findFirst` — od tog trenutka aplikacija nasumično bira šta je „aktivna konfiguracija", a rollback računa na pogrešnu prethodnu verziju.
+2. **Ista verzija dvaput.** Provjera `candidate.status === 'ACTIVE'` je bila unutar transakcije, ali nad redom pročitanim izvan nje; dva paralelna zahtjeva je prođu oba.
+3. **Prethodnik označen bez svog nasljednika.** Kad oba zahtjeva degradiraju isti `previousActive`, pobjednik ostavlja prethodnika označenog kao zamijenjenog aktivacijom koja se nije desila za njega.
+
+Nijedan od ovih scenarija nije ostavljao grešku u logu — samo stanje koje niko nije odobrio.
+
+## 2. Odluka: brava, pa CAS, pa indeks
+
+**a) Brava nad aktivacijom (`lockConfigActivation`).** `pg_advisory_xact_lock(hashtext('config-versioning:activate'))` kao prva naredba transakcije. Zašto advisory, a ne red: prije prve aktivacije ne postoji red koji je sigurno tu, a `pg_advisory_xact_lock` oslobađa sama transakcija — aktivacija koja padne ne ostavlja bravu za sobom.
+
+**b) Stanje se čita pod bravom.** `persistActivatedConfigVersion` sada prima `candidateId`, a ne snimak reda: kandidat, njegov status i **trenutni ACTIVE** čitaju se unutar transakcije poslije brave. Sve što odluka koristi je stvarno stanje, ne ono koje je ekran vidio prije sekund.
+
+**c) CAS na promociji.** Promocija je `updateMany({ where: { id, status } })` nad statusom pročitanim pod bravom; `count !== 1` znači da je neko drugi pomjerio red i baca `CONFIG_STALE` (409), a cijela transakcija — uključujući primijenjeni snapshot — se vraća.
+
+**d) Invarijanta u bazi.** Migracija `20271206100000_w327_single_active_config_version` dodaje partial unique index:
+
+```sql
+CREATE UNIQUE INDEX "ConfigVersion_single_active"
+    ON "ConfigVersion" ("status") WHERE "status" = 'ACTIVE';
+```
+
+To je zadnja linija: važi i za `psql`, i za budući kod koji zaboravi bravu. Prisma ne može deklarisati partial index, pa je u `schema/ops.prisma` samo komentar koji kaže odakle dolazi i zašto se ne smije „popraviti" uklanjanjem.
+
+**e) Migracija popravlja zatečeno stanje.** Ako baza već ima duplikate, zadržava **najnoviji** ACTIVE (`activatedAt DESC NULLS LAST, version DESC`) i ostale degradira u `VALIDATED` — što je i bilo ponašanje koje je stari kod namjeravao prema zamijenjenoj verziji.
+
+**f) Unique-violation nije 500.** Ako do indeksa ipak dođe (neko je zaobišao bravu), `mapActiveVersionConflict` prevodi `P2002`/`23505` na `ConfigVersion_single_active` u isti `CONFIG_STALE` sa `context: { actualStatus: 'ACTIVE', retryable: true }`. Transakcija se vraća; operator dobija uputu, ne stack trace.
+
+## 3. Zašto `CONFIG_STALE`, a ne novi kod
+
+W3.26 je uveo `CONFIG_STALE` za „konfiguracija se pomjerila dok je ekran bio otvoren". Za administratora su to iste dvije rečenice — „neko je promijenio konfiguraciju, osvježi i odluči ponovo" — pa dijele kod, HTTP status (409) i frontend mapiranje (`errors.configStale`; config-versioning ekrani imaju svoj `configVersions.errorStale`). Dva skoro identična koda bi značila dva skoro identična prevoda i dvije prilike da se razlikuju.
+
+## 4. Redoslijed bravi
+
+Aktivacija uzima **advisory** bravu, a zatim, unutar `applySettingsSnapshot`, dodiruje `ConfigRevision` red koji W3.26 koristi kao bravu settings pisaca (revision bump). Redoslijed je svuda isti (advisory → revision), a settings pisci uzimaju samo revision bravu — pa ciklusa nema i deadlock je nemoguć po konstrukciji, ne po sreći.
+
+## 5. Dokaz
+
+| nivo | fajl | šta pokriva |
+| --- | --- | --- |
+| unit | `raw-query.spec.ts` (2) | `$queryRaw` se poziva **na** klijentu (receiver), `null` za double bez raw SQL-a |
+| unit | `lock-config-activation.spec.ts` (3) | jedna `pg_advisory_xact_lock(hashtext(...))` naredba, transakcijski opseg, receiver, no-op za double |
+| unit | `map-active-version-conflict.spec.ts` (5) | prepoznaje samo violation na `ConfigVersion_single_active`; prevodi ga u `CONFIG_STALE`; ostale greške ne dira; 409 mapiranje; svaki kod ima poruku |
+| integracija | `config-version-activation.integration.spec.ts` (PostgreSQL, **dvije konekcije**) | (1) baza odbija drugi ACTIVE red i red ostaje `VALIDATED`; (2) druga aktivacija se izvršava **poslije** commita prve i vidi je (`second:saw=winner`), a njena promocija pada — nikad dvije ACTIVE; (3) dva pisca nad istim kandidatom: tačno jedan `count === 1`, na kraju jedna ACTIVE verzija |
+| frontend | `map-config-version-error` + `config-version-helpers.spec.ts` + `common.json` (bs/en) | `CONFIG_STALE` → `configVersions.errorStale` |
+
+## 6. Migracija i deploy
+
+`20271206100000_w327_single_active_config_version` je **aditivna po šemi**, ali mijenja podatke ako baza ima duplikate (degradira sve osim najnovijeg ACTIVE reda). MORA biti primijenjena prije nego novi kod krene u rad:
+
+- `database-runtime-contract` pinuje upravo ovu migraciju, pa readiness vraća 503 dok se ne primijeni;
+- stari kod i novi indeks su kompatibilni u oba smjera (stari kod bi u teoriji mogao pokušati drugi ACTIVE — tada bi dobio grešku umjesto tihog kvara, što je i svrha).
+
+## 7. Šta ostaje otvoreno
+
+Ostaje u istom modulu, po planu: `-03` (validacija se može isključiti), `-05` (apply/rollback semantika i parity), `-06` (scopes ne ograničavaju collect/apply), `-07` (export bez step-upa), `-08` (`nextVersionNumber` je read-max race — **nije** riješen ovim paketom; unique index na `version` hvata duplikat, ali create i dalje može pasti umjesto da dobije sljedeći broj), `-09` (validate/status CAS), `-10` (rollback DRAFT nastaje izvan transakcije), `-11`–`-20`.
+
+Posebno: `-08` i `-10` su isti mehanizam kao ovaj paket, pa bi ih sljedeći paket mogao uzeti zajedno bez novog dizajna.

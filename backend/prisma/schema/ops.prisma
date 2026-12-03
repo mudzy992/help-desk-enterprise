@@ -271,6 +271,10 @@ model ConfigVersion {
   updatedAt       DateTime            @updatedAt
 
   @@index([status])
+  // W3.27 (BA-config-versioning-04): the one-ACTIVE invariant is a partial unique
+  // index created by the migration `20271206100000_w327_single_active_config_version`
+  // (Prisma cannot declare partial indexes). Do not "fix" the drift report by
+  // dropping it: two ACTIVE rows is the bug it prevents.
 }
 
 /// W3.25 (BA-settings-02): one monotonic counter for the whole settings table.

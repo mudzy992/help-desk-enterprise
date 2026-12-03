@@ -40,6 +40,10 @@ export const integrationSpecs = Object.freeze([
   // W3.26 (BA-settings-03): two connections, parent-off and dependent-on at the
   // same time, and the invariant still holds afterwards.
   "src/modules/settings/settings-concurrency.integration.spec.ts",
+  // W3.27 (BA-config-versioning-04): one ACTIVE row at the database, an advisory
+  // lock that makes the second activation read the first one's commit, and a
+  // compare-and-set that lets exactly one of two writers promote.
+  "src/modules/config-versioning/config-version-activation.integration.spec.ts",
   "src/modules/changes/change-approvals-concurrency.integration.spec.ts",
   "src/modules/groups/fallback-cardinality.integration.spec.ts",
   "src/modules/groups/group-membership-revoke.integration.spec.ts",

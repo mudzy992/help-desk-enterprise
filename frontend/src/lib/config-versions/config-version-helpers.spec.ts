@@ -115,5 +115,9 @@ describe("config version helpers", () => {
     expect(
       mapConfigVersionError(new ApiError(400, "CONFIG_CATALOG_INVARIANT_VIOLATION", "x")),
     ).toBe("configVersions.errorValidation");
+    // W3.27: a lost activation race says "reload", not "check the input".
+    expect(mapConfigVersionError(new ApiError(409, "CONFIG_STALE", "x"))).toBe(
+      "configVersions.errorStale",
+    );
   });
 });

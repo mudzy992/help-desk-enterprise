@@ -27,17 +27,14 @@ export function mapConfigVersioningError(error: unknown): HttpException {
   if (!(error instanceof ConfigVersioningError)) {
     throw error;
   }
-  const body =
-    error.details === undefined
-      ? {
-          code: error.code,
-          message: configVersioningErrorMessages[error.code],
-        }
-      : {
-          code: error.code,
-          message: configVersioningErrorMessages[error.code],
-          details: error.details,
-        };
+  const body = {
+    code: error.code,
+    message: configVersioningErrorMessages[error.code],
+    ...(error.details === undefined ? {} : { details: error.details }),
+    // W3.27: a conflict says what it expected, so the screen can reload instead
+    // of guessing why the version it was looking at is no longer activatable.
+    ...(error.context === undefined ? {} : { context: error.context }),
+  };
   if (error.code === configVersioningErrorCodes.notFound) {
     return new NotFoundException(body);
   }
@@ -49,7 +46,8 @@ export function mapConfigVersioningError(error: unknown): HttpException {
   }
   if (
     error.code === configVersioningErrorCodes.alreadyActive ||
-    error.code === configVersioningErrorCodes.catalogStateConflict
+    error.code === configVersioningErrorCodes.catalogStateConflict ||
+    error.code === configVersioningErrorCodes.stale
   ) {
     return new ConflictException(body);
   }
