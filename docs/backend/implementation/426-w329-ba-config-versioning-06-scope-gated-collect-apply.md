@@ -68,3 +68,7 @@ lock (W3.27) → čitanje kandidata → prethodni ACTIVE
 - `-07` (export bez step-upa) — `W3.31`.
 - `-08` (`nextVersionNumber` read-max race), `-09` (validate/status CAS), `-10` (rollback `create` van transakcije) — isti mehanizam, po planu.
 - Collect i dalje **čita** sve delegacije pa projektuje; preskakanje samih upita je optimizacija koja traži razdvajanje `collectConfigSnapshot` na domenske čitače i nije potrebna za tačnost.
+
+## 7. Napomena o CI-ju (flake, ne regresija)
+
+Prvi PR run je pao na `09-config-ops` sa **`Test timeout of 180000ms exceeded`** — bez ijedne asercije, na build-u koji je 40 minuta prije toga bio zelen na master gate-u (28 testova). Triaža istog spec-a na istom deploy-u (`specs=09`) prošla je iz prve (`1 passed`). Zaključak: 180 s je potrošeno na dijeljeni stack pod paralelnim spec-ovima, ne na config-versioning; spec je ponovo pokrenut kroz novi run, ne kroz „rerun" (run se ne može replay-ovati).
