@@ -37,6 +37,9 @@ export const integrationSpecs = Object.freeze([
   // W3.25 (BA-settings-02): one revision per commit, and a critical value written
   // over another connection is what the next request serves.
   "src/modules/settings/settings-revision.integration.spec.ts",
+  // W3.26 (BA-settings-03): two connections, parent-off and dependent-on at the
+  // same time, and the invariant still holds afterwards.
+  "src/modules/settings/settings-concurrency.integration.spec.ts",
   "src/modules/changes/change-approvals-concurrency.integration.spec.ts",
   "src/modules/groups/fallback-cardinality.integration.spec.ts",
   "src/modules/groups/group-membership-revoke.integration.spec.ts",

@@ -11,6 +11,8 @@ import {
 import { createSettingState } from './setting-state';
 import { mapVisibilityToPersistence } from './settings.persistence-map';
 import { bumpSettingsRevision } from './settings-revision';
+import { lockSettingsWrites } from './settings-write-lock';
+import { runSettingsTransaction, type SettingsTransaction } from './settings-transaction';
 import {
   readStoredSettingValue,
   toStoredSettingValue,
@@ -20,6 +22,7 @@ import {
   validateSettingValue,
 } from './settings-value';
 import {
+  createConfigStaleError,
   createDependencyUnmetError,
   mapChangeLogErrorToSettingsError,
 } from './settings.error';
@@ -39,6 +42,13 @@ export type PersistSettingValuesOptions = {
    * without its parent.
    */
   readonly resetDependents?: boolean;
+  /**
+   * W3.26 (`BA-settings-03`): the revision the caller read before deciding what
+   * to write. When the configuration moved in between, the write is refused with
+   * `CONFIG_STALE` and nothing is changed - the dependency checks stay the
+   * caller's "is this allowed?" and this stays "is my view still current?".
+   */
+  readonly expectedRevision?: bigint;
 };
 
 export type PersistSettingValuesResult = {
@@ -94,7 +104,21 @@ export async function persistSettingValues(
   const explicitKeys = new Set(items.map((item) => item.definition.key));
   const dirtyKeys = new Set(explicitKeys);
 
-  const committed = await prisma.$transaction(async (transaction) => {
+  const committed = await runSettingsTransaction(prisma, async (transaction) => {
+    // W3.26: take the config lock *before* reading anything. Every settings
+    // writer queues here, so the state read below cannot be overtaken by a
+    // transaction that commits after the read and before the commit.
+    const { revision: currentRevision } = await lockSettingsWrites(transaction);
+    if (
+      options.expectedRevision !== undefined &&
+      options.expectedRevision !== currentRevision
+    ) {
+      throw createConfigStaleError({
+        expectedRevision: options.expectedRevision,
+        actualRevision: currentRevision,
+        retryable: true,
+      });
+    }
     const currentState = await readState(transaction, registry);
     const projectedState = currentState.withOverrides(
       new Map(
@@ -169,7 +193,7 @@ export async function persistSettingValues(
 }
 
 async function readState(
-  transaction: Parameters<Parameters<PrismaService['$transaction']>[0]>[0],
+  transaction: SettingsTransaction,
   registry: SettingsRegistry,
 ) {
   const rows = await transaction.appSetting.findMany({
@@ -197,7 +221,7 @@ async function readState(
 }
 
 async function writeSetting(
-  transaction: Parameters<Parameters<PrismaService['$transaction']>[0]>[0],
+  transaction: SettingsTransaction,
   definition: SettingDefinition,
   validated: SettingValue,
   reason: string,

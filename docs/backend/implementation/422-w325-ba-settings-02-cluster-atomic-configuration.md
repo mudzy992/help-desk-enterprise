@@ -46,9 +46,13 @@ Migracija `20271205100000_w325_config_revision` je aditivna: nova tabela, počet
 
 Lista je na jednom mjestu (`settings-critical-keys.ts`) i namjerno mala — ključ ulazi tamo kad **zastarjela vrijednost mijenja odluku**, ne kad je vrijednost „važna":
 
-`private.readOnlyMode.{enabled,modulesCsv,activeModulesCsv,bypassRolesCsv}`, `private.auth.mode`, `private.install.completedAt`, `private.security.captcha.{provider,secretKey}`.
+`private.readOnlyMode.{enabled,modulesCsv,activeModulesCsv,bypassRolesCsv}`, `private.auth.mode`, `private.security.captcha.{provider,secretKey}`.
 
-`settings-critical-snapshot.ts` ih čita **jednim** `findMany` po zahtjevu (ne po ključu) i drži ih u per-request mapi; `rememberCriticalSettingValue` pokriva read-after-write u istom zahtjevu. Van zahtjeva (boot, worker, CLI) nema keša i ostaje pojedinačno čitanje. Tabela se ne može listati → fallback na staro ponašanje, nikad na praznu vrijednost.
+`private.install.completedAt` je **izostavljen** (W3.26): čita ga globalni setup guard na **svakom** zahtjevu, a to je jednosmjerni latch — zastarjela vrijednost može biti samo „još nije završeno", što pada na sigurnu stranu (503 dok druga instanca ne dovrši). Svježina tu ne otvara ništa, a koštala je cijelu aplikaciju jedan upit po zahtjevu; vidi [`423`](423-w326-ba-settings-03-serialized-configuration-writes.md) §6.
+
+`settings-critical-snapshot.ts` ih čita **svježe u zahtjevu**; `rememberCriticalSettingValue` pokriva read-after-write u istom zahtjevu. Van zahtjeva (boot, worker, CLI) nema keša i ostaje pojedinačno čitanje. Tabela se ne može listati → fallback na staro ponašanje, nikad na praznu vrijednost.
+
+> **Ispravka (W3.26, [`423`](423-w326-ba-settings-03-serialized-configuration-writes.md) §8):** prva verzija je kritične ključeve čitala **drugim** `findMany`-jem pored listinga koji zahtjev već plaća. To je bilo tačno, ali je svaki zahtjev koji primjenjuje politiku plaćao dva `AppSetting` upita — smoke je to vidio (3,04 upita po zahtjevu prema budžetu 2,1). Sada kritični read **progura listing zahtjeva da bude svjež** (jedan `findMany`, koji se odmah **objavi** u shared cache uz novi TTL) i odgovara iz njega; svaki drugi read u istom zahtjevu — i u narednim zahtjevima — koristi taj snapshot. Ista svježina, jedan upit manje.
 
 ## 5. Realtime preko instanci
 

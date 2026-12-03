@@ -207,7 +207,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 06 | `groups` | `BA-groups-10` | P3 | No-op PATCH i dalje izvršava write i response reload | zatvoreno (W2.62) | [06-groups.md](audits/06-groups.md) |
 | 07 | `settings` | `BA-settings-01` | P1 | Secret vrijednosti se čuvaju kao plaintext JSON bez envelope encryptiona | zatvoreno (W3.24) | [07-settings.md](audits/07-settings.md) |
 | 07 | `settings` | `BA-settings-02` | P1 | Security konfiguracija i realtime događaj nisu cluster-atomic niti distribuirano invalidirani | zatvoreno (W3.25) | [07-settings.md](audits/07-settings.md) |
-| 07 | `settings` | `BA-settings-03` | P1 | Concurrent dependency write skew može commitovati nevažeće globalno stanje | otvoreno | [07-settings.md](audits/07-settings.md) |
+| 07 | `settings` | `BA-settings-03` | P1 | Concurrent dependency write skew može commitovati nevažeće globalno stanje | zatvoreno (W3.26) | [07-settings.md](audits/07-settings.md) |
 | 07 | `settings` | `BA-settings-04` | P2 | `readOnly` je samo UI metadata i API dopušta izmjenu install-owned ključeva | otvoreno | [07-settings.md](audits/07-settings.md) |
 | 07 | `settings` | `BA-settings-05` | P2 | Svaki ADMIN može čitati globalni private registry bez settings-read permissiona | zatvoreno | [07-settings.md](audits/07-settings.md) |
 | 07 | `settings` | `BA-settings-06` | P2 | `[REDACTED]` placeholder može biti pohranjen kao stvarni secret | otvoreno | [07-settings.md](audits/07-settings.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **408**
-- Otvoreno: **290** (P1 60 / P2 163 / P3 67)
+- Zatvoreno: **409**
+- Otvoreno: **289** (P1 59 / P2 163 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

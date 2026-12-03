@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   HttpException,
   NotFoundException,
 } from '@nestjs/common';
@@ -27,6 +28,11 @@ export function mapSettingsError(error: unknown): HttpException {
   }
   if (error.code === settingsErrorCodes.dependencyUnmet) {
     return new BadRequestException(body);
+  }
+  // W3.26: the write lost a race and wrote nothing; 409 tells the client to
+  // re-read and retry, and 400 would tell it that its input was wrong.
+  if (error.code === settingsErrorCodes.configStale) {
+    return new ConflictException(body);
   }
   return new BadRequestException(body);
 }

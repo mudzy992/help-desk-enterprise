@@ -1,62 +1,53 @@
-import { getRequestId } from '../../common/request-context/request-context.storage';
-import { securityCriticalSettingKeys } from './settings-critical-keys';
+import {
+  readFreshListingValue,
+  rememberSettingValue,
+  resetSettingsSnapshots,
+  readSettingsSnapshotCount,
+} from './settings-snapshot';
 
 /**
- * W3.25 (`BA-settings-02`): a per-request, **always fresh** read of the
- * enforcement-critical settings.
+ * W3.26 (`BA-settings-02`, second pass): the enforcement-critical read.
  *
- * The price of freshness is one query, so it is paid once per request (the whole
- * set at once) and never per key: the admin read-only interceptor reads four of
- * these keys and used to make four separate `findUnique` calls before the shared
- * listing existed. Outside a request (boot, workers, scripts) there is no cache
- * to bypass and the caller's own single read is used.
+ * W3.25 read the critical keys with their own `findMany` per request, next to the
+ * listing the request already paid for. That was correct and it cost a second
+ * `AppSetting` query on every request that enforces a policy - visible in the
+ * smoke's query budget (3.04 per request against a 2.1 gate), and a price with
+ * no benefit: the listing contains the same rows.
  *
- * The set is deliberately small and named in one place
- * (`settings-critical.keys.ts`): adding a key here means "a stale value is a
- * security decision", not "this value is important".
+ * The read now forces the request's listing to be **fresh** (drops the
+ * cross-request copy, lists once) and answers from it. Same freshness guarantee -
+ * the value comes from the database during this request, not from a snapshot
+ * another request loaded - one query instead of two, and every other settings read
+ * in the request benefits from the same snapshot.
+ *
+ * The set of keys is deliberately small and named in one place
+ * (`settings-critical-keys.ts`): a key belongs here when a **stale value changes a
+ * decision**, not when the value is important.
  */
 
-type CriticalSnapshotSource = {
+type CriticalSettingSource = {
   readonly appSetting: {
     findMany: (args: {
-      readonly where: { readonly key: { readonly in: readonly string[] } };
       readonly select: { readonly key: true; readonly value: true };
     }) => Promise<readonly { readonly key: string; readonly value: unknown }[]>;
   };
 };
 
-/** In-flight requests that already paid for the fresh read. */
-const snapshots = new Map<string, Map<string, unknown>>();
-export const maxCriticalSnapshots = 200;
-
 /**
  * Returns the stored value for a critical key, read fresh in this request.
- * `null` means "the table could not be listed" — the caller then does its own
- * single read, exactly as before, so the optimisation can never change
- * behaviour except by being fresher.
+ *
+ * `listed: false` means there was no listing to answer from (no request id, a
+ * client that cannot list rows, a failed query) - the caller then does its own
+ * single read, exactly as before, so this can never change behaviour except by
+ * being fresher.
  */
 export async function readCriticalSettingValue(
-  prisma: CriticalSnapshotSource,
+  prisma: CriticalSettingSource,
   key: string,
-): Promise<{ readonly listed: false } | { readonly listed: true; readonly value: unknown }> {
-  const requestId = getRequestId();
-  if (requestId === undefined) return { listed: false };
-  if (typeof prisma?.appSetting?.findMany !== 'function') return { listed: false };
-  let snapshot = snapshots.get(requestId);
-  if (snapshot === undefined) {
-    try {
-      const rows = await prisma.appSetting.findMany({
-        where: { key: { in: securityCriticalSettingKeys } },
-        select: { key: true, value: true },
-      });
-      snapshot = new Map(rows.map((row) => [row.key, row.value] as const));
-    } catch {
-      return { listed: false };
-    }
-    snapshots.set(requestId, snapshot);
-    trimSnapshots();
-  }
-  return { listed: true, value: snapshot.get(key) };
+): Promise<
+  { readonly listed: false } | { readonly listed: true; readonly value: unknown }
+> {
+  return readFreshListingValue({ prisma, key });
 }
 
 /**
@@ -64,25 +55,18 @@ export async function readCriticalSettingValue(
  * the interceptor's decision and the mutation it guards run in the same request.
  */
 export function rememberCriticalSettingValue(key: string, value: unknown): void {
-  const requestId = getRequestId();
-  if (requestId === undefined) return;
-  snapshots.get(requestId)?.set(key, value);
+  rememberSettingValue(key, value);
 }
 
-/** Test helper: drops every per-request critical snapshot. */
+/** Test helper: drops every per-request snapshot (and the shared listing). */
 export function resetCriticalSnapshots(): void {
-  snapshots.clear();
+  resetSettingsSnapshots();
 }
 
-/** Test helper: how many requests currently hold a critical snapshot. */
+/** Test helper: how many requests currently hold a listing. */
 export function readCriticalSnapshotCount(): number {
-  return snapshots.size;
+  return readSettingsSnapshotCount();
 }
 
-function trimSnapshots(): void {
-  while (snapshots.size > maxCriticalSnapshots) {
-    const oldest = snapshots.keys().next().value;
-    if (oldest === undefined) return;
-    snapshots.delete(oldest);
-  }
-}
+/** Kept for the existing tests: the listing keeps at most this many requests. */
+export const maxCriticalSnapshots = 200;

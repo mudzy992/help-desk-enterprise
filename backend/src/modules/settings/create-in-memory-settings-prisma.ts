@@ -1,3 +1,8 @@
+import {
+  settingsRevisionId,
+  settingsRevisionInitialValue,
+} from './settings-revision';
+
 export function createInMemorySettingsPrisma() {
   const settings = new Map<
     string,
@@ -9,7 +14,12 @@ export function createInMemorySettingsPrisma() {
       description: string;
     }
   >();
-  const revisions = new Map<string, bigint>();
+  // W3.26: seeded like the migration seeds the real table, so a double and a
+  // database number their first write the same way (revision 1 exists, the first
+  // bump produces 2).
+  const revisions = new Map<string, bigint>([
+    [settingsRevisionId, settingsRevisionInitialValue],
+  ]);
   const changeLogs: Array<{
     entityType: string;
     entityId: string;
