@@ -50,7 +50,7 @@ Lista je na jednom mjestu (`settings-critical-keys.ts`) i namjerno mala — klju
 
 `settings-critical-snapshot.ts` ih čita **svježe u zahtjevu**; `rememberCriticalSettingValue` pokriva read-after-write u istom zahtjevu. Van zahtjeva (boot, worker, CLI) nema keša i ostaje pojedinačno čitanje. Tabela se ne može listati → fallback na staro ponašanje, nikad na praznu vrijednost.
 
-> **Ispravka (W3.26, [`423`](423-w326-ba-settings-03-serialized-configuration-writes.md) §8):** prva verzija je kritične ključeve čitala **drugim** `findMany`-jem pored listinga koji zahtjev već plaća. To je bilo tačno, ali je svaki zahtjev koji primjenjuje politiku plaćao dva `AppSetting` upita — smoke je to vidio (3,04 upita po zahtjevu prema budžetu 2,1). Sada kritični read **progura listing zahtjeva da bude svjež** (odbaci među-request kopiju, jedan `findMany`) i odgovara iz njega; svaki drugi read u istom zahtjevu koristi isti snapshot. Ista svježina, jedan upit manje.
+> **Ispravka (W3.26, [`423`](423-w326-ba-settings-03-serialized-configuration-writes.md) §8):** prva verzija je kritične ključeve čitala **drugim** `findMany`-jem pored listinga koji zahtjev već plaća. To je bilo tačno, ali je svaki zahtjev koji primjenjuje politiku plaćao dva `AppSetting` upita — smoke je to vidio (3,04 upita po zahtjevu prema budžetu 2,1). Sada kritični read **progura listing zahtjeva da bude svjež** (jedan `findMany`, koji se odmah **objavi** u shared cache uz novi TTL) i odgovara iz njega; svaki drugi read u istom zahtjevu — i u narednim zahtjevima — koristi taj snapshot. Ista svježina, jedan upit manje.
 
 ## 5. Realtime preko instanci
 

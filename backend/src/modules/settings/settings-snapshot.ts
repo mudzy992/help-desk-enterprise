@@ -119,11 +119,17 @@ export async function readFreshListingValue(input: {
   }
   if (!freshened.has(requestId)) {
     freshened.add(requestId);
-    snapshots.delete(requestId);
-    invalidateSharedSettingsSnapshot();
-  }
-  if (!snapshots.has(requestId)) {
-    snapshots.set(requestId, await loadSnapshot(input.prisma));
+    const rows = await listSnapshot(input.prisma);
+    // Publish, do not just drop: dropping would make every *other* request pay
+    // its own listing until the next hit, which is how one fresh read turned into
+    // one extra query per request in the smoke (`/tickets` went from 2 to 3).
+    if (rows !== null && sharedTtlMs > 0) {
+      shared.set(input.prisma, {
+        expiresAt: Date.now() + sharedTtlMs,
+        rows: Promise.resolve(rows),
+      });
+    }
+    snapshots.set(requestId, rows === null ? null : new Map(rows));
     trimSnapshots();
   }
   const snapshot = snapshots.get(requestId);

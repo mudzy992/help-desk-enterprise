@@ -48,7 +48,7 @@ describe('critical settings (W3.25/W3.26, BA-settings-02)', () => {
     expect(findMany).toHaveBeenCalledWith({ select: { key: true, value: true } });
   });
 
-  it('ignores a shared listing younger than the TTL, and the ordinary reads reuse the fresh one', async () => {
+  it('ignores a shared listing younger than the TTL, then publishes the fresh one', async () => {
     let stored: readonly { key: string; value: unknown }[] = [
       { key: settingKeys.privateAuthMode, value: 'local' },
       { key: settingKeys.publicBrandingAppName, value: 'Staro ime' },
@@ -75,10 +75,23 @@ describe('critical settings (W3.25/W3.26, BA-settings-02)', () => {
       readCriticalSettingValue(prisma, settingKeys.privateAuthMode),
     );
     expect(answer).toEqual({ listed: true, value: 'entra' });
-    // The reused snapshot was dropped, and the rest of request 2 reads the fresh one.
+    // Request 2 paid one query; the rest of request 2 reads the same map.
     expect(findMany).toHaveBeenCalledTimes(2);
     await expect(
       runWithRequestId('req-2', () =>
+        readSettingWithSnapshot({
+          prisma,
+          key: settingKeys.publicBrandingAppName,
+          readOne: async () => undefined,
+        }),
+      ),
+    ).resolves.toBe('Novo ime');
+    expect(findMany).toHaveBeenCalledTimes(2);
+
+    // And the fresh listing was *published*, not just dropped: request 3 costs
+    // nothing, because invalidating it would make every request pay a listing.
+    await expect(
+      runWithRequestId('req-3', () =>
         readSettingWithSnapshot({
           prisma,
           key: settingKeys.publicBrandingAppName,
