@@ -131,8 +131,15 @@ it('writes the answered marker with the allowlisted values', async () => {
       values: [{ key: settingKeys.privateSecurityAuditWebhookSecret, value: '[REDACTED]' }],
     });
     expect(answered.answered).toBe(true);
+    // W3.24: the row is ciphertext at rest, and the placeholder saved nothing -
+    // the value the operator typed still opens with the configured key.
+    expect(String(storedValue(harness, settingKeys.privateSecurityAuditWebhookSecret))).toMatch(
+      /^enc:v1:/,
+    );
     expect(
-      storedValue(harness, settingKeys.privateSecurityAuditWebhookSecret),
+      await harness.settingsService.getSecretForInternalUse(
+        settingKeys.privateSecurityAuditWebhookSecret,
+      ),
     ).toBe('stvarna-tajna');
   });
 

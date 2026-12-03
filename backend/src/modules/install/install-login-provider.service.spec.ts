@@ -9,6 +9,11 @@ import type { PrismaService } from '../../common/prisma/prisma.service';
 import { createInMemoryInstallSuperAdminPrisma } from './create-in-memory-install-super-admin-prisma';
 import { createInstallSuperAdmin } from './create-install-super-admin';
 import { InstallLoginProviderService } from './install-login-provider.service';
+import {
+  decryptSettingSecret,
+  isEncryptedSettingSecret,
+  readSettingsSecretDecryptionKeys,
+} from '../settings/settings-secret-cipher';
 
 jest.mock('../../common/prisma/prisma.service', () => ({
   PrismaService: class PrismaService {},
@@ -53,6 +58,7 @@ describe('InstallLoginProviderService', () => {
       mode: 'local',
       entra: { tenantIdConfigured: false, clientIdConfigured: false },
     });
+
     expect(settingsMemory.getStored(settingKeys.privateAuthMode)).toMatchObject({
       value: 'local',
       isSecret: false,
@@ -87,12 +93,9 @@ describe('InstallLoginProviderService', () => {
     expect(saved).not.toHaveProperty('azureClientId');
     expect(JSON.stringify(saved)).not.toContain(tenantId);
     expect(JSON.stringify(saved)).not.toContain(clientId);
-    expect(
-      settingsMemory.getStored(settingKeys.privateAuthAzureTenantId),
-    ).toMatchObject({ isSecret: true, value: tenantId });
-    expect(
-      settingsMemory.getStored(settingKeys.privateAuthAzureClientId),
-    ).toMatchObject({ isSecret: true, value: clientId });
+    // W3.24: the row is ciphertext; the plaintext is only reachable with a key.
+    expectSecretAtRest(settingsMemory.getStored(settingKeys.privateAuthAzureTenantId), tenantId);
+    expectSecretAtRest(settingsMemory.getStored(settingKeys.privateAuthAzureClientId), clientId);
     expect(JSON.stringify(settingsMemory.changeLogs)).not.toContain(tenantId);
     expect(JSON.stringify(settingsMemory.changeLogs)).toContain(
       redactedSecretPlaceholder,
@@ -115,12 +118,8 @@ describe('InstallLoginProviderService', () => {
     });
     expect(JSON.stringify(saved)).not.toContain(bindPassword);
     expect(JSON.stringify(saved)).not.toContain(bindDn);
-    expect(
-      settingsMemory.getStored(settingKeys.privateAuthAdBindPassword),
-    ).toMatchObject({ isSecret: true, value: bindPassword });
-    expect(
-      settingsMemory.getStored(settingKeys.privateAuthAdBindDn),
-    ).toMatchObject({ isSecret: true, value: bindDn });
+    expectSecretAtRest(settingsMemory.getStored(settingKeys.privateAuthAdBindPassword), bindPassword);
+    expectSecretAtRest(settingsMemory.getStored(settingKeys.privateAuthAdBindDn), bindDn);
   });
 
   it('rejects incomplete or invalid entra_ad configuration before persistence', async () => {
@@ -196,3 +195,17 @@ describe('InstallLoginProviderService', () => {
     ).toBeUndefined();
   });
 });
+
+/**
+ * W3.24 (`BA-settings-01`): a secret row must be ciphertext at rest, and only a
+ * configured key may open it back to the value the operator typed.
+ */
+function expectSecretAtRest(stored: unknown, plain: string): void {
+  const row = stored as { readonly isSecret?: boolean; readonly value?: unknown };
+  expect(row.isSecret).toBe(true);
+  expect(isEncryptedSettingSecret(row.value)).toBe(true);
+  expect(row.value as string).not.toContain(plain);
+  expect(
+    decryptSettingSecret(row.value as string, readSettingsSecretDecryptionKeys()),
+  ).toBe(plain);
+}

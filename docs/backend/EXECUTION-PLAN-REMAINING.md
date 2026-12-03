@@ -327,7 +327,7 @@ cijeli Val 2 ima tačno 57 paketa (`W2.9`–`W2.66`), bez rupe i bez dvostruke o
 
 | Paket | Nalaz | Nalaz (naslov) |
 | --- | --- | --- |
-| `W3.24` | `BA-settings-01` | Secret vrijednosti se čuvaju kao plaintext JSON bez envelope encryptiona |
+| `W3.24` | `BA-settings-01` | Secret vrijednosti se čuvaju kao plaintext JSON bez envelope encryptiona — izvršen ([421](implementation/421-w324-ba-settings-01-secret-envelope-encryption.md)) |
 | `W3.25` | `BA-settings-02` | Security konfiguracija i realtime događaj nisu cluster-atomic niti distribuirano invalidirani |
 | `W3.26` | `BA-settings-03` | Concurrent dependency write skew može commitovati nevažeće globalno stanje |
 

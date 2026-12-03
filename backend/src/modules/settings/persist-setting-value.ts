@@ -11,6 +11,10 @@ import {
 import { createSettingState } from './setting-state';
 import { mapVisibilityToPersistence } from './settings.persistence-map';
 import {
+  readStoredSettingValue,
+  toStoredSettingValue,
+} from './settings-secret-storage';
+import {
   getSettingDefaultValue,
   validateSettingValue,
 } from './settings-value';
@@ -160,7 +164,14 @@ async function readState(
   });
   return createSettingState({
     registry,
-    storedByKey: new Map(rows.map((row) => [row.key, row.value] as const)),
+    // W3.24: dependency evaluation reads secret values too (a switch is on
+    // because its secret is set), so the state is built from plaintext.
+    storedByKey: new Map(
+      rows.map((row) => [
+        row.key,
+        readStoredSettingValue(registry.requireDefinition(row.key), row.value),
+      ] as const),
+    ),
   });
 }
 
@@ -183,18 +194,24 @@ async function writeSetting(
   const beforeValue =
     stored === null
       ? getSettingDefaultValue(definition)
-      : validateSettingValue(definition, stored.value);
+      : validateSettingValue(
+          definition,
+          readStoredSettingValue(definition, stored.value),
+        );
+  // W3.24 (`BA-settings-01`): a secret leaves this function encrypted. Nothing
+  // above the storage boundary sees the envelope.
+  const storedValue = toStoredSettingValue(definition, validated);
   await transaction.appSetting.upsert({
     where: { key: definition.key },
     create: {
       key: definition.key,
-      value: validated,
+      value: storedValue,
       scope: persistence.scope,
       isSecret: persistence.isSecret,
       description: definition.description,
     },
     update: {
-      value: validated,
+      value: storedValue,
       scope: persistence.scope,
       isSecret: persistence.isSecret,
       description: definition.description,

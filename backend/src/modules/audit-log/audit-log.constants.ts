@@ -158,6 +158,8 @@ export const auditLogActions = {
   auditRedacted: 'audit.redacted',
   // Rotacija tajni: MFA tajne ponovo šifrovane novim MFA_ENCRYPTION_KEY (CLI secrets.js).
   securityMfaSecretsReencrypted: 'security.mfa_secrets.reencrypted',
+  // W3.24: settings secret values re-written under the current encryption key (CLI secrets.js).
+  securitySettingsSecretsReencrypted: 'security.settings_secrets.reencrypted',
   auditRetentionPurged: 'audit.retention.purged',
   // Paket 2.7: alarms (acknowledge, silence, test, DLQ baseline).
   opsAlertAcknowledged: 'ops.alert.acknowledged',

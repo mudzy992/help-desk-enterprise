@@ -35,6 +35,7 @@ preuzeti. Exit kod 0 znači `status=ok`, a 1 znači da je potrebna akcija.
 | Privacy export | `PRIVACY_EXPORT_KEY` | Zaseban eksplicitni wrapping ključ; rotirati kad nema aktivnih izvoza. |
 | Config package signing | `CONFIG_PACKAGE_SIGNING_KEY` | Zaseban ključ od najmanje 32 znaka; prethodni javni/verifikacijski materijal zadržati za stare pakete. |
 | JWT | settings `private.auth.jwtSigningSecret` | Generisati zasebno; rotacija invalidira postojeće sesije i radi se u kontrolisanom maintenance prozoru. |
+| Tajne postavki (envelope) | `SETTINGS_ENCRYPTION_KEY` | Šifruje svaku `secret` postavku (SMTP, JWT, LDAP bind, webhook HMAC, integracije). Prazno = izvedeno iz `MFA_ENCRYPTION_KEY`; rotacija uz `_PREVIOUS` i `reencrypt-settings` (§C2). |
 | Install/rerun | `INSTALL_TOKEN` | Privremen, zaseban i najmanje 16 znakova; ukloniti čim je instalacija/rerun završen. |
 | PostgreSQL | `DATABASE_URL`, `MIGRATION_DATABASE_URL` | Runtime i migrator imaju različite credentiale; rotirati pojedinačno uz connection drain i TLS `verify-full`. |
 | Redis | `REDIS_USERNAME`/`REDIS_PASSWORD` | Zaseban ACL principal po aplikaciji; dodati novi credential, redeploy, potvrditi TLS, pa ukinuti stari. |
@@ -125,6 +126,46 @@ ili pinovati ključeve (`pins`, upisati vrijednosti, redeploy).
 - Do koraka 4: vratiti stari ključ u `MFA_ENCRYPTION_KEY`, ukloniti `_PREVIOUS` i uraditi redeploy.
 - Nakon koraka 4: zamijeniti uloge ključeva (novi u `_PREVIOUS`, stari u `MFA_ENCRYPTION_KEY`) i ponovo
   pokrenuti `reencrypt-mfa --apply`.
+
+## C2. `SETTINGS_ENCRYPTION_KEY` (tajne postavki, bez ponovnog unosa)
+
+Tajne postavke su u bazi `enc:v1:…` (AES-256-GCM, `BA-settings-01`). Ključ se uzima ovim redom:
+`SETTINGS_ENCRYPTION_KEY` → HKDF(`MFA_ENCRYPTION_KEY`) → (samo izvan productiona) development konstanta.
+
+1. Ako `SETTINGS_ENCRYPTION_KEY` još nije postavljen, tajne se trenutno otvaraju izvedenim ključem iz
+   `MFA_ENCRYPTION_KEY`. Prvo pinovati postojeće stanje, da rotacija ne bi bila dvostruka:
+   ```bash
+   docker exec -i "$BACKEND" node dist/src/cli/secrets.js reencrypt-settings
+   ```
+   Očekivano: `to_reencrypt=0 unreadable=0` (sve je već na izvedenom ključu).
+2. Generisati novi ključ (`openssl rand -base64 32`) i postaviti u okruženje:
+   - `SETTINGS_ENCRYPTION_KEY_PREVIOUS` = **prethodni** ključ (ako je postojao eksplicitni) ili prazno ako je
+     dosad korišten izvedeni ključ — tada `_PREVIOUS` nije potreban jer izvedeni ključ ostaje u lancu čitanja
+     dokle god je `MFA_ENCRYPTION_KEY` nepromijenjen;
+   - `SETTINGS_ENCRYPTION_KEY` = novi ključ.
+   Redeploy backenda i workera. Od tog trenutka nove tajne se pišu novim ključem, a stare se još otvaraju.
+3. Pregled bez izmjena:
+   ```bash
+   docker exec -i "$BACKEND" node dist/src/cli/secrets.js reencrypt-settings
+   ```
+   Očekivano: `to_reencrypt=N unreadable=0`.
+   - `unreadable > 0` znači da red ne otvara nijedan ključ iz lanca: provjeriti da `_PREVIOUS` i
+     `MFA_ENCRYPTION_KEY` odgovaraju verziji iz koje se rotira. Tajnu tada treba ponovo unijeti kroz
+     Postavke (ona je i dalje funkcionalna u aplikaciji samo ako se otvori).
+4. Izvršenje:
+   ```bash
+   docker exec -i "$BACKEND" node dist/src/cli/secrets.js reencrypt-settings --apply --reason "rotacija SETTINGS_ENCRYPTION_KEY <datum>"
+   ```
+   - Exit 0 znači da je sve prebačeno. Rezultat se upisuje u audit kao `security.settings_secrets.reencrypted`.
+   - `concurrent_skip > 0` znači da je neko baš tada mijenjao postavku; komandu treba ponoviti.
+5. Provjeriti integracije koje čitaju tajne (SMTP test, Entra prijava, webhook test) i `secrets.js status`.
+6. Ukloniti `SETTINGS_ENCRYPTION_KEY_PREVIOUS` i uraditi redeploy.
+7. **Backup:** dump baze više ne sadrži tajne u čitljivom obliku, ali restore i dalje traži isti
+   `SETTINGS_ENCRYPTION_KEY`. Ključ se čuva u sefu zajedno s backupima iste generacije.
+
+**Povratak (rollback):** do koraka 4 vratiti prethodni ključ u `SETTINGS_ENCRYPTION_KEY` i redeploy. Nakon
+koraka 4 zamijeniti uloge (`novi` u `_PREVIOUS`, `stari` u `SETTINGS_ENCRYPTION_KEY`) i ponoviti
+`reencrypt-settings --apply`.
 
 ## D. Kontrolna lista nakon rotacije
 

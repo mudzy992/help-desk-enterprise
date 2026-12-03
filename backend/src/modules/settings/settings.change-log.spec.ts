@@ -9,6 +9,11 @@ import { redactedSecretPlaceholder } from './settings.redaction';
 import { SETTINGS_REGISTRY } from './settings.registry-token';
 import { SettingsError, settingsErrorCodes } from './settings.error';
 import { SettingsService } from './settings.service';
+import {
+  decryptSettingSecret,
+  isEncryptedSettingSecret,
+  readSettingsSecretDecryptionKeys,
+} from './settings-secret-cipher';
 
 jest.mock('../../common/prisma/prisma.service', () => ({
   PrismaService: class PrismaService {},
@@ -53,6 +58,7 @@ describe('SettingsService change log', () => {
       visibility: 'private',
       value: 'entra_ad',
     });
+
     expect(created.diff.changes).toEqual([
       { op: 'add', path: 'key', after: settingKeys.privateAuthMode },
       { op: 'add', path: 'value', after: 'entra_ad' },
@@ -123,12 +129,8 @@ describe('SettingsService change log', () => {
       { op: 'add', path: 'visibility', after: 'secret' },
     ]);
     expect(JSON.stringify(memory.changeLogs)).not.toContain('plaintext-secret');
-    expect(
-      memory.getStored(settingKeys.privateAuthJwtSigningSecret),
-    ).toMatchObject({
-      isSecret: true,
-      value: 'plaintext-secret',
-    });
+    // W3.24: the change log is redacted *and* the row itself is ciphertext.
+    expectSecretAtRest(memory.getStored(settingKeys.privateAuthJwtSigningSecret), 'plaintext-secret');
   });
 
   it('redacts extra asset reminder recipients from settings APIs and change logs', async () => {
@@ -141,10 +143,7 @@ describe('SettingsService change log', () => {
       { reason: 'Set asset reminder recipients', actorUserId: 'admin-1' },
     );
 
-    expect(memory.getStored(settingKeys.privateAssetsRemindersRecipients)).toMatchObject({
-      isSecret: true,
-      value: raw,
-    });
+    expectSecretAtRest(memory.getStored(settingKeys.privateAssetsRemindersRecipients), raw);
     expect(JSON.stringify(memory.changeLogs)).not.toContain(raw);
     expect(memory.changeLogs[0]?.diff.after).toEqual({
       key: settingKeys.privateAssetsRemindersRecipients,
@@ -209,3 +208,17 @@ describe('SettingsService change log', () => {
     ).rejects.toBeInstanceOf(SettingsError);
   });
 });
+
+/**
+ * W3.24 (`BA-settings-01`): a secret row must be ciphertext at rest, and only a
+ * configured key may open it back to the value the operator typed.
+ */
+function expectSecretAtRest(stored: unknown, plain: string): void {
+  const row = stored as { readonly isSecret?: boolean; readonly value?: unknown };
+  expect(row.isSecret).toBe(true);
+  expect(isEncryptedSettingSecret(row.value)).toBe(true);
+  expect(row.value as string).not.toContain(plain);
+  expect(
+    decryptSettingSecret(row.value as string, readSettingsSecretDecryptionKeys()),
+  ).toBe(plain);
+}

@@ -99,6 +99,8 @@ export const knownAuditActions = [
   "privacy.legal_hold.cleared",
   "audit.redacted",
   "security.mfa_secrets.reencrypted",
+  // W3.24: settings secrets re-written under the current envelope key.
+  "security.settings_secrets.reencrypted",
   "audit.retention.purged",
   "ops.alert.acknowledged",
   "ops.alerts.silenced",

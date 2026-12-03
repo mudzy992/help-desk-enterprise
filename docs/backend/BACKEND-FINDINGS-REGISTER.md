@@ -205,7 +205,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 06 | `groups` | `BA-groups-08` | P2 | Post-commit invalidacija je optional/best-effort i nema durable revoke intent | zatvoreno (W2.43) | [06-groups.md](audits/06-groups.md) |
 | 06 | `groups` | `BA-groups-09` | P3 | Collection/detail membership readovi nemaju paginaciju ni DB-level scope pushdown | zatvoreno (W2.61) | [06-groups.md](audits/06-groups.md) |
 | 06 | `groups` | `BA-groups-10` | P3 | No-op PATCH i dalje izvršava write i response reload | zatvoreno (W2.62) | [06-groups.md](audits/06-groups.md) |
-| 07 | `settings` | `BA-settings-01` | P1 | Secret vrijednosti se čuvaju kao plaintext JSON bez envelope encryptiona | otvoreno | [07-settings.md](audits/07-settings.md) |
+| 07 | `settings` | `BA-settings-01` | P1 | Secret vrijednosti se čuvaju kao plaintext JSON bez envelope encryptiona | zatvoreno (W3.24) | [07-settings.md](audits/07-settings.md) |
 | 07 | `settings` | `BA-settings-02` | P1 | Security konfiguracija i realtime događaj nisu cluster-atomic niti distribuirano invalidirani | otvoreno | [07-settings.md](audits/07-settings.md) |
 | 07 | `settings` | `BA-settings-03` | P1 | Concurrent dependency write skew može commitovati nevažeće globalno stanje | otvoreno | [07-settings.md](audits/07-settings.md) |
 | 07 | `settings` | `BA-settings-04` | P2 | `readOnly` je samo UI metadata i API dopušta izmjenu install-owned ključeva | otvoreno | [07-settings.md](audits/07-settings.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **406**
-- Otvoreno: **292** (P1 62 / P2 163 / P3 67)
+- Zatvoreno: **407**
+- Otvoreno: **291** (P1 61 / P2 163 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

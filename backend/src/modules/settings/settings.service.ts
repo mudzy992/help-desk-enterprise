@@ -22,6 +22,7 @@ import {
   rememberSettingValue,
 } from './settings-snapshot';
 import { SettingsRealtimeHub } from './settings-realtime.hub';
+import { readStoredSettingValue } from './settings-secret-storage';
 import { toSettingsRealtimePayload } from './to-settings-realtime-payload';
 import {
   getSettingDefaultValue,
@@ -238,6 +239,9 @@ export class SettingsService {
       where: { key: definition.key },
       select: { value: true },
     });
-    return stored?.value ?? null;
+    // W3.24 (`BA-settings-01`): the only place a secret row is opened for the
+    // application; callers get the plaintext and never the envelope.
+    if (stored === null || stored === undefined) return null;
+    return readStoredSettingValue(definition, stored.value) ?? null;
   }
 }

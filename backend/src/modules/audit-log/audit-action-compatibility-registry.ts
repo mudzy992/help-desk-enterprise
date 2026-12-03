@@ -105,6 +105,8 @@ export const auditActionCompatibilityRegistry: Readonly<Record<string, AuditActi
   [auditLogActions.auditRedacted]: compatibility([auditLogEntityTypes.privacyErasure], 2),
   [auditLogActions.cliCommandExecuted]: compatibility([auditLogEntityTypes.cliCommand]),
   [auditLogActions.securityMfaSecretsReencrypted]: compatibility([auditLogEntityTypes.securityKey]),
+  // W3.24 (`BA-settings-01`): settings secret values re-written under the current key.
+  [auditLogActions.securitySettingsSecretsReencrypted]: compatibility([auditLogEntityTypes.securityKey]),
   [auditLogActions.auditRetentionPurged]: compatibility([auditLogEntityTypes.auditLog]),
   [auditLogActions.opsAlertAcknowledged]: compatibility([auditLogEntityTypes.opsAlert]),
   [auditLogActions.opsAlertsSilenced]: compatibility([auditLogEntityTypes.opsMonitoring]),

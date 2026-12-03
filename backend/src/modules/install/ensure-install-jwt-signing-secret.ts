@@ -1,6 +1,7 @@
 import { changeLogEntityTypes } from '../change-log/change-log.constants';
 import { recordChangeLog } from '../change-log/record-change-log';
 import { buildSettingChangeLogDiff } from '../settings/build-setting-change-log-diff';
+import { readStoredSettingValue } from '../settings/settings-secret-storage';
 import { settingKeys } from '../settings/setting-keys';
 import type { SettingsRegistry, SettingValue } from '../settings/settings.types';
 import type { InstallSettingsWriteTransaction } from './install-complete.types';
@@ -26,7 +27,11 @@ export async function ensureInstallJwtSigningSecret(
     where: { key: definition.key },
     select: { value: true },
   });
-  if (isUsableJwtSigningSecret(stored?.value)) {
+  // W3.24: the row may hold an envelope; judging "is it usable" on ciphertext
+  // would regenerate the signing secret on every install-complete call.
+  if (
+    isUsableJwtSigningSecret(readStoredSettingValue(definition, stored?.value))
+  ) {
     return { created: false };
   }
   const secret = generateInstallJwtSigningSecret();
@@ -40,7 +45,9 @@ export async function ensureInstallJwtSigningSecret(
       diff: buildSettingChangeLogDiff({
         definition,
         action: stored === null ? 'create' : 'update',
-        beforeValue: readStoredJwtSigningSecret(stored?.value),
+        beforeValue: readStoredJwtSigningSecret(
+          readStoredSettingValue(definition, stored?.value),
+        ),
         afterValue: secret,
       }),
     });
