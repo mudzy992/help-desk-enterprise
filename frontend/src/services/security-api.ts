@@ -17,6 +17,12 @@ export const identityStepUpPurpose = {
   identity: "identity-confirmation",
   rateLimits: "rate-limits-change",
   bulkPasswordReset: "bulk-password-reset",
+  /**
+   * W3.31 (`BA-config-versioning-07`): a config package carries this
+   * installation's private settings, so downloading one asks for the same proof of
+   * identity as the other privileged actions.
+   */
+  configExport: "config-export",
 } as const;
 
 export type IdentityStepUpPurpose =

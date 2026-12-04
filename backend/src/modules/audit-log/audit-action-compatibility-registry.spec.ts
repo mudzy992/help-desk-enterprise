@@ -24,6 +24,8 @@ const bumpedSchemaVersions = new Map<string, number>([
   // W3.30 (BA-config-versioning-03): schema v3 - a break-glass activation carries
   // `validationBypass` (issue count + codes) so the decision stays reviewable.
   [auditLogActions.configVersionActivated, 3],
+  // W3.31 (BA-config-versioning-07): schema v2 - the export carries `stepUp`.
+  [auditLogActions.configVersionExported, 2],
 ]);
 
 describe('closed audit action/entity/schema compatibility registry', () => {

@@ -246,7 +246,13 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
     'operational',
     2,
   ),
-  [auditLogActions.configVersionExported]: schema(['checksum', 'includesEnvironmentBound', 'signed', 'version']),
+  // W3.31 (BA-config-versioning-07): the export names the identity proof that
+  // allowed it, so "who took a copy, and how did they prove it was them" is one row.
+  [auditLogActions.configVersionExported]: schema(
+    ['checksum', 'includesEnvironmentBound', 'signed', 'stepUp', 'version'],
+    'operational',
+    2,
+  ),
   [auditLogActions.configVersionImported]: schema(['appVersion', 'applyEnvironmentBound', 'checksum', 'created', 'exportedAt', 'mappings', 'signature', 'skipped', 'sourceEnvironment', 'sourceVersion']),
   [auditLogActions.problemCreated]: schema(['organizationalUnitId', 'priority', 'sequence']),
   // W7.30: which fields changed (names only), and from/to for the references

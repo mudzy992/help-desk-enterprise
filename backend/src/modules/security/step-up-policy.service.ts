@@ -6,6 +6,14 @@ import { MfaService } from '../authentication/security/mfa.service';
 import { IdentityPasskeyService } from './identity-passkey.service';
 import { isStepUpPurpose, type StepUpPurpose } from './step-up-purposes';
 
+/**
+ * W3.31 (`BA-config-versioning-07`): `cli` is not a proof of identity — it is the
+ * operator console, which already holds the database credentials. It exists so the
+ * audit entry says "this copy was taken by someone with the database password"
+ * instead of pretending a TOTP was involved.
+ */
+export type StepUpMethod = 'passkey' | 'totp' | 'recovery' | 'cli';
+
 export type StepUpCaller = {
   readonly subjectId: string;
   readonly sessionId: string | null;
@@ -26,7 +34,7 @@ export class StepUpPolicyService {
     readonly purpose: StepUpPurpose;
     readonly code?: string;
     readonly requireLocalSuperAdmin: boolean;
-  }): Promise<'passkey' | 'totp' | 'recovery'> {
+  }): Promise<StepUpMethod> {
     const purpose = input.purpose.trim();
     if (!isStepUpPurpose(purpose)) this.deny('IDENTITY_CONFIRMATION_FAILED');
     const subject = await this.userLoader.findById(input.caller.subjectId);

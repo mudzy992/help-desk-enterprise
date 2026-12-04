@@ -26,6 +26,12 @@ export const stepUpPurposes = {
   bulkPasswordReset: 'bulk-password-reset',
   /** Login rate-limit retuning — SUPER_ADMIN only, like the endpoint that consumes it. */
   rateLimitsChange: 'rate-limits-change',
+  /**
+   * W3.31 (`BA-config-versioning-07`): downloading a config package. The archive
+   * carries the installation's private settings, so possession of `settings.write`
+   * is not enough - the caller proves who they are first.
+   */
+  configExport: 'config-export',
 } as const;
 
 export type StepUpPurpose = (typeof stepUpPurposes)[keyof typeof stepUpPurposes];
@@ -52,6 +58,14 @@ export const stepUpPurposePolicy: Readonly<Record<StepUpPurpose, StepUpPurposePo
   [stepUpPurposes.rateLimitsChange]: {
     requiredRoleKeys: [authorizationRoleKeys.superAdmin],
     description: 'login rate-limit retuning (SUPER_ADMIN endpoint)',
+  },
+  [stepUpPurposes.configExport]: {
+    // Any holder of `settings.write` may export the environment-neutral package;
+    // the *environment-bound* variant is refused by the endpoint unless the caller
+    // is a local SUPER_ADMIN (`requireLocalSuperAdmin`), which is stricter than a
+    // role list here and cannot be satisfied by a scoped assignment.
+    requiredRoleKeys: [],
+    description: 'config package export (identity proof before private values leave)',
   },
 });
 

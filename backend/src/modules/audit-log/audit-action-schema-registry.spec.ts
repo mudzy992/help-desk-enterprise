@@ -32,6 +32,8 @@ const bumpedSchemaVersions = new Map<string, number>([
   // W3.30 (BA-config-versioning-03): a break-glass activation records what it chose
   // to ignore (`validationBypass`: issue count and codes, never the messages).
   [auditLogActions.configVersionActivated, 3],
+  // W3.31 (BA-config-versioning-07): the export names the identity proof behind it.
+  [auditLogActions.configVersionExported, 2],
 ]);
 
 describe('audit action schema registry', () => {

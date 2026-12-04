@@ -5908,7 +5908,9 @@
         "playbook": "Plan rada",
         "slaProfile": "SLA profil",
         "calendar": "Kalendar radnog vremena"
-      }
+      },
+      "exportConfirmTitle": "Potvrdite identitet prije izvoza",
+      "exportConfirmBody": "Paket sadrži privatne postavke ove instalacije. Unesite trenutni kod ili potvrdite passkeyjem; izvoz se bilježi u revizijski dnevnik sa načinom potvrde."
     }
   },
   "knowledgeBase": {

@@ -17,6 +17,12 @@ export type AuthenticatedHttpRequest = {
     origin?: string;
     /** W7.51: optimistic-concurrency token for knowledge article writes. */
     'if-match'?: string;
+    /**
+     * W3.31 (`BA-config-versioning-07`): the current TOTP code for an action that
+     * needs a fresh identity proof. A header, not a query parameter: query strings
+     * end up in access logs and browser history.
+     */
+    'x-step-up-code'?: string;
   };
   params?: Record<string, unknown>;
   body?: unknown;

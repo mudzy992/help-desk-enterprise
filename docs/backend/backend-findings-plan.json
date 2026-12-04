@@ -1020,7 +1020,7 @@
     {
       "id": "BA-config-versioning-07",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.31, [428](../implementation/428-w331-ba-config-versioning-07-export-requires-identity-proof.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3

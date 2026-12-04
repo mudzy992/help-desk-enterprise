@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import type { JsonValue } from '../../change-log/change-log.types';
@@ -40,6 +40,8 @@ import type {
 import { loadConfigReferenceIndex } from './load-config-reference-index';
 import { ConfigPackageFormatError, parseConfigPackage } from './parse-config-package';
 import { resolvePortableConfig, type PortableConfigResolution } from './resolve-portable-config';
+import { StepUpPolicyService } from '../../security/step-up-policy.service';
+import { stepUpPurposes } from '../../security/step-up-purposes';
 
 export type ConfigPackageImportOptions = {
   readonly mappings: ConfigPackageMappings;
@@ -60,14 +62,48 @@ export class ConfigPackageService {
     private readonly settingsService: SettingsService,
     @Inject(SETTINGS_REGISTRY) private readonly registry: SettingsRegistry,
     private readonly configurationLoader: ConfigVersioningConfigurationLoader,
+    private readonly stepUpPolicy: StepUpPolicyService,
   ) {}
 
+  /**
+   * W3.31 (`BA-config-versioning-07`): the export left the building with nothing
+   * but `settings.write` in hand.
+   *
+   * A package carries every non-secret private setting of this installation, and on
+   * request the environment-bound ones too - exactly the values that must not leave
+   * a production stack. Two rules now stand in front of it:
+   *
+   * 1. a **fresh identity proof** for the `config-export` purpose (current TOTP code
+   *    or the single-use passkey marker), the same fail-closed boundary the other
+   *    privileged operations use;
+   * 2. `includeEnvironmentBound` additionally requires a **local SUPER_ADMIN**;
+   *    a scoped admin cannot talk their way into the environment-bound variant.
+   *
+   * The proof and the method land in the audit entry, so "who took a copy" has an
+   * answer that does not depend on the access log.
+   */
   async exportPackage(
     id: string,
     options: { readonly includeEnvironmentBound: boolean },
     actorUserId: string | null,
+    stepUp: { readonly code?: string; readonly sessionId?: string | null } = {},
   ): Promise<{ readonly fileName: string; readonly body: ConfigPackage }> {
     await requireConfigVersioningEnabled(this.configurationLoader);
+    if (actorUserId === null) {
+      // No subject, no identity to confirm: a worker or an unauthenticated caller
+      // never exports private configuration. Same 401 contract as every other
+      // step-up consumer, so the client's dialog already knows what to do.
+      throw new UnauthorizedException({
+        code: 'IDENTITY_CONFIRMATION_REQUIRED',
+        method: 'totp',
+      });
+    }
+    const stepUpMethod = await this.stepUpPolicy.assertConfirmed({
+      caller: { subjectId: actorUserId, sessionId: stepUp.sessionId ?? null },
+      purpose: stepUpPurposes.configExport,
+      code: stepUp.code,
+      requireLocalSuperAdmin: options.includeEnvironmentBound,
+    });
     const record = await requireConfigVersionRecord(this.repository, id);
     const snapshot = parseConfigSnapshot(record.snapshot);
     const index = await loadConfigReferenceIndex(this.prisma);
@@ -113,6 +149,7 @@ export class ConfigPackageService {
         checksum,
         signed: body.signature !== null,
         includesEnvironmentBound: options.includeEnvironmentBound,
+        stepUp: stepUpMethod,
       },
     });
     const date = header.exportedAt.slice(0, 10);

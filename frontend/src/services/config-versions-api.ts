@@ -75,12 +75,22 @@ export function shadowConfigVersion(versionId: string): Promise<ConfigShadowDiff
 
 /* Paket 2.9 (K4): config packages. */
 
+/**
+ * W3.31 (`BA-config-versioning-07`): the export needs a fresh identity proof. The
+ * code travels in a header - a query string would be written to access logs and
+ * browser history. A passkey step-up needs no code: the server consumes the
+ * single-use marker it minted for this session and purpose.
+ */
 export function exportConfigPackage(
   versionId: string,
   includeEnvironmentBound: boolean,
+  stepUpCode?: string,
 ): Promise<ApiDownloadResult> {
   const query = includeEnvironmentBound ? "?includeEnvironmentBound=true" : "";
-  return apiDownloadRequest(`/config-versions/${versionId}/export${query}`);
+  const code = stepUpCode?.trim() ?? "";
+  return apiDownloadRequest(`/config-versions/${versionId}/export${query}`, {
+    headers: code.length > 0 ? { "X-Step-Up-Code": code } : {},
+  });
 }
 
 export type ConfigPackageImportInput = {

@@ -339,7 +339,7 @@ cijeli Val 2 ima tačno 57 paketa (`W2.9`–`W2.66`), bez rupe i bez dvostruke o
 | `W3.28` | `BA-config-versioning-05` | Apply/rollback je nedokumentovan replace/upsert/skip hibrid i ACTIVE nije dokaz parityja — izvršen ([425](implementation/425-w328-ba-config-versioning-05-per-domain-apply-parity.md)) |
 | `W3.29` | `BA-config-versioning-06` | Konfigurisani scopes ne ograničavaju collect/apply; sve domene se i dalje primjenjuju — izvršen ([426](implementation/426-w329-ba-config-versioning-06-scope-gated-collect-apply.md)) |
 | `W3.30` | `BA-config-versioning-03` | Isključena validacija označava DRAFT validnim i dopušta neprovjeren destructive apply — izvršen ([427](implementation/427-w330-ba-config-versioning-03-validation-always-gates-activation.md)) |
-| `W3.31` | `BA-config-versioning-07` | Export sa settings.write može iznijeti privatne/environment-bound vrijednosti bez step-upa |
+| `W3.31` | `BA-config-versioning-07` | Export sa settings.write može iznijeti privatne/environment-bound vrijednosti bez step-upa — izvršen ([428](implementation/428-w331-ba-config-versioning-07-export-requires-identity-proof.md)) |
 
 ### 5.6 P2 (38)
 

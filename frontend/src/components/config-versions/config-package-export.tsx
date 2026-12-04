@@ -1,11 +1,13 @@
 import { Download } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { IdentityConfirmDialog } from "@/components/auth/identity-confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { hintClassName } from "@/components/ui/control";
 import { triggerBlobDownload } from "@/lib/download/trigger-blob-download";
 import { exportConfigPackage } from "@/services/config-versions-api";
+import { identityStepUpPurpose } from "@/services/security-api";
 import type { ConfigVersion } from "@/services/config-versions-types";
 
 interface ConfigPackageExportProperties {
@@ -19,6 +21,14 @@ export function ConfigPackageExport({ version, isBusy, onError }: ConfigPackageE
   const { t } = useTranslation();
   const [includeEnvironmentBound, setIncludeEnvironmentBound] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  /**
+   * W3.31 (`BA-config-versioning-07`): a package carries this installation's
+   * private settings, so the download asks for a fresh proof of identity first —
+   * the same dialog the other privileged actions use, with its own purpose. The
+   * environment-bound variant is refused by the server unless the caller is a local
+   * SUPER_ADMIN, and the dialog is where they find that out.
+   */
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   return (
     <div className="grid gap-2 border-t border-border/60 pt-3">
@@ -38,22 +48,35 @@ export function ConfigPackageExport({ version, isBusy, onError }: ConfigPackageE
           size="sm"
           variant="outline"
           disabled={isBusy || isExporting}
-          onClick={() => {
-            setIsExporting(true);
-            void exportConfigPackage(version.id, includeEnvironmentBound)
-              .then((result) =>
-                triggerBlobDownload(
-                  result.blob,
-                  result.fileName ?? `helpdesk-config-v${version.version}.json`,
-                ),
-              )
-              .catch(onError)
-              .finally(() => setIsExporting(false));
-          }}
+          onClick={() => setConfirmOpen(true)}
         >
           <Download /> {t("configVersions.package.export")}
         </Button>
       </div>
+      <IdentityConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={t("configVersions.package.exportConfirmTitle")}
+        description={t("configVersions.package.exportConfirmBody")}
+        submitLabel={t("configVersions.package.export")}
+        passkeyPurpose={identityStepUpPurpose.configExport}
+        onSubmit={async (code) => {
+          setIsExporting(true);
+          try {
+            const result = await exportConfigPackage(
+              version.id,
+              includeEnvironmentBound,
+              code,
+            );
+            triggerBlobDownload(
+              result.blob,
+              result.fileName ?? `helpdesk-config-v${version.version}.json`,
+            );
+          } finally {
+            setIsExporting(false);
+          }
+        }}
+      />
     </div>
   );
 }
