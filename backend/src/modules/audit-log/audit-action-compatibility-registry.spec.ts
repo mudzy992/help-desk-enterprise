@@ -21,6 +21,9 @@ const bumpedSchemaVersions = new Map<string, number>([
   // W3.27 (BA-config-versioning-04): the metadata names the superseded version.
   [auditLogActions.configVersionActivated, 2],
   [auditLogActions.configVersionRolledBack, 2],
+  // W3.30 (BA-config-versioning-03): schema v3 - a break-glass activation carries
+  // `validationBypass` (issue count + codes) so the decision stays reviewable.
+  [auditLogActions.configVersionActivated, 3],
 ]);
 
 describe('closed audit action/entity/schema compatibility registry', () => {

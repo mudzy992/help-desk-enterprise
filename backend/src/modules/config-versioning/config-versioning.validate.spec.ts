@@ -87,7 +87,7 @@ describe('validateConfigSnapshot', () => {
 });
 
 describe('mandatory catalog validation', () => {
-  it('blocks routing coverage failures even when configurable validation is disabled', () => {
+  it('blocks routing coverage failures even when configurable validation is disabled (W3.30)', () => {
     const snapshot = createConfigSnapshotFixture({
       routing: {
         configuration: {
@@ -98,8 +98,10 @@ describe('mandatory catalog validation', () => {
         rules: [],
       },
     });
+    // W3.30: `validationEnabled = false` no longer skips the domain rules - the
+    // switch cannot turn the gate off, it only describes the automatic pre-check.
     const permissive = {
-      ...configuration([]),
+      ...configuration([configVersioningScopes.routing]),
       validationEnabled: false,
       blockActivationOnError: false,
     };
@@ -107,9 +109,18 @@ describe('mandatory catalog validation', () => {
     expect(validateConfigSnapshot(snapshot, registry, permissive)).toContainEqual(
       expect.objectContaining({ code: 'ROUTING_UNCOVERED' }),
     );
+    // Even with the escape hatch open and an acknowledged, SUPER_ADMIN caller, the
+    // *default* answer is still a refusal: a coverage issue is waivable only through
+    // the explicit break-glass path, never silently.
     expect(() =>
       assertConfigActivationAllowed(snapshot, registry, permissive),
     ).toThrow(ConfigVersioningError);
+    expect(() =>
+      assertConfigActivationAllowed(snapshot, registry, permissive, undefined, {
+        acknowledgeValidationErrors: true,
+        actorIsSuperAdmin: true,
+      }),
+    ).not.toThrow();
   });
 
   it('blocks invalid form lifecycle state even when configurable validation is disabled', () => {
@@ -124,7 +135,7 @@ describe('mandatory catalog validation', () => {
       },
     });
     const permissive = {
-      ...configuration([]),
+      ...configuration([configVersioningScopes.serviceForms]),
       validationEnabled: false,
       blockActivationOnError: false,
     };
@@ -135,11 +146,21 @@ describe('mandatory catalog validation', () => {
     expect(() =>
       assertConfigActivationAllowed(snapshot, registry, permissive),
     ).toThrow(ConfigVersioningError);
+    // W3.30: this is the difference between "policy issue" and "structurally broken":
+    // even the full break-glass trio cannot waive a catalog invariant, because
+    // applying such a snapshot corrupts state instead of merely changing it.
+    expect(() =>
+      assertConfigActivationAllowed(snapshot, registry, permissive, undefined, {
+        acknowledgeValidationErrors: true,
+        actorIsSuperAdmin: true,
+      }),
+    ).toThrow(ConfigVersioningError);
     try {
       assertConfigActivationAllowed(snapshot, registry, permissive);
     } catch (error) {
       expect(error).toMatchObject({
         code: configVersioningErrorCodes.validationFailed,
+        context: { reason: 'mandatory-rule-violated', waivable: false },
       });
     }
   });

@@ -988,7 +988,7 @@
     {
       "id": "BA-config-versioning-03",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.30, [427](../implementation/427-w330-ba-config-versioning-03-validation-always-gates-activation.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3

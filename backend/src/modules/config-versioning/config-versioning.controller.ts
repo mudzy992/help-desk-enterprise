@@ -21,6 +21,7 @@ import { permissionKeys } from '../authorization/authorization.constants';
 import { RequirePermissions } from '../authorization/require-permissions.decorator';
 import { RoleGuard } from '../authorization/role.guard';
 import { readSettingsActorUserId } from '../settings/read-settings-actor-user-id';
+import { callerIsSuperAdmin } from './caller-is-super-admin';
 import { ConfigVersioningService } from './config-versioning.service';
 import {
   ConfigVersionReasonDto,
@@ -176,6 +177,13 @@ export class ConfigVersioningController {
         id,
         body.reason,
         readSettingsActorUserId(request),
+        // W3.30 (`BA-config-versioning-03`): a break-glass activation needs an
+        // explicit acknowledgment *and* a SUPER_ADMIN actor, on top of the
+        // installation-wide `blockActivationOnError = false`.
+        {
+          acknowledgeValidationErrors: body.acknowledgeValidationErrors === true,
+          actorIsSuperAdmin: callerIsSuperAdmin(request),
+        },
       ),
     );
   }

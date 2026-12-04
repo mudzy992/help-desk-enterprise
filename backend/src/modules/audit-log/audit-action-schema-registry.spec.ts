@@ -29,6 +29,9 @@ const bumpedSchemaVersions = new Map<string, number>([
   // superseded, so an investigation can follow the chain without the change log.
   [auditLogActions.configVersionActivated, 2],
   [auditLogActions.configVersionRolledBack, 2],
+  // W3.30 (BA-config-versioning-03): a break-glass activation records what it chose
+  // to ignore (`validationBypass`: issue count and codes, never the messages).
+  [auditLogActions.configVersionActivated, 3],
 ]);
 
 describe('audit action schema registry', () => {
@@ -61,6 +64,28 @@ describe('audit action schema registry', () => {
         }),
       ).not.toThrow();
     }
+  });
+
+  it('accepts the break-glass evidence a waived activation sends (BA-config-versioning-03)', () => {
+    // W3.30: the only way past a real validation issue is an explicit acknowledgment
+    // from a SUPER_ADMIN on an installation that set `blockActivationOnError = false`.
+    // The evidence has to survive the allowlist, otherwise the bypass would be
+    // invisible in the audit trail - which is the point of recording it.
+    expect(() =>
+      prepareAuditEntry({
+        action: auditLogActions.configVersionActivated,
+        entityType: auditLogEntityTypes.configVersion,
+        entityId: 'version-7',
+        actorUserId: 'user-1',
+        metadata: {
+          reason: 'E2E break glass',
+          rollbackOfVersion: null,
+          version: 7,
+          previouslyActiveVersion: null,
+          validationBypass: { issueCount: 2, codes: ['ROUTING_UNCOVERED', 'SLA_TARGET_INVALID'] },
+        },
+      }),
+    ).not.toThrow();
   });
 
   it('accepts the snapshot a category update sends (BA-knowledge-base-09)', () => {

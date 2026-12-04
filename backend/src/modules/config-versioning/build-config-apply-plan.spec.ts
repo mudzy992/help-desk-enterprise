@@ -11,7 +11,15 @@ import type { SettingsRegistry } from '../settings/settings.types';
 function registryDouble(
   definitions: Record<string, { visibility: 'public' | 'private' | 'secret' }>,
 ): SettingsRegistry {
+  const entries = Object.entries(definitions).map(([key, value]) => ({
+    ...value,
+    description: key,
+    key,
+  }));
   return {
+    // W3.30: validation always runs now, so the double has to expose the same
+    // shape the settings registry does (`definitions` is what validation iterates).
+    definitions: entries,
     getDefinition: (key: string) => {
       const found = definitions[key];
       return found === undefined
@@ -24,9 +32,14 @@ function registryDouble(
 const enabled = {
   enabled: true,
   allowRollback: true,
+  validationEnabled: true,
   blockActivationOnError: false,
   scopes: ['settings', 'routing', 'sla', 'service_catalog', 'service_forms', 'templates'],
-} as never;
+};
+
+function configurationOf(overrides: Record<string, unknown> = {}) {
+  return { ...enabled, ...overrides } as never;
+}
 
 function recordOf(snapshot: ConfigSnapshot) {
   return {
@@ -54,7 +67,7 @@ describe('buildConfigApplyPlan', () => {
       record: recordOf(target),
       current,
       registry,
-      configuration: enabled,
+      configuration: configurationOf(),
     });
 
     const routing = plan.domains.find((domain) => domain.domain === 'routing');
@@ -87,7 +100,7 @@ describe('buildConfigApplyPlan', () => {
       record: recordOf(target),
       current,
       registry,
-      configuration: enabled,
+      configuration: configurationOf(),
     });
 
     const settings = plan.domains.find((domain) => domain.domain === 'settings');
@@ -113,7 +126,7 @@ describe('buildConfigApplyPlan', () => {
       record: recordOf(target),
       current,
       registry,
-      configuration: enabled,
+      configuration: configurationOf(),
       scopes: ['settings'],
     });
 
@@ -153,5 +166,36 @@ describe('buildConfigApplyPlan', () => {
 
     expect(plan.validationIssueCount).toBeGreaterThan(0);
     expect(plan.activationReady).toBe(false);
+  });
+
+  it('never calls a version with validation issues ready, even when the hatch is open (W3.30)', async () => {
+    const current = createConfigSnapshotFixture();
+    const target = createConfigSnapshotFixture({
+      routing: {
+        configuration: {
+          unroutedQueueEnabled: false,
+          unroutedQueueOwnerRole: 'SUPER_ADMIN',
+          requireCoverage: true,
+        },
+        rules: [],
+      },
+    });
+    const registry = registryDouble(
+      Object.fromEntries(
+        Object.keys(target.settings).map((key) => [key, { visibility: 'private' as const }]),
+      ),
+    );
+
+    const plan = await buildConfigApplyPlan({
+      record: recordOf(target),
+      current,
+      registry,
+      // `blockActivationOnError = false` used to make this plan green.
+      configuration: configurationOf({ blockActivationOnError: false }),
+    });
+
+    expect(plan.validationIssueCount).toBeGreaterThan(0);
+    expect(plan.activationReady).toBe(false);
+    expect(plan.activationRequiresBreakGlass).toBe(true);
   });
 });

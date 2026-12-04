@@ -34,6 +34,14 @@ export default defineConfig({
     baseURL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
+    // W3.30 triage: an action had no timeout at all (Playwright's default is "wait
+    // forever"), so a locator that never resolved did not fail - it burned the whole
+    // test budget and surfaced as `Test timeout of 180000ms exceeded` with the browser
+    // closed underneath, which is unreadable. Both failures of this shape came from
+    // 09-config-ops waiting for a version row that a slow list had not rendered yet.
+    // Bounded waits turn that into `locator not found within 30 s` and name the element.
+    actionTimeout: 30_000,
+    navigationTimeout: 45_000,
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });

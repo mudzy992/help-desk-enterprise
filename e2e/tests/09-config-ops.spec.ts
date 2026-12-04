@@ -74,7 +74,15 @@ async function runConfigFlow(page: Page): Promise<void> {
   await signIn(page, env.superAdminEmail, env.superAdminPassword);
   await page.goto("/admin/config-versions");
   await dismissAnnouncementModal(page);
-  await page.getByRole("row").filter({ hasText: releaseNotes }).click();
+  // W3.30 triage: name the wait before clicking it. The row is rendered from a list
+  // request, so on a slow stack this is where a run used to sit until the 180 s test
+  // budget was gone; now it fails in 20 s and says what was missing.
+  const versionRow = page.getByRole("row").filter({ hasText: releaseNotes });
+  await expect(
+    versionRow,
+    `the config-version list never showed ${releaseNotes}`,
+  ).toBeVisible({ timeout: 20_000 });
+  await versionRow.click();
   await page
     .getByLabel(/Activation reason|Razlog aktivacije/i)
     .fill("E2E activate through UI");
