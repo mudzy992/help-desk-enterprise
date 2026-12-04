@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../../generated/prisma/client';
 import type { PrismaService } from '../../../common/prisma/prisma.service';
@@ -5,6 +6,7 @@ import type { SettingsService } from '../../settings/settings.service';
 import type { SettingsRegistry } from '../../settings/settings.types';
 import { ConfigPackageService } from './config-package.service';
 import { computeConfigPackageChecksum, signConfigPackageChecksum } from './config-package-integrity';
+import { parseConfigPackage } from './parse-config-package';
 import type { ConfigPackageHeader, PortableConfig } from './config-package.types';
 
 /*
@@ -46,6 +48,15 @@ function buildPackage(packageId: string): unknown {
   const checksum = computeConfigPackageChecksum(header, content);
   return { ...header, content, checksum, signature: signConfigPackageChecksum(checksum, key) };
 }
+
+describe('config package import ledger fixture (W3.65)', () => {
+  // The integration run happens on CI; this proves the *fixture* is a package the
+  // parser accepts, so a future edit to it cannot fail as "invalid package" on a
+  // database we cannot reach from here.
+  it('builds a package the parser accepts', () => {
+    expect(parseConfigPackage(buildPackage(randomUUID())).formatVersion).toBe(2);
+  });
+});
 
 describeIfDatabase('config package import ledger (W3.65)', () => {
   jest.setTimeout(120_000);
@@ -93,7 +104,7 @@ describeIfDatabase('config package import ledger (W3.65)', () => {
   });
 
   it('records the package once and refuses the same file afterwards', async () => {
-    const packageId = `11111111-2222-4333-8444-${stamp.slice(-12).padStart(12, '0')}`;
+    const packageId = randomUUID();
     createdPackages.push(packageId);
     const pkg = buildPackage(packageId);
 
@@ -135,7 +146,7 @@ describeIfDatabase('config package import ledger (W3.65)', () => {
   });
 
   it('lets exactly one of two concurrent imports of the same package through', async () => {
-    const packageId = `99999999-8888-4777-8666-${stamp.slice(-12).padStart(12, '0')}`;
+    const packageId = randomUUID();
     createdPackages.push(packageId);
     const pkg = buildPackage(packageId);
     const options = {
@@ -166,7 +177,7 @@ describeIfDatabase('config package import ledger (W3.65)', () => {
   });
 
   it('leaves no version behind when the ledger claims the package first', async () => {
-    const existing = `00000000-0000-4000-8000-${stamp.slice(-12).padStart(12, '0')}`;
+    const existing = randomUUID();
     createdPackages.push(existing);
     const pkg = buildPackage(existing);
     // Pre-claim the identity, as a concurrent import would.
