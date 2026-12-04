@@ -334,4 +334,53 @@ describeIfDatabase('config template snapshot domain policy (PostgreSQL, BA-templ
     });
     expect(logs).toBe(0);
   });
+
+  it('refuses a snapshot row with no shared live target instead of skipping it and echoing it back', async () => {
+    // W3.33 (`BA-config-versioning-11`): the row used to be skipped, then copied from
+    // the snapshot into the "applied" result, so parity compared two equally
+    // incomplete sides and agreed.
+    const fixture = await createFixture();
+    const missingTemplateId = `missing-template-${fixture.suffix}`;
+    const [baselineTemplate, baselinePlaybook] = await Promise.all([
+      db().responseTemplate.findUniqueOrThrow({ where: { id: fixture.templateId } }),
+      db().playbook.findUniqueOrThrow({ where: { id: fixture.playbookId } }),
+    ]);
+    const base = snapshotFor(fixture, 'Must not apply');
+    const snapshot: ConfigSnapshot = {
+      ...base,
+      templates: {
+        ...base.templates!,
+        responseTemplates: [
+          ...base.templates!.responseTemplates,
+          {
+            ...base.templates!.responseTemplates[0]!,
+            id: missingTemplateId,
+            name: `Gone template ${fixture.suffix}`,
+          },
+        ],
+      },
+    };
+
+    await expect(db().$transaction((transaction) =>
+      applyTemplatesSnapshot(transaction, snapshot, {
+        reason: `Reject incomplete apply ${fixture.suffix}`,
+        actorUserId: fixture.actorId,
+      }),
+    )).rejects.toMatchObject({
+      code: configVersioningErrorCodes.applyIncomplete,
+      details: expect.arrayContaining([
+        expect.objectContaining({ path: `templates.responseTemplates.${missingTemplateId}` }),
+      ]),
+    });
+
+    const [afterTemplate, afterPlaybook, logs] = await Promise.all([
+      db().responseTemplate.findUniqueOrThrow({ where: { id: fixture.templateId } }),
+      db().playbook.findUniqueOrThrow({ where: { id: fixture.playbookId } }),
+      db().changeLog.count({ where: { entityId: { in: [fixture.templateId, fixture.playbookId] } } }),
+    ]);
+    expect(afterTemplate.name).toBe(baselineTemplate.name);
+    expect(afterTemplate.bodyBs).toBe(baselineTemplate.bodyBs);
+    expect(afterPlaybook.version).toBe(baselinePlaybook.version);
+    expect(logs).toBe(0);
+  });
 });

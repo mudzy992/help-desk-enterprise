@@ -64,6 +64,21 @@ describe('single ACTIVE invariant errors (W3.27)', () => {
     expect(mapped.getResponse()).toMatchObject({ code: 'CONFIG_STALE' });
   });
 
+  it('maps an incomplete apply to 409 naming the rows, so nothing looks activated', () => {
+    // W3.33 (`BA-config-versioning-11`).
+    const mapped = mapConfigVersioningError(
+      new ConfigVersioningError(configVersioningErrorCodes.applyIncomplete, [
+        { code: 'ROW_NOT_APPLIED_TEMPLATES', path: 'templates.playbooks.playbook-1', message: 'missing' },
+      ]),
+    );
+
+    expect(mapped.getStatus()).toBe(409);
+    expect(mapped.getResponse()).toMatchObject({
+      code: 'CONFIG_APPLY_INCOMPLETE',
+      details: [{ path: 'templates.playbooks.playbook-1' }],
+    });
+  });
+
   it('has a message for every code, including this one', () => {
     for (const code of Object.values(configVersioningErrorCodes)) {
       expect(configVersioningErrorMessages[code]).toBeTruthy();

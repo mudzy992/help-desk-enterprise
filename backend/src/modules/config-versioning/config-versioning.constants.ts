@@ -41,6 +41,12 @@ export const configVersioningErrorCodes = {
    * than the snapshot describes. Nothing is promoted - the caller gets the paths.
    */
   applyParityMismatch: 'CONFIG_APPLY_PARITY_MISMATCH',
+  /**
+   * W3.33 (`BA-config-versioning-11`): the apply produced less than the snapshot
+   * carried. Parity cannot see this on its own - it compares applied against live, and
+   * both sides are missing the row.
+   */
+  applyIncomplete: 'CONFIG_APPLY_INCOMPLETE',
   catalogStateConflict: 'CONFIG_CATALOG_STATE_CONFLICT',
   catalogInvariantViolation: 'CONFIG_CATALOG_INVARIANT_VIOLATION',
   templatesInvariantViolation: 'CONFIG_TEMPLATES_INVARIANT_VIOLATION',
@@ -74,6 +80,8 @@ export const configVersioningErrorMessages: Record<
   NO_PREVIOUS_CONFIG_VERSION: 'No previous config version is available to restore',
   REASON_REQUIRED: 'A reason is required for this config version change',
   CONFIG_APPLY_FAILED: 'Config version could not be applied to live state',
+  CONFIG_APPLY_INCOMPLETE:
+    'The activation did not apply every row the snapshot carries; nothing was promoted',
   CONFIG_APPLY_PARITY_MISMATCH:
     'The applied state does not match the config version snapshot; nothing was activated',
   CONFIG_CATALOG_STATE_CONFLICT:

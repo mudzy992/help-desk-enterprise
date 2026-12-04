@@ -1,3 +1,4 @@
+import { applyConfigSnapshot } from './apply-config-snapshot';
 import { configVersioningErrorCodes } from './config-versioning.constants';
 import { ConfigVersioningError } from './config-versioning.error';
 import { createConfigSnapshotFixture } from './create-config-snapshot-fixture';
@@ -248,5 +249,29 @@ describe('persistActivatedConfigVersion', () => {
         domains: ['settings'],
       }),
     ).rejects.toThrow(/exactly one of candidateId or createCandidate/u);
+  });
+
+  it('promotes nothing when the apply wrote less than the snapshot carried (W3.33)', async () => {
+    // The apply throws before parity; the activation must not have moved a single row.
+    (applyConfigSnapshot as jest.Mock).mockRejectedValueOnce(
+      new ConfigVersioningError(configVersioningErrorCodes.applyIncomplete, [
+        {
+          code: 'ROW_NOT_APPLIED_TEMPLATES',
+          path: 'templates.playbooks.playbook-1',
+          message: 'The snapshot carries this row, but the apply did not write it',
+        },
+      ]),
+    );
+    const double = createTransactionDouble({ status: 'VALIDATED', previousActiveId: 'version-previous' });
+
+    await expect(activate(double)).rejects.toMatchObject({
+      code: configVersioningErrorCodes.applyIncomplete,
+      details: [expect.objectContaining({ path: 'templates.playbooks.playbook-1' })],
+    });
+
+    expect(double.transaction.configVersion.updateMany).not.toHaveBeenCalled();
+    expect(double.transaction.configVersion.update).not.toHaveBeenCalled();
+    expect(double.changeLogRows).toHaveLength(0);
+    expect(double.auditRows).toHaveLength(0);
   });
 });

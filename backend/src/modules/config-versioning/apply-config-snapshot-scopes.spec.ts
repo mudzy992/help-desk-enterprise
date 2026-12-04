@@ -4,6 +4,7 @@ import { applyRoutingSnapshot } from './apply-routing-snapshot';
 import { applySettingsSnapshot } from './apply-settings-snapshot';
 import { applySlaSnapshot } from './apply-sla-snapshot';
 import { applyTemplatesSnapshot } from './apply-templates-snapshot';
+import { configVersioningErrorCodes } from './config-versioning.constants';
 import { createConfigSnapshotFixture } from './create-config-snapshot-fixture';
 import { verifyAppliedConfigSnapshot } from './verify-applied-config-snapshot';
 import type { ConfigSnapshot } from './config-versioning.types';
@@ -71,6 +72,27 @@ describe('applyConfigSnapshot scoping', () => {
       expect.anything(),
       expect.objectContaining({ domains: ['settings', 'sla'] }),
     );
+  });
+
+  it('refuses the activation when a phase produced less than the snapshot carried', async () => {
+    // W3.33 (`BA-config-versioning-11`): parity compares applied against live, so it
+    // cannot see a row that both sides are missing. The checker runs first.
+    const applied = {
+      catalog: { services: [] },
+      forms: { versions: [] },
+      catalogStateHash: 'hash',
+    };
+    (applyCatalogSnapshot as jest.Mock).mockResolvedValueOnce(applied);
+
+    await expect(
+      applyConfigSnapshot({} as never, snapshot, registry, audit, { domains: ['catalog'] }),
+    ).rejects.toMatchObject({
+      code: configVersioningErrorCodes.applyIncomplete,
+      details: expect.arrayContaining([
+        expect.objectContaining({ path: 'catalog.services.service-vpn' }),
+      ]),
+    });
+    expect(verifyAppliedConfigSnapshot).not.toHaveBeenCalled();
   });
 
   it('keeps applying everything when no scope is given (non-activation callers)', async () => {
