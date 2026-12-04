@@ -26,6 +26,10 @@ const bumpedSchemaVersions = new Map<string, number>([
   [auditLogActions.configVersionActivated, 3],
   // W3.31 (BA-config-versioning-07): schema v2 - the export carries `stepUp`.
   [auditLogActions.configVersionExported, 2],
+  // W3.65 (BA-config-versioning-13): schema v3 - the export also names the package and
+  // the key that vouched for it; the import becomes v2 for the same reason.
+  [auditLogActions.configVersionExported, 3],
+  [auditLogActions.configVersionImported, 2],
 ]);
 
 describe('closed audit action/entity/schema compatibility registry', () => {

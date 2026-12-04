@@ -1,6 +1,7 @@
 import { Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { IdentityConfirmDialog } from "@/components/auth/identity-confirm-dialog";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -18,6 +19,7 @@ import { ConfigVersionAdminError } from "@/components/config-versions/config-ver
 import {
   canMapConfigPackageItem,
   configPackageImportReady,
+  configPackageImportRequiresStepUp,
   unresolvedConfigPackageItems,
   withConfigPackageMapping,
 } from "@/lib/config-versions/config-package-mapping";
@@ -26,6 +28,8 @@ import {
   type ConfigVersionErrorKey,
 } from "@/lib/config-versions/map-config-version-error";
 import { readApiRequestId } from "@/lib/map-api-error";
+import { ApiError } from "@/services/api";
+import { identityStepUpPurpose } from "@/services/security-api";
 import {
   importConfigPackage,
   previewConfigPackageImport,
@@ -45,6 +49,8 @@ const signatureTones: Record<ConfigPackageSignatureState, BadgeTone> = {
   invalid: "danger",
   unsigned: "warning",
   no_key: "warning",
+  // W3.65: signed, but by a key this installation does not trust - refused, not warned.
+  unknown_key: "danger",
 };
 
 interface ConfigPackageImportProperties {
@@ -76,6 +82,7 @@ export function ConfigPackageImport({
   const [previewErrorKey, setPreviewErrorKey] = useState<ConfigVersionErrorKey | null>(null);
   const [previewRequestId, setPreviewRequestId] = useState<string | null>(null);
   const [inputKey, setInputKey] = useState(0);
+  const [confirmImportOpen, setConfirmImportOpen] = useState(false);
   const previewSequence = useRef(0);
 
   const input = (
@@ -127,6 +134,17 @@ export function ConfigPackageImport({
     setReleaseNotes("");
     setReport(null);
     setInputKey((key) => key + 1);
+  };
+
+  /** Shared by the plain path and the identity-confirmed path (W3.65). */
+  const submitImport = async (stepUpCode?: string): Promise<void> => {
+    const request = input();
+    if (request === null) return;
+    await runAction(async () => {
+      const created = await importConfigPackage(request, stepUpCode);
+      reset();
+      onImported(created);
+    });
   };
 
   useEffect(
@@ -329,13 +347,36 @@ export function ConfigPackageImport({
                 label={t("configVersions.package.applyEnvironmentBound")}
               />
             ) : null}
-            {report.signature !== "valid" && report.signature !== "invalid" ? (
+            {report.signature !== "valid" &&
+            report.signature !== "invalid" &&
+            report.signature !== "unknown_key" &&
+            !report.policy.signedPackageRequired ? (
               <Checkbox
                 checked={confirmUnsigned}
                 disabled={isBusy}
                 onChange={(event) => setConfirmUnsigned(event.target.checked)}
                 label={t("configVersions.package.confirmUnsigned")}
               />
+            ) : null}
+            {report.policy.signedPackageRequired && report.signature !== "valid" ? (
+              <p className={hintClassName}>{t("configVersions.package.signedRequiredHint")}</p>
+            ) : null}
+            {report.replay.alreadyImported ? (
+              <p className="text-[12.5px] text-danger" role="alert">
+                {t("configVersions.package.replayedHint", {
+                  date:
+                    report.replay.importedAt === null
+                      ? "?"
+                      : new Date(report.replay.importedAt).toLocaleString(),
+                })}
+              </p>
+            ) : null}
+            {report.blockers.length > 0 ? (
+              <ul className="grid gap-1 text-[12.5px] text-danger">
+                {report.blockers.map((blocker) => (
+                  <li key={blocker}>{t(`configVersions.package.blockers.${blocker}`)}</li>
+                ))}
+              </ul>
             ) : null}
           </div>
           <label className={labelClassName}>
@@ -355,15 +396,13 @@ export function ConfigPackageImport({
               size="sm"
               disabled={isBusy || !ready}
               onClick={() => {
-                const request = input();
-                if (request === null) {
+                if (report !== null && configPackageImportRequiresStepUp(report)) {
+                  // W3.65: accepting a file nothing here can verify costs a fresh identity
+                  // proof, the same boundary the export uses.
+                  setConfirmImportOpen(true);
                   return;
                 }
-                void runAction(async () => {
-                  const created = await importConfigPackage(request);
-                  reset();
-                  onImported(created);
-                });
+                void submitImport();
               }}
             >
               {t("configVersions.package.import")}
@@ -372,6 +411,25 @@ export function ConfigPackageImport({
               {t("configVersions.package.cancel")}
             </Button>
           </div>
+          <IdentityConfirmDialog
+            open={confirmImportOpen}
+            onOpenChange={setConfirmImportOpen}
+            title={t("configVersions.package.importConfirmTitle")}
+            description={t("configVersions.package.importConfirmBody")}
+            submitLabel={t("configVersions.package.import")}
+            passkeyPurpose={identityStepUpPurpose.configImport}
+            onSubmit={async (code) => {
+              try {
+                await submitImport(code);
+              } catch (error) {
+                // A wrong code stays in the dialog ("invalid code"); anything else is a
+                // real answer and belongs on the caller's error surface.
+                if (error instanceof ApiError && error.status === 401) throw error;
+                setConfirmImportOpen(false);
+                throw error;
+              }
+            }}
+          />
         </div>
       ) : null}
     </div>

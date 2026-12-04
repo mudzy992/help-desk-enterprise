@@ -1068,7 +1068,7 @@
     {
       "id": "BA-config-versioning-13",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.65, [432](../implementation/432-w365-ba-config-versioning-13-package-identity.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3

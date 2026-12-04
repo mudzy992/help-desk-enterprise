@@ -264,12 +264,35 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
   ),
   // W3.31 (BA-config-versioning-07): the export names the identity proof that
   // allowed it, so "who took a copy, and how did they prove it was them" is one row.
+  // W3.65 (BA-config-versioning-13): the export names the package it produced and the
+  // key that vouched for it, so "which file left" and "with which key" are one row.
   [auditLogActions.configVersionExported]: schema(
-    ['checksum', 'includesEnvironmentBound', 'signed', 'stepUp', 'version'],
+    ['checksum', 'includesEnvironmentBound', 'packageId', 'signatureKeyId', 'signed', 'stepUp', 'version'],
+    'operational',
+    3,
+  ),
+  // W3.65: the import records the package identity (the anti-replay key), the key that
+  // verified it, and - when the file could not be verified - the identity proof of the
+  // person who accepted it.
+  [auditLogActions.configVersionImported]: schema(
+    [
+      'appVersion',
+      'applyEnvironmentBound',
+      'checksum',
+      'created',
+      'exportedAt',
+      'mappings',
+      'packageId',
+      'signature',
+      'signatureKeyId',
+      'skipped',
+      'sourceEnvironment',
+      'sourceVersion',
+      'stepUp',
+    ],
     'operational',
     2,
   ),
-  [auditLogActions.configVersionImported]: schema(['appVersion', 'applyEnvironmentBound', 'checksum', 'created', 'exportedAt', 'mappings', 'signature', 'skipped', 'sourceEnvironment', 'sourceVersion']),
   [auditLogActions.problemCreated]: schema(['organizationalUnitId', 'priority', 'sequence']),
   // W7.30: which fields changed (names only), and from/to for the references
   // and classifications an investigation needs. Free text never carries values.

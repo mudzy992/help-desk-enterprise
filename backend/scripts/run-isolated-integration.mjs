@@ -44,6 +44,16 @@ export const integrationSpecs = Object.freeze([
   // lock that makes the second activation read the first one's commit, and a
   // compare-and-set that lets exactly one of two writers promote.
   "src/modules/config-versioning/config-version-activation.integration.spec.ts",
+  // W3.32 (BA-config-versioning-08): the version number is allocated under the same lock
+  // the row is written with, so two captures never share a number.
+  "src/modules/config-versioning/config-version-number.integration.spec.ts",
+  // W3.64 (BA-config-versioning-12): after a real run the row is SHADOW and carries the
+  // evidence, and a version whose decision was taken cannot receive one afterwards.
+  "src/modules/config-versioning/shadow-evidence.integration.spec.ts",
+  // W3.65 (BA-config-versioning-13): the import ledger is claimed before the version
+  // number is allocated, so one package is exactly one version even under two
+  // simultaneous imports - and the loser burns no number.
+  "src/modules/config-versioning/package/config-package-import.integration.spec.ts",
   "src/modules/changes/change-approvals-concurrency.integration.spec.ts",
   "src/modules/groups/fallback-cardinality.integration.spec.ts",
   "src/modules/groups/group-membership-revoke.integration.spec.ts",

@@ -55,7 +55,36 @@ export type ConfigPackageReferenceKind =
   | "slaProfile"
   | "calendar";
 
-export type ConfigPackageSignatureState = "valid" | "invalid" | "unsigned" | "no_key";
+/** W3.65 (`BA-config-versioning-13`): "signed by a key this installation does not trust". */
+export type ConfigPackageSignatureState =
+  "valid" | "invalid" | "unsigned" | "no_key" | "unknown_key";
+
+/** W3.65: one row of the anti-replay ledger, as the preview reports it. */
+export type ConfigPackageReplayState = {
+  readonly alreadyImported: boolean;
+  readonly importedAt: string | null;
+  readonly importedByUserId: string | null;
+};
+
+/** W3.65: the import policy this installation applies, echoed to the screen. */
+export type ConfigPackageImportPolicy = {
+  readonly allowedSourceEnvironments: readonly string[];
+  readonly maxAgeDays: number;
+  readonly signingKeysConfigured: boolean;
+  readonly signedPackageRequired: boolean;
+  readonly expiresAt: string | null;
+};
+
+/** W3.65: every reason the import is refused, in the order the API answers them. */
+export type ConfigPackageImportBlocker =
+  | "signature_invalid"
+  | "signature_key_unknown"
+  | "signature_required"
+  | "unsigned_not_confirmed"
+  | "source_not_allowed"
+  | "expired"
+  | "replayed"
+  | "unresolved_references";
 
 export type ConfigPackageResolutionItem = {
   readonly kind: ConfigPackageReferenceKind;
@@ -83,6 +112,12 @@ export type ConfigPackageImportReport = {
   >;
   readonly checksum: string;
   readonly signature: ConfigPackageSignatureState;
+  /** W3.65: the trusted key that verified it (or the unknown key that claimed it). */
+  readonly signatureKeyId: string | null;
+  /** W3.65: the anti-replay identity of the package (null for a format-1 file). */
+  readonly packageId: string | null;
+  readonly replay: ConfigPackageReplayState;
+  readonly policy: ConfigPackageImportPolicy;
   readonly items: readonly ConfigPackageResolutionItem[];
   readonly settings: {
     readonly applied: readonly string[];
@@ -96,6 +131,7 @@ export type ConfigPackageImportReport = {
   readonly skipped: Readonly<Record<string, readonly string[]>>;
   readonly blockingCount: number;
   readonly canImport: boolean;
+  readonly blockers: readonly ConfigPackageImportBlocker[];
 };
 
 export type ConfigValidationIssue = {

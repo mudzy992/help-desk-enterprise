@@ -106,6 +106,8 @@ model User {
   createdTicketLinks   TicketLink[]          @relation("TicketLinkCreatedBy")
   configVersions       ConfigVersion[] @relation("ConfigVersionCreatedBy")
   shadowedConfigVersions ConfigVersion[] @relation("ConfigVersionShadowedBy")
+  /// W3.65 (BA-config-versioning-13): packages this subject imported.
+  importedConfigPackages ConfigPackageImport[] @relation("ConfigPackageImportedBy")
   slaEscalationTargets SlaEscalationRule[]
   createdAt            DateTime                   @default(now())
   updatedAt            DateTime                   @updatedAt

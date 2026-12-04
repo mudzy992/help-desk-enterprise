@@ -275,6 +275,8 @@ model ConfigVersion {
   shadowResult     Json?
   createdBy       User?               @relation("ConfigVersionCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
   shadowedBy      User?               @relation("ConfigVersionShadowedBy", fields: [shadowedByUserId], references: [id], onDelete: SetNull)
+  /// W3.65 (BA-config-versioning-13): the package this version came from, if any.
+  packageImport   ConfigPackageImport?
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 
@@ -283,6 +285,39 @@ model ConfigVersion {
   // index created by the migration `20271206100000_w327_single_active_config_version`
   // (Prisma cannot declare partial indexes). Do not "fix" the drift report by
   // dropping it: two ACTIVE rows is the bug it prevents.
+}
+
+/// W3.65 (BA-config-versioning-13): the anti-replay ledger for config packages.
+///
+/// A package carried a checksum and - when signing was configured - an HMAC over it,
+/// but nothing remembered that the file had already been applied. Re-uploading the same
+/// export minted a second draft with the same content, and on a busy day that is how two
+/// administrators "independently" arrive at the same version number.
+///
+/// The primary key is the package's own identity: `packageId` from a format-2 header, or
+/// `checksum:<sha256>` for packages exported before that field existed. The row is
+/// written in the same transaction as the version, before the number is allocated, so a
+/// replay leaves no gap in the numbering.
+model ConfigPackageImport {
+  /// `packageId`, or `checksum:<sha256>` for a v1 package.
+  id                String    @id
+  /// SHA-256 of the header + content, kept so the ledger can be audited on its own.
+  checksum          String
+  sourceEnvironment String    @default("")
+  sourceVersion     Int
+  /// `valid` / `unsigned` / ... at the moment of import, and by which key.
+  signature         String
+  signatureKeyId    String?
+  importedAt        DateTime  @default(now())
+  importedByUserId  String?
+  /// The DRAFT version created from it; unique, so one package is one version.
+  configVersionId   String?   @unique
+  importedBy        User?     @relation("ConfigPackageImportedBy", fields: [importedByUserId], references: [id], onDelete: SetNull)
+  configVersion     ConfigVersion? @relation(fields: [configVersionId], references: [id], onDelete: SetNull)
+
+  @@index([importedAt])
+  @@index([importedByUserId])
+  @@index([importedByUserId, importedAt])
 }
 
 /// W3.25 (BA-settings-02): one monotonic counter for the whole settings table.

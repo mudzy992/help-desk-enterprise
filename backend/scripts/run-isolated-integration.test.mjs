@@ -250,6 +250,31 @@ test("BA-templates-06 config snapshot PostgreSQL spec je registrovan za CI", () 
   );
 });
 
+test("svaki config-versioning PostgreSQL integration spec je registrovan za CI (W3.65)", () => {
+  // W3.65: `shadow-evidence.integration.spec.ts` (W3.64) was written but never added to
+  // the runner, so it compiled and never ran - the same lie as a skipped suite. The
+  // directory is now guarded the way `changes/` is, so a new spec cannot be born inert.
+  const directory = path.join(backendRoot, "src/modules/config-versioning");
+  const discovered = discoverIntegrationSpecs(directory).sort();
+  const registered = integrationSpecs
+    .filter(
+      (spec) =>
+        spec.startsWith("src/modules/config-versioning/") && spec.endsWith(".integration.spec.ts"),
+    )
+    .sort();
+  assert.deepEqual(
+    registered,
+    discovered,
+    "svaki config-versioning integration fajl mora biti izvršen u isolated PostgreSQL runneru",
+  );
+  assert.ok(
+    integrationSpecs.includes(
+      "src/modules/config-versioning/package/config-package-import.integration.spec.ts",
+    ),
+    "nedostaje W3.65 package import ledger shard",
+  );
+});
+
 test("svaki changes PostgreSQL integration spec je registrovan za CI (BA-changes-20)", () => {
   const directory = path.join(backendRoot, "src/modules/changes");
   const discovered = discoverIntegrationSpecs(directory).sort();

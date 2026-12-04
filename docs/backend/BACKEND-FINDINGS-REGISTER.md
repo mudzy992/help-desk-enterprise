@@ -570,7 +570,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 30 | `config-versioning` | `BA-config-versioning-10` | P2 | Rollback DRAFT nastaje van apply transakcije i ostaje orphan nakon failurea | zatvoreno (W3.32, [429](../implementation/429-w332-ba-config-versioning-08-10-identity-and-status-inside-transaction.md)) | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-11` | P2 | Catalog/forms/templates missing red se tiho preskače | zatvoreno (W3.33, [430](../implementation/430-w333-ba-config-versioning-11-snapshot-rows-applied-or-refused.md)) | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-12` | P2 | Shadow ne zapisuje SHADOW status, actor, rezultat ni acceptance threshold | zatvoreno (W3.64, [431](../implementation/431-w364-ba-config-versioning-12-shadow-evidence.md)) | [30-config-versioning.md](audits/30-config-versioning.md) |
-| 30 | `config-versioning` | `BA-config-versioning-13` | P2 | Unsigned package potvrđuje isti operator; nema key ID/rotation/source allowlist/anti-replay | otvoreno | [30-config-versioning.md](audits/30-config-versioning.md) |
+| 30 | `config-versioning` | `BA-config-versioning-13` | P2 | Unsigned package potvrđuje isti operator; nema key ID/rotation/source allowlist/anti-replay | zatvoreno (W3.65, [432](implementation/432-w365-ba-config-versioning-13-package-identity.md)) | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-14` | P2 | Package parser nema granularne nested count/depth/size budžete | otvoreno | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-15` | P2 | List/get/diff su nepaginirani i snapshotovi nemaju size/hash/corruption budget | otvoreno | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-16` | P2 | Privatni snapshot se duplicira u ConfigVersion/change-log/importMeta bez retention matrice | otvoreno | [30-config-versioning.md](audits/30-config-versioning.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **419**
-- Otvoreno: **279** (P1 54 / P2 158 / P3 67)
+- Zatvoreno: **420**
+- Otvoreno: **278** (P1 54 / P2 157 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

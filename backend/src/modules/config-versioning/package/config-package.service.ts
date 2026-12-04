@@ -20,22 +20,34 @@ import { recordConfigVersionAudit } from '../record-config-version-audit';
 import { toConfigVersionResponse } from '../to-config-version-response';
 import { buildPortableConfig, PortableConfigBuildError } from './build-portable-config';
 import {
+  configPackageChecksumLedgerPrefix,
   configPackageFormat,
   configPackageFormatVersion,
+  configPackageIdentityFormatVersion,
   mappableReferenceKinds,
   type ConfigPackageReferenceKind,
 } from './config-package.constants';
 import {
   computeConfigPackageChecksum,
-  readConfigPackageSigningKey,
+  readConfigPackageSigningKeyRing,
   signConfigPackageChecksum,
-  verifyConfigPackageSignature,
+  verifyConfigPackageSignatureWithRing,
 } from './config-package-integrity';
+import {
+  configPackageExpiresAt,
+  configPackageImportBlockerCodes,
+  evaluateConfigPackageImportGate,
+  readAllowedSourceEnvironments,
+  readMaxAgeDays,
+  type ConfigPackageImportGate,
+} from './config-package-import-policy';
 import type {
   ConfigPackage,
   ConfigPackageHeader,
+  ConfigPackageImportPolicy,
   ConfigPackageImportReport,
   ConfigPackageMappings,
+  ConfigPackageReplayState,
   ConfigReferenceIndex,
 } from './config-package.types';
 import { loadConfigReferenceIndex } from './load-config-reference-index';
@@ -48,6 +60,18 @@ export type ConfigPackageImportOptions = {
   readonly mappings: ConfigPackageMappings;
   readonly applyEnvironmentBound: boolean;
   readonly confirmUnsigned: boolean;
+};
+
+/**
+ * W3.65 (`BA-config-versioning-13`): `confirmUnsigned` used to be a boolean the same
+ * operator could tick on the same screen as the import, with nothing else in between.
+ * It stays possible — an installation without a key ring has no other way to accept a
+ * file — but it now costs a fresh identity proof, exactly like the export that produced
+ * the file, and the proof is written to the audit entry.
+ */
+export type ConfigPackageImportStepUp = {
+  readonly code?: string;
+  readonly sessionId?: string | null;
 };
 
 /**
@@ -124,6 +148,14 @@ export class ConfigPackageService {
       throw error;
     }
     const environment = await this.environmentName();
+    const ring = readConfigPackageSigningKeyRing();
+    // W3.65: a ring with no resolvable active key is a misconfiguration. Falling back to
+    // an unsigned export would hide it until the import on the other side refused the
+    // file for a reason nobody could trace back to this screen.
+    if (ring !== null && ring.activeKeyId === null) {
+      throw new ConfigVersioningError(configVersioningErrorCodes.packageSigningNotConfigured);
+    }
+    const activeKey = ring === null ? undefined : ring.find(ring.activeKeyId!);
     const header: ConfigPackageHeader = {
       format: configPackageFormat,
       formatVersion: configPackageFormatVersion,
@@ -132,14 +164,17 @@ export class ConfigPackageService {
       sourceVersion: record.version,
       exportedAt: new Date().toISOString(),
       includesEnvironmentBound: options.includeEnvironmentBound,
+      // W3.65: the identity of *this content*, and the name of the key that vouches for
+      // it. Both are inside the checksum, so neither can be edited after the fact.
+      packageId: randomUUID(),
+      signatureKeyId: activeKey?.keyId ?? null,
     };
     const checksum = computeConfigPackageChecksum(header, content);
-    const key = readConfigPackageSigningKey();
     const body: ConfigPackage = {
       ...header,
       content,
       checksum,
-      signature: key === null ? null : signConfigPackageChecksum(checksum, key),
+      signature: activeKey === undefined ? null : signConfigPackageChecksum(checksum, activeKey.secret),
     };
     await recordConfigVersionAudit(this.prisma, {
       action: 'config_version.export',
@@ -149,6 +184,8 @@ export class ConfigPackageService {
         version: record.version,
         checksum,
         signed: body.signature !== null,
+        signatureKeyId: activeKey?.keyId ?? null,
+        packageId: header.packageId ?? null,
         includesEnvironmentBound: options.includeEnvironmentBound,
         stepUp: stepUpMethod,
       },
@@ -168,14 +205,41 @@ export class ConfigPackageService {
     raw: unknown,
     options: ConfigPackageImportOptions & { readonly releaseNotes: string | undefined },
     actorUserId: string | null,
+    stepUp: ConfigPackageImportStepUp = {},
   ): Promise<ConfigVersionResponse & { readonly report: ConfigPackageImportReport }> {
     await requireConfigVersioningEnabled(this.configurationLoader);
-    const { pkg, report, resolution } = await this.resolve(raw, options);
-    if (report.signature === 'invalid') {
-      throw new ConfigVersioningError(configVersioningErrorCodes.packageSignatureInvalid);
+    const { pkg, report, resolution, gate, ledgerKey } = await this.resolve(raw, options);
+    const first = gate.blockers[0];
+    if (first === 'unresolved_references') {
+      throw new ConfigVersioningError(
+        configVersioningErrorCodes.packageBlocked,
+        report.items
+          .filter((item) => item.blocking)
+          .map((item) => ({ code: item.status, path: `${item.kind}:${item.key}`, message: item.usedBy.join(', ') })),
+      );
     }
-    if (report.signature !== 'valid' && !options.confirmUnsigned) {
-      throw new ConfigVersioningError(configVersioningErrorCodes.packageUnsignedNotConfirmed);
+    if (first !== undefined) {
+      throw new ConfigVersioningError(
+        configPackageImportBlockerCodes[first],
+        undefined,
+        this.blockerContext(first, report),
+      );
+    }
+    // W3.65: only reached when the signature cannot be verified and this installation has
+    // no key ring - the one case where a human assertion is still allowed, and the one
+    // case that now needs a fresh proof of *which* human asserted it.
+    let stepUpMethod: string | null = null;
+    if (gate.requiresStepUp) {
+      if (actorUserId === null) {
+        // Same 401 contract as the export: the client's identity dialog already knows it.
+        throw new UnauthorizedException({ code: 'IDENTITY_CONFIRMATION_REQUIRED', method: 'totp' });
+      }
+      stepUpMethod = await this.stepUpPolicy.assertConfirmed({
+        caller: { subjectId: actorUserId, sessionId: stepUp.sessionId ?? null },
+        purpose: stepUpPurposes.configImport,
+        code: stepUp.code,
+        requireLocalSuperAdmin: false,
+      });
     }
     if (resolution.snapshot === null) {
       throw new ConfigVersioningError(
@@ -193,6 +257,9 @@ export class ConfigPackageService {
       appVersion: pkg.appVersion,
       checksum: pkg.checksum,
       signature: report.signature,
+      signatureKeyId: report.signatureKeyId,
+      packageId: report.packageId,
+      stepUp: stepUpMethod,
       mappings: options.mappings as JsonValue,
       applyEnvironmentBound: options.applyEnvironmentBound,
       created: report.created as unknown as JsonValue,
@@ -202,6 +269,31 @@ export class ConfigPackageService {
       options.releaseNotes?.trim() ||
       `Import: ${pkg.sourceEnvironment || '?'} v${pkg.sourceVersion} (${pkg.exportedAt.slice(0, 10)})`;
     const record = await this.prisma.$transaction(async (transaction) => {
+      // W3.65: claim the package **before** the version number is allocated. A replay
+      // therefore fails on the primary key and rolls the whole transaction back instead
+      // of burning a number and leaving a second copy of the same content behind.
+      try {
+        await transaction.configPackageImport.create({
+          data: {
+            id: ledgerKey,
+            checksum: pkg.checksum,
+            sourceEnvironment: pkg.sourceEnvironment,
+            sourceVersion: pkg.sourceVersion,
+            signature: report.signature,
+            signatureKeyId: report.signatureKeyId,
+            importedByUserId: actorUserId,
+          },
+        });
+      } catch (error) {
+        if (isUniqueConstraintViolation(error)) {
+          throw new ConfigVersioningError(
+            configVersioningErrorCodes.packageReplayed,
+            undefined,
+            { packageId: report.packageId, checksum: pkg.checksum },
+          );
+        }
+        throw error;
+      }
       // W3.32 (`BA-config-versioning-08`): the number is allocated under the same
       // lock `create` uses, inside the transaction that writes the row.
       const created = await createConfigVersionRow(transaction, {
@@ -209,6 +301,10 @@ export class ConfigPackageService {
         releaseNotes: notes,
         createdByUserId: actorUserId,
         importMeta: importMeta as Prisma.InputJsonValue,
+      });
+      await transaction.configPackageImport.update({
+        where: { id: ledgerKey },
+        data: { configVersionId: created.id },
       });
       await recordConfigVersionAudit(transaction, {
         action: 'config_version.import',
@@ -225,10 +321,42 @@ export class ConfigPackageService {
     return { ...toConfigVersionResponse(record, snapshot), report };
   }
 
+  /** W3.65: what a refusal tells the screen, so it can name the package and the source. */
+  private blockerContext(
+    blocker: keyof typeof configPackageImportBlockerCodes,
+    report: ConfigPackageImportReport,
+  ): Record<string, unknown> {
+    switch (blocker) {
+      case 'signature_key_unknown':
+        return { signatureKeyId: report.signatureKeyId };
+      case 'source_not_allowed':
+        return {
+          sourceEnvironment: report.header.sourceEnvironment,
+          allowedSourceEnvironments: report.policy.allowedSourceEnvironments,
+        };
+      case 'expired':
+        return { exportedAt: report.header.exportedAt, expiresAt: report.policy.expiresAt };
+      case 'replayed':
+        return {
+          packageId: report.packageId,
+          importedAt: report.replay.importedAt,
+          importedByUserId: report.replay.importedByUserId,
+        };
+      default:
+        return { signature: report.signature };
+    }
+  }
+
   private async resolve(
     raw: unknown,
     options: ConfigPackageImportOptions,
-  ): Promise<{ pkg: ConfigPackage; report: ConfigPackageImportReport; resolution: PortableConfigResolution }> {
+  ): Promise<{
+    pkg: ConfigPackage;
+    report: ConfigPackageImportReport;
+    resolution: PortableConfigResolution;
+    gate: ConfigPackageImportGate;
+    ledgerKey: string;
+  }> {
     let pkg: ConfigPackage;
     try {
       pkg = parseConfigPackage(raw);
@@ -241,6 +369,7 @@ export class ConfigPackageService {
       throw error;
     }
     const { content, checksum, signature, ...headerFields } = pkg;
+    const identity = headerFields.formatVersion >= configPackageIdentityFormatVersion;
     const header: ConfigPackageHeader = {
       format: headerFields.format,
       formatVersion: headerFields.formatVersion,
@@ -249,6 +378,10 @@ export class ConfigPackageService {
       sourceVersion: headerFields.sourceVersion,
       exportedAt: headerFields.exportedAt,
       includesEnvironmentBound: headerFields.includesEnvironmentBound,
+      // W3.65: the identity fields are part of the checksum from format 2 on, so they
+      // are reconstructed exactly as they were parsed - a stripped header would produce
+      // a different checksum and the package would be refused as tampered with.
+      ...(identity ? { packageId: headerFields.packageId, signatureKeyId: headerFields.signatureKeyId ?? null } : {}),
     };
     if (computeConfigPackageChecksum(header, content) !== checksum) {
       throw new ConfigVersioningError(configVersioningErrorCodes.packageChecksumMismatch);
@@ -269,7 +402,53 @@ export class ConfigPackageService {
       newId: () => randomUUID(),
       capturedAt: new Date().toISOString(),
     });
-    const signatureState = verifyConfigPackageSignature(checksum, signature, readConfigPackageSigningKey());
+    const ring = readConfigPackageSigningKeyRing();
+    const verification = verifyConfigPackageSignatureWithRing(
+      checksum,
+      signature,
+      headerFields.signatureKeyId ?? null,
+      ring,
+    );
+    // W3.65: the package's own identity, or - for a format-1 file that has none - the
+    // checksum, which is the only stable name those bytes have.
+    const ledgerKey = pkg.packageId ?? `${configPackageChecksumLedgerPrefix}${checksum}`;
+    const [privateSettings, previousImport] = await Promise.all([
+      this.settingsService.getPrivateSettings(),
+      this.prisma.configPackageImport.findUnique({
+        where: { id: ledgerKey },
+        select: { importedAt: true, importedByUserId: true },
+      }),
+    ]);
+    const allowedSourceEnvironments = readAllowedSourceEnvironments(
+      privateSettings[settingKeys.privateConfigVersioningPackageAllowedSourceEnvironments],
+    );
+    const maxAgeDays = readMaxAgeDays(
+      privateSettings[settingKeys.privateConfigVersioningPackageMaxAgeDays],
+    );
+    const replay: ConfigPackageReplayState = {
+      alreadyImported: previousImport !== null,
+      importedAt: previousImport?.importedAt.toISOString() ?? null,
+      importedByUserId: previousImport?.importedByUserId ?? null,
+    };
+    const policy: ConfigPackageImportPolicy = {
+      allowedSourceEnvironments,
+      maxAgeDays,
+      signingKeysConfigured: ring !== null,
+      signedPackageRequired: ring !== null,
+      expiresAt: configPackageExpiresAt(header.exportedAt, maxAgeDays),
+    };
+    const gate = evaluateConfigPackageImportGate({
+      signature: verification.state,
+      sourceEnvironment: header.sourceEnvironment,
+      exportedAt: header.exportedAt,
+      allowedSourceEnvironments,
+      maxAgeDays,
+      signingKeysConfigured: ring !== null,
+      confirmUnsigned: options.confirmUnsigned,
+      alreadyImported: replay.alreadyImported,
+      hasUnresolvedReferences: resolution.snapshot === null,
+      now: new Date(),
+    });
     const candidates: Partial<
       Record<ConfigPackageReferenceKind, readonly { readonly id: string; readonly key: string }[]>
     > = {};
@@ -282,15 +461,22 @@ export class ConfigPackageService {
       candidates,
       checksum,
       checksumValid: true,
-      signature: signatureState,
+      signature: verification.state,
+      signatureKeyId: verification.keyId,
+      packageId: pkg.packageId ?? null,
+      replay,
+      policy,
       items: resolution.items,
       settings: resolution.settings,
       created: resolution.created,
       skipped: resolution.skipped,
       blockingCount: resolution.blockingCount,
-      canImport: resolution.snapshot !== null && signatureState !== 'invalid',
+      // W3.65: one verdict, computed in one place - the preview renders what the import
+      // enforces, so "canImport" can no longer be true on a package the server refuses.
+      canImport: gate.blockers.length === 0,
+      blockers: gate.blockers,
     };
-    return { pkg, report, resolution };
+    return { pkg, report, resolution, gate, ledgerKey };
   }
 
   private isSecret(key: string): boolean {
@@ -321,6 +507,19 @@ function candidateList(
               ? index.policyPacks
               : [];
   return [...source].sort((left, right) => left.key.localeCompare(right.key));
+}
+
+/**
+ * W3.65: the ledger's primary key is the package identity, so a second import of the
+ * same file fails here. Prisma reports that as `P2002`; matching on the code instead of
+ * the class keeps the check stable across generated clients.
+ */
+function isUniqueConstraintViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === 'P2002'
+  );
 }
 
 function readAppVersion(): string {

@@ -23,6 +23,12 @@ export const identityStepUpPurpose = {
    * identity as the other privileged actions.
    */
   configExport: "config-export",
+  /**
+   * W3.65 (`BA-config-versioning-13`): importing a package whose signature this
+   * installation cannot verify. The import is allowed when there is no key ring, but
+   * the person who accepts the file proves who they are first.
+   */
+  configImport: "config-import",
 } as const;
 
 export type IdentityStepUpPurpose =

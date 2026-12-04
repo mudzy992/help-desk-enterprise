@@ -32,6 +32,13 @@ export const stepUpPurposes = {
    * is not enough - the caller proves who they are first.
    */
   configExport: 'config-export',
+  /**
+   * W3.65 (`BA-config-versioning-13`): importing a package that carries no signature
+   * this installation can verify. The import is allowed to happen - an installation
+   * without a key ring has no other route - but the person who asserts "this file comes
+   * from a trusted source" has to prove they are the person they claim to be.
+   */
+  configImport: 'config-import',
 } as const;
 
 export type StepUpPurpose = (typeof stepUpPurposes)[keyof typeof stepUpPurposes];
@@ -58,6 +65,12 @@ export const stepUpPurposePolicy: Readonly<Record<StepUpPurpose, StepUpPurposePo
   [stepUpPurposes.rateLimitsChange]: {
     requiredRoleKeys: [authorizationRoleKeys.superAdmin],
     description: 'login rate-limit retuning (SUPER_ADMIN endpoint)',
+  },
+  [stepUpPurposes.configImport]: {
+    // `settings.write` holders may import; the proof is about *who* is accepting an
+    // unverifiable file, not about a narrower role.
+    requiredRoleKeys: [],
+    description: 'config package import without a verifiable signature (identity proof of the accepter)',
   },
   [stepUpPurposes.configExport]: {
     // Any holder of `settings.write` may export the environment-neutral package;

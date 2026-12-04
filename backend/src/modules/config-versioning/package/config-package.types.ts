@@ -1,6 +1,7 @@
 import type { TicketPriority } from '../../../generated/prisma/enums';
 import type { JsonValue } from '../../change-log/change-log.types';
 import type { SettingValue } from '../../settings/settings.types';
+import type { ConfigPackageImportBlocker } from './config-package-import-policy';
 import type { ConfigPackageReferenceKind } from './config-package.constants';
 
 /**
@@ -126,13 +127,25 @@ export type ConfigPackageHeader = {
   readonly sourceVersion: number;
   readonly exportedAt: string;
   readonly includesEnvironmentBound: boolean;
+  /**
+   * W3.65 (`BA-config-versioning-13`), format 2+: the identity of this content. The
+   * import ledger is keyed by it, so the same package cannot be applied twice — not
+   * even under a different file name or after a re-export of the same version.
+   */
+  readonly packageId?: string;
+  /**
+   * W3.65, format 2+: id of the key in the trusted ring that produced `signature`.
+   * Null means "unsigned", and on a v1 package it means "signed by an unnamed key",
+   * which the verifier resolves by trying every trusted key.
+   */
+  readonly signatureKeyId?: string | null;
 };
 
 export type ConfigPackage = ConfigPackageHeader & {
   readonly content: PortableConfig;
   /** SHA-256 (hex) of the canonical JSON of header + content. */
   readonly checksum: string;
-  /** HMAC-SHA256 (hex) of the checksum with CONFIG_PACKAGE_SIGNING_KEY, or null. */
+  /** HMAC-SHA256 (hex) of the checksum with the active key of the ring, or null. */
   readonly signature: string | null;
 };
 
@@ -168,7 +181,34 @@ export type ConfigPackageResolutionItem = {
   readonly usedBy: readonly string[];
 };
 
-export type ConfigPackageSignatureState = 'valid' | 'invalid' | 'unsigned' | 'no_key';
+/**
+ * W3.65: `unknown_key` is its own answer. "This installation trusts no key that could
+ * have produced this signature" is an operational state (add the key, or re-export
+ * from the source), not the same thing as "the bytes were tampered with".
+ */
+export type ConfigPackageSignatureState = 'valid' | 'invalid' | 'unsigned' | 'no_key' | 'unknown_key';
+
+/** W3.65: one row of the anti-replay ledger, as the preview reports it. */
+export type ConfigPackageReplayState = {
+  readonly alreadyImported: boolean;
+  /** ISO timestamp of the import that consumed this package, when it did. */
+  readonly importedAt: string | null;
+  readonly importedByUserId: string | null;
+};
+
+/** W3.65: the import policy this installation applies, echoed to the screen. */
+export type ConfigPackageImportPolicy = {
+  /** Names allowed in `sourceEnvironment`; empty means "any source". */
+  readonly allowedSourceEnvironments: readonly string[];
+  /** 0 means "no age limit". */
+  readonly maxAgeDays: number;
+  /** False when the ring is empty — the only case where an unsigned import is possible. */
+  readonly signingKeysConfigured: boolean;
+  /** True when a package without a verifiable signature is refused outright. */
+  readonly signedPackageRequired: boolean;
+  /** ISO instant after which this package is too old, or null when there is no limit. */
+  readonly expiresAt: string | null;
+};
 
 export type ConfigPackageImportReport = {
   readonly header: ConfigPackageHeader;
@@ -182,6 +222,12 @@ export type ConfigPackageImportReport = {
   readonly checksum: string;
   readonly checksumValid: boolean;
   readonly signature: ConfigPackageSignatureState;
+  /** W3.65: which trusted key verified it (or which unknown key claimed it). */
+  readonly signatureKeyId: string | null;
+  /** W3.65: the anti-replay identity of the package (null for a v1 file). */
+  readonly packageId: string | null;
+  readonly replay: ConfigPackageReplayState;
+  readonly policy: ConfigPackageImportPolicy;
   readonly items: readonly ConfigPackageResolutionItem[];
   readonly settings: {
     readonly applied: readonly string[];
@@ -200,4 +246,6 @@ export type ConfigPackageImportReport = {
   };
   readonly blockingCount: number;
   readonly canImport: boolean;
+  /** W3.65: every reason the import was refused, in the order it is answered. */
+  readonly blockers: readonly ConfigPackageImportBlocker[];
 };
