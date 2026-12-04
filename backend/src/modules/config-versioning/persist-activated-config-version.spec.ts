@@ -2,6 +2,7 @@ import { applyConfigSnapshot } from './apply-config-snapshot';
 import { configVersioningErrorCodes } from './config-versioning.constants';
 import { ConfigVersioningError } from './config-versioning.error';
 import { createConfigSnapshotFixture } from './create-config-snapshot-fixture';
+import type { ConfigVersioningConfiguration } from './config-versioning.types';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
 import type { ConfigSnapshot } from './config-versioning.types';
 
@@ -41,6 +42,7 @@ function createTransactionDouble(input: {
   readonly status: string;
   readonly previousActiveId?: string;
   readonly promoteCount?: number;
+  readonly shadowResult?: unknown;
 }) {
   const changeLogRows: ChangeLogRow[] = [];
   const auditRows: AuditRow[] = [];
@@ -51,6 +53,7 @@ function createTransactionDouble(input: {
         id: 'version-candidate',
         version: 7,
         status: input.status,
+        shadowResult: input.shadowResult ?? null,
       })),
       findFirst: jest.fn(async () =>
         input.previousActiveId === undefined
@@ -91,6 +94,10 @@ const snapshot = createConfigSnapshotFixture();
 
 async function activate(
   double: ReturnType<typeof createTransactionDouble>,
+  extra: {
+    readonly requireAcceptedShadow?: boolean;
+    readonly shadowConfiguration?: ConfigVersioningConfiguration;
+  } = {},
 ): Promise<void> {
   await persistActivatedConfigVersion(double.transaction as never, {
     candidateId: 'version-candidate',
@@ -101,7 +108,24 @@ async function activate(
     auditAction: 'config_version.activate',
     registry: {} as never,
     domains: ['settings', 'routing', 'sla', 'catalog', 'templates'],
+    ...extra,
   });
+}
+
+function shadowConfiguration(
+  overrides: Partial<ConfigVersioningConfiguration> = {},
+): ConfigVersioningConfiguration {
+  return {
+    enabled: true,
+    allowRollback: true,
+    validationEnabled: true,
+    blockActivationOnError: true,
+    shadowModeEnabled: true,
+    shadowRequireAcceptedRun: false,
+    shadowMaxMismatchRatio: 0.1,
+    scopes: ['settings'],
+    ...overrides,
+  };
 }
 
 describe('persistActivatedConfigVersion', () => {
@@ -273,5 +297,79 @@ describe('persistActivatedConfigVersion', () => {
     expect(double.transaction.configVersion.update).not.toHaveBeenCalled();
     expect(double.changeLogRows).toHaveLength(0);
     expect(double.auditRows).toHaveLength(0);
+  });
+
+  it('refuses an activation that carries no accepted shadow run when the gate is on (W3.64)', async () => {
+    const double = createTransactionDouble({ status: 'VALIDATED', previousActiveId: 'version-previous' });
+
+    await expect(
+      activate(double, {
+        requireAcceptedShadow: true,
+        shadowConfiguration: shadowConfiguration({ shadowRequireAcceptedRun: true }),
+      }),
+    ).rejects.toMatchObject({
+      code: configVersioningErrorCodes.shadowThresholdNotMet,
+      context: expect.objectContaining({ reason: 'no-run' }),
+    });
+    expect(double.transaction.configVersion.updateMany).not.toHaveBeenCalled();
+    expect(double.changeLogRows).toHaveLength(0);
+  });
+
+  it('refuses an activation whose shadow run was over the threshold', async () => {
+    const double = createTransactionDouble({
+      status: 'SHADOW',
+      previousActiveId: 'version-previous',
+      shadowResult: {
+        accepted: false,
+        reason: 'mismatch-ratio',
+        sampleSize: 200,
+        ticketsWithMismatch: 60,
+        mismatchRatio: 0.3,
+        maxMismatchRatio: 0.1,
+        runAt: '2026-12-07T09:00:00.000Z',
+      },
+    });
+
+    await expect(
+      activate(double, {
+        requireAcceptedShadow: true,
+        shadowConfiguration: shadowConfiguration({ shadowRequireAcceptedRun: true }),
+      }),
+    ).rejects.toMatchObject({
+      code: configVersioningErrorCodes.shadowThresholdNotMet,
+      context: expect.objectContaining({ reason: 'mismatch-ratio', mismatchRatio: 0.3 }),
+    });
+    expect(double.transaction.configVersion.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('promotes a shadowed version whose run was accepted', async () => {
+    const double = createTransactionDouble({
+      status: 'SHADOW',
+      previousActiveId: 'version-previous',
+      shadowResult: {
+        accepted: true,
+        reason: 'accepted',
+        sampleSize: 200,
+        ticketsWithMismatch: 4,
+        mismatchRatio: 0.02,
+        maxMismatchRatio: 0.1,
+        runAt: '2026-12-07T09:00:00.000Z',
+      },
+    });
+
+    await activate(double, {
+      requireAcceptedShadow: true,
+      shadowConfiguration: shadowConfiguration({ shadowRequireAcceptedRun: true }),
+    });
+
+    expect(double.transaction.configVersion.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let a caller ask for the shadow gate without saying what the policy is', async () => {
+    const double = createTransactionDouble({ status: 'VALIDATED' });
+
+    await expect(
+      activate(double, { requireAcceptedShadow: true }),
+    ).rejects.toThrow(/needs shadowConfiguration/u);
   });
 });

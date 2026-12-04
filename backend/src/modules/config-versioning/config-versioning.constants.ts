@@ -22,6 +22,17 @@ export const configVersioningErrorCodes = {
   disabled: 'CONFIG_VERSIONING_DISABLED',
   rollbackDisabled: 'ROLLBACK_DISABLED',
   shadowDisabled: 'SHADOW_MODE_DISABLED',
+  /**
+   * W3.64 (`BA-config-versioning-12`): shadowing a version that is already ACTIVE or
+   * ROLLED_BACK would describe a decision that has already been taken.
+   */
+  shadowNotReady: 'CONFIG_SHADOW_NOT_READY',
+  /**
+   * W3.64: shadow mode is enforced and this version has no accepted run for the
+   * snapshot it carries - either nobody ran one, or the run was over the threshold.
+   * `context.reason` says which (`no-run` / `mismatch-ratio`).
+   */
+  shadowThresholdNotMet: 'CONFIG_SHADOW_THRESHOLD_NOT_MET',
   notFound: 'CONFIG_VERSION_NOT_FOUND',
   againstNotFound: 'CONFIG_VERSION_AGAINST_NOT_FOUND',
   invalidSnapshot: 'INVALID_CONFIG_SNAPSHOT',
@@ -69,6 +80,10 @@ export const configVersioningErrorMessages: Record<
   CONFIG_VERSIONING_DISABLED: 'Config versioning is disabled',
   ROLLBACK_DISABLED: 'Config version rollback is disabled',
   SHADOW_MODE_DISABLED: 'Config version shadow mode is disabled',
+  CONFIG_SHADOW_NOT_READY:
+    'Config version shadow runs are available for draft, validated and shadowed versions only',
+  CONFIG_SHADOW_THRESHOLD_NOT_MET:
+    'Config version shadow evidence is missing or over the acceptance threshold; nothing was activated',
   CONFIG_VERSION_NOT_FOUND: 'Config version was not found',
   CONFIG_VERSION_AGAINST_NOT_FOUND:
     'The comparison config version was not found',

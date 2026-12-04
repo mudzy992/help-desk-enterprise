@@ -266,7 +266,15 @@ model ConfigVersion {
   /// package (source environment and version, checksum, signature state,
   /// manual mappings). Null for locally captured versions.
   importMeta      Json?
-  createdBy       User?               @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  /// W3.64 (BA-config-versioning-12): the shadow run that was actually performed on
+  /// this version. A snapshot is immutable once the row exists, so evidence stored on
+  /// the row cannot drift away from the content it describes - which is why it lives
+  /// here and not in a side table keyed by a hash.
+  shadowedAt       DateTime?
+  shadowedByUserId String?
+  shadowResult     Json?
+  createdBy       User?               @relation("ConfigVersionCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  shadowedBy      User?               @relation("ConfigVersionShadowedBy", fields: [shadowedByUserId], references: [id], onDelete: SetNull)
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 

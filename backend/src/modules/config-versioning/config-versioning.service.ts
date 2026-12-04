@@ -21,7 +21,7 @@ import { assertConfigActivationHasDomain } from './assert-config-activation-has-
 import { ConfigVersioningError } from './config-versioning.error';
 import { ConfigVersioningRepository } from './config-versioning.repository';
 import type {
-  ConfigShadowDiff,
+  ConfigShadowEvidence,
   ConfigValidationIssue,
   ConfigVersionDetailResponse,
   ConfigVersionResponse,
@@ -34,10 +34,8 @@ import {
 } from './config-versioning-scopes';
 import { projectConfigSnapshotToScopes } from './project-config-snapshot-to-scopes';
 import { diffConfigSnapshots } from './diff-config-snapshots';
-import {
-  executeConfigRollback,
-  executeConfigShadow,
-} from './execute-config-rollback';
+import { executeConfigRollback } from './execute-config-rollback';
+import { executeConfigShadow } from './execute-config-shadow';
 import { parseConfigSnapshot } from './parse-config-snapshot';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
 import { mapActiveVersionConflict } from './map-active-version-conflict';
@@ -253,6 +251,10 @@ export class ConfigVersioningService {
           registry: this.registry,
           domains,
           validationBypass,
+          // W3.64 (`BA-config-versioning-12`): the gate is asked inside the
+          // transaction, where the candidate is read under the activation lock.
+          requireAcceptedShadow: true,
+          shadowConfiguration: configuration,
         }),
       ).catch((error: unknown) => {
         throw mapActiveVersionConflict(error);
@@ -283,7 +285,7 @@ export class ConfigVersioningService {
     });
   }
 
-  async shadow(id: string): Promise<ConfigShadowDiff> {
+  async shadow(id: string, actorUserId: string | null): Promise<ConfigShadowEvidence> {
     const configuration = await requireConfigVersioningEnabled(
       this.configurationLoader,
     );
@@ -293,6 +295,7 @@ export class ConfigVersioningService {
       settingsService: this.settingsService,
       configuration,
       id,
+      actorUserId,
     });
   }
 }

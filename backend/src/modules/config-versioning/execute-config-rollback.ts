@@ -8,7 +8,6 @@ import { createConfigVersionRow } from './create-config-version-row';
 import { collectConfigSnapshot } from './collect-config-snapshot';
 import {
   configVersioningErrorCodes,
-  configVersioningShadowSampleSize,
 } from './config-versioning.constants';
 import {
   assertConfigActivationAllowed,
@@ -18,11 +17,9 @@ import {
 import { ConfigVersioningError } from './config-versioning.error';
 import { ConfigVersioningRepository } from './config-versioning.repository';
 import type {
-  ConfigShadowDiff,
   ConfigVersionResponse,
   ConfigVersioningConfiguration,
 } from './config-versioning.types';
-import { computeShadowDiff } from './compute-shadow-diff';
 import { parseConfigSnapshot } from './parse-config-snapshot';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
 import { mapActiveVersionConflict } from './map-active-version-conflict';
@@ -115,34 +112,4 @@ export async function executeConfigRollback(input: {
   );
   const record = await requireConfigVersionRecord(input.repository, activated.id);
   return toConfigVersionDetailResponse(record, parseConfigSnapshot(record.snapshot));
-}
-
-export async function executeConfigShadow(input: {
-  readonly prisma: PrismaService;
-  readonly repository: ConfigVersioningRepository;
-  readonly settingsService: SettingsService;
-  readonly configuration: ConfigVersioningConfiguration;
-  readonly id: string;
-}): Promise<ConfigShadowDiff> {
-  if (!input.configuration.shadowModeEnabled) {
-    throw new ConfigVersioningError(configVersioningErrorCodes.shadowDisabled);
-  }
-  const candidate = parseConfigSnapshot(
-    (await requireConfigVersionRecord(input.repository, input.id)).snapshot,
-  );
-  const active = await input.repository.findActive();
-  const baseline =
-    active === null
-      ? await collectConfigSnapshot(
-          input.prisma,
-          input.settingsService,
-          input.configuration.scopes,
-        )
-      : parseConfigSnapshot(active.snapshot);
-  const tickets = await input.prisma.ticket.findMany({
-    orderBy: { createdAt: 'desc' },
-    take: configVersioningShadowSampleSize,
-    select: { originUnitId: true, serviceId: true, priority: true },
-  });
-  return computeShadowDiff(baseline, candidate, tickets);
 }

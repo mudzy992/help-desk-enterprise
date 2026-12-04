@@ -174,6 +174,7 @@ export const auditActionCompatibilityRegistry: Readonly<Record<string, AuditActi
   [auditLogActions.configVersionActivated]: compatibility([auditLogEntityTypes.configVersion], 3),
   [auditLogActions.configVersionRolledBack]: compatibility([auditLogEntityTypes.configVersion], 2),
   // W3.31 (BA-config-versioning-07): schema v2 — the export carries `stepUp`.
+  [auditLogActions.configVersionShadowed]: compatibility([auditLogEntityTypes.configVersion]),
   [auditLogActions.configVersionExported]: compatibility([auditLogEntityTypes.configVersion], 2),
   [auditLogActions.configVersionImported]: compatibility([auditLogEntityTypes.configVersion]),
   [auditLogActions.problemCreated]: compatibility([auditLogEntityTypes.problem]),

@@ -111,8 +111,9 @@ describe("settings registry translations (5.3.4)", () => {
     // of silently passing because it found nothing to check. W6.39 adds the
     // trusted inbound mail authserv-id; W7.34 adds the problem content period;
     // W7.79 adds the INTERNAL audience switch; W7.87 the knowledge-base period;
-    // W3.21 adds the webhook egress allowlist and the plaintext-http exception.
-    expect(allKeys).toHaveLength(523);
+    // W3.21 adds the webhook egress allowlist and the plaintext-http exception;
+    // W3.64 adds the shadow enforcement switch and its acceptance threshold.
+    expect(allKeys).toHaveLength(525);
     expect(allKeys).toContain("private.security.auditWebhook.allowedTargets");
     expect(allKeys).toContain("private.security.auditWebhook.allowInsecureHttp");
     expect(allKeys).toContain("private.privacy.retention.assetTransfersDays");

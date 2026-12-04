@@ -29,6 +29,11 @@ export type ConfigVersion = {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly rollbackOfVersion: number | null;
+  /**
+   * W3.64 (`BA-config-versioning-12`): the shadow run the server recorded, so the
+   * screen shows persisted evidence instead of whatever this tab computed.
+   */
+  readonly shadow?: ConfigShadowEvidence | null;
   /** Paket 2.9 (K4): set when created from an imported config package. */
   readonly importedFrom?: {
     readonly sourceEnvironment: string;
@@ -117,4 +122,21 @@ export type ConfigShadowDiff = {
   readonly sampleSize: number;
   readonly routingGroupMismatches: number;
   readonly slaRuleMismatches: number;
+  /** W3.64: tickets whose routing **or** SLA would change (the acceptance ratio). */
+  readonly ticketsWithMismatch?: number;
+};
+
+/**
+ * W3.64 (`BA-config-versioning-12`): a run judged against a threshold. The threshold
+ * travels with the verdict - an older run read after a policy change still says which
+ * policy judged it.
+ */
+export type ConfigShadowEvidence = ConfigShadowDiff & {
+  readonly runAt: string;
+  readonly actorUserId: string | null;
+  readonly mismatchRatio: number;
+  readonly maxMismatchRatio: number;
+  readonly policyVersion: number;
+  readonly accepted: boolean;
+  readonly reason: "accepted" | "mismatch-ratio" | "no-sample";
 };

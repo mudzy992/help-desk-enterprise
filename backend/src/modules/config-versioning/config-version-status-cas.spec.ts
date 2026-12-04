@@ -20,6 +20,8 @@ const configuration = {
   validationEnabled: true,
   blockActivationOnError: true,
   shadowModeEnabled: true,
+  shadowRequireAcceptedRun: false,
+  shadowMaxMismatchRatio: 0.1,
   scopes: ['settings', 'routing', 'sla', 'service_catalog', 'service_forms', 'templates'],
 };
 

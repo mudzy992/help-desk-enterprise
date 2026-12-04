@@ -8,6 +8,8 @@ import { createConfigVersionStaleError } from './config-version-stale';
 import type { ConfigSnapshot } from './config-versioning.types';
 import { lockConfigActivation } from './lock-config-activation';
 import type { ConfigApplyDomain } from './config-apply-contract';
+import { assertShadowEvidenceAccepted } from './assert-shadow-evidence-accepted';
+import type { ConfigVersioningConfiguration } from './config-versioning.types';
 import { recordConfigVersionAudit } from './record-config-version-audit';
 import { recordConfigVersionChange } from './record-config-version-change';
 
@@ -70,6 +72,14 @@ export async function persistActivatedConfigVersion(
       readonly issueCount: number;
       readonly codes: readonly string[];
     } | null;
+    /**
+     * W3.64 (`BA-config-versioning-12`): forward activations ask for the shadow gate;
+     * rollback does not. A rollback is the path taken when the activated state is the
+     * problem - demanding a shadow run for the version that restores the old state
+     * would put a workflow in front of the emergency exit.
+     */
+    readonly requireAcceptedShadow?: boolean;
+    readonly shadowConfiguration?: ConfigVersioningConfiguration;
   },
 ): Promise<{ readonly id: string; readonly version: number }> {
   // Lock order is fixed: activation first, then the version-number lock that
@@ -88,7 +98,7 @@ export async function persistActivatedConfigVersion(
   const candidateId = created?.id ?? input.candidateId;
   const candidate = await transaction.configVersion.findUnique({
     where: { id: candidateId },
-    select: { id: true, version: true, status: true },
+    select: { id: true, version: true, status: true, shadowResult: true },
   });
   if (candidate === null) {
     throw new ConfigVersioningError(configVersioningErrorCodes.notFound);
@@ -97,6 +107,21 @@ export async function persistActivatedConfigVersion(
     throw new ConfigVersioningError(configVersioningErrorCodes.alreadyActive);
   }
   assertConfigVersionReadyForActivation(candidate.status);
+  // W3.64 (`BA-config-versioning-12`): when shadow mode is enforced, the allowed
+  // statuses are not enough - the version must carry an accepted shadow run. Read
+  // here, under the activation lock: evidence is written by the shadow run and by
+  // nothing else, and a snapshot never changes after the row exists, so what the run
+  // left on this row describes exactly what is about to be applied.
+  if (input.requireAcceptedShadow === true) {
+    if (input.shadowConfiguration === undefined) {
+      // A caller that asks for the gate without handing over the configuration would
+      // otherwise skip it silently - the one failure mode this package is about.
+      throw new Error(
+        'persistActivatedConfigVersion needs shadowConfiguration when requireAcceptedShadow is set',
+      );
+    }
+    assertShadowEvidenceAccepted(candidate, input.shadowConfiguration);
+  }
 
   // Under the lock this is the real state of the machine, not a snapshot of it.
   const previousActive = await transaction.configVersion.findFirst({

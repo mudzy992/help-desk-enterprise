@@ -1,0 +1,76 @@
+import type { PrismaService } from '../../common/prisma/prisma.service';
+import { configVersioningShadowSampleSize } from './config-versioning.constants';
+import type { ConfigVersioningRepository } from './config-versioning.repository';
+import type {
+  ConfigShadowEvidence,
+  ConfigVersioningConfiguration,
+} from './config-versioning.types';
+import { requireConfigVersionRecord } from './config-versioning-access';
+import { parseConfigSnapshot } from './parse-config-snapshot';
+import { collectConfigSnapshot } from './collect-config-snapshot';
+import { computeShadowDiff } from './compute-shadow-diff';
+import { evaluateShadowAcceptance } from './shadow-acceptance-policy';
+import {
+  assertConfigVersionShadowable,
+  recordShadowEvidence,
+} from './record-shadow-evidence';
+import type { SettingsService } from '../settings/settings.service';
+import { ConfigVersioningError } from './config-versioning.error';
+import { configVersioningErrorCodes } from './config-versioning.constants';
+
+/**
+ * W3.64 (`BA-config-versioning-12`): the shadow run now has a past.
+ *
+ * It used to be a pure computation: read the candidate, read the active version, diff
+ * the last 200 tickets, return the counters. Nothing was written — not the actor, not
+ * the time, not the result, and never the `SHADOW` status that the enum and the
+ * activation helper already understood. "We shadowed it before activating" was an
+ * oral tradition.
+ *
+ * Now the run is an event: it evaluates the diff against an explicit acceptance
+ * threshold and records the verdict on the version row (see `record-shadow-evidence`),
+ * so an activation can ask for it and an auditor can read it.
+ */
+export async function executeConfigShadow(input: {
+  readonly prisma: PrismaService;
+  readonly repository: ConfigVersioningRepository;
+  readonly settingsService: SettingsService;
+  readonly configuration: ConfigVersioningConfiguration;
+  readonly id: string;
+  readonly actorUserId: string | null;
+}): Promise<ConfigShadowEvidence> {
+  if (!input.configuration.shadowModeEnabled) {
+    throw new ConfigVersioningError(configVersioningErrorCodes.shadowDisabled);
+  }
+  const record = await requireConfigVersionRecord(input.repository, input.id);
+  assertConfigVersionShadowable(record.status);
+  const candidate = parseConfigSnapshot(record.snapshot);
+  const active = await input.repository.findActive();
+  const baseline =
+    active === null
+      ? await collectConfigSnapshot(
+          input.prisma,
+          input.settingsService,
+          input.configuration.scopes,
+        )
+      : parseConfigSnapshot(active.snapshot);
+  const tickets = await input.prisma.ticket.findMany({
+    orderBy: { createdAt: 'desc' },
+    take: configVersioningShadowSampleSize,
+    select: { originUnitId: true, serviceId: true, priority: true },
+  });
+  const diff = computeShadowDiff(baseline, candidate, tickets);
+  const evidence = evaluateShadowAcceptance({
+    diff,
+    maxMismatchRatio: input.configuration.shadowMaxMismatchRatio,
+    runAt: new Date(),
+    actorUserId: input.actorUserId,
+  });
+  await recordShadowEvidence(input.prisma, {
+    versionId: record.id,
+    version: record.version,
+    status: record.status,
+    evidence,
+  });
+  return evidence;
+}
