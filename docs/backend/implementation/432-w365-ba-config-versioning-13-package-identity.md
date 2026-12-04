@@ -138,6 +138,8 @@ Ovo **ne** zatvara `-14` (granularni per-array budžeti po polju) — ali uklanj
 
 Uz to: dvije nove settings stavke imaju `bs`/`en` naslov i help (katalog podignut sa 525 na **527**), šest novih kodova ima prevod, a blokeri i stanja potpisa imaju svoje prevode (`configVersions.package.blockers.*`, `signatureStates.unknown_key`).
 
+**Registracija integracija:** `run-isolated-integration.mjs` dobija `config-package-import.integration.spec.ts`, a direktorij `src/modules/config-versioning` sada ima isti guard kao `changes/` — svaki `*.integration.spec.ts` u njemu mora biti registrovan. Guard je odmah našao **dva** ranije neregistrovana speca (`shadow-evidence.integration.spec.ts` iz W3.64 i `config-version-number.integration.spec.ts` iz W3.32): oba su se kompajlirala i nikad izvršavala, pa su i registrovana ovim paketom.
+
 **Migracija:** `20271210100000_w365_package_import_ledger` (aditivna: jedna nova tabela, dva FK, tri indeksa; nijedan red se ne prepisuje). Schema sentinel `expectedSchemaMigration` je podignut na nju.
 
 **Bez regresije ugovora:** `-12` (shadow dokaz), `W3.31` (izvoz traži step-up), `W3.32` (identitet i status u transakciji) i `W3.33` (prisustvo redova) ostaju netaknuti. Izvoz sada piše format 2; format 1 paketi se i dalje uvoze, pa starije datoteke ne postaju neupotrebljive. Instalacija bez ključeva se ponaša kao prije, uz jednu razliku: nepotpisan uvoz traži potvrdu identiteta.
