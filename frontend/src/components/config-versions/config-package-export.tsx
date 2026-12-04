@@ -64,11 +64,7 @@ export function ConfigPackageExport({ version, isBusy, onError }: ConfigPackageE
         onSubmit={async (code) => {
           setIsExporting(true);
           try {
-            const result = await exportConfigPackage(
-              version.id,
-              includeEnvironmentBound,
-              code,
-            );
+            const result = await exportConfigPackage(version.id, includeEnvironmentBound, code);
             triggerBlobDownload(
               result.blob,
               result.fileName ?? `helpdesk-config-v${version.version}.json`,
