@@ -234,10 +234,12 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
   // W3.27 (`BA-config-versioning-04`): activation and rollback now name the version
   // they superseded. Version 2: `previouslyActiveVersion` is a version number, the
   // same kind of operational reference `problemUpdated` already carries.
+  // W3.30: `validationBypass` records a break-glass activation (count + issue codes
+  // only, never the messages) so the decision is reviewable after the fact.
   [auditLogActions.configVersionActivated]: schema(
-    ['previouslyActiveVersion', 'reason', 'rollbackOfVersion', 'version'],
+    ['previouslyActiveVersion', 'reason', 'rollbackOfVersion', 'validationBypass', 'version'],
     'operational',
-    2,
+    3,
   ),
   [auditLogActions.configVersionRolledBack]: schema(
     ['previouslyActiveVersion', 'reason', 'rollbackOfVersion', 'version'],

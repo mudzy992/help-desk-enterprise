@@ -50,6 +50,16 @@ export async function persistActivatedConfigVersion(
      * out-of-scope domain is never replaced by a snapshot that does not carry it.
      */
     readonly domains: readonly ConfigApplyDomain[];
+    /**
+     * W3.30 (`BA-config-versioning-03`): what a break-glass activation chose to
+     * ignore. `null` for every ordinary activation; the audit metadata records the
+     * count and the issue codes (never the messages, which quote configuration
+     * values).
+     */
+    readonly validationBypass?: {
+      readonly issueCount: number;
+      readonly codes: readonly string[];
+    } | null;
   },
 ): Promise<void> {
   await lockConfigActivation(transaction);
@@ -128,6 +138,7 @@ export async function persistActivatedConfigVersion(
       version: candidate.version,
       rollbackOfVersion: input.snapshot.rollbackOfVersion,
       previouslyActiveVersion: previousActive?.version ?? null,
+      ...(input.validationBypass ? { validationBypass: input.validationBypass } : {}),
     },
   });
 }

@@ -56,6 +56,12 @@ export type ConfigApplyPlan = {
   /** Context the snapshot carries but the apply never writes. */
   readonly notApplied: readonly string[];
   readonly activationReady: boolean;
+  /**
+   * W3.30: true when issues exist but the installation allows a SUPER_ADMIN
+   * break-glass activation with an explicit acknowledgment. `activationReady` stays
+   * false - the plan never claims the version is clean when it is not.
+   */
+  readonly activationRequiresBreakGlass: boolean;
   readonly validationIssueCount: number;
   /** W3.29: the scope this activation will actually use (snapshot ∩ configuration). */
   readonly scopes: readonly string[];
@@ -147,8 +153,13 @@ export async function buildConfigApplyPlan(input: {
     ),
     notApplied: ['references'],
     scopes: input.scopes ?? [...new Set(target.scopes)],
-    activationReady:
-      validationIssues.length === 0 || !input.configuration.blockActivationOnError,
+    // W3.30 (`BA-config-versioning-03`): validation issues always mean "not ready".
+    // `blockActivationOnError = false` no longer makes the plan green; it only opens
+    // the break-glass path, and the plan says so instead of pretending.
+    activationReady: validationIssues.length === 0,
+    activationRequiresBreakGlass:
+      validationIssues.length > 0 &&
+      input.configuration.blockActivationOnError === false,
     validationIssueCount: validationIssues.length,
     parityPolicy:
       'Every activation reads its own writes back inside the transaction and refuses to promote a version whose live state differs (409 CONFIG_APPLY_PARITY_MISMATCH).',

@@ -1,4 +1,10 @@
-import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 import { maximumChangeReasonLength } from '../../change-log/change-log.constants';
 
 export class CreateConfigVersionDto {
@@ -9,6 +15,15 @@ export class CreateConfigVersionDto {
 }
 
 export class ConfigVersionReasonDto {
+  /**
+   * W3.30 (`BA-config-versioning-03`): the explicit break-glass acknowledgment. It
+   * is only honoured when the installation set `blockActivationOnError = false` and
+   * the caller is a SUPER_ADMIN; otherwise activation answers 409 with the issues.
+   */
+  @IsOptional()
+  @IsBoolean()
+  acknowledgeValidationErrors?: boolean;
+
   @IsString()
   @MinLength(1)
   @MaxLength(maximumChangeReasonLength)

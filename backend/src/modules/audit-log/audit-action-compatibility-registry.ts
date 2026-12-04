@@ -169,7 +169,9 @@ export const auditActionCompatibilityRegistry: Readonly<Record<string, AuditActi
   [auditLogActions.assetTransferTemplateUploaded]: compatibility([auditLogEntityTypes.assetTransfer]),
   [auditLogActions.assetSignatorySaved]: compatibility([auditLogEntityTypes.assetSignatory]),
   // W3.27: schema version 2 - the metadata now names the superseded version.
-  [auditLogActions.configVersionActivated]: compatibility([auditLogEntityTypes.configVersion], 2),
+  // W3.30 (BA-config-versioning-03): a break-glass activation carries
+  // `validationBypass`, so the compatibility pin moves with the metadata schema.
+  [auditLogActions.configVersionActivated]: compatibility([auditLogEntityTypes.configVersion], 3),
   [auditLogActions.configVersionRolledBack]: compatibility([auditLogEntityTypes.configVersion], 2),
   [auditLogActions.configVersionExported]: compatibility([auditLogEntityTypes.configVersion]),
   [auditLogActions.configVersionImported]: compatibility([auditLogEntityTypes.configVersion]),

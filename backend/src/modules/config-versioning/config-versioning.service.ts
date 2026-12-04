@@ -176,6 +176,15 @@ export class ConfigVersioningService {
     id: string,
     reason: string | undefined,
     actorUserId: string | null,
+    /**
+     * W3.30 (`BA-config-versioning-03`): the break-glass acknowledgment, when the
+     * operator sent one. Whether it is *enough* is decided by the gate, which also
+     * needs `blockActivationOnError = false` and a SUPER_ADMIN actor.
+     */
+    request?: {
+      readonly acknowledgeValidationErrors?: boolean;
+      readonly actorIsSuperAdmin?: boolean;
+    },
   ): Promise<ConfigVersionResponse> {
     const configuration = await requireConfigVersioningEnabled(
       this.configurationLoader,
@@ -194,9 +203,22 @@ export class ConfigVersioningService {
     });
     const domains = configApplyDomainsForScopes(scopes);
     assertConfigActivationHasDomain(domains);
-    // The two checks above are the fast, friendly refusal; the authoritative ones
+    // Both checks above are the fast, friendly refusal; the authoritative ones
     // happen under the activation lock inside the transaction (`W3.27`).
-    assertConfigActivationAllowed(snapshot, this.registry, configuration, scopes);
+    const verdict = assertConfigActivationAllowed(
+      snapshot,
+      this.registry,
+      configuration,
+      scopes,
+      request,
+    );
+    const validationBypass =
+      verdict.waived.length === 0
+        ? null
+        : {
+            issueCount: verdict.waived.length,
+            codes: [...new Set(verdict.waived.map((issue) => issue.code))].sort(),
+          };
     await invalidateConfigurationCachesAfter(
       this.prisma.$transaction((transaction) =>
         persistActivatedConfigVersion(transaction, {
@@ -208,6 +230,7 @@ export class ConfigVersioningService {
           auditAction: 'config_version.activate',
           registry: this.registry,
           domains,
+          validationBypass,
         }),
       ).catch((error: unknown) => {
         throw mapActiveVersionConflict(error);

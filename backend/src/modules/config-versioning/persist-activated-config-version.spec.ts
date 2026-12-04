@@ -42,6 +42,7 @@ function createTransactionDouble(input: {
   readonly promoteCount?: number;
 }) {
   const changeLogRows: ChangeLogRow[] = [];
+  const auditRows: AuditRow[] = [];
   const updates: Record<string, unknown>[] = [];
   const transaction = {
     configVersion: {
@@ -74,10 +75,13 @@ function createTransactionDouble(input: {
     $executeRaw: jest.fn(async () => 1),
     auditLog: {
       findFirst: jest.fn(async () => null),
-      create: jest.fn(async (_row: AuditRow) => ({})),
+      create: jest.fn(async (row: AuditRow) => {
+        auditRows.push(row);
+        return {};
+      }),
     },
   };
-  return { transaction, changeLogRows, updates };
+  return { transaction, changeLogRows, auditRows, updates };
 }
 
 const snapshot = createConfigSnapshotFixture();
@@ -176,5 +180,25 @@ describe('persistActivatedConfigVersion', () => {
       code: configVersioningErrorCodes.alreadyActive,
     });
     expect(double.changeLogRows).toHaveLength(0);
+  });
+
+  it('records the break-glass evidence in the audit metadata (W3.30)', async () => {
+    const double = createTransactionDouble({ status: 'VALIDATED' });
+    await persistActivatedConfigVersion(double.transaction as never, {
+      candidateId: 'version-candidate',
+      snapshot,
+      previousStatus: 'VALIDATED',
+      reason: 'E2E break glass',
+      actorUserId: 'user-1',
+      auditAction: 'config_version.activate',
+      registry: {} as never,
+      domains: ['settings', 'routing', 'sla', 'catalog', 'templates'],
+      validationBypass: { issueCount: 2, codes: ['ROUTING_UNCOVERED', 'SLA_TARGET_INVALID'] },
+    });
+
+    expect(double.auditRows).toHaveLength(1);
+    expect(double.auditRows[0]?.data.metadata).toMatchObject({
+      validationBypass: { issueCount: 2, codes: ['ROUTING_UNCOVERED', 'SLA_TARGET_INVALID'] },
+    });
   });
 });
