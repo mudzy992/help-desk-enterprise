@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigPackageExport } from "@/components/config-versions/config-package-export";
 import { exportConfigPackage } from "@/services/config-versions-api";
 import type { ConfigVersion } from "@/services/config-versions-types";
+import { ApiError } from "@/services/api";
 
 /*
  * W3.31 (`BA-config-versioning-07`): a package carries this installation's private
@@ -85,6 +86,18 @@ describe("ConfigPackageExport", () => {
     await waitFor(() =>
       expect(exportConfigPackage).toHaveBeenCalledWith("version-7", false, "123456"),
     );
+  });
+
+  it("keeps a wrong code in the dialog and reports every other refusal to the caller", async () => {
+    const onError = vi.fn();
+    vi.mocked(exportConfigPackage).mockRejectedValueOnce(new ApiError(403, "FORBIDDEN", "no"));
+    render(<ConfigPackageExport version={version} isBusy={false} onError={onError} />);
+    fireEvent.click(screen.getByRole("button", { name: /export/i }));
+    fireEvent.click(screen.getByRole("button", { name: "submit-code" }));
+
+    await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+    // The dialog closes: there is nothing the operator can retype to fix a 403.
+    expect(screen.queryByTestId("identity-confirm")).toBeNull();
   });
 
   it("sends no code after a passkey step-up, and honours the environment-bound switch", async () => {

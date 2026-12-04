@@ -36,7 +36,7 @@ UI: dugme „Izvezi paket" otvara `IdentityConfirmDialog` s namjerom `config-exp
 | backend unit | `package/config-package-export-step-up.spec.ts` (5) | traži step-up s vlastitom namjenom prije ijednog čitanja; `includeEnvironmentBound` ⇒ `requireLocalSuperAdmin: true`; metoda završi u audit metadata; odbijen dokaz ne izvozi ništa i ne piše reviziju; akter bez subjekta ⇒ 401 bez konsultovanja politike |
 | backend unit | `step-up-purposes.spec.ts` (+2 assertion-a) | `config-export` je u zatvorenom registru; frontend ugovor ostaje tačan |
 | backend unit | `audit-action-schema-registry.spec.ts`, `audit-action-compatibility-registry.spec.ts` | export schema v2 / compatibility v2 |
-| frontend unit | `config-package-export.spec.tsx` (3) | dijalog se otvara **prije** ijednog zahtjeva, s namjerom `config-export`; kod ide uz zahtjev; passkey grana šalje `undefined` i poštuje environment-bound prekidač |
+| frontend unit | `config-package-export.spec.tsx` (4) | dijalog se otvara **prije** ijednog zahtjeva, s namjerom `config-export`; kod ide uz zahtjev; passkey grana šalje `undefined` i poštuje environment-bound prekidač; pogrešan kod ostaje u dijalogu, svaki drugi refuz ide na pozivaočev error surface |
 
 Širi run: `jest {config-versioning,security,audit-log,settings,change-log}` → **118 suita / 734 testa**; frontend `vitest {components/config-versions,lib/config-versions,services}` → **33 fajla / 135 testova**; `build`, `eslint`, `wiring:check` (99/640), `check-api-error-i18n`, `check-client-neutral`, docs provjera — čisto.
 

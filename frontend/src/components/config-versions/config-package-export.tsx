@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { hintClassName } from "@/components/ui/control";
 import { triggerBlobDownload } from "@/lib/download/trigger-blob-download";
+import { ApiError } from "@/services/api";
 import { exportConfigPackage } from "@/services/config-versions-api";
 import { identityStepUpPurpose } from "@/services/security-api";
 import type { ConfigVersion } from "@/services/config-versions-types";
@@ -72,6 +73,15 @@ export function ConfigPackageExport({ version, isBusy, onError }: ConfigPackageE
               result.blob,
               result.fileName ?? `helpdesk-config-v${version.version}.json`,
             );
+          } catch (error) {
+            // A wrong code stays in the dialog, which renders "invalid code" for a
+            // 401; every other refusal (e.g. environment-bound without a local
+            // SUPER_ADMIN) is a real answer and belongs on the caller's error surface.
+            if (error instanceof ApiError && error.status === 401) {
+              throw error;
+            }
+            setConfirmOpen(false);
+            onError(error);
           } finally {
             setIsExporting(false);
           }
