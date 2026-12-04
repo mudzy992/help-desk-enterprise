@@ -7,6 +7,7 @@ import { ConfigVersioningConfigurationLoader } from '../modules/config-versionin
 import { isConfigVersioningError } from '../modules/config-versioning/config-versioning.error';
 import { ConfigVersioningRepository } from '../modules/config-versioning/config-versioning.repository';
 import { ConfigPackageService } from '../modules/config-versioning/package/config-package.service';
+import type { StepUpPolicyService } from '../modules/security/step-up-policy.service';
 import type { ConfigPackageImportReport } from '../modules/config-versioning/package/config-package.types';
 import { parseConfigPackageMappings } from '../modules/config-versioning/package/parse-import-options';
 import { applicationSettings } from '../modules/settings/definitions/application-settings';
@@ -61,6 +62,12 @@ export function formatImportReport(report: ConfigPackageImportReport): string[] 
   return lines;
 }
 
+function cliStepUpPolicy(): StepUpPolicyService {
+  return {
+    assertConfirmed: async () => 'cli' as const,
+  } as unknown as StepUpPolicyService;
+}
+
 async function main(): Promise<number> {
   const command = process.argv[2];
   if (command !== 'export' && command !== 'import') {
@@ -82,6 +89,11 @@ async function main(): Promise<number> {
     settings,
     registry,
     new ConfigVersioningConfigurationLoader(settings),
+    // W3.31 (`BA-config-versioning-07`): this console is not a remote caller — it
+    // already has the database credentials the snapshot lives behind, so a TOTP
+    // would be theatre. The audit entry records `stepUp: 'cli'` and the export is
+    // attributed to the operator account that ran it.
+    cliStepUpPolicy(),
   );
   try {
     if (command === 'export') {

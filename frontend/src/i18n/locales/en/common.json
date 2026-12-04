@@ -5888,7 +5888,9 @@
         "playbook": "Playbook",
         "slaProfile": "SLA profile",
         "calendar": "Business hours calendar"
-      }
+      },
+      "exportConfirmTitle": "Confirm your identity before exporting",
+      "exportConfirmBody": "The package contains this installation’s private settings. Enter your current code or confirm with a passkey; the export is recorded in the audit log together with the method used."
     }
   },
   "knowledgeBase": {

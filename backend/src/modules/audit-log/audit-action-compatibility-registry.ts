@@ -173,7 +173,8 @@ export const auditActionCompatibilityRegistry: Readonly<Record<string, AuditActi
   // `validationBypass`, so the compatibility pin moves with the metadata schema.
   [auditLogActions.configVersionActivated]: compatibility([auditLogEntityTypes.configVersion], 3),
   [auditLogActions.configVersionRolledBack]: compatibility([auditLogEntityTypes.configVersion], 2),
-  [auditLogActions.configVersionExported]: compatibility([auditLogEntityTypes.configVersion]),
+  // W3.31 (BA-config-versioning-07): schema v2 — the export carries `stepUp`.
+  [auditLogActions.configVersionExported]: compatibility([auditLogEntityTypes.configVersion], 2),
   [auditLogActions.configVersionImported]: compatibility([auditLogEntityTypes.configVersion]),
   [auditLogActions.problemCreated]: compatibility([auditLogEntityTypes.problem]),
   [auditLogActions.problemUpdated]: compatibility([auditLogEntityTypes.problem]),

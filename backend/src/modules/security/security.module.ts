@@ -48,6 +48,8 @@ import { StepUpPurposeService } from './step-up-purpose.service';
     // W2.52 (`BA-security-08`): the whole-URL budget for the security journal query.
     SecurityJournalQueryGuard,
   ],
-  exports: [IdentityPasskeyService],
+  // W3.31 (`BA-config-versioning-07`): config package export consumes the same
+  // fail-closed proof boundary as the rest of the privileged operations.
+  exports: [IdentityPasskeyService, StepUpPolicyService],
 })
 export class SecurityModule {}

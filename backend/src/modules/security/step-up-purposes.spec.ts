@@ -18,10 +18,13 @@ describe('step-up purpose registry', () => {
       'identity-confirmation',
       'bulk-password-reset',
       'rate-limits-change',
+      // W3.31 (`BA-config-versioning-07`): config package export.
+      'config-export',
     ]);
     expect(isStepUpPurpose('identity-confirmation')).toBe(true);
     expect(isStepUpPurpose('bulk-password-reset')).toBe(true);
     expect(isStepUpPurpose('rate-limits-change')).toBe(true);
+    expect(isStepUpPurpose('config-export')).toBe(true);
     // The string the client used to be free to mint.
     expect(isStepUpPurpose('../../admin')).toBe(false);
     expect(isStepUpPurpose('identity-confirmation ')).toBe(false);

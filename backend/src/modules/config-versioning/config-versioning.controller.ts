@@ -21,6 +21,7 @@ import { permissionKeys } from '../authorization/authorization.constants';
 import { RequirePermissions } from '../authorization/require-permissions.decorator';
 import { RoleGuard } from '../authorization/role.guard';
 import { readSettingsActorUserId } from '../settings/read-settings-actor-user-id';
+import { readSessionId } from '../authentication/authenticated-request';
 import { callerIsSuperAdmin } from './caller-is-super-admin';
 import { ConfigVersioningService } from './config-versioning.service';
 import {
@@ -110,6 +111,14 @@ export class ConfigVersioningController {
         id,
         { includeEnvironmentBound: readFlag(query.includeEnvironmentBound) },
         readSettingsActorUserId(request),
+        // W3.31 (`BA-config-versioning-07`): the export needs a fresh identity
+        // proof. A code travels in a header (never the query string, which is
+        // written to access logs); a passkey step-up arrives as a single-use
+        // marker keyed to the session, so the code may be absent.
+        {
+          code: request.headers?.['x-step-up-code'],
+          sessionId: readSessionId(request),
+        },
       );
       response.setHeader('Content-Disposition', `attachment; filename="${result.fileName}"`);
       response.setHeader('Cache-Control', 'no-store');
