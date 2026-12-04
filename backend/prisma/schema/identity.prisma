@@ -104,7 +104,8 @@ model User {
   passkeyCredentials   UserPasskeyCredential[] @relation("UserPasskeyCredentialOwner")
   ticketMentions       TicketMessageMention[]
   createdTicketLinks   TicketLink[]          @relation("TicketLinkCreatedBy")
-  configVersions       ConfigVersion[]
+  configVersions       ConfigVersion[] @relation("ConfigVersionCreatedBy")
+  shadowedConfigVersions ConfigVersion[] @relation("ConfigVersionShadowedBy")
   slaEscalationTargets SlaEscalationRule[]
   createdAt            DateTime                   @default(now())
   updatedAt            DateTime                   @updatedAt

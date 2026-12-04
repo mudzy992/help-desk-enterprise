@@ -19,6 +19,8 @@ const configuration = (
   validationEnabled: true,
   blockActivationOnError: true,
   shadowModeEnabled: true,
+  shadowRequireAcceptedRun: false,
+  shadowMaxMismatchRatio: 0.1,
   scopes,
 });
 

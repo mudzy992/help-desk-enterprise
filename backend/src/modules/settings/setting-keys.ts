@@ -532,6 +532,10 @@ export const settingKeys = {
     'private.configVersioning.validation.enabled',
   privateConfigVersioningValidationBlockActivationOnError:
     'private.configVersioning.validation.blockActivationOnError',
+  privateConfigVersioningShadowRequireAcceptedRun:
+    'private.configVersioning.shadowMode.requireAcceptedRun',
+  privateConfigVersioningShadowMaxMismatchRatio:
+    'private.configVersioning.shadowMode.maxMismatchRatio',
   privateConfigVersioningShadowModeEnabled:
     'private.configVersioning.shadowMode.enabled',
   privateConfigVersioningScopesCsv: 'private.configVersioning.scopesCsv',

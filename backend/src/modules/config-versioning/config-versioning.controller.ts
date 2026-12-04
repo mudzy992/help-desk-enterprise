@@ -215,10 +215,15 @@ export class ConfigVersioningController {
     );
   }
 
+  @AdminConfigDomains('routing', 'sla', 'catalog')
   @Post(':id/shadow')
   @RequirePermissions(permissionKeys.settingsWrite)
-  shadow(@Param('id') id: string) {
-    return this.execute(() => this.configVersioningService.shadow(id));
+  shadow(@Param('id') id: string, @Req() request: AuthenticatedHttpRequest) {
+    // W3.64 (`BA-config-versioning-12`): a shadow run is an event with an author now,
+    // so the actor is read the same way activate/rollback read theirs.
+    return this.execute(() =>
+      this.configVersioningService.shadow(id, readSettingsActorUserId(request)),
+    );
   }
 
   private async execute<T>(operation: () => Promise<T>): Promise<T> {

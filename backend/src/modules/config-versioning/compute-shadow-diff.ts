@@ -16,22 +16,30 @@ export function computeShadowDiff(
 ): ConfigShadowDiff {
   let routingGroupMismatches = 0;
   let slaRuleMismatches = 0;
+  // W3.64 (`BA-config-versioning-12`): the acceptance ratio counts **tickets**, not
+  // counter increments. A ticket whose group and SLA both change is one ticket whose
+  // handling changed, not two; summing the counters would quietly double it.
+  let ticketsWithMismatch = 0;
   for (const ticket of tickets) {
-    const activeGroup = resolveGroup(active, ticket);
-    const candidateGroup = resolveGroup(candidate, ticket);
-    if (activeGroup !== candidateGroup) {
+    const routingChanged =
+      resolveGroup(active, ticket) !== resolveGroup(candidate, ticket);
+    const slaChanged =
+      resolveSlaRuleId(active, ticket) !== resolveSlaRuleId(candidate, ticket);
+    if (routingChanged) {
       routingGroupMismatches += 1;
     }
-    const activeRule = resolveSlaRuleId(active, ticket);
-    const candidateRule = resolveSlaRuleId(candidate, ticket);
-    if (activeRule !== candidateRule) {
+    if (slaChanged) {
       slaRuleMismatches += 1;
+    }
+    if (routingChanged || slaChanged) {
+      ticketsWithMismatch += 1;
     }
   }
   return {
     sampleSize: tickets.length,
     routingGroupMismatches,
     slaRuleMismatches,
+    ticketsWithMismatch,
   };
 }
 

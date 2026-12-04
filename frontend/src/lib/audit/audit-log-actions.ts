@@ -164,6 +164,9 @@ export const knownAuditActions = [
   "asset.signatory.saved",
   "config_version.activate",
   "config_version.rollback",
+  // W3.64 (`BA-config-versioning-12`): a shadow run is an audited event, so the
+  // screen can name it like any other config-version action.
+  "config_version.shadow",
   "config_version.export",
   "config_version.import",
   "problem.created",

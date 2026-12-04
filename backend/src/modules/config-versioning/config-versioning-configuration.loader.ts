@@ -30,6 +30,12 @@ export class ConfigVersioningConfigurationLoader {
         shadowModeEnabled: await this.settingsService.getSetting(
           settingKeys.privateConfigVersioningShadowModeEnabled,
         ),
+        shadowRequireAcceptedRun: await this.settingsService.getSetting(
+          settingKeys.privateConfigVersioningShadowRequireAcceptedRun,
+        ),
+        shadowMaxMismatchRatio: await this.settingsService.getSetting(
+          settingKeys.privateConfigVersioningShadowMaxMismatchRatio,
+        ),
         scopesCsv: await this.settingsService.getSetting(
           settingKeys.privateConfigVersioningScopesCsv,
         ),

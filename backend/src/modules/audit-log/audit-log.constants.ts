@@ -228,6 +228,9 @@ export const auditLogActions = {
   assetSignatorySaved: 'asset.signatory.saved',
   configVersionActivated: 'config_version.activate',
   configVersionRolledBack: 'config_version.rollback',
+  // W3.64 (`BA-config-versioning-12`): a shadow run is a recorded event, not a
+  // computation that vanishes when the browser tab closes.
+  configVersionShadowed: 'config_version.shadow',
   configVersionExported: 'config_version.export',
   configVersionImported: 'config_version.import',
   // Paket 3.3: problem management.

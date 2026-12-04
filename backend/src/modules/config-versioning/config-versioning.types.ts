@@ -12,6 +12,16 @@ export type ConfigVersioningConfiguration = {
   readonly validationEnabled: boolean;
   readonly blockActivationOnError: boolean;
   readonly shadowModeEnabled: boolean;
+  /**
+   * W3.64 (`BA-config-versioning-12`): shadow mode can be a report or a gate. When
+   * this is on, an activation must carry an **accepted** shadow run for exactly the
+   * snapshot it is about to write; when it is off, a run is recorded but does not
+   * block. Default off: turning a report into a gate must be a decision, not a
+   * deployment surprise.
+   */
+  readonly shadowRequireAcceptedRun: boolean;
+  /** Fraction of sampled tickets that may resolve differently (0..1). */
+  readonly shadowMaxMismatchRatio: number;
   readonly scopes: readonly string[];
 };
 
@@ -211,6 +221,11 @@ export type ConfigVersionResponse = {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly rollbackOfVersion: number | null;
+  /**
+   * W3.64 (`BA-config-versioning-12`): the last recorded shadow run, so the screen
+   * shows what the database knows instead of what this tab happened to compute.
+   */
+  readonly shadow: ConfigShadowEvidence | null;
   /** Paket 2.9 (K4): set when the version was created from an imported package. */
   readonly importedFrom: {
     readonly sourceEnvironment: string;
@@ -228,7 +243,29 @@ export type ConfigShadowDiff = {
   readonly sampleSize: number;
   readonly routingGroupMismatches: number;
   readonly slaRuleMismatches: number;
+  /** Tickets where **either** routing or SLA resolves differently (W3.64). */
+  readonly ticketsWithMismatch: number;
 };
+
+/**
+ * W3.64 (`BA-config-versioning-12`): the shadow verdict as it is stored and returned.
+ *
+ * `accepted` is a statement about a threshold, so the threshold travels with it - an
+ * old run read after a policy change still says which policy it was judged by
+ * (`policyVersion`, `maxMismatchRatio`) instead of silently inheriting the new one.
+ */
+export type ConfigShadowEvidence = ConfigShadowDiff & {
+  readonly runAt: string;
+  readonly actorUserId: string | null;
+  readonly mismatchRatio: number;
+  readonly maxMismatchRatio: number;
+  readonly policyVersion: number;
+  readonly accepted: boolean;
+  /** `accepted` for the ratio, `no-sample` when there was nothing to sample. */
+  readonly reason: 'accepted' | 'mismatch-ratio' | 'no-sample';
+};
+
+export type ConfigShadowResult = ConfigShadowEvidence;
 
 export type ShadowTicketSample = {
   readonly originUnitId: string;

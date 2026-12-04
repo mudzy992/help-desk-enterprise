@@ -12,6 +12,8 @@ export function parseConfigVersioningConfiguration(input: {
   readonly validationEnabled: unknown;
   readonly blockActivationOnError: unknown;
   readonly shadowModeEnabled: unknown;
+  readonly shadowRequireAcceptedRun: unknown;
+  readonly shadowMaxMismatchRatio: unknown;
   readonly scopesCsv: unknown;
 }): ConfigVersioningConfiguration {
   if (
@@ -20,6 +22,11 @@ export function parseConfigVersioningConfiguration(input: {
     typeof input.validationEnabled !== 'boolean' ||
     typeof input.blockActivationOnError !== 'boolean' ||
     typeof input.shadowModeEnabled !== 'boolean' ||
+    typeof input.shadowRequireAcceptedRun !== 'boolean' ||
+    typeof input.shadowMaxMismatchRatio !== 'number' ||
+    !Number.isFinite(input.shadowMaxMismatchRatio) ||
+    input.shadowMaxMismatchRatio < 0 ||
+    input.shadowMaxMismatchRatio > 1 ||
     typeof input.scopesCsv !== 'string'
   ) {
     throw new ConfigVersioningError(configVersioningErrorCodes.disabled);
@@ -30,6 +37,8 @@ export function parseConfigVersioningConfiguration(input: {
     validationEnabled: input.validationEnabled,
     blockActivationOnError: input.blockActivationOnError,
     shadowModeEnabled: input.shadowModeEnabled,
+    shadowRequireAcceptedRun: input.shadowRequireAcceptedRun,
+    shadowMaxMismatchRatio: input.shadowMaxMismatchRatio,
     scopes: parseScopes(input.scopesCsv),
   };
 }
