@@ -1028,7 +1028,7 @@
     {
       "id": "BA-config-versioning-08",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.32, [429](../implementation/429-w332-ba-config-versioning-08-10-identity-and-status-inside-transaction.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3
@@ -1036,7 +1036,7 @@
     {
       "id": "BA-config-versioning-09",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.32, [429](../implementation/429-w332-ba-config-versioning-08-10-identity-and-status-inside-transaction.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3
@@ -1044,7 +1044,7 @@
     {
       "id": "BA-config-versioning-10",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.32, [429](../implementation/429-w332-ba-config-versioning-08-10-identity-and-status-inside-transaction.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3

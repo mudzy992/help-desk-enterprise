@@ -8,6 +8,7 @@ import { SettingsService } from '../../settings/settings.service';
 import { SETTINGS_REGISTRY } from '../../settings/settings.registry-token';
 import type { SettingsRegistry } from '../../settings/settings.types';
 import { collectConfigSnapshot } from '../collect-config-snapshot';
+import { createConfigVersionRow } from '../create-config-version-row';
 import { requireConfigVersioningEnabled, requireConfigVersionRecord } from '../config-versioning-access';
 import { ConfigVersioningConfigurationLoader } from '../config-versioning-configuration.loader';
 import { configVersioningErrorCodes } from '../config-versioning.constants';
@@ -201,15 +202,13 @@ export class ConfigPackageService {
       options.releaseNotes?.trim() ||
       `Import: ${pkg.sourceEnvironment || '?'} v${pkg.sourceVersion} (${pkg.exportedAt.slice(0, 10)})`;
     const record = await this.prisma.$transaction(async (transaction) => {
-      const created = await transaction.configVersion.create({
-        data: {
-          version: await this.repository.nextVersionNumber(),
-          status: 'DRAFT',
-          snapshot: snapshot as unknown as Prisma.InputJsonValue,
-          releaseNotes: notes,
-          createdByUserId: actorUserId,
-          importMeta: importMeta as Prisma.InputJsonValue,
-        },
+      // W3.32 (`BA-config-versioning-08`): the number is allocated under the same
+      // lock `create` uses, inside the transaction that writes the row.
+      const created = await createConfigVersionRow(transaction, {
+        snapshot,
+        releaseNotes: notes,
+        createdByUserId: actorUserId,
+        importMeta: importMeta as Prisma.InputJsonValue,
       });
       await recordConfigVersionAudit(transaction, {
         action: 'config_version.import',
@@ -217,7 +216,11 @@ export class ConfigPackageService {
         actorUserId,
         metadata: importMeta,
       });
-      return created;
+      return {
+        ...(await transaction.configVersion.findUniqueOrThrow({
+          where: { id: created.id },
+        })),
+      };
     });
     return { ...toConfigVersionResponse(record, snapshot), report };
   }

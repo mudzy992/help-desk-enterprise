@@ -29,14 +29,6 @@ export class ConfigVersioningRepository {
     });
   }
 
-  async nextVersionNumber(): Promise<number> {
-    const latest = await this.prisma.configVersion.findFirst({
-      orderBy: { version: 'desc' },
-      select: { version: true },
-    });
-    return (latest?.version ?? 0) + 1;
-  }
-
   create(input: {
     readonly version: number;
     readonly snapshot: ConfigSnapshot;
@@ -55,13 +47,25 @@ export class ConfigVersioningRepository {
     });
   }
 
-  updateStatus(
+  /**
+   * W3.32 (`BA-config-versioning-09`): a status change is a compare-and-set.
+   *
+   * `update({ where: { id } })` writes whatever the caller decided on, whenever they
+   * decided it. The caller then returns a row it believes it produced - which is how
+   * `validate` could answer "VALIDATED" for a version somebody else had already moved
+   * on. Returns `false` when the expected status was not there any more; deciding
+   * what that means stays with the caller (`validate` reads the row again and is
+   * idempotent when the other writer did the same thing).
+   */
+  async transitionStatus(
     id: string,
-    status: ConfigVersionStatus,
-  ): Promise<ConfigVersionRecord> {
-    return this.prisma.configVersion.update({
-      where: { id },
-      data: { status },
+    from: readonly ConfigVersionStatus[],
+    to: ConfigVersionStatus,
+  ): Promise<boolean> {
+    const { count } = await this.prisma.configVersion.updateMany({
+      where: { id, status: { in: [...from] } },
+      data: { status: to },
     });
+    return count === 1;
   }
 }

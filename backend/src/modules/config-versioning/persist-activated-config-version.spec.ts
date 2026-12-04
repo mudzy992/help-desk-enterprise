@@ -73,6 +73,8 @@ function createTransactionDouble(input: {
     // not allow rolls the whole activation back with a plain `Error` - the 500 that
     // reached the deployed stack. These doubles are enough for the real writer.
     $executeRaw: jest.fn(async () => 1),
+    // The activation and version-number locks go through `$queryRaw` (W3.27/W3.32).
+    $queryRaw: jest.fn(async () => [{ lock: '' }]),
     auditLog: {
       findFirst: jest.fn(async () => null),
       create: jest.fn(async (row: AuditRow) => {
@@ -200,5 +202,51 @@ describe('persistActivatedConfigVersion', () => {
     expect(double.auditRows[0]?.data.metadata).toMatchObject({
       validationBypass: { issueCount: 2, codes: ['ROUTING_UNCOVERED', 'SLA_TARGET_INVALID'] },
     });
+  });
+
+  it('creates the candidate inside the transaction, after the lock (W3.32)', async () => {
+    // `-10`: a rollback row created before the transaction survived a failed apply as
+    // an orphan. The factory form makes the row part of the same unit of work.
+    const double = createTransactionDouble({ status: 'VALIDATED' });
+    const order: string[] = [];
+    double.transaction.$queryRaw.mockImplementation(async () => {
+      order.push('lock');
+      return [{ lock: '' }];
+    });
+    const createCandidate = jest.fn(async () => {
+      order.push('create');
+      return { id: 'version-candidate', version: 7 };
+    });
+
+    await persistActivatedConfigVersion(double.transaction as never, {
+      createCandidate,
+      snapshot,
+      previousStatus: 'ROLLED_BACK',
+      reason: 'E2E rollback',
+      actorUserId: 'user-1',
+      auditAction: 'config_version.rollback',
+      registry: {} as never,
+      domains: ['settings', 'routing', 'sla', 'catalog', 'templates'],
+    });
+
+    expect(createCandidate).toHaveBeenCalledWith(double.transaction);
+    // The lock is taken before the row exists: order is (activation, version-number).
+    expect(order).toEqual(['lock', 'create']);
+  });
+
+  it('refuses an activation that neither names nor creates its candidate', async () => {
+    const double = createTransactionDouble({ status: 'VALIDATED' });
+
+    await expect(
+      persistActivatedConfigVersion(double.transaction as never, {
+        snapshot,
+        previousStatus: 'VALIDATED',
+        reason: 'E2E activate',
+        actorUserId: 'user-1',
+        auditAction: 'config_version.activate',
+        registry: {} as never,
+        domains: ['settings'],
+      }),
+    ).rejects.toThrow(/exactly one of candidateId or createCandidate/u);
   });
 });
