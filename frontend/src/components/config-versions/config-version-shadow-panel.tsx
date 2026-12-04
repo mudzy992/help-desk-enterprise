@@ -85,7 +85,9 @@ function RecordedRun({ evidence }: { readonly evidence: ConfigShadowEvidence }) 
   return (
     <div className="grid gap-1.5 rounded-lg border border-border bg-muted/30 p-3 text-[12.5px] leading-5">
       <p className="font-medium">
-        {t(evidence.accepted ? "configVersions.shadowAccepted" : "configVersions.shadowNotAccepted")}
+        {t(
+          evidence.accepted ? "configVersions.shadowAccepted" : "configVersions.shadowNotAccepted",
+        )}
       </p>
       <ul className="grid gap-1.5 text-muted-foreground">
         <li>
