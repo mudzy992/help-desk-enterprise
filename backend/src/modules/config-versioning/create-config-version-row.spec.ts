@@ -1,0 +1,135 @@
+import {
+  createConfigVersion,
+  createConfigVersionRow,
+  configVersionNumberLockKey,
+  isVersionNumberConflict,
+} from './create-config-version-row';
+import { createConfigSnapshotFixture } from './create-config-snapshot-fixture';
+
+/*
+ * W3.32 (`BA-config-versioning-08`): the version number was `SELECT max + 1` and
+ * then an insert, so two creators read the same maximum. The column is `@unique`,
+ * so the loser got a raw `P2002` and the endpoint answered 500.
+ *
+ * Two guarantees now: the number is chosen under a transaction-scoped lock with the
+ * insert in the same transaction, and the wrapper retries the one case the lock
+ * cannot cover (a writer that does not take it).
+ */
+const snapshot = createConfigSnapshotFixture();
+
+function transactionDouble(latestVersion: number | null) {
+  const calls: string[] = [];
+  const transaction = {
+    $queryRaw: jest.fn(async (_strings: TemplateStringsArray) => {
+      calls.push('lock');
+      return [{ lock: '' }];
+    }),
+    configVersion: {
+      findFirst: jest.fn(async () => {
+        calls.push('max');
+        return latestVersion === null ? null : { version: latestVersion };
+      }),
+      create: jest.fn(async (args: { data: { version: number; status: string } }) => {
+        calls.push('insert');
+        return { id: `version-${args.data.version}`, version: args.data.version };
+      }),
+    },
+  };
+  return { transaction, calls };
+}
+
+describe('createConfigVersionRow', () => {
+  it('takes the version-number lock before reading the maximum, and inserts in between', async () => {
+    const { transaction, calls } = transactionDouble(7);
+
+    const created = await createConfigVersionRow(transaction as never, {
+      snapshot,
+      releaseNotes: null,
+      createdByUserId: 'user-1',
+    });
+
+    expect(created).toEqual({ id: 'version-8', version: 8 });
+    // Order is the guarantee: max computed under the lock, insert before release.
+    expect(calls).toEqual(['lock', 'max', 'insert']);
+    expect(transaction.$queryRaw).toHaveBeenCalledTimes(1);
+    const statement = transaction.$queryRaw.mock.calls[0] as unknown as [
+      TemplateStringsArray,
+      ...unknown[],
+    ];
+    // The key is interpolated as a parameter, so it lives in the values; the
+    // skeleton carries the lock function and the `::text` cast Prisma needs.
+    expect(String(statement[0])).toContain('pg_advisory_xact_lock');
+    expect(String(statement[0])).toContain('::text');
+    expect(statement.slice(1)).toContain(configVersionNumberLockKey);
+  });
+
+  it('starts at 1 on an empty table and keeps the requested status', async () => {
+    const { transaction } = transactionDouble(null);
+
+    const created = await createConfigVersionRow(transaction as never, {
+      snapshot,
+      releaseNotes: 'Rollback',
+      createdByUserId: 'user-1',
+      status: 'VALIDATED',
+    });
+
+    expect(created.version).toBe(1);
+    expect(transaction.configVersion.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'VALIDATED' }) }),
+    );
+  });
+});
+
+describe('createConfigVersion', () => {
+  it('retries a lost race instead of surfacing P2002 as a 500', async () => {
+    const conflict = Object.assign(new Error('Unique constraint failed'), {
+      code: 'P2002',
+      meta: { target: ['version'] },
+    });
+    const $transaction = jest
+      .fn()
+      .mockRejectedValueOnce(conflict)
+      .mockResolvedValueOnce({ id: 'version-9', version: 9 });
+
+    await expect(
+      createConfigVersion({ $transaction } as never, {
+        snapshot,
+        releaseNotes: null,
+        createdByUserId: 'user-1',
+      }),
+    ).resolves.toEqual({ id: 'version-9', version: 9 });
+    expect($transaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops after three collisions and says why', async () => {
+    const conflict = Object.assign(new Error('Unique constraint failed'), {
+      code: 'P2002',
+      meta: { target: ['version'] },
+    });
+    const $transaction = jest.fn().mockRejectedValue(conflict);
+
+    await expect(
+      createConfigVersion({ $transaction } as never, {
+        snapshot,
+        releaseNotes: null,
+        createdByUserId: null,
+      }),
+    ).rejects.toMatchObject({
+      code: 'CONFIG_STALE',
+      context: { reason: 'version-number-conflict', attempts: 3 },
+    });
+    expect($transaction).toHaveBeenCalledTimes(3);
+  });
+
+  it('recognises only a version collision', () => {
+    expect(
+      isVersionNumberConflict({ code: 'P2002', meta: { target: ['version'] } }),
+    ).toBe(true);
+    // Another unique column is a different problem and must not be retried blindly.
+    expect(
+      isVersionNumberConflict({ code: 'P2002', meta: { target: ['status'] } }),
+    ).toBe(false);
+    expect(isVersionNumberConflict({ code: 'P2003' })).toBe(false);
+    expect(isVersionNumberConflict(null)).toBe(false);
+  });
+});

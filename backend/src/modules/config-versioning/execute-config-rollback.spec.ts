@@ -2,20 +2,21 @@ import { createConfigSnapshotFixture } from './create-config-snapshot-fixture';
 import { executeConfigRollback } from './execute-config-rollback';
 
 /*
- * W3.27 (`BA-config-versioning-04`), fourth defect - found by E2E `09-config-ops`
- * once the activation 500s were gone and the flow reached its last step.
+ * Two findings meet here.
  *
- * `executeConfigRollback` creates the new version row and then activates it
- * through `persistActivatedConfigVersion`. Since W3.27 that function re-reads the
- * candidate **under the activation lock** and calls
- * `assertConfigVersionReadyForActivation`, so a row born as `DRAFT` can never be
- * activated by its own creator: the endpoint answered
- * `CONFIG_VALIDATION_FAILED` on every rollback.
+ * W3.27 (`BA-config-versioning-04`), fourth defect - found by E2E `09-config-ops`:
+ * the rollback row was born `DRAFT`, and `persistActivatedConfigVersion` re-reads the
+ * candidate under the activation lock and refuses anything but `VALIDATED`/`SHADOW`,
+ * so a rollback could never activate its own row.
  *
- * The row is now created `VALIDATED`, which is what it is - the rollback snapshot
- * is checked by `assertConfigActivationAllowed` before the row exists. This spec
- * pins both halves: the status handed to the repository, and the fact that the
- * activation stays the only writer of `ACTIVE`.
+ * W3.32 (`BA-config-versioning-10`): the row was also created **before** the
+ * transaction. A failed apply left it behind as an orphan `VALIDATED` version that
+ * looked exactly like a rollback somebody had performed. It is now created inside the
+ * activation transaction, after the activation lock, through `createCandidate`.
+ *
+ * This spec pins all three halves: the row is created inside the transaction
+ * (`createConfigVersionRow` sees the transaction client), it is born `VALIDATED`, and
+ * the activation stays the only writer of `ACTIVE`.
  */
 
 jest.mock('./collect-config-snapshot', () => ({
@@ -32,8 +33,17 @@ jest.mock('./config-versioning-access', () => ({
   assertConfigActivationAllowed: jest.fn(),
 }));
 
+jest.mock('./create-config-version-row', () => ({
+  createConfigVersionRow: jest.fn(async () => ({ id: 'version-rollback', version: 7 })),
+}));
+
 jest.mock('./persist-activated-config-version', () => ({
-  persistActivatedConfigVersion: jest.fn(async () => undefined),
+  // The real function locks, creates the candidate and promotes it; hereds only what
+  // this spec is about: the candidate is created *inside* the transaction.
+  persistActivatedConfigVersion: jest.fn(
+    async (transaction: unknown, input: { createCandidate: (client: unknown) => Promise<{ id: string; version: number }> }) =>
+      input.createCandidate(transaction),
+  ),
 }));
 
 jest.mock('../settings/invalidate-configuration-caches', () => ({
@@ -49,6 +59,9 @@ const { requireConfigVersionRecord, resolveRollbackTarget } = jest.requireMock(
 const { persistActivatedConfigVersion } = jest.requireMock(
   './persist-activated-config-version',
 ) as { persistActivatedConfigVersion: jest.Mock };
+const { createConfigVersionRow } = jest.requireMock('./create-config-version-row') as {
+  createConfigVersionRow: jest.Mock;
+};
 
 const timestamps = {
   createdAt: new Date('2026-12-03T18:00:00.000Z'),
@@ -98,11 +111,15 @@ describe('executeConfigRollback', () => {
     });
   });
 
-  it('creates the rollback version ready for activation, not as a DRAFT it cannot activate', async () => {
+  it('creates the rollback version inside the activation transaction, ready for activation', async () => {
     const repository = createRepositoryDouble();
+    const transactionClient = { marker: 'activation-transaction' };
 
     await executeConfigRollback({
-      prisma: { $transaction: jest.fn(async (callback: (client: unknown) => Promise<unknown>) => callback({})) } as never,
+      prisma: {
+        $transaction: jest.fn(async (callback: (client: unknown) => Promise<unknown>) =>
+          callback(transactionClient)),
+      } as never,
       repository: repository as never,
       registry: {} as never,
       settingsService: {} as never,
@@ -117,14 +134,22 @@ describe('executeConfigRollback', () => {
       actorUserId: 'user-1',
     });
 
-    expect(repository.create).toHaveBeenCalledTimes(1);
-    expect(repository.create.mock.calls[0]?.[0]).toMatchObject({ status: 'VALIDATED' });
+    // Created **inside** the transaction: no orphan row when the apply fails.
+    expect(createConfigVersionRow).toHaveBeenCalledTimes(1);
+    expect(createConfigVersionRow.mock.calls[0]?.[0]).toBe(transactionClient);
+    expect(createConfigVersionRow.mock.calls[0]?.[1]).toMatchObject({
+      status: 'VALIDATED',
+      createdByUserId: 'user-1',
+    });
     expect(persistActivatedConfigVersion).toHaveBeenCalledTimes(1);
-    expect(persistActivatedConfigVersion.mock.calls[0]?.[1]).toMatchObject({
-      candidateId: 'version-rollback',
+    const activation = persistActivatedConfigVersion.mock.calls[0]?.[1];
+    expect(activation).toMatchObject({
       previousStatus: 'ROLLED_BACK',
       auditAction: 'config_version.rollback',
     });
+    // The candidate is named by the factory, not guessed before the transaction.
+    expect(activation.createCandidate).toBeInstanceOf(Function);
+    expect(activation.candidateId).toBeUndefined();
   });
 
   it('refuses a version that is not the active one', async () => {
@@ -144,7 +169,7 @@ describe('executeConfigRollback', () => {
         actorUserId: 'user-1',
       }),
     ).rejects.toMatchObject({ code: 'CONFIG_VERSION_NOT_FOUND' });
-    expect(repository.create).not.toHaveBeenCalled();
+    expect(createConfigVersionRow).not.toHaveBeenCalled();
   });
 
   it('refuses when rollback is disabled', async () => {

@@ -36,7 +36,17 @@ import { recordConfigVersionChange } from './record-config-version-change';
 export async function persistActivatedConfigVersion(
   transaction: Prisma.TransactionClient,
   input: {
-    readonly candidateId: string;
+    /**
+     * W3.32 (`BA-config-versioning-10`): the row may be created **inside** this
+     * transaction instead of before it. A rollback used to insert its own version
+     * row first and only then open the transaction; if the apply failed, the row
+     * stayed behind as an orphan `VALIDATED` version nobody had asked for. Exactly
+     * one of `candidateId` / `createCandidate` must be given.
+     */
+    readonly candidateId?: string;
+    readonly createCandidate?: (
+      transaction: Prisma.TransactionClient,
+    ) => Promise<{ readonly id: string; readonly version: number }>;
     readonly snapshot: ConfigSnapshot;
     /** Status the previous ACTIVE version moves to (`VALIDATED`/`ROLLED_BACK`). */
     readonly previousStatus: 'VALIDATED' | 'ROLLED_BACK';
@@ -61,11 +71,23 @@ export async function persistActivatedConfigVersion(
       readonly codes: readonly string[];
     } | null;
   },
-): Promise<void> {
+): Promise<{ readonly id: string; readonly version: number }> {
+  // Lock order is fixed: activation first, then the version-number lock that
+  // `createCandidate` takes (`W3.32`). Never the other way round.
   await lockConfigActivation(transaction);
 
+  if ((input.candidateId === undefined) === (input.createCandidate === undefined)) {
+    throw new Error(
+      'persistActivatedConfigVersion needs exactly one of candidateId or createCandidate',
+    );
+  }
+  const created =
+    input.createCandidate === undefined
+      ? undefined
+      : await input.createCandidate(transaction);
+  const candidateId = created?.id ?? input.candidateId;
   const candidate = await transaction.configVersion.findUnique({
-    where: { id: input.candidateId },
+    where: { id: candidateId },
     select: { id: true, version: true, status: true },
   });
   if (candidate === null) {
@@ -141,4 +163,5 @@ export async function persistActivatedConfigVersion(
       ...(input.validationBypass ? { validationBypass: input.validationBypass } : {}),
     },
   });
+  return { id: candidate.id, version: candidate.version };
 }

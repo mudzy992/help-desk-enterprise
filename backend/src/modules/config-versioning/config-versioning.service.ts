@@ -7,6 +7,8 @@ import { SettingsService } from '../settings/settings.service';
 import { SETTINGS_REGISTRY } from '../settings/settings.registry-token';
 import type { SettingsRegistry } from '../settings/settings.types';
 import { collectConfigSnapshot } from './collect-config-snapshot';
+import { createConfigVersion } from './create-config-version-row';
+import { createConfigVersionStaleError } from './config-version-stale';
 import { configVersioningErrorCodes } from './config-versioning.constants';
 import {
   assertConfigActivationAllowed,
@@ -67,12 +69,14 @@ export class ConfigVersioningService {
       this.settingsService,
       configuration.scopes,
     );
-    const record = await this.repository.create({
-      version: await this.repository.nextVersionNumber(),
+    // W3.32 (`BA-config-versioning-08`): the number and the row are decided in one
+    // transaction, under a lock, instead of `max+1` here and an insert there.
+    const created = await createConfigVersion(this.prisma, {
       snapshot,
       releaseNotes: releaseNotes?.trim() || null,
       createdByUserId: actorUserId,
     });
+    const record = await requireConfigVersionRecord(this.repository, created.id);
     return toConfigVersionResponse(record, snapshot);
   }
 
@@ -167,7 +171,25 @@ export class ConfigVersioningService {
     const snapshot = parseConfigSnapshot(record.snapshot);
     const errors = validateConfigSnapshot(snapshot, this.registry, configuration);
     if (errors.length === 0 && record.status === 'DRAFT') {
-      await this.repository.updateStatus(record.id, 'VALIDATED');
+      // W3.32 (`BA-config-versioning-09`): a compare-and-set, not a blind update.
+      // Two operators validating the same draft used to both "succeed", and the
+      // second response described a row state it had not written. If the CAS loses,
+      // the other writer either promoted it too - which is the same outcome, so the
+      // answer is idempotent - or moved it somewhere else, which is `CONFIG_STALE`.
+      const promoted = await this.repository.transitionStatus(
+        record.id,
+        ['DRAFT'],
+        'VALIDATED',
+      );
+      if (!promoted) {
+        const current = await requireConfigVersionRecord(this.repository, record.id);
+        if (current.status !== 'VALIDATED') {
+          throw createConfigVersionStaleError({
+            version: record.version,
+            expectedStatus: 'DRAFT',
+          });
+        }
+      }
     }
     return { valid: errors.length === 0, errors };
   }

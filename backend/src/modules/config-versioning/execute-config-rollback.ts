@@ -4,6 +4,7 @@ import { requireChangeReason } from '../change-log/require-change-reason';
 import type { SettingsRegistry } from '../settings/settings.types';
 import { SettingsService } from '../settings/settings.service';
 import { buildRollbackSnapshot } from './build-rollback-snapshot';
+import { createConfigVersionRow } from './create-config-version-row';
 import { collectConfigSnapshot } from './collect-config-snapshot';
 import {
   configVersioningErrorCodes,
@@ -78,26 +79,27 @@ export async function executeConfigRollback(input: {
   const domains = configApplyDomainsForScopes(scopes);
   assertConfigActivationHasDomain(domains);
   assertConfigActivationAllowed(snapshot, input.registry, input.configuration, scopes);
-  // W3.27: the row is created **ready to be activated**, not `DRAFT`. The snapshot
-  // above is checked by `assertConfigActivationAllowed` before this line, and
-  // `persistActivatedConfigVersion` now re-reads the candidate under the activation
-  // lock and refuses anything that is not `VALIDATED`/`SHADOW` - a rollback that
-  // created its own `DRAFT` could therefore never activate it, and the endpoint
-  // answered `CONFIG_VALIDATION_FAILED`. That is finding `-10` (a rollback version
-  // is born outside the transaction) showing its first symptom; moving the create
-  // into the transaction stays open, the status does not.
-  const created = await input.repository.create({
-    version: await input.repository.nextVersionNumber(),
-    snapshot,
-    releaseNotes: `Rollback of version ${current.version} to ${target.version}`,
-    createdByUserId: input.actorUserId,
-    status: 'VALIDATED',
-  });
-  await invalidateConfigurationCachesAfter(
+  const activated = await invalidateConfigurationCachesAfter(
     input.prisma
       .$transaction((transaction) =>
         persistActivatedConfigVersion(transaction, {
-          candidateId: created.id,
+          // W3.32 (`BA-config-versioning-10`): the rollback row is created **inside**
+          // the activation transaction, after the activation lock and before the
+          // state machine is read. A failed apply therefore leaves nothing behind -
+          // before, the row survived as an orphan `VALIDATED` version that looked
+          // exactly like a rollback somebody had performed.
+          //
+          // It is created ready to be activated (`VALIDATED`), not `DRAFT`: the
+          // snapshot was checked above, and a `DRAFT` could never be promoted
+          // (`W3.27` re-reads the candidate and refuses anything but
+          // `VALIDATED`/`SHADOW`).
+          createCandidate: (transaction) =>
+            createConfigVersionRow(transaction, {
+              snapshot,
+              releaseNotes: `Rollback of version ${current.version} to ${target.version}`,
+              createdByUserId: input.actorUserId,
+              status: 'VALIDATED',
+            }),
           snapshot,
           previousStatus: 'ROLLED_BACK',
           reason: normalizedReason,
@@ -111,7 +113,7 @@ export async function executeConfigRollback(input: {
         throw mapActiveVersionConflict(error);
       }),
   );
-  const record = await requireConfigVersionRecord(input.repository, created.id);
+  const record = await requireConfigVersionRecord(input.repository, activated.id);
   return toConfigVersionDetailResponse(record, parseConfigSnapshot(record.snapshot));
 }
 
