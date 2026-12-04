@@ -69,6 +69,12 @@ export function mapConfigVersionError(error: unknown): ConfigVersionErrorKey {
   if (error.code === "CONFIG_APPLY_PARITY_MISMATCH") {
     return "configVersions.errorParity";
   }
+  // W3.33: the apply wrote less than the snapshot carried, so it was rolled back
+  // before anything was promoted. Same instruction to the operator as parity: the
+  // version was not activated; the paths in `details` say which rows were missing.
+  if (error.code === "CONFIG_APPLY_INCOMPLETE") {
+    return "configVersions.errorParity";
+  }
   if (error.code === "CONFIG_VERSION_ALREADY_ACTIVE") {
     return "configVersions.errorAlreadyActive";
   }

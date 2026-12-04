@@ -22,6 +22,7 @@ import {
 } from './config-apply-contract';
 import { isConfigApplyDomainInScope } from './config-versioning-scopes';
 import { verifyAppliedConfigSnapshot } from './verify-applied-config-snapshot';
+import { findUnappliedSnapshotRows } from './find-unapplied-snapshot-rows';
 
 const logger = new Logger('ConfigVersionApply');
 
@@ -81,6 +82,24 @@ export async function applyConfigSnapshot(
     ...appliedCatalog,
     ...(appliedTemplates === undefined ? {} : { templates: appliedTemplates }),
   };
+  // W3.33 (`BA-config-versioning-11`): parity alone cannot notice a row that the
+  // apply silently dropped - it compares applied against live, and both sides are
+  // missing it. Ask the question parity cannot: is everything the snapshot carried
+  // present in what the apply produced? A gap rolls the transaction back with
+  // `CONFIG_APPLY_INCOMPLETE` naming the rows, instead of promoting a version that
+  // holds less configuration than it claims.
+  const unapplied = findUnappliedSnapshotRows(snapshot, applied, domains);
+  if (unapplied.length > 0) {
+    throw new ConfigVersioningError(
+      configVersioningErrorCodes.applyIncomplete,
+      unapplied.slice(0, 50).map((row) => ({
+        code: row.code,
+        path: row.path,
+        message: 'The snapshot carries this row, but the apply did not write it',
+      })),
+      { domainCount: new Set(unapplied.map((row) => row.domain)).size },
+    );
+  }
   // W3.28 (`BA-config-versioning-05`): the last step is the one that makes ACTIVE
   // mean something. Read every domain back through this same transaction and
   // compare it with what was just written; a difference rolls the whole apply back

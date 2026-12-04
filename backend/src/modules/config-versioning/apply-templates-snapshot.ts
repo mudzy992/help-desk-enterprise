@@ -80,6 +80,31 @@ export async function applyTemplatesSnapshot(
 
   const templatesById = new Map(templateRows.map((row) => [row.id, row]));
   const playbooksById = new Map(playbookRows.map((row) => [row.id, row]));
+  // W3.33 (`BA-config-versioning-11`): shared template/playbook rows are not
+  // recreated, so a row the snapshot carries without a live target used to be
+  // skipped (`if (current === undefined) continue`) and then handed back to the
+  // caller as if it had been applied (`appliedTemplates.get(id) ?? row`). Parity
+  // compared that echo against the live state, found both sides missing the row and
+  // agreed - and a version that dropped configuration was promoted ACTIVE. Refuse
+  // instead, naming every row, before a single write happens.
+  const missingTargets: ConfigValidationIssue[] = [];
+  for (const desired of section.responseTemplates) {
+    if (!templatesById.has(desired.id)) {
+      missingTargets.push(issue('ROW_NOT_APPLIED_TEMPLATES', `templates.responseTemplates.${desired.id}`));
+    }
+  }
+  for (const desired of section.playbooks) {
+    if (!playbooksById.has(desired.id)) {
+      missingTargets.push(issue('ROW_NOT_APPLIED_TEMPLATES', `templates.playbooks.${desired.id}`));
+    }
+  }
+  if (missingTargets.length > 0) {
+    throw new ConfigVersioningError(
+      configVersioningErrorCodes.applyIncomplete,
+      deduplicateIssues(missingTargets),
+      { rows: missingTargets.length },
+    );
+  }
   const applicableTemplates = section.responseTemplates.filter((row) => templatesById.has(row.id));
   const applicablePlaybooks = section.playbooks.filter((row) => playbooksById.has(row.id));
   const issues: ConfigValidationIssue[] = [];
@@ -108,7 +133,13 @@ export async function applyTemplatesSnapshot(
   const appliedTemplates = new Map<string, ConfigResponseTemplateSnapshot>();
   for (const desired of section.responseTemplates) {
     const current = templatesById.get(desired.id);
-    if (current === undefined) continue;
+    // Unreachable after the pre-flight above; kept as a hard stop so a future edit
+    // cannot reintroduce the silent skip.
+    if (current === undefined) {
+      throw new ConfigVersioningError(configVersioningErrorCodes.applyIncomplete, [
+        issue('ROW_NOT_APPLIED_TEMPLATES', `templates.responseTemplates.${desired.id}`),
+      ]);
+    }
     const normalized = normalizeResponseTemplateInput({
       name: desired.name,
       bodyBs: desired.bodyBs,
@@ -166,7 +197,11 @@ export async function applyTemplatesSnapshot(
   const appliedPlaybooks = new Map<string, ConfigPlaybookSnapshot>();
   for (const desired of section.playbooks) {
     const current = playbooksById.get(desired.id);
-    if (current === undefined) continue;
+    if (current === undefined) {
+      throw new ConfigVersioningError(configVersioningErrorCodes.applyIncomplete, [
+        issue('ROW_NOT_APPLIED_TEMPLATES', `templates.playbooks.${desired.id}`),
+      ]);
+    }
     const before = toPlaybookAuditSnapshot(current);
     const stepsChangedInDefinition = desired.steps !== undefined && stepsChanged(
       current.steps.map(stripPosition),
@@ -211,9 +246,18 @@ export async function applyTemplatesSnapshot(
     appliedPlaybooks.set(updated.id, toPlaybookSnapshot(updated));
   }
 
+  // W3.33: only rows that the transaction actually wrote. The old `?? row` fallback
+  // copied the desired row into the applied snapshot, which is what made the missing
+  // half invisible to the parity check.
   return {
-    responseTemplates: section.responseTemplates.map((row) => appliedTemplates.get(row.id) ?? row),
-    playbooks: section.playbooks.map((row) => appliedPlaybooks.get(row.id) ?? row),
+    responseTemplates: section.responseTemplates.flatMap((row) => {
+      const applied = appliedTemplates.get(row.id);
+      return applied === undefined ? [] : [applied];
+    }),
+    playbooks: section.playbooks.flatMap((row) => {
+      const applied = appliedPlaybooks.get(row.id);
+      return applied === undefined ? [] : [applied];
+    }),
   };
 }
 
@@ -268,7 +312,10 @@ async function validateReferences(
   for (const playbook of playbooks) {
     if (playbook.steps === undefined) continue;
     const current = playbooksById.get(playbook.id);
-    if (current === undefined) continue;
+    if (current === undefined) {
+      issues.push(issue('ROW_NOT_APPLIED_TEMPLATES', `templates.playbooks.${playbook.id}`));
+      continue;
+    }
     const existingStepIds = new Map(current.steps.map((step) => [step.stepKey, step.responseTemplateId]));
     for (const [index, step] of playbook.steps.entries()) {
       const id = step.responseTemplateId;
@@ -346,7 +393,10 @@ function validatePlaybookDefinitions(
 ): void {
   for (const playbook of playbooks) {
     const current = playbooksById.get(playbook.id);
-    if (current === undefined) continue;
+    if (current === undefined) {
+      issues.push(issue('ROW_NOT_APPLIED_TEMPLATES', `templates.playbooks.${playbook.id}`));
+      continue;
+    }
     if (
       (playbook.version !== undefined &&
         (!Number.isSafeInteger(playbook.version) || playbook.version < 1)) ||

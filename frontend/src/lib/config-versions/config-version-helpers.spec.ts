@@ -123,5 +123,10 @@ describe("config version helpers", () => {
     expect(mapConfigVersionError(new ApiError(409, "CONFIG_APPLY_PARITY_MISMATCH", "x"))).toBe(
       "configVersions.errorParity",
     );
+    // W3.33: an apply that wrote less than the snapshot carried is the same
+    // instruction — nothing was activated.
+    expect(mapConfigVersionError(new ApiError(409, "CONFIG_APPLY_INCOMPLETE", "x"))).toBe(
+      "configVersions.errorParity",
+    );
   });
 });

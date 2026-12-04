@@ -347,9 +347,12 @@ describe('applyTemplatesSnapshot (BA-templates-06)', () => {
   it('restores shared headers, scopes and ordered steps, increments version and records actor/reason', async () => {
     const personal = templateRow({ id: 'personal-1', name: 'Personal reply', ownerUserId: 'user-1' });
     const fake = createFake({ responseTemplates: [templateRow(), personal] });
+    // W3.33: a snapshot row without a shared live target is now a refusal, so the
+    // snapshot only carries the shared template; the personal row stays live to prove
+    // it is never touched.
     const snapshot = createConfigSnapshotFixture({
       templates: {
-        responseTemplates: [templateSnapshot(), { ...templateSnapshot({ id: 'personal-1', name: 'Should not apply' }) }],
+        responseTemplates: [templateSnapshot()],
         playbooks: [playbookSnapshot()],
       },
     });
@@ -412,6 +415,56 @@ describe('applyTemplatesSnapshot (BA-templates-06)', () => {
       categoryIds: ['category-1'],
       groupIds: ['group-1'],
     });
+  });
+
+  it('refuses a snapshot row with no shared live target instead of skipping it', async () => {
+    // W3.33 (`BA-config-versioning-11`): the row used to be skipped and then echoed
+    // back as applied, which made parity agree with the missing half.
+    const personal = templateRow({ id: 'personal-1', name: 'Personal reply', ownerUserId: 'user-1' });
+    const fake = createFake({ responseTemplates: [templateRow(), personal] });
+    const snapshot = createConfigSnapshotFixture({
+      templates: {
+        responseTemplates: [
+          templateSnapshot(),
+          templateSnapshot({ id: 'personal-1', name: 'Should not apply' }),
+          templateSnapshot({ id: 'missing-template', name: 'Gone' }),
+        ],
+        playbooks: [playbookSnapshot(), playbookSnapshot({ id: 'missing-playbook', name: 'Gone' })],
+      },
+    });
+
+    await expect(applyTemplatesSnapshot(fake.transaction, snapshot, {
+      reason: 'Restore approved configuration',
+      actorUserId: 'actor-1',
+    })).rejects.toMatchObject({
+      code: configVersioningErrorCodes.applyIncomplete,
+      details: expect.arrayContaining([
+        expect.objectContaining({ path: 'templates.responseTemplates.missing-template' }),
+        expect.objectContaining({ path: 'templates.responseTemplates.personal-1' }),
+        expect.objectContaining({ path: 'templates.playbooks.missing-playbook' }),
+      ]),
+    });
+    expect(fake.state.responseTemplates.find((row) => row.id === 'template-1')?.name).toBe('Old reply');
+    expect(fake.state.playbooks[0]?.version).toBe(1);
+    expect(fake.state.changeLogs).toHaveLength(0);
+  });
+
+  it('returns only the rows it actually wrote, never the desired row as a stand-in', async () => {
+    const fake = createFake();
+    const snapshot = createConfigSnapshotFixture({
+      templates: {
+        responseTemplates: [templateSnapshot()],
+        playbooks: [playbookSnapshot({ steps: undefined })],
+      },
+    });
+
+    const applied = await applyTemplatesSnapshot(fake.transaction, snapshot, {
+      reason: 'Restore approved template configuration',
+      actorUserId: 'actor-1',
+    });
+
+    expect(applied?.responseTemplates.map((row) => row.id)).toEqual(['template-1']);
+    expect(applied?.playbooks.map((row) => row.id)).toEqual(['playbook-1']);
   });
 
   it('rejects missing scope references before changing any row or writing audit', async () => {
