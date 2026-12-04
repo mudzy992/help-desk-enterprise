@@ -15,6 +15,25 @@ vi.mock("react-i18next", () => ({
     },
   }),
 }));
+vi.mock("@/components/auth/identity-confirm-dialog", () => ({
+  IdentityConfirmDialog: ({
+    open,
+    title,
+    onSubmit,
+  }: {
+    readonly open: boolean;
+    readonly title: string;
+    readonly onSubmit: (code: string) => Promise<void>;
+  }) =>
+    open ? (
+      <div>
+        <p>{title}</p>
+        <button type="button" onClick={() => void onSubmit("123456")}>
+          confirm-identity
+        </button>
+      </div>
+    ) : null,
+}));
 vi.mock("@/services/config-versions-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/services/config-versions-api")>();
   return {
@@ -35,12 +54,23 @@ const report = (sourceEnvironment: string): ConfigPackageImportReport => ({
   candidates: {},
   checksum: "checksum",
   signature: "valid",
+  signatureKeyId: "primary",
+  packageId: "3f2b8c1e-9a4d-4c77-8f10-2b6d5e7a9c01",
+  replay: { alreadyImported: false, importedAt: null, importedByUserId: null },
+  policy: {
+    allowedSourceEnvironments: [],
+    maxAgeDays: 0,
+    signingKeysConfigured: true,
+    signedPackageRequired: true,
+    expiresAt: null,
+  },
   items: [],
   settings: { applied: [], skippedEnvironmentBound: [], skippedUnknown: [] },
   created: { calendars: [], slaProfiles: [] },
   skipped: {},
   blockingCount: 0,
   canImport: true,
+  blockers: [],
 });
 
 const importedVersion: ConfigVersion = {
@@ -149,6 +179,12 @@ describe("ConfigPackageImport", () => {
     vi.mocked(previewConfigPackageImport).mockResolvedValue({
       ...report("unsigned-source"),
       signature: "unsigned",
+      // W3.65: an installation without a key ring is the only one that can accept this.
+      policy: {
+        ...report("unsigned-source").policy,
+        signingKeysConfigured: false,
+        signedPackageRequired: false,
+      },
     });
     render(<ConfigPackageImport isBusy={false} runAction={vi.fn()} onImported={vi.fn()} />);
     selectPackage();
@@ -161,6 +197,106 @@ describe("ConfigPackageImport", () => {
     expect(importButton.disabled).toBe(true);
     fireEvent.click(screen.getByLabelText("configVersions.package.confirmUnsigned"));
     expect(importButton.disabled).toBe(false);
+  });
+
+  it("refuses an unsigned package on an installation with a key ring (W3.65)", async () => {
+    vi.mocked(previewConfigPackageImport).mockResolvedValue({
+      ...report("unsigned-source"),
+      signature: "unsigned",
+      canImport: false,
+      blockers: ["signature_required"],
+      policy: {
+        ...report("unsigned-source").policy,
+        signingKeysConfigured: true,
+        signedPackageRequired: true,
+      },
+    });
+    render(<ConfigPackageImport isBusy={false} runAction={vi.fn()} onImported={vi.fn()} />);
+    selectPackage();
+    fireEvent.click(screen.getByRole("button", { name: /configVersions.package.preview/ }));
+    await screen.findByText("unsigned-source");
+
+    // No checkbox to tick, a hint about why, and the refusal is spelled out.
+    expect(screen.queryByLabelText("configVersions.package.confirmUnsigned")).toBeNull();
+    expect(screen.getByText("configVersions.package.signedRequiredHint")).toBeTruthy();
+    expect(screen.getByText("configVersions.package.blockers.signature_required")).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "configVersions.package.import" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+
+  it("asks for a fresh identity proof before importing an unverifiable package (W3.65)", async () => {
+    vi.mocked(previewConfigPackageImport).mockResolvedValue({
+      ...report("unsigned-source"),
+      signature: "unsigned",
+      policy: {
+        ...report("unsigned-source").policy,
+        signingKeysConfigured: false,
+        signedPackageRequired: false,
+      },
+    });
+    vi.mocked(importConfigPackage).mockResolvedValue(importedVersion);
+    const runAction = vi.fn(async (operation: () => Promise<void>) => {
+      await operation();
+      return true;
+    });
+    const onImported = vi.fn();
+    render(<ConfigPackageImport isBusy={false} runAction={runAction} onImported={onImported} />);
+    selectPackage();
+    fireEvent.click(screen.getByRole("button", { name: /configVersions.package.preview/ }));
+    await screen.findByText("unsigned-source");
+    fireEvent.click(screen.getByLabelText("configVersions.package.confirmUnsigned"));
+    fireEvent.click(screen.getByRole("button", { name: "configVersions.package.import" }));
+
+    // Nothing is sent until the person proves who they are.
+    expect(screen.getByText("configVersions.package.importConfirmTitle")).toBeTruthy();
+    expect(importConfigPackage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "confirm-identity" }));
+
+    await waitFor(() => expect(onImported).toHaveBeenCalledWith(importedVersion));
+    expect(importConfigPackage).toHaveBeenCalledWith(expect.anything(), "123456");
+  });
+
+  it("shows a replayed package as refused instead of importable (W3.65)", async () => {
+    vi.mocked(previewConfigPackageImport).mockResolvedValue({
+      ...report("source"),
+      canImport: false,
+      blockers: ["replayed"],
+      replay: {
+        alreadyImported: true,
+        importedAt: "2026-10-21T08:00:00.000Z",
+        importedByUserId: "user-9",
+      },
+    });
+    render(<ConfigPackageImport isBusy={false} runAction={vi.fn()} onImported={vi.fn()} />);
+    selectPackage();
+    fireEvent.click(screen.getByRole("button", { name: /configVersions.package.preview/ }));
+    await screen.findByText("source");
+
+    expect(screen.getByText("configVersions.package.replayedHint")).toBeTruthy();
+    expect(screen.getByText("configVersions.package.blockers.replayed")).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "configVersions.package.import" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+
+  it("does not offer the unsigned checkbox for a package signed by an unknown key (W3.65)", async () => {
+    vi.mocked(previewConfigPackageImport).mockResolvedValue({
+      ...report("source"),
+      signature: "unknown_key",
+      signatureKeyId: "someone-else",
+      canImport: false,
+      blockers: ["signature_key_unknown"],
+    });
+    render(<ConfigPackageImport isBusy={false} runAction={vi.fn()} onImported={vi.fn()} />);
+    selectPackage();
+    fireEvent.click(screen.getByRole("button", { name: /configVersions.package.preview/ }));
+    await screen.findByText("source");
+
+    expect(screen.getByText("configVersions.package.signatureStates.unknown_key")).toBeTruthy();
+    expect(screen.queryByLabelText("configVersions.package.confirmUnsigned")).toBeNull();
   });
 
   it("keeps the valid report when the workspace import runner reports failure", async () => {

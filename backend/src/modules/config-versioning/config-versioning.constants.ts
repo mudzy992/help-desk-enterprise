@@ -68,6 +68,13 @@ export const configVersioningErrorCodes = {
   packageUnsignedNotConfirmed: 'CONFIG_PACKAGE_UNSIGNED_NOT_CONFIRMED',
   packageBlocked: 'CONFIG_PACKAGE_UNRESOLVED_REFERENCES',
   packageSourceInconsistent: 'CONFIG_PACKAGE_SOURCE_INCONSISTENT',
+  // W3.65 (`BA-config-versioning-13`): the package chain of trust and the import policy.
+  packageSignatureRequired: 'CONFIG_PACKAGE_SIGNATURE_REQUIRED',
+  packageSignatureKeyUnknown: 'CONFIG_PACKAGE_SIGNATURE_KEY_UNKNOWN',
+  packageSourceNotAllowed: 'CONFIG_PACKAGE_SOURCE_NOT_ALLOWED',
+  packageExpired: 'CONFIG_PACKAGE_EXPIRED',
+  packageReplayed: 'CONFIG_PACKAGE_REPLAYED',
+  packageSigningNotConfigured: 'CONFIG_PACKAGE_SIGNING_NOT_CONFIGURED',
 } as const;
 
 export type ConfigVersioningErrorCode =
@@ -111,4 +118,14 @@ export const configVersioningErrorMessages: Record<
   CONFIG_PACKAGE_UNSIGNED_NOT_CONFIRMED: 'The configuration package is not signed; confirm the import explicitly',
   CONFIG_PACKAGE_UNRESOLVED_REFERENCES: 'The configuration package references entities that do not exist here',
   CONFIG_PACKAGE_SOURCE_INCONSISTENT: 'The source configuration references entities without a natural key',
+  CONFIG_PACKAGE_SIGNATURE_REQUIRED:
+    'This installation requires a signed configuration package and the file carries no signature',
+  CONFIG_PACKAGE_SIGNATURE_KEY_UNKNOWN:
+    'The configuration package is signed with a key this installation does not trust',
+  CONFIG_PACKAGE_SOURCE_NOT_ALLOWED:
+    'Configuration packages from this source environment are not allowed here',
+  CONFIG_PACKAGE_EXPIRED: 'The configuration package is older than this installation accepts',
+  CONFIG_PACKAGE_REPLAYED: 'This configuration package was already imported here',
+  CONFIG_PACKAGE_SIGNING_NOT_CONFIGURED:
+    'Package signing keys are configured but no active key could be resolved; nothing was exported',
 };

@@ -2621,7 +2621,9 @@
         "private.install.steps.section.integrations.skipped": "Flag that the “Integrations” section was deferred in the wizard.",
         "private.install.steps.section.integrations.saved": "Flag that the “Integrations” section was answered in the wizard.",
         "private.install.steps.securityRecommendations.skipped": "Flag that the “Security recommendations” section was deferred in the wizard.",
-        "private.install.steps.securityRecommendations.saved": "Flag that the “Security recommendations” section was answered in the wizard."
+        "private.install.steps.securityRecommendations.saved": "Flag that the “Security recommendations” section was answered in the wizard.",
+        "private.configVersioning.packageImport.allowedSourceEnvironments": "Accepted source environments for packages (comma-separated; empty means any).",
+        "private.configVersioning.packageImport.maxAgeDays": "Maximum package age in days (0 means no limit)."
       },
       "help": {
         "private.addons.approvals": "Enables ticket approval for services that require it, with the Pending Approval status. When off, such tickets move on without approval and the approval screen is hidden.",
@@ -3148,7 +3150,9 @@
         "private.install.steps.section.integrations.skipped": "Set by the wizard when the operator chooses “Configure later” in the “Integrations” step. The section's settings stay at their defaults until someone changes them in Settings.",
         "private.install.steps.section.integrations.saved": "Set by the wizard when the operator confirms or saves the step. A section can be answered without a single change, which is why this is the only trace that the step was passed.",
         "private.install.steps.securityRecommendations.skipped": "Set by the wizard when the operator chooses “Configure later” in the “Security recommendations” step. The section's settings stay at their defaults until someone changes them in Settings.",
-        "private.install.steps.securityRecommendations.saved": "Set by the wizard when the operator confirms or saves the step. A section can be answered without a single change, which is why this is the only trace that the step was passed."
+        "private.install.steps.securityRecommendations.saved": "Set by the wizard when the operator confirms or saves the step. A section can be answered without a single change, which is why this is the only trace that the step was passed.",
+        "private.configVersioning.packageImport.allowedSourceEnvironments": "The environments this installation accepts configuration packages from. Empty accepts any source; otherwise a package that names no source is refused, because its origin cannot be checked.",
+        "private.configVersioning.packageImport.maxAgeDays": "A package exported more than this many days ago is refused. 0 disables the age check. The limit guards against applying a long-stale export that no longer describes the source."
       },
       "type": {
         "boolean": "on/off",
@@ -5850,7 +5854,8 @@
         "valid": "Signature valid",
         "invalid": "Signature invalid",
         "unsigned": "Unsigned",
-        "no_key": "Signed, key not configured here"
+        "no_key": "Signed, key not configured here",
+        "unknown_key": "Signed with a key not trusted here"
       },
       "settings": "Settings",
       "settingsValue": "{{applied}} to apply · {{environmentBound}} environment-bound skipped · {{unknown}} unknown skipped",
@@ -5899,8 +5904,28 @@
         "calendar": "Business hours calendar"
       },
       "exportConfirmTitle": "Confirm your identity before exporting",
-      "exportConfirmBody": "The package contains this installation’s private settings. Enter your current code or confirm with a passkey; the export is recorded in the audit log together with the method used."
-    }
+      "exportConfirmBody": "The package contains this installation’s private settings. Enter your current code or confirm with a passkey; the export is recorded in the audit log together with the method used.",
+      "signedRequiredHint": "This installation has a key ring, so it accepts only packages whose signature it can verify.",
+      "replayedHint": "This package was already imported {{date}}. Export it again at the source to get a new version.",
+      "importConfirmTitle": "Confirm your identity before importing",
+      "importConfirmBody": "The signature of this package cannot be verified in this installation. The import is allowed, but the person accepting the file must prove who they are; the confirmation is written to the audit log.",
+      "blockers": {
+        "signature_invalid": "The signature does not match the content — the file was modified after export.",
+        "signature_key_unknown": "The signature was made with a key this installation does not know.",
+        "signature_required": "This installation requires a signed package, and the file carries no signature.",
+        "unsigned_not_confirmed": "Confirm that you accept an unsigned package.",
+        "source_not_allowed": "The source environment is not on the list of accepted sources.",
+        "expired": "The package is older than the allowed age.",
+        "replayed": "This package was already imported in this installation.",
+        "unresolved_references": "The package references items that do not exist here."
+      }
+    },
+    "errorPackageSignatureRequired": "This installation accepts signed packages only, and the file carries no signature. Import rejected.",
+    "errorPackageSignatureKeyUnknown": "The package is signed with a key this installation does not know. Add the key to the ring or export the package again.",
+    "errorPackageSourceNotAllowed": "Packages from that source environment are not allowed here. Check the list of accepted sources.",
+    "errorPackageExpired": "The package is older than this installation accepts. Export a fresh version.",
+    "errorPackageReplay": "This package was already imported here. Importing the same package twice is not allowed.",
+    "errorPackageSigning": "Package signing keys are configured, but no active key could be resolved. Nothing was exported."
   },
   "knowledgeBase": {
     "title": "Knowledge Base",

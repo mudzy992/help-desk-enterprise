@@ -23,6 +23,17 @@ export type ConfigVersionErrorKey =
   | "configVersions.errorPackageUnsigned"
   | "configVersions.errorPackageUnresolved"
   | "configVersions.errorPackageSource"
+  /**
+   * W3.65 (`BA-config-versioning-13`): the package chain of trust and the import policy.
+   * Each is a different answer: "sign it", "add the key", "ask the source", "export
+   * again", "this file was already applied here".
+   */
+  | "configVersions.errorPackageSignatureRequired"
+  | "configVersions.errorPackageSignatureKeyUnknown"
+  | "configVersions.errorPackageSourceNotAllowed"
+  | "configVersions.errorPackageExpired"
+  | "configVersions.errorPackageReplay"
+  | "configVersions.errorPackageSigning"
   | "configVersions.errorGeneric";
 
 const packageErrorKeys: Readonly<Record<string, ConfigVersionErrorKey>> = {
@@ -32,6 +43,12 @@ const packageErrorKeys: Readonly<Record<string, ConfigVersionErrorKey>> = {
   CONFIG_PACKAGE_UNSIGNED_NOT_CONFIRMED: "configVersions.errorPackageUnsigned",
   CONFIG_PACKAGE_UNRESOLVED_REFERENCES: "configVersions.errorPackageUnresolved",
   CONFIG_PACKAGE_SOURCE_INCONSISTENT: "configVersions.errorPackageSource",
+  CONFIG_PACKAGE_SIGNATURE_REQUIRED: "configVersions.errorPackageSignatureRequired",
+  CONFIG_PACKAGE_SIGNATURE_KEY_UNKNOWN: "configVersions.errorPackageSignatureKeyUnknown",
+  CONFIG_PACKAGE_SOURCE_NOT_ALLOWED: "configVersions.errorPackageSourceNotAllowed",
+  CONFIG_PACKAGE_EXPIRED: "configVersions.errorPackageExpired",
+  CONFIG_PACKAGE_REPLAYED: "configVersions.errorPackageReplay",
+  CONFIG_PACKAGE_SIGNING_NOT_CONFIGURED: "configVersions.errorPackageSigning",
 };
 
 export function mapConfigVersionError(error: unknown): ConfigVersionErrorKey {

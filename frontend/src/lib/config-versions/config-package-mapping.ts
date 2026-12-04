@@ -47,12 +47,26 @@ export function withConfigPackageMapping(
   return next;
 }
 
+/**
+ * W3.65 (`BA-config-versioning-13`): the button is enabled by the same blockers the
+ * server refuses on - not by "the checksum is fine and the signature is not `invalid`",
+ * which is what it used to check.
+ */
 export function configPackageImportReady(
   report: ConfigPackageImportReport,
   confirmUnsigned: boolean,
 ): boolean {
-  if (!report.canImport) {
+  if (!report.canImport || report.blockers.length > 0) {
     return false;
   }
   return report.signature === "valid" || confirmUnsigned;
+}
+
+/**
+ * W3.65: the only case where the import asks for a fresh identity proof — a package
+ * whose signature this installation cannot verify, on an installation that has no key
+ * ring at all. When keys exist, an unverifiable file is refused instead.
+ */
+export function configPackageImportRequiresStepUp(report: ConfigPackageImportReport): boolean {
+  return report.signature !== "valid" && !report.policy.signedPackageRequired;
 }

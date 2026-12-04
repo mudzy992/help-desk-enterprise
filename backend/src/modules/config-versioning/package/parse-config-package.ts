@@ -1,7 +1,15 @@
 import type { TicketPriority } from '../../../generated/prisma/enums';
 import type { JsonValue } from '../../change-log/change-log.types';
 import type { SettingValue } from '../../settings/settings.types';
-import { configPackageFormat, configPackageFormatVersion } from './config-package.constants';
+import {
+  configPackageFormat,
+  configPackageIdentityFormatVersion,
+} from './config-package.constants';
+import {
+  configPackageSigningKeyIdPattern,
+  isSupportedConfigPackageFormatVersion,
+} from './config-package-integrity';
+import { assertConfigPackageStructure, ConfigPackageStructureError } from './assert-package-structure';
 import type { ConfigPackage, PortableConfig } from './config-package.types';
 
 export class ConfigPackageFormatError extends Error {
@@ -256,23 +264,82 @@ function parseContent(value: unknown): PortableConfig {
   };
 }
 
+/** `2026-10-01T00:00:00.000Z` — exactly what the exporter writes. */
+const exportedAtPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
+const packageIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+/**
+ * W3.65: `exportedAt` was any non-empty string, so "exported yesterday" and
+ * "exported in 1970" and "exported whenever the author liked" were the same to the
+ * freshness policy. It is now the exporter's own format, parsed back to prove it is a
+ * real instant: `2026-02-30T…` matches the shape and must still be refused.
+ */
+function exportedAt(value: unknown, path: string): string {
+  const text = str(value, path);
+  if (!exportedAtPattern.test(text)) throw new ConfigPackageFormatError(path);
+  const parsed = new Date(text);
+  // Round-trip, because `Date.parse("2026-02-30T00:00:00.000Z")` silently means
+  // March 2nd: a shape check alone accepts dates that do not exist.
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString() !== text) {
+    throw new ConfigPackageFormatError(path);
+  }
+  return text;
+}
+
 /** Strict structural parse of an uploaded package; integrity is checked separately. */
 export function parseConfigPackage(value: unknown): ConfigPackage {
+  // W3.65: bounds first — the semantic parser below is where an adversarial document
+  // used to turn into an unbounded amount of work.
+  try {
+    assertConfigPackageStructure(value);
+  } catch (error) {
+    if (error instanceof ConfigPackageStructureError) {
+      throw new ConfigPackageFormatError(error.path);
+    }
+    throw error;
+  }
   const root = obj(value, '$');
   if (root.format !== configPackageFormat) throw new ConfigPackageFormatError('format');
-  if (root.formatVersion !== configPackageFormatVersion) throw new ConfigPackageFormatError('formatVersion');
+  const formatVersion = int(root.formatVersion, 'formatVersion');
+  if (!isSupportedConfigPackageFormatVersion(formatVersion)) {
+    throw new ConfigPackageFormatError('formatVersion');
+  }
   const signature = root.signature === null || root.signature === undefined ? null : str(root.signature, 'signature');
   if (signature !== null && !/^[0-9a-f]{64}$/.test(signature)) throw new ConfigPackageFormatError('signature');
   const checksum = str(root.checksum, 'checksum');
   if (!/^[0-9a-f]{64}$/.test(checksum)) throw new ConfigPackageFormatError('checksum');
+  // W3.65: the identity fields exist exactly from format 2 on. A v1 file must not
+  // smuggle them in (they are outside its checksum) and a v2 file must not omit them.
+  const identity = formatVersion >= configPackageIdentityFormatVersion;
+  if (!identity && (root.packageId !== undefined || root.signatureKeyId !== undefined)) {
+    // W3.65: those fields are outside the v1 checksum, so accepting them would let a
+    // file claim an identity (and a key) that nobody signed for.
+    throw new ConfigPackageFormatError('packageId');
+  }
+  const packageId = identity ? str(root.packageId, 'packageId') : null;
+  if (packageId !== null && !packageIdPattern.test(packageId)) {
+    throw new ConfigPackageFormatError('packageId');
+  }
+  const signatureKeyId = identity ? nstr(root.signatureKeyId, 'signatureKeyId') : null;
+  if (signatureKeyId !== null && !configPackageSigningKeyIdPattern.test(signatureKeyId)) {
+    throw new ConfigPackageFormatError('signatureKeyId');
+  }
+  // W3.65: a version number is a positive counter; 0, -4 and 1e9 were all accepted and
+  // went straight into the provenance of a new draft.
+  const sourceVersion = int(root.sourceVersion, 'sourceVersion');
+  if (sourceVersion < 1 || sourceVersion > 2_147_483_647) {
+    throw new ConfigPackageFormatError('sourceVersion');
+  }
   return {
     format: configPackageFormat,
-    formatVersion: configPackageFormatVersion,
+    formatVersion,
     appVersion: str(root.appVersion, 'appVersion', true),
     sourceEnvironment: str(root.sourceEnvironment, 'sourceEnvironment', true),
-    sourceVersion: int(root.sourceVersion, 'sourceVersion'),
-    exportedAt: str(root.exportedAt, 'exportedAt'),
+    sourceVersion,
+    exportedAt: exportedAt(root.exportedAt, 'exportedAt'),
     includesEnvironmentBound: bool(root.includesEnvironmentBound, 'includesEnvironmentBound'),
+    ...(packageId === null ? {} : { packageId }),
+    ...(identity ? { signatureKeyId } : {}),
     content: parseContent(root.content),
     checksum,
     signature,

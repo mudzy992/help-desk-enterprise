@@ -343,6 +343,7 @@ cijeli Val 2 ima tačno 57 paketa (`W2.9`–`W2.66`), bez rupe i bez dvostruke o
 | `W3.32` | `BA-config-versioning-08` + `-09` + `-10` | `nextVersionNumber` read-max race, status bez CAS-a i rollback red van transakcije — isti mehanizam (odluka izvan transakcije), pa izvršeni zajedno; `-08`/`-09`/`-10` su time povučeni naprijed iz P2 serije (W3.60–W3.62) — izvršen ([429](implementation/429-w332-ba-config-versioning-08-10-identity-and-status-inside-transaction.md)) |
 | `W3.33` | `BA-config-versioning-11` | Catalog/forms/templates tiho preskaču missing red, a parity to ne vidi (applied vs live) — povučen naprijed iz P2 serije (W3.63) — izvršen ([430](implementation/430-w333-ba-config-versioning-11-snapshot-rows-applied-or-refused.md)) |
 | `W3.64` | `BA-config-versioning-12` | Shadow ne zapisuje SHADOW status, actor, rezultat ni acceptance threshold — povučen naprijed iz P2 serije — izvršen ([431](implementation/431-w364-ba-config-versioning-12-shadow-evidence.md)) |
+| `W3.65` | `BA-config-versioning-13` | Unsigned potvrđuje isti operator; nema key ID/rotation/source allowlist/anti-replay — povučen naprijed iz P2 serije — izvršen ([432](implementation/432-w365-ba-config-versioning-13-package-identity.md)) |
 
 ### 5.5a Numeracija paketa — važno pri izvršavanju `BA-clog-06` i `BA-clog-07`
 
@@ -353,6 +354,7 @@ Petlja je nekoliko puta **povukla P2 nalaze naprijed**, pa su brojevi `W3.32` i 
 | `W3.32` | `BA-config-versioning-08` + `-09` + `-10` ([429](implementation/429-w332-ba-config-versioning-08-10-identity-and-status-inside-transaction.md)) | `BA-clog-06` |
 | `W3.33` | `BA-config-versioning-11` ([430](implementation/430-w333-ba-config-versioning-11-snapshot-rows-applied-or-refused.md)) | `BA-clog-07` |
 | `W3.64` | `BA-config-versioning-12` ([431](implementation/431-w364-ba-config-versioning-12-shadow-evidence.md)) | `BA-config-versioning-12` (isti nalaz, pa nema kolizije) |
+| `W3.65` | `BA-config-versioning-13` ([432](implementation/432-w365-ba-config-versioning-13-package-identity.md)) | `BA-config-versioning-13` (isti nalaz, pa nema kolizije) |
 
 Kada `BA-clog-06` i `BA-clog-07` dođu na red, **ne koristiti** brojeve `W3.32`/`W3.33` iz tabele 5.6 — dodijeliti im prve slobodne brojeve iz repa serije (`W3.84`/`W3.85`) i tada ih precrtati u 5.6, kao što je urađeno za `W3.32`, `W3.33` i `W3.64`.
 
@@ -364,7 +366,7 @@ Kada `BA-clog-06` i `BA-clog-07` dođu na red, **ne koristiti** brojeve `W3.32`/
 | SIEM webhook (6) | `W3.42` `BA-security-audit-webhook-04`, `W3.43` `BA-security-audit-webhook-05`, `W3.44` `BA-security-audit-webhook-06`, `W3.45` `BA-security-audit-webhook-07`, `W3.46` `BA-security-audit-webhook-08`, `W3.47` `BA-security-audit-webhook-09` |
 | privacy (7) | `W3.48` `BA-privacy-05`, `W3.49` `BA-privacy-06`, `W3.50` `BA-privacy-07`, `W3.51` `BA-privacy-08`, `W3.52` `BA-privacy-09`, `W3.53` `BA-privacy-10`, `W3.54` `BA-privacy-11` |
 | settings (5) | `W3.55` `BA-settings-04`, `W3.56` `BA-settings-06`, `W3.57` `BA-settings-07`, `W3.58` `BA-settings-08`, `W3.59` `BA-settings-09` |
-| config-versioning (10) | ~~`W3.60` `BA-config-versioning-08`, `W3.61` `BA-config-versioning-09`, `W3.62` `BA-config-versioning-10`~~ (izvršeno u `W3.32`), ~~`W3.63` `BA-config-versioning-11`~~ (izvršeno u `W3.33`), ~~`W3.64` `BA-config-versioning-12`~~ (izvršeno u `W3.64`), `W3.65` `BA-config-versioning-13`, `W3.66` `BA-config-versioning-14`, `W3.67` `BA-config-versioning-15`, `W3.68` `BA-config-versioning-16`, `W3.69` `BA-config-versioning-17` |
+| config-versioning (10) | ~~`W3.60` `BA-config-versioning-08`, `W3.61` `BA-config-versioning-09`, `W3.62` `BA-config-versioning-10`~~ (izvršeno u `W3.32`), ~~`W3.63` `BA-config-versioning-11`~~ (izvršeno u `W3.33`), ~~`W3.64` `BA-config-versioning-12`~~ (izvršeno u `W3.64`), ~~`W3.65` `BA-config-versioning-13`~~ (izvršeno u `W3.65`), `W3.66` `BA-config-versioning-14`, `W3.67` `BA-config-versioning-15`, `W3.68` `BA-config-versioning-16`, `W3.69` `BA-config-versioning-17` |
 
 ### 5.7 P3 (14)
 

@@ -44,6 +44,19 @@ export function mapConfigVersioningError(error: unknown): HttpException {
   if (error.code === configVersioningErrorCodes.rollbackDisabled) {
     return new ForbiddenException(body);
   }
+  // W3.65: the package is not wrong, the state is — it was already imported, it comes
+  // from a source this installation does not accept, or it is too old to be trusted.
+  if (
+    error.code === configVersioningErrorCodes.packageReplayed ||
+    error.code === configVersioningErrorCodes.packageSourceNotAllowed ||
+    error.code === configVersioningErrorCodes.packageExpired
+  ) {
+    return new ConflictException(body);
+  }
+  // W3.65: the ring exists but names no active key — an operator error on this side.
+  if (error.code === configVersioningErrorCodes.packageSigningNotConfigured) {
+    return new ServiceUnavailableException(body);
+  }
   if (
     error.code === configVersioningErrorCodes.alreadyActive ||
     error.code === configVersioningErrorCodes.catalogStateConflict ||

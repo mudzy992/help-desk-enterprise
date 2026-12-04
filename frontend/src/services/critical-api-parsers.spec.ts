@@ -272,11 +272,29 @@ describe("critical API parsers", () => {
       header: {},
       checksum: "sha256:x",
       signature: "valid",
+      signatureKeyId: "primary",
+      packageId: "3f2b8c1e-9a4d-4c77-8f10-2b6d5e7a9c01",
+      replay: { alreadyImported: false, importedAt: null, importedByUserId: null },
+      policy: {
+        allowedSourceEnvironments: ["staging"],
+        maxAgeDays: 30,
+        signingKeysConfigured: true,
+        signedPackageRequired: true,
+        expiresAt: "2026-11-21T09:00:00.000Z",
+      },
       items: [],
       blockingCount: 0,
       canImport: true,
+      blockers: [],
     };
     expect(parseConfigPackageImportReport(valid).canImport).toBe(true);
     invalid(parseConfigPackageImportReport, { ...valid, items: null });
+    // W3.65: the verdict fields are part of the contract now, not optional extras.
+    invalid(parseConfigPackageImportReport, { ...valid, replay: null });
+    invalid(parseConfigPackageImportReport, {
+      ...valid,
+      policy: { ...valid.policy, maxAgeDays: "30" },
+    });
+    invalid(parseConfigPackageImportReport, { ...valid, blockers: null });
   });
 });

@@ -8,8 +8,13 @@
       "isLocalOnly": true
     },
     "isSuperAdmin": false,
-    "roleKeys": ["AGENT"],
-    "permissionKeys": ["ticket.read", "ticket.update"],
+    "roleKeys": [
+      "AGENT"
+    ],
+    "permissionKeys": [
+      "ticket.read",
+      "ticket.update"
+    ],
     "organizationalUnitId": "ou-support",
     "organizationalUnitName": "Support"
   },
@@ -40,7 +45,10 @@
       "serviceCount": 5,
       "groupCount": 2,
       "teamMemberCount": 8,
-      "enabledAddonKeys": ["assets", "problems"],
+      "enabledAddonKeys": [
+        "assets",
+        "problems"
+      ],
       "deferredSteps": []
     }
   },
@@ -173,13 +181,32 @@
   ],
   "configPackagePreview": {
     "header": {
-      "formatVersion": 1,
+      "formatVersion": 2,
+      "sourceEnvironment": "staging",
+      "sourceVersion": 4,
       "exportedAt": "2026-10-22T09:00:00.000Z"
     },
     "checksum": "sha256:fixture",
     "signature": "valid",
+    "signatureKeyId": "2026-10",
+    "packageId": "3f2b8c1e-9a4d-4c77-8f10-2b6d5e7a9c01",
+    "replay": {
+      "alreadyImported": false,
+      "importedAt": null,
+      "importedByUserId": null
+    },
+    "policy": {
+      "allowedSourceEnvironments": [
+        "staging"
+      ],
+      "maxAgeDays": 30,
+      "signingKeysConfigured": true,
+      "signedPackageRequired": true,
+      "expiresAt": "2026-11-21T09:00:00.000Z"
+    },
     "items": [],
     "blockingCount": 0,
-    "canImport": true
+    "canImport": true,
+    "blockers": []
   }
 }

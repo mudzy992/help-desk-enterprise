@@ -229,6 +229,36 @@ export function parseConfigPackageImportReport(value: unknown): ConfigPackageImp
   array(item.items, "config package preview.items");
   number(item.blockingCount, "config package preview.blockingCount");
   boolean(item.canImport, "config package preview.canImport");
+  // W3.65 (`BA-config-versioning-13`): the preview now carries the verdict it reached -
+  // the anti-replay ledger row, the policy it was judged by, and the reasons. The screen
+  // renders exactly these, so a malformed shape must fail here instead of rendering
+  // "importable" from a missing field.
+  if (item.signatureKeyId !== null) {
+    string(item.signatureKeyId, "config package preview.signatureKeyId");
+  }
+  if (item.packageId !== null) {
+    string(item.packageId, "config package preview.packageId");
+  }
+  const replay = record(item.replay, "config package preview.replay");
+  boolean(replay.alreadyImported, "config package preview.replay.alreadyImported");
+  if (replay.importedAt !== null) {
+    string(replay.importedAt, "config package preview.replay.importedAt");
+  }
+  if (replay.importedByUserId !== null) {
+    string(replay.importedByUserId, "config package preview.replay.importedByUserId");
+  }
+  const policy = record(item.policy, "config package preview.policy");
+  array(
+    policy.allowedSourceEnvironments,
+    "config package preview.policy.allowedSourceEnvironments",
+  );
+  number(policy.maxAgeDays, "config package preview.policy.maxAgeDays");
+  boolean(policy.signingKeysConfigured, "config package preview.policy.signingKeysConfigured");
+  boolean(policy.signedPackageRequired, "config package preview.policy.signedPackageRequired");
+  if (policy.expiresAt !== null) {
+    string(policy.expiresAt, "config package preview.policy.expiresAt");
+  }
+  array(item.blockers, "config package preview.blockers");
   return item as ConfigPackageImportReport;
 }
 

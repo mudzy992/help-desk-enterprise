@@ -103,4 +103,46 @@ export const configVersioningSettings: readonly SettingDefinition[] = [
     isRequired: false,
     defaultValue: '',
   }),
+  // W3.65 (`BA-config-versioning-13`): "import" was a permission, not a policy. A
+  // package could come from any environment and be arbitrarily old; the only controls
+  // were the checksum and a signature that proved possession of a shared secret.
+  definePrivateSetting({
+    key: settingKeys.privateConfigVersioningPackageAllowedSourceEnvironments,
+    requires: [{ key: settingKeys.privateConfigVersioningEnabled, equals: true }],
+    categoryId: settingCategoryIds.privateConfigVersioning,
+    valueType: 'string',
+    description:
+      'Comma-separated source environments this installation accepts packages from (empty: any)',
+    isRequired: true,
+    defaultValue: '',
+    assertValue: (value) => {
+      if (typeof value !== 'string') {
+        throw new SettingsError('Allowed package source environments must be a string');
+      }
+      const names = value.split(',').map((entry) => entry.trim()).filter((entry) => entry !== '');
+      if (names.some((name) => name.length > 64)) {
+        throw new SettingsError('A package source environment name must be at most 64 characters');
+      }
+    },
+  }),
+  definePrivateSetting({
+    key: settingKeys.privateConfigVersioningPackageMaxAgeDays,
+    requires: [{ key: settingKeys.privateConfigVersioningEnabled, equals: true }],
+    categoryId: settingCategoryIds.privateConfigVersioning,
+    valueType: 'number',
+    description:
+      'Reject packages exported more than this many days ago (0: no age limit)',
+    isRequired: true,
+    defaultValue: 0,
+    assertValue: (value) => {
+      if (
+        typeof value !== 'number' ||
+        !Number.isInteger(value) ||
+        value < 0 ||
+        value > 3650
+      ) {
+        throw new SettingsError('The package age limit must be a whole number of days between 0 and 3650');
+      }
+    },
+  }),
 ];

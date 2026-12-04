@@ -2632,7 +2632,9 @@
         "private.install.steps.section.integrations.skipped": "Oznaka da je sekcija „Integracije“ odgođena u čarobnjaku.",
         "private.install.steps.section.integrations.saved": "Oznaka da je sekcija „Integracije“ odgovorena u čarobnjaku.",
         "private.install.steps.securityRecommendations.skipped": "Oznaka da je sekcija „Sigurnosne preporuke“ odgođena u čarobnjaku.",
-        "private.install.steps.securityRecommendations.saved": "Oznaka da je sekcija „Sigurnosne preporuke“ odgovorena u čarobnjaku."
+        "private.install.steps.securityRecommendations.saved": "Oznaka da je sekcija „Sigurnosne preporuke“ odgovorena u čarobnjaku.",
+        "private.configVersioning.packageImport.allowedSourceEnvironments": "Dozvoljena izvorna okruženja za pakete (zarezom odvojena; prazno znači bilo koje).",
+        "private.configVersioning.packageImport.maxAgeDays": "Najveća starost paketa u danima (0 znači bez ograničenja)."
       },
       "help": {
         "private.addons.approvals": "Uključuje odobravanje tiketa za usluge koje ga traže, uz status Pending Approval. Isključeno pušta tikete dalje bez odobrenja i skriva ekran za odobravanje.",
@@ -3159,7 +3161,9 @@
         "private.install.steps.section.integrations.skipped": "Postavlja ga čarobnjak kad operater u koraku „Integracije“ odabere „Podesi kasnije“. Postavke sekcije ostaju na zadanima dok ih neko ne promijeni u Settings.",
         "private.install.steps.section.integrations.saved": "Postavlja ga čarobnjak kad operater potvrdi ili sačuva korak. Sekcija može biti odgovorena i bez ijedne izmjene, pa je ovo jedini trag da je korak prođen.",
         "private.install.steps.securityRecommendations.skipped": "Postavlja ga čarobnjak kad operater u koraku „Sigurnosne preporuke“ odabere „Podesi kasnije“. Postavke sekcije ostaju na zadanima dok ih neko ne promijeni u Settings.",
-        "private.install.steps.securityRecommendations.saved": "Postavlja ga čarobnjak kad operater potvrdi ili sačuva korak. Sekcija može biti odgovorena i bez ijedne izmjene, pa je ovo jedini trag da je korak prođen."
+        "private.install.steps.securityRecommendations.saved": "Postavlja ga čarobnjak kad operater potvrdi ili sačuva korak. Sekcija može biti odgovorena i bez ijedne izmjene, pa je ovo jedini trag da je korak prođen.",
+        "private.configVersioning.packageImport.allowedSourceEnvironments": "Lista okruženja iz kojih ova instalacija prihvata pakete konfiguracije. Ako je prazna, prihvata se svaki izvor. Ako nije, paket bez naziva izvora se odbija jer se porijeklo ne može provjeriti.",
+        "private.configVersioning.packageImport.maxAgeDays": "Paket koji je izvezen prije više od ovog broja dana se odbija. 0 isključuje provjeru starosti. Ograničenje štiti od primjene davno izvezene konfiguracije koja više ne opisuje izvor."
       },
       "type": {
         "boolean": "uključeno/isključeno",
@@ -5870,7 +5874,8 @@
         "valid": "Potpis ispravan",
         "invalid": "Potpis neispravan",
         "unsigned": "Nepotpisan",
-        "no_key": "Potpisan, ključ nije postavljen ovdje"
+        "no_key": "Potpisan, ključ nije postavljen ovdje",
+        "unknown_key": "Potpisan ključem koji nije pouzdan ovdje"
       },
       "settings": "Postavke",
       "settingsValue": "{{applied}} za primjenu · {{environmentBound}} vezanih za okruženje preskočeno · {{unknown}} nepoznatih preskočeno",
@@ -5919,8 +5924,28 @@
         "calendar": "Kalendar radnog vremena"
       },
       "exportConfirmTitle": "Potvrdite identitet prije izvoza",
-      "exportConfirmBody": "Paket sadrži privatne postavke ove instalacije. Unesite trenutni kod ili potvrdite passkeyjem; izvoz se bilježi u revizijski dnevnik sa načinom potvrde."
-    }
+      "exportConfirmBody": "Paket sadrži privatne postavke ove instalacije. Unesite trenutni kod ili potvrdite passkeyjem; izvoz se bilježi u revizijski dnevnik sa načinom potvrde.",
+      "signedRequiredHint": "Ova instalacija ima prsten ključeva, pa prihvata samo pakete sa potpisom koji može provjeriti.",
+      "replayedHint": "Ovaj paket je već uvezen {{date}}. Za novu verziju izvezite ga ponovo na izvoru.",
+      "importConfirmTitle": "Potvrdite identitet prije uvoza",
+      "importConfirmBody": "Potpis ovog paketa nije moguće provjeriti u ovoj instalaciji. Uvoz je dozvoljen, ali osoba koja prihvata datoteku mora dokazati ko je; potvrda se bilježi u revizijski dnevnik.",
+      "blockers": {
+        "signature_invalid": "Potpis ne odgovara sadržaju — datoteka je izmijenjena nakon izvoza.",
+        "signature_key_unknown": "Potpis je napravljen ključem koji ova instalacija ne poznaje.",
+        "signature_required": "Ova instalacija zahtijeva potpisan paket, a datoteka nema potpis.",
+        "unsigned_not_confirmed": "Potvrdite da prihvatate nepotpisan paket.",
+        "source_not_allowed": "Izvorno okruženje nije na listi dozvoljenih izvora.",
+        "expired": "Paket je stariji od dozvoljenog roka.",
+        "replayed": "Ovaj paket je već uvezen u ovoj instalaciji.",
+        "unresolved_references": "Paket upućuje na stavke koje ovdje ne postoje."
+      }
+    },
+    "errorPackageSignatureRequired": "Ova instalacija prihvata samo potpisane pakete, a datoteka nema potpis. Uvoz odbijen.",
+    "errorPackageSignatureKeyUnknown": "Paket je potpisan ključem koji ova instalacija ne poznaje. Dodajte ključ u prsten ili izvezite paket ponovo.",
+    "errorPackageSourceNotAllowed": "Paketi iz tog izvornog okruženja nisu dozvoljeni ovdje. Provjerite listu dozvoljenih izvora.",
+    "errorPackageExpired": "Paket je stariji od roka koji ova instalacija prihvata. Izvezite svježu verziju.",
+    "errorPackageReplay": "Ovaj paket je već uvezen ovdje. Ponovni uvoz istog paketa nije dozvoljen.",
+    "errorPackageSigning": "Ključevi za potpisivanje paketa su podešeni, ali aktivni ključ nije moguće odrediti. Izvoz nije izvršen."
   },
   "knowledgeBase": {
     "title": "Baza znanja",

@@ -123,6 +123,19 @@ export function previewConfigPackageImport(
   });
 }
 
-export function importConfigPackage(input: ConfigPackageImportInput): Promise<ConfigVersion> {
-  return apiRequest("/config-versions/import", { method: "POST", body: configPackageForm(input) });
+/**
+ * W3.65 (`BA-config-versioning-13`): an import of a package this installation cannot
+ * verify needs a fresh identity proof, exactly like the export that produced it. The
+ * code travels in a header (never the query string, which is written to access logs).
+ */
+export function importConfigPackage(
+  input: ConfigPackageImportInput,
+  stepUpCode?: string,
+): Promise<ConfigVersion> {
+  const code = stepUpCode?.trim() ?? "";
+  return apiRequest("/config-versions/import", {
+    method: "POST",
+    body: configPackageForm(input),
+    headers: code.length > 0 ? { "X-Step-Up-Code": code } : {},
+  });
 }

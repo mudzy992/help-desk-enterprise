@@ -33,7 +33,10 @@ const bumpedSchemaVersions = new Map<string, number>([
   // to ignore (`validationBypass`: issue count and codes, never the messages).
   [auditLogActions.configVersionActivated, 3],
   // W3.31 (BA-config-versioning-07): the export names the identity proof behind it.
-  [auditLogActions.configVersionExported, 2],
+  [auditLogActions.configVersionExported, 3],
+  // W3.65 (BA-config-versioning-13): the import carries the package identity, the key
+  // that verified it, and - for an unverifiable file - the proof of who accepted it.
+  [auditLogActions.configVersionImported, 2],
 ]);
 
 describe('audit action schema registry', () => {

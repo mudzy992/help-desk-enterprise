@@ -93,6 +93,10 @@ export class ConfigVersioningController {
           releaseNotes: body.releaseNotes,
         },
         readSettingsActorUserId(request),
+        // W3.65 (`BA-config-versioning-13`): accepting a package whose signature this
+        // installation cannot verify needs a fresh identity proof, carried the same way
+        // the export carries one - a header, never the query string or the body.
+        { code: request.headers?.['x-step-up-code'], sessionId: readSessionId(request) },
       ),
     );
   }
