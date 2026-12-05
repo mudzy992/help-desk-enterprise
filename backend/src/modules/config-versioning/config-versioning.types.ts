@@ -233,6 +233,25 @@ export type ConfigVersionResponse = {
     readonly exportedAt: string;
     readonly signature: string;
   } | null;
+  /**
+   * W3.67 (`BA-config-versioning-15`): whether the stored snapshot still matches the
+   * hash written with it. `untracked` is a row from before the hash existed (or one a
+   * backfill has not reached yet) — reported, not assumed.
+   */
+  readonly snapshotIntegrity: 'ok' | 'untracked' | 'corrupt';
+  /** Canonical size of the stored snapshot, or null for a pre-W3.67 row. */
+  readonly snapshotBytes: number | null;
+};
+
+/**
+ * W3.67: one page of versions. `nextCursor` is the version number to continue below,
+ * opaque to the caller; `hasMore` is separated from it so a client never has to infer
+ * "there is more" from a nullable field.
+ */
+export type ConfigVersionPage = {
+  readonly items: readonly ConfigVersionResponse[];
+  readonly hasMore: boolean;
+  readonly nextCursor: string | null;
 };
 
 export type ConfigVersionDetailResponse = ConfigVersionResponse & {

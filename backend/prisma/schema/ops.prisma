@@ -273,6 +273,14 @@ model ConfigVersion {
   shadowedAt       DateTime?
   shadowedByUserId String?
   shadowResult     Json?
+  /// W3.67 (BA-config-versioning-15): SHA-256 of the canonical serialization of
+  /// `snapshot`, written in the same statement as the snapshot itself. The read path
+  /// recomputes it, so a row edited outside the application is refused instead of
+  /// applied. Null only for rows that predate the column; the backfill CLI fills them.
+  snapshotHash     String?
+  /// Canonical size of `snapshot` in bytes; the write budget and the diff budget both
+  /// read it, so a page of versions does not have to serialize the snapshot to know.
+  snapshotBytes    Int?
   createdBy       User?               @relation("ConfigVersionCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
   shadowedBy      User?               @relation("ConfigVersionShadowedBy", fields: [shadowedByUserId], references: [id], onDelete: SetNull)
   /// W3.65 (BA-config-versioning-13): the package this version came from, if any.

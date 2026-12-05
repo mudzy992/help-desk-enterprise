@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   HttpException,
   NotFoundException,
+  PayloadTooLargeException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ChangeLogError } from '../change-log/change-log.error';
@@ -64,9 +65,20 @@ export function mapConfigVersioningError(error: unknown): HttpException {
     error.code === configVersioningErrorCodes.applyParityMismatch ||
     // W3.33: the snapshot carried rows the apply did not write, so nothing changed.
     error.code === configVersioningErrorCodes.applyIncomplete ||
-    error.code === configVersioningErrorCodes.stale
+    error.code === configVersioningErrorCodes.stale ||
+    // W3.67 (`BA-config-versioning-15`): the row no longer matches its hash, so the
+    // state on disk is not the state this application wrote - the same instruction as
+    // a conflict: stop, look, do not apply.
+    error.code === configVersioningErrorCodes.snapshotCorrupted ||
+    // W3.67: the diff is real but larger than one answer may carry.
+    error.code === configVersioningErrorCodes.diffTooLarge
   ) {
     return new ConflictException(body);
+  }
+  // W3.67: an oversized snapshot is a size refusal, not a validation failure - 413 is
+  // the status a client and a proxy both understand without reading the body.
+  if (error.code === configVersioningErrorCodes.snapshotTooLarge) {
+    return new PayloadTooLargeException(body);
   }
   if (error.code === configVersioningErrorCodes.disabled) {
     return new ServiceUnavailableException(body);

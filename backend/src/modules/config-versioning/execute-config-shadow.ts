@@ -6,7 +6,7 @@ import type {
   ConfigVersioningConfiguration,
 } from './config-versioning.types';
 import { requireConfigVersionRecord } from './config-versioning-access';
-import { parseConfigSnapshot } from './parse-config-snapshot';
+import { readVerifiedConfigSnapshot } from './config-snapshot-integrity';
 import { collectConfigSnapshot } from './collect-config-snapshot';
 import { computeShadowDiff } from './compute-shadow-diff';
 import { evaluateShadowAcceptance } from './shadow-acceptance-policy';
@@ -44,7 +44,9 @@ export async function executeConfigShadow(input: {
   }
   const record = await requireConfigVersionRecord(input.repository, input.id);
   assertConfigVersionShadowable(record.status);
-  const candidate = parseConfigSnapshot(record.snapshot);
+  // W3.67 (`BA-config-versioning-15`): the run compares live state with a snapshot that
+  // still matches its fingerprint, and it never compares against a tampered baseline.
+  const candidate = readVerifiedConfigSnapshot(record);
   const active = await input.repository.findActive();
   const baseline =
     active === null
@@ -53,7 +55,7 @@ export async function executeConfigShadow(input: {
           input.settingsService,
           input.configuration.scopes,
         )
-      : parseConfigSnapshot(active.snapshot);
+      : readVerifiedConfigSnapshot(active);
   const tickets = await input.prisma.ticket.findMany({
     orderBy: { createdAt: 'desc' },
     take: configVersioningShadowSampleSize,

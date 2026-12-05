@@ -1,10 +1,16 @@
 import {
   IsBoolean,
+  IsEnum,
+  IsInt,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
+import { Type } from 'class-transformer';
+import { ConfigVersionStatus } from '../../../generated/prisma/enums';
 import { maximumChangeReasonLength } from '../../change-log/change-log.constants';
 
 export class CreateConfigVersionDto {
@@ -35,6 +41,32 @@ export class RollbackConfigVersionDto extends ConfigVersionReasonDto {
   @IsString()
   @MinLength(1)
   targetVersionId?: string;
+}
+
+/**
+ * W3.67 (`BA-config-versioning-15`): the list is a page now.
+ *
+ * `cursor` is the version number to continue below (the API returns it as
+ * `nextCursor`); `limit` is clamped again in the service, because a DTO is a promise
+ * about the request and the service is a promise about the answer.
+ */
+export class ListConfigVersionsQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(16)
+  cursor?: string;
+
+  @IsOptional()
+  @IsEnum(ConfigVersionStatus)
+  status?: ConfigVersionStatus;
 }
 
 export class DiffConfigVersionQueryDto {

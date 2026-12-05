@@ -15,7 +15,7 @@ import { configVersioningErrorCodes } from '../config-versioning.constants';
 import { ConfigVersioningError } from '../config-versioning.error';
 import { ConfigVersioningRepository } from '../config-versioning.repository';
 import type { ConfigVersionResponse } from '../config-versioning.types';
-import { parseConfigSnapshot } from '../parse-config-snapshot';
+import { readVerifiedConfigSnapshot } from '../config-snapshot-integrity';
 import { recordConfigVersionAudit } from '../record-config-version-audit';
 import { toConfigVersionResponse } from '../to-config-version-response';
 import { buildPortableConfig, PortableConfigBuildError } from './build-portable-config';
@@ -130,7 +130,11 @@ export class ConfigPackageService {
       requireLocalSuperAdmin: options.includeEnvironmentBound,
     });
     const record = await requireConfigVersionRecord(this.repository, id);
-    const snapshot = parseConfigSnapshot(record.snapshot);
+    // W3.67 (`BA-config-versioning-15`): exporting a snapshot that no longer matches
+    // its fingerprint would put corrupted configuration on a file and ship it to
+    // another installation - the one place where "it was already broken here" becomes
+    // somebody else's problem.
+    const snapshot = readVerifiedConfigSnapshot(record);
     const index = await loadConfigReferenceIndex(this.prisma);
     let content;
     try {
@@ -318,7 +322,7 @@ export class ConfigPackageService {
         })),
       };
     });
-    return { ...toConfigVersionResponse(record, snapshot), report };
+    return { ...toConfigVersionResponse(record), report };
   }
 
   /** W3.65: what a refusal tells the screen, so it can name the package and the source. */
