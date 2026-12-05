@@ -140,7 +140,7 @@ describe("useConfigVersions", () => {
     const more = deferred<ConfigVersionPage>();
     vi.mocked(listConfigVersions)
       .mockResolvedValueOnce(page([version("v2", 2)], "2"))
-      .mockResolvedValueOnce(more.promise)
+      .mockReturnValueOnce(more.promise)
       .mockResolvedValueOnce(page([version("v9", 9)]));
     const { result } = renderHook(() => useConfigVersions(true));
 
