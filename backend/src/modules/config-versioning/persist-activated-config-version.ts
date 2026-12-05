@@ -12,6 +12,13 @@ import { assertShadowEvidenceAccepted } from './assert-shadow-evidence-accepted'
 import type { ConfigVersioningConfiguration } from './config-versioning.types';
 import { recordConfigVersionAudit } from './record-config-version-audit';
 import { recordConfigVersionChange } from './record-config-version-change';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
+import {
+  bumpSettingsRevision,
+  readSettingsRevision,
+  settingsRevisionNumber,
+} from '../settings/settings-revision';
+import { scheduleConfigurationInvalidation } from './configuration-invalidation';
 
 /**
  * W3.27 (`BA-config-versioning-04`): move the state machine exactly once.
@@ -80,8 +87,19 @@ export async function persistActivatedConfigVersion(
      */
     readonly requireAcceptedShadow?: boolean;
     readonly shadowConfiguration?: ConfigVersioningConfiguration;
+    /**
+     * W3.69 (`BA-config-versioning-17`): owns the durable post-commit invalidation.
+     * Optional for the specs, scripts and the CLI that build the writer without a Nest
+     * container; absent means "no durable notice from this caller", never a failed apply.
+     */
+    readonly cacheInvalidation?: Pick<CacheInvalidationService, 'schedule'>;
   },
-): Promise<{ readonly id: string; readonly version: number }> {
+): Promise<{
+  readonly id: string;
+  readonly version: number;
+  /** `ConfigRevision` this apply committed (W3.69). */
+  readonly configurationRevision: number;
+}> {
   // Lock order is fixed: activation first, then the version-number lock that
   // `createCandidate` takes (`W3.32`). Never the other way round.
   await lockConfigActivation(transaction);
@@ -176,6 +194,26 @@ export async function persistActivatedConfigVersion(
     before: input.snapshot,
     after: appliedSnapshot,
   });
+  /*
+    W3.69 (`BA-config-versioning-17`): one configuration revision per apply, whichever
+    domains it wrote. A settings-only apply already moved it (`applySettingsSnapshot`,
+    `W3.25`); a routing/SLA/catalog/templates apply changed no `AppSetting` row, so
+    without this bump the counter would still name the previous configuration and every
+    instance would keep answering "you are up to date" about an estate that just changed.
+  */
+  if (!input.domains.includes('settings')) {
+    await bumpSettingsRevision(transaction);
+  }
+  const configurationRevision = settingsRevisionNumber(
+    await readSettingsRevision(transaction),
+  );
+  // Same transaction as the configuration: the notice is owed from the instant the
+  // change is visible, and a restart between commit and delivery cannot lose it.
+  await scheduleConfigurationInvalidation(transaction, {
+    cacheInvalidation: input.cacheInvalidation,
+    revision: configurationRevision,
+    domains: input.domains,
+  });
   await recordConfigVersionAudit(transaction, {
     action: input.auditAction,
     entityId: candidate.id,
@@ -185,8 +223,13 @@ export async function persistActivatedConfigVersion(
       version: candidate.version,
       rollbackOfVersion: input.snapshot.rollbackOfVersion,
       previouslyActiveVersion: previousActive?.version ?? null,
+      configurationRevision,
       ...(input.validationBypass ? { validationBypass: input.validationBypass } : {}),
     },
   });
-  return { id: candidate.id, version: candidate.version };
+  return {
+    id: candidate.id,
+    version: candidate.version,
+    configurationRevision,
+  };
 }

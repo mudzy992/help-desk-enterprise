@@ -236,13 +236,17 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
   // same kind of operational reference `problemUpdated` already carries.
   // W3.30: `validationBypass` records a break-glass activation (count + issue codes
   // only, never the messages) so the decision is reviewable after the fact.
+  // W3.69 (`BA-config-versioning-17`): `configurationRevision` names the committed
+  // configuration generation the apply produced, so the entry an operator reads and the
+  // invalidation the replicas received carry the same number. A counter, nothing else -
+  // the key is additive, so the schema version stays where it was.
   [auditLogActions.configVersionActivated]: schema(
-    ['previouslyActiveVersion', 'reason', 'rollbackOfVersion', 'validationBypass', 'version'],
+    ['configurationRevision', 'previouslyActiveVersion', 'reason', 'rollbackOfVersion', 'validationBypass', 'version'],
     'operational',
     3,
   ),
   [auditLogActions.configVersionRolledBack]: schema(
-    ['previouslyActiveVersion', 'reason', 'rollbackOfVersion', 'version'],
+    ['configurationRevision', 'previouslyActiveVersion', 'reason', 'rollbackOfVersion', 'version'],
     'operational',
     2,
   ),

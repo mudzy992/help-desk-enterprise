@@ -23,6 +23,7 @@ import type {
 import { readVerifiedConfigSnapshot } from './config-snapshot-integrity';
 import { assertConfigSnapshotRetained } from './config-snapshot-redaction';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import { mapActiveVersionConflict } from './map-active-version-conflict';
 import { assertConfigActivationHasDomain } from './assert-config-activation-has-domain';
 import {
@@ -41,6 +42,8 @@ export async function executeConfigRollback(input: {
   readonly reason: string | undefined;
   readonly actorUserId: string | null;
   readonly targetVersionId?: string;
+  /** W3.69 (`BA-config-versioning-17`): see `persistActivatedConfigVersion`. */
+  readonly cacheInvalidation?: Pick<CacheInvalidationService, 'schedule'>;
 }): Promise<ConfigVersionResponse> {
   if (!input.configuration.allowRollback) {
     throw new ConfigVersioningError(configVersioningErrorCodes.rollbackDisabled);
@@ -110,6 +113,7 @@ export async function executeConfigRollback(input: {
           auditAction: 'config_version.rollback',
           registry: input.registry,
           domains,
+          cacheInvalidation: input.cacheInvalidation,
         }),
       )
       .catch((error: unknown) => {

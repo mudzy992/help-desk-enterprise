@@ -4,6 +4,7 @@ import { ConfigVersioningError } from './config-versioning.error';
 import { createConfigSnapshotFixture } from './create-config-snapshot-fixture';
 import type { ConfigVersioningConfiguration } from './config-versioning.types';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
+import type { ConfigApplyDomain } from './config-apply-contract';
 import type { ConfigSnapshot } from './config-versioning.types';
 
 /*
@@ -79,6 +80,11 @@ function createTransactionDouble(input: {
     $executeRaw: jest.fn(async () => 1),
     // The activation and version-number locks go through `$queryRaw` (W3.27/W3.32).
     $queryRaw: jest.fn(async () => [{ lock: '' }]),
+    // W3.69 (`BA-config-versioning-17`): the configuration revision this apply commits.
+    configRevision: {
+      upsert: jest.fn(async () => ({ revision: 8n })),
+      findUnique: jest.fn(async () => ({ revision: 8n })),
+    },
     auditLog: {
       findFirst: jest.fn(async () => null),
       create: jest.fn(async (row: AuditRow) => {
@@ -97,9 +103,11 @@ async function activate(
   extra: {
     readonly requireAcceptedShadow?: boolean;
     readonly shadowConfiguration?: ConfigVersioningConfiguration;
+    readonly domains?: readonly ConfigApplyDomain[];
+    readonly cacheInvalidation?: { schedule: jest.Mock };
   } = {},
-): Promise<void> {
-  await persistActivatedConfigVersion(double.transaction as never, {
+): Promise<{ id: string; version: number; configurationRevision: number }> {
+  return persistActivatedConfigVersion(double.transaction as never, {
     candidateId: 'version-candidate',
     snapshot,
     previousStatus: 'VALIDATED',
@@ -135,7 +143,7 @@ describe('persistActivatedConfigVersion', () => {
       previousActiveId: 'version-previous',
     });
 
-    await expect(activate(double)).resolves.toBeUndefined();
+    await expect(activate(double)).resolves.toMatchObject({ configurationRevision: 8 });
 
     expect(double.changeLogRows).toHaveLength(1);
     const diff = double.changeLogRows[0]?.data.diff as {
@@ -160,11 +168,15 @@ describe('persistActivatedConfigVersion', () => {
     const auditRow = double.transaction.auditLog.create.mock.calls[0]?.[0] as AuditRow;
     expect(auditRow.data.action).toBe('config_version.activate');
     expect(Object.keys(auditRow.data.metadata).sort()).toEqual([
+      'configurationRevision',
       'previouslyActiveVersion',
       'reason',
       'rollbackOfVersion',
       'version',
     ]);
+    // W3.69 (`BA-config-versioning-17`): the audit row and the invalidation the replicas
+    // receive name the same committed generation.
+    expect(auditRow.data.metadata.configurationRevision).toBe(8);
     expect(auditRow.data.metadata.previouslyActiveVersion).toBe(6);
   });
 
@@ -371,5 +383,91 @@ describe('persistActivatedConfigVersion', () => {
     await expect(
       activate(double, { requireAcceptedShadow: true }),
     ).rejects.toThrow(/needs shadowConfiguration/u);
+  });
+
+  /*
+   * W3.69 (`BA-config-versioning-17`).
+   *
+   * Before this, an activation committed, this instance dropped its own caches in a
+   * `finally`, and every other instance kept answering from a listing it had cached for
+   * up to five seconds - and, for the settings it did not own, indefinitely. The
+   * invalidation is now scheduled **inside the same transaction** as the configuration,
+   * which is the only place where "the change is visible" and "the notice is owed" are
+   * the same instant: a crash between them would leave an estate that changed silently.
+   */
+  it('schedules one durable invalidation inside the apply transaction', async () => {
+    const double = createTransactionDouble({ status: 'VALIDATED' });
+    const schedule = jest.fn(async () => ({ id: 'outbox-1' }));
+
+    const result = await activate(double, { cacheInvalidation: { schedule } });
+
+    expect(schedule).toHaveBeenCalledTimes(1);
+    expect(schedule).toHaveBeenCalledWith(
+      double.transaction,
+      expect.objectContaining({
+        namespace: 'configuration.apply',
+        key: 'applied',
+        revision: result.configurationRevision,
+      }),
+    );
+    expect(result.configurationRevision).toBe(8);
+    // The notice is written before the version is reported as active, in the same
+    // transaction object - not after it, from a `finally`.
+    expect(double.transaction.configRevision.findUnique).toHaveBeenCalled();
+  });
+
+  it('sends no configuration content with the notice', async () => {
+    // The outbox row and the Redis channel name a namespace, a key and a number. A
+    // payload carrying settings would put restricted configuration into a delivery log
+    // and into every subscriber's memory, and the receiver does not need it: its job is
+    // "drop what you cached", which is the same for every domain.
+    const double = createTransactionDouble({ status: 'VALIDATED' });
+    const schedule = jest.fn(
+      async (_transaction: unknown, _payload: Record<string, unknown>) => ({
+        id: 'outbox-1',
+      }),
+    );
+
+    await activate(double, { cacheInvalidation: { schedule } });
+
+    const payload = schedule.mock.calls[0]?.[1] ?? {};
+    expect(Object.keys(payload).sort()).toEqual(['key', 'namespace', 'revision']);
+  });
+
+  it('does not bump the revision a second time when the apply included settings', async () => {
+    // `applySettingsSnapshot` (W3.25) already moved the counter for the settings it
+    // wrote. A second bump would announce generation N+2 for one visible change and make
+    // the audit number disagree with the value every replica compares.
+    const double = createTransactionDouble({ status: 'VALIDATED' });
+
+    await activate(double, {
+      cacheInvalidation: { schedule: jest.fn(async () => ({ id: 'outbox-1' })) },
+      domains: ['settings'],
+    });
+
+    expect(double.transaction.configRevision.upsert).not.toHaveBeenCalled();
+  });
+
+  it('bumps the revision for an apply that wrote no setting row', async () => {
+    // Routing, SLA, catalog and templates live outside `AppSetting`. Without the bump the
+    // counter still named the previous configuration and every instance would keep
+    // answering "up to date" about an estate that just changed.
+    const double = createTransactionDouble({ status: 'VALIDATED' });
+
+    await activate(double, {
+      cacheInvalidation: { schedule: jest.fn(async () => ({ id: 'outbox-1' })) },
+      domains: ['routing'],
+    });
+
+    expect(double.transaction.configRevision.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('completes the activation when no invalidation owner was wired', async () => {
+    // The CLI, the scripts and the specs build the writer without a Nest container.
+    // "Nobody can be told" must not turn a committed configuration into a failed apply -
+    // the caches still expire on their own TTL.
+    const double = createTransactionDouble({ status: 'VALIDATED' });
+
+    await expect(activate(double)).resolves.toMatchObject({ configurationRevision: 8 });
   });
 });
