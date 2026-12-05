@@ -62,8 +62,15 @@ function createDispatcherDouble(
       _namespace: string,
       handler: (event: { id: string; key: string; revision: number }) => Promise<void>,
     ) => {
-      await handler({ id: 'delivery-1', key: 'applied', revision: 7 });
-      return 'succeeded' as const;
+      // `CacheInvalidationService` converts a handler rejection into `retry` (then into
+      // `dead-letter` once the budget is gone); the double mirrors that, because the
+      // dispatcher's contract is "what the outbox should do next", not an exception.
+      try {
+        await handler({ id: 'delivery-1', key: 'applied', revision: 7 });
+        return 'succeeded' as const;
+      } catch {
+        return 'retry' as const;
+      }
     },
   );
   const cacheInvalidation = {
@@ -133,14 +140,17 @@ describe('ConfigurationInvalidationDispatcher (W3.69)', () => {
   it('fails the delivery when the broker is down, so the outbox retries it', async () => {
     // The row means "the others must be told". A publish that never happened is an
     // outstanding debt; swallowing it would let the outbox mark it delivered and the
-    // other instances would only converge when their TTL expires.
+    // other instances would only converge when their TTL expires. The dispatcher's
+    // handler therefore throws, and the service hands the row back as `retry`.
     const double = createDispatcherDouble({
       publishError: new Error('BROKER_DOWN'),
     });
 
-    await expect(double.dispatcher.dispatchOne()).rejects.toThrow(
-      'CONFIGURATION_INVALIDATION_PUBLISH_FAILED',
-    );
+    await expect(double.dispatcher.dispatchOne()).resolves.toBe('retry');
+    expect(double.publish).toHaveBeenCalledTimes(1);
+    // The local cache drop still happened: this instance must not keep serving the old
+    // listing just because the broker is unreachable.
+    expect(invalidateCaches).toHaveBeenCalledTimes(1);
   });
 
   it('delivers locally without announcing when the installation has no broker', async () => {

@@ -46,7 +46,7 @@ Redoslijed u jednom deliveryju:
 1. pročitaj `ConfigRevision` iz baze;
 2. `invalidateConfigurationCaches()` — **prije** objave, jer ova instanca upravo servira listing iz svojih keševa;
 3. objavi na `servicedesk:configuration:invalidated` (`{ version, originId, revision }`, bez sadržaja konfiguracije i bez domena — primalac radi isto za svaku domenu: „isprazni šta si keširao");
-4. neuspješna objava ⇒ `CONFIGURATION_INVALIDATION_PUBLISH_FAILED` ⇒ red se vraća u outbox (vidljivi dug), a ne „dostavljeno" lažno.
+4. neuspješna objava ⇒ `CONFIGURATION_INVALIDATION_PUBLISH_FAILED` iz handlera ⇒ `CacheInvalidationService` to prevodi u `retry` (pa u `dead-letter` kad se potroši budžet od 20 pokušaja) — vidljivi dug, a ne lažno „dostavljeno".
 
 Bez brokera (`redis` nije injektovan — instalacija bez Redisa) dostava je lokalna i uspješna: multi-instance deployment bez Redisa ne postoji, pa nema kome objaviti.
 
@@ -76,9 +76,9 @@ Nema nove migracije: `OutboxMessage` i `ConfigRevision` već postoje (`W3.25`, `
 
 - **`configuration-invalidation.spec.ts` (4):** namespace/ključ/revizija, transakcija se prosljeđuje ne mijenja, `{ scheduled: false }` bez vlasnika, greška se **propagira** (obavijest koja se ne može upisati ruši primjenu, ne skriva dug).
 - **`configuration-invalidation.bridge.spec.ts` (18):** prihvatanje/odbijanje poruka (nije JSON, pogrešna verzija, bez `originId`, razlomljena/nula/string revizija, `null`), objava na kanalu, preskakanje bez brokera i u `reconnecting`, neuspješna objava ⇒ `false` bez izuzetka, objava koja visi ⇒ `false` poslije 5 ms, pretplata na jedan kanal, evikcija za tuđu poruku, ignorisanje vlastite, brojanje odbijenih, pretplata preživljava izuzetak u evikciji.
-- **`configuration-invalidation.dispatcher.spec.ts` (7):** samo `configuration.apply`, revizija iz baze (43, ne 7 iz reda), redoslijed „evikcija pa objava", neuspjeh brokera ⇒ izuzetak (retry), lokalna dostava bez brokera, prazan outbox, dva `drain()` se ne preklapaju.
+- **`configuration-invalidation.dispatcher.spec.ts` (7):** samo `configuration.apply`, revizija iz baze (43, ne 7 iz reda), redoslijed „evikcija pa objava", neuspjeh brokera ⇒ `retry` uz lokalno ispražnjene keševe, lokalna dostava bez brokera, prazan outbox, dva `drain()` se ne preklapaju.
 - **`persist-activated-config-version.spec.ts` (18, +5):** invalidation se zakazuje u transakciji primjene sa revizijom iz transakcije, poruka ne nosi sadržaj konfiguracije, `settings` domena **ne** bumpuje dvaput, routing bumpuje, primjena prolazi bez vlasnika; postojeće asercije pojačane (`configurationRevision` u audit metapodacima = 8).
-- **`configuration-invalidation.integration.spec.ts` (4, stvarna baza):** rollback primjene ne ostavlja red i vraća reviziju, commit ostavlja `PENDING` red koji **druga** instanca preuzme (`succeeded`, pa `idle`), neuspješna objava vraća red u `PENDING` (retry), poziv bez vlasnika ne piše red. Registrovan u `backend/scripts/run-isolated-integration.mjs`.
+- **`configuration-invalidation.integration.spec.ts` (4, stvarna baza):** rollback primjene ne ostavlja red i vraća reviziju, commit ostavlja `PENDING` red koji **druga** instanca preuzme (`succeeded`, pa `idle`), neuspješna objava vraća red u `PENDING` (`retry`), poziv bez vlasnika ne piše red. Registrovan u `backend/scripts/run-isolated-integration.mjs`.
 - **Lokalno:** `config-versioning` + `settings` **88 suite / 525 testova** zeleno (9 skipped), `audit-action-schema-registry` 7/7, `app.module.spec` 2/2, `install-di-metadata` 3/3; `npx tsc --noEmit` bez novih grešaka, `npx nest build` exit 0, `wiring:check` 99 controllera / 640 ruta.
 
 ## 5. Ograničenja (zapisana, ne prećutana)

@@ -133,9 +133,10 @@ describeIfDatabase('configuration invalidation after an apply (W3.69)', () => {
       failingBroker,
     );
 
-    await expect(dispatcher.dispatchOne()).rejects.toThrow(
-      'CONFIGURATION_INVALIDATION_PUBLISH_FAILED',
-    );
+    // `CacheInvalidationService` converts the handler's rejection into `retry`, which is
+    // exactly the behaviour that keeps the notice alive: the row stays `PENDING` with a
+    // backoff instead of being marked delivered.
+    await expect(dispatcher.dispatchOne()).resolves.toBe('retry');
     expect(
       await prisma.outboxMessage.count({ where: { topic, status: 'PENDING' } }),
     ).toBe(1);
