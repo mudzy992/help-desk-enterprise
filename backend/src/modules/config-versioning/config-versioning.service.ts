@@ -1,5 +1,10 @@
 import { invalidateConfigurationCachesAfter } from '../settings/invalidate-configuration-caches';
-import { Inject, Injectable } from '@nestjs/common';
+import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
+import {
+  Inject,
+  Injectable,
+  Optional,
+} from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { ChangeLogDiffPayload } from '../change-log/change-log.types';
 import { requireChangeReason } from '../change-log/require-change-reason';
@@ -65,6 +70,13 @@ export class ConfigVersioningService {
     private readonly settingsService: SettingsService,
     @Inject(SETTINGS_REGISTRY) private readonly registry: SettingsRegistry,
     private readonly configurationLoader: ConfigVersioningConfigurationLoader,
+    /**
+     * W3.69 (`BA-config-versioning-17`): the durable post-commit invalidation the apply
+     * schedules inside its own transaction. Optional for the specs and scripts that build
+     * the service without a Nest container.
+     */
+    @Optional()
+    private readonly cacheInvalidation?: Pick<CacheInvalidationService, 'schedule'>,
   ) {}
 
   async create(
@@ -306,6 +318,7 @@ export class ConfigVersioningService {
           // transaction, where the candidate is read under the activation lock.
           requireAcceptedShadow: true,
           shadowConfiguration: configuration,
+          cacheInvalidation: this.cacheInvalidation,
         }),
       ).catch((error: unknown) => {
         throw mapActiveVersionConflict(error);
@@ -333,6 +346,7 @@ export class ConfigVersioningService {
       reason,
       actorUserId,
       targetVersionId,
+      cacheInvalidation: this.cacheInvalidation,
     });
   }
 

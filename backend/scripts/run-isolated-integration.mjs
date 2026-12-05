@@ -54,6 +54,10 @@ export const integrationSpecs = Object.freeze([
   // number is allocated, so one package is exactly one version even under two
   // simultaneous imports - and the loser burns no number.
   "src/modules/config-versioning/package/config-package-import.integration.spec.ts",
+  // W3.69 (BA-config-versioning-17): the notice an apply owes is written inside the
+  // apply transaction, so a rolled-back apply leaves none and a committed one reaches a
+  // second instance - which converges on the revision the database holds, not the row's.
+  "src/modules/config-versioning/configuration-invalidation.integration.spec.ts",
   "src/modules/changes/change-approvals-concurrency.integration.spec.ts",
   "src/modules/groups/fallback-cardinality.integration.spec.ts",
   "src/modules/groups/group-membership-revoke.integration.spec.ts",

@@ -574,7 +574,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 30 | `config-versioning` | `BA-config-versioning-14` | P2 | Package parser nema granularne nested count/depth/size budžete | zatvoreno (W3.66, [433](implementation/433-w366-ba-config-versioning-14-package-field-budgets.md)) | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-15` | P2 | List/get/diff su nepaginirani i snapshotovi nemaju size/hash/corruption budget | zatvoreno (W3.67, [434](implementation/434-w367-ba-config-versioning-15-snapshot-integrity-and-pagination.md)) | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-16` | P2 | Privatni snapshot se duplicira u ConfigVersion/change-log/importMeta bez retention matrice | zatvoreno (W3.68, [435](implementation/435-w368-ba-config-versioning-16-retention-matrix.md)) | [30-config-versioning.md](audits/30-config-versioning.md) |
-| 30 | `config-versioning` | `BA-config-versioning-17` | P2 | Cache invalidation tokom apply transakcije nema dokaz cross-instance post-commit koherencije | otvoreno | [30-config-versioning.md](audits/30-config-versioning.md) |
+| 30 | `config-versioning` | `BA-config-versioning-17` | P2 | Cache invalidation tokom apply transakcije nema dokaz cross-instance post-commit koherencije | zatvoreno (W3.69) | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-18` | P3 | Shadow sample zadnjih 200 tiketa nije stratifikovan ni coverage-mjeren | otvoreno | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-19` | P3 | Create/validate/shadow/failure i read/export audit politika nije potpuna | otvoreno | [30-config-versioning.md](audits/30-config-versioning.md) |
 | 30 | `config-versioning` | `BA-config-versioning-20` | P3 | Tri od četiri suitea compile-blockirana; nema concurrency/fault/parity test matrice | otvoreno | [30-config-versioning.md](audits/30-config-versioning.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **423**
-- Otvoreno: **275** (P1 54 / P2 154 / P3 67)
+- Zatvoreno: **424**
+- Otvoreno: **274** (P1 54 / P2 153 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

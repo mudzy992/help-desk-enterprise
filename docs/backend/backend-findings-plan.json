@@ -1100,7 +1100,7 @@
     {
       "id": "BA-config-versioning-17",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.69, [436](../implementation/436-w369-ba-config-versioning-17-post-commit-invalidation.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3
