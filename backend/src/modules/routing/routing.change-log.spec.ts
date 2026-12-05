@@ -48,7 +48,7 @@ describe('RoutingService change log', () => {
       unrouted: false,
       matchedRuleId: 'routing-1',
     });
-    expect(entry.diff.changes.some((item) => item.path === 'outcome')).toBe(
+    expect(entry.diff.changes.some((item) => item.path === '/outcome')).toBe(
       true,
     );
     expect(JSON.stringify(entry.diff)).toBe(

@@ -37,7 +37,7 @@ describe('secret settings never reach the change log in plaintext (W3.20)', () =
       expect(diff.after).toMatchObject({ value: redactedSecretPlaceholder });
       expect(diff.changes).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ path: 'value', after: redactedSecretPlaceholder }),
+          expect.objectContaining({ path: '/value', after: redactedSecretPlaceholder }),
         ]),
       );
     },

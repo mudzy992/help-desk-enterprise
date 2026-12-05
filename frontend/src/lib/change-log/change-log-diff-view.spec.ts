@@ -38,4 +38,34 @@ describe("changeLogDiffSides", () => {
     expect(changeLogDiffPath({ op: "replace", path: "", before: {}, after: [] })).toBe("$");
     expect(changeLogDiffPath({ op: "add", path: "a.b", after: {} })).toBe("a.b");
   });
+
+  /*
+    W3.70 (`BA-clog-06`). The stored path is an RFC 6901 JSON Pointer, so the
+    reader has to undo the escaping before showing it: two changes that name
+    different values must not render identically.
+  */
+  it("renders a pointer without leaking its separators into the label", () => {
+    expect(changeLogDiffPath({ op: "add", path: "/settings", after: 1 })).toBe("settings");
+    expect(
+      changeLogDiffPath({ op: "replace", path: "/settings/private.auth.mode", before: 1, after: 2 }),
+    ).toBe("settings.private.auth.mode");
+    expect(changeLogDiffPath({ op: "add", path: "/items/0/name", after: "x" })).toBe(
+      "items[0].name",
+    );
+  });
+
+  it("quotes a token whose literal text would read as a nested path", () => {
+    // `/a.b` is one key named `a.b`; `/a/b` is `a` → `b`. Before this package both
+    // were stored as `a.b` and rendered the same.
+    expect(changeLogDiffPath({ op: "add", path: "/a.b", after: 1 })).toBe('["a.b"]');
+    expect(changeLogDiffPath({ op: "add", path: "/a/b", after: 1 })).toBe("a.b");
+    expect(changeLogDiffPath({ op: "add", path: "/a~1b", after: 1 })).toBe('["a/b"]');
+    expect(changeLogDiffPath({ op: "add", path: "/a~0b", after: 1 })).toBe('["a~b"]');
+  });
+
+  it("keeps a legacy dot path readable exactly as it was written", () => {
+    // Rows written before this package carry dot paths; their ambiguity is in the
+    // data, and the renderer must not invent escaping that was never applied.
+    expect(changeLogDiffPath({ op: "add", path: "a.b", after: 1 })).toBe("a.b");
+  });
 });

@@ -47,13 +47,13 @@ describe('redactChangeLogDiff (W3.20)', () => {
     const { diff, redactedPaths } = redactChangeLogDiff(
       diffOf({ [key]: 'old-plaintext' }, { [key]: 'new-plaintext' }),
     );
-    expect(redactedPaths).toEqual([key]);
+    expect(redactedPaths).toEqual([`/${key}`]);
     expect(diff.before).toEqual({ [key]: changeLogRedactedValue });
     expect(diff.after).toEqual({ [key]: changeLogRedactedValue });
     expect(diff.changes).toEqual([
       {
         op: 'replace',
-        path: key,
+        path: `/${key}`,
         before: changeLogRedactedValue,
         after: changeLogRedactedValue,
       },
@@ -69,8 +69,8 @@ describe('redactChangeLogDiff (W3.20)', () => {
     expect(redactedPaths).toEqual([]);
     expect(diff).not.toHaveProperty('redactedPaths');
     expect(diff.changes).toEqual([
-      { op: 'replace', path: 'title', before: 'Old title', after: 'New title' },
-      { op: 'replace', path: 'value', before: 'local', after: 'entra_ad' },
+      { op: 'replace', path: '/title', before: 'Old title', after: 'New title' },
+      { op: 'replace', path: '/value', before: 'local', after: 'entra_ad' },
     ]);
   });
 
@@ -81,7 +81,7 @@ describe('redactChangeLogDiff (W3.20)', () => {
         { integration: { settings: { apiKey: 'nested-secret-2' } } },
       ),
     );
-    expect(redactedPaths).toEqual(['integration.settings.apiKey']);
+    expect(redactedPaths).toEqual(['/integration/settings/apiKey']);
   });
 
   it('keeps the operation shape of an entry whose value it redacted', () => {
@@ -89,12 +89,12 @@ describe('redactChangeLogDiff (W3.20)', () => {
       diffOf({}, { token: 'brand-new-token' }),
     );
     const [entry] = diff.changes as readonly Record<string, unknown>[];
-    expect(entry).toMatchObject({ op: 'add', path: 'token', after: changeLogRedactedValue });
+    expect(entry).toMatchObject({ op: 'add', path: '/token', after: changeLogRedactedValue });
     expect(entry).not.toHaveProperty('before');
 
     const removal = redactChangeLogDiff(diffOf({ token: 'gone' }, {}));
     const [removed] = removal.diff.changes as readonly Record<string, unknown>[];
-    expect(removed).toMatchObject({ op: 'remove', path: 'token', before: changeLogRedactedValue });
+    expect(removed).toMatchObject({ op: 'remove', path: '/token', before: changeLogRedactedValue });
     expect(removed).not.toHaveProperty('after');
   });
 
@@ -105,7 +105,7 @@ describe('redactChangeLogDiff (W3.20)', () => {
         { configuration: { password: 'b', host: 'smtp2.example.com' } },
       ),
     );
-    expect(redactedPaths).toEqual(['configuration.password']);
+    expect(redactedPaths).toEqual(['/configuration/password']);
     expect(diff.after).toEqual({
       configuration: { password: changeLogRedactedValue, host: 'smtp2.example.com' },
     });
@@ -119,6 +119,35 @@ describe('redactChangeLogDiff (W3.20)', () => {
         { token: 'c', nested: { apiKey: 'd' } },
       ),
     );
-    expect(redactedPaths).toEqual(['nested.apiKey', 'token']);
+    expect(redactedPaths).toEqual(['/nested/apiKey', '/token']);
+  });
+
+  /*
+    W3.70 (`BA-clog-06`): the leaf token is the literal key. A key called
+    `token.value` used to be split on the dot, so neither half matched the secret
+    catalogue and the value was stored in plaintext.
+  */
+  it('redacts a dotted key by its whole name, not by the fragment after the dot', () => {
+    const { diff, redactedPaths } = redactChangeLogDiff(
+      diffOf({ 'token.value': 'old' }, { 'token.value': 'new' }),
+    );
+
+    expect(redactedPaths).toEqual(['/token.value']);
+    expect(diff.changes).toEqual([
+      {
+        op: 'replace',
+        path: '/token.value',
+        before: changeLogRedactedValue,
+        after: changeLogRedactedValue,
+      },
+    ]);
+  });
+
+  it('escapes the separator inside a redacted path', () => {
+    const { redactedPaths } = redactChangeLogDiff(
+      diffOf({ 'a/b': { password: 'x' } }, { 'a/b': { password: 'y' } }),
+    );
+
+    expect(redactedPaths).toEqual(['/a~1b/password']);
   });
 });

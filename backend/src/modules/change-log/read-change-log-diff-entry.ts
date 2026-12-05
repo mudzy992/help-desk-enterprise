@@ -1,4 +1,5 @@
 import { changeLogDiffOperations } from './change-log.constants';
+import { isValidChangeLogPath } from './change-log-path';
 import type {
   ChangeLogDiffEntry,
   JsonValue,
@@ -17,6 +18,11 @@ import type {
  * W3.18 (`BA-clog-02`): the empty path is the root of the value (a whole
  * snapshot replaced, `{}` <-> `[]`), so it is a valid path and not a malformed
  * entry.
+ *
+ * W3.70 (`BA-clog-06`): a path must be a well-formed JSON Pointer (or a legacy
+ * dot path). A corrupted pointer — `~2`, a bare `~` — is dropped instead of being
+ * displayed as if it named a value: a reader that keeps the path is asked to
+ * render a location that cannot exist.
  */
 export function readChangeLogDiffEntries(
   changes: unknown,
@@ -38,7 +44,7 @@ export function readChangeLogDiffEntry(
   }
   const record = raw as { readonly [key: string]: unknown };
   const path = record.path;
-  if (typeof path !== 'string') {
+  if (typeof path !== 'string' || !isValidChangeLogPath(path)) {
     return null;
   }
   const op = record.op;

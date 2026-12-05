@@ -24,7 +24,7 @@ describe('createChangeLogCommand (W3.19)', () => {
     expect(command.diff.resourceType).toBe(command.entityType);
     expect(command.diff.resourceId).toBe(command.entityId);
     expect(command.diff.changes).toEqual([
-      { op: 'replace', path: 'value', before: 'local', after: 'entra_ad' },
+      { op: 'replace', path: '/value', before: 'local', after: 'entra_ad' },
     ]);
   });
 
@@ -118,7 +118,7 @@ describe('createChangeLogCommand (W3.19)', () => {
       actorUserId: null,
     });
     expect(created.diff.changes).toEqual([
-      { op: 'add', path: 'title', after: 'a' },
+      { op: 'add', path: '/title', after: 'a' },
     ]);
 
     const deleted = createChangeLogCommand({
@@ -131,7 +131,7 @@ describe('createChangeLogCommand (W3.19)', () => {
       actorUserId: null,
     });
     expect(deleted.diff.changes).toEqual([
-      { op: 'remove', path: 'title', before: 'a' },
+      { op: 'remove', path: '/title', before: 'a' },
     ]);
   });
 });

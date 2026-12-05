@@ -218,7 +218,7 @@ describe('SettingsService setting dependencies', () => {
       })),
     });
     expect(entry.diff.changes.map((change) => change.path)).toContain(
-      'resetDependents',
+      '/resetDependents',
     );
   });
 

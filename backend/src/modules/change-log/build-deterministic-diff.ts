@@ -1,12 +1,11 @@
 import { canonicalizeJson } from './canonicalize-json';
+import {
+  changeLogRootPath,
+  joinChangeLogPath,
+} from './change-log-path';
 import type { ChangeLogDiffEntry, JsonValue } from './change-log.types';
 
-/**
- * The path of the value the diff was built for, e.g. a whole config snapshot.
- * `''` is the JSON Pointer root, which is what `BA-clog-06` will use for every
- * path once dot-segments are replaced.
- */
-export const changeLogRootPath = '';
+export { changeLogRootPath };
 
 type Absent = typeof ABSENT;
 const ABSENT = Symbol('absent');
@@ -33,6 +32,10 @@ type MaybeJson = JsonValue | Absent;
  *
  * Array elements are still compared by position — keyed collection semantics is
  * `BA-clog-07`, deliberately not part of this package.
+ *
+ * W3.70 (`BA-clog-06`): every path is an RFC 6901 JSON Pointer (`change-log-path.ts`),
+ * so a key that contains a dot or a slash no longer shares a path with a nested
+ * one and the two changes stay two rows.
  */
 export function buildDeterministicDiff(
   before: JsonValue,
@@ -55,7 +58,7 @@ function diffNode(before: MaybeJson, after: MaybeJson, path: string): ChangeLogD
   }
   if (isJsonObject(before) && isJsonObject(after)) {
     return unionKeys(before, after).flatMap((key) =>
-      diffNode(readKey(before, key), readKey(after, key), joinPath(path, key)),
+      diffNode(readKey(before, key), readKey(after, key), joinChangeLogPath(path, key)),
     );
   }
   if (Array.isArray(before) && Array.isArray(after)) {
@@ -64,7 +67,7 @@ function diffNode(before: MaybeJson, after: MaybeJson, path: string): ChangeLogD
       diffNode(
         index < before.length ? before[index] : ABSENT,
         index < after.length ? after[index] : ABSENT,
-        joinPath(path, String(index)),
+        joinChangeLogPath(path, String(index)),
       ),
     ).flat();
   }
@@ -95,10 +98,6 @@ function readKey(
   key: string,
 ): MaybeJson {
   return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : ABSENT;
-}
-
-function joinPath(prefix: string, segment: string): string {
-  return prefix.length === 0 ? segment : `${prefix}.${segment}`;
 }
 
 function jsonEquals(left: JsonValue, right: JsonValue): boolean {

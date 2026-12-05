@@ -60,9 +60,9 @@ describe('SettingsService change log', () => {
     });
 
     expect(created.diff.changes).toEqual([
-      { op: 'add', path: 'key', after: settingKeys.privateAuthMode },
-      { op: 'add', path: 'value', after: 'entra_ad' },
-      { op: 'add', path: 'visibility', after: 'private' },
+      { op: 'add', path: '/key', after: settingKeys.privateAuthMode },
+      { op: 'add', path: '/value', after: 'entra_ad' },
+      { op: 'add', path: '/visibility', after: 'private' },
     ]);
 
     await service.setSettingValue(settingKeys.privateAuthMode, 'local', {
@@ -82,7 +82,7 @@ describe('SettingsService change log', () => {
       value: 'local',
     });
     expect(entry.diff.changes).toEqual([
-      { op: 'replace', path: 'value', before: 'entra_ad', after: 'local' },
+      { op: 'replace', path: '/value', before: 'entra_ad', after: 'local' },
     ]);
     expect(JSON.stringify(entry.diff)).toBe(
       JSON.stringify(JSON.parse(JSON.stringify(entry.diff))),
@@ -124,9 +124,9 @@ describe('SettingsService change log', () => {
     expect(entry.diff.action).toBe('create');
     expect(entry.diff.before).toEqual({});
     expect(entry.diff.changes).toEqual([
-      { op: 'add', path: 'key', after: settingKeys.privateAuthJwtSigningSecret },
-      { op: 'add', path: 'value', after: redactedSecretPlaceholder },
-      { op: 'add', path: 'visibility', after: 'secret' },
+      { op: 'add', path: '/key', after: settingKeys.privateAuthJwtSigningSecret },
+      { op: 'add', path: '/value', after: redactedSecretPlaceholder },
+      { op: 'add', path: '/visibility', after: 'secret' },
     ]);
     expect(JSON.stringify(memory.changeLogs)).not.toContain('plaintext-secret');
     // W3.24: the change log is redacted *and* the row itself is ciphertext.
