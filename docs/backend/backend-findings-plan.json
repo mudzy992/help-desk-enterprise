@@ -1076,7 +1076,7 @@
     {
       "id": "BA-config-versioning-14",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.66, [433](../implementation/433-w366-ba-config-versioning-14-package-field-budgets.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3
