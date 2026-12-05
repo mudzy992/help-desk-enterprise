@@ -113,7 +113,7 @@ describeIfDatabase('change log row invariants (W3.19)', () => {
     const serialized = JSON.stringify(row.diff);
     expect(serialized).not.toContain('plaintext-key');
     expect(serialized).toContain('[REDACTED]');
-    expect(row.diff).toMatchObject({ redactedPaths: ['apiKey'] });
+    expect(row.diff).toMatchObject({ redactedPaths: ['/apiKey'] });
   });
 
   it('stores the normalised reason of a consistent row', async () => {

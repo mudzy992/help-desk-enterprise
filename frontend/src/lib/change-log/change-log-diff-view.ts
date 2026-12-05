@@ -56,7 +56,7 @@ function renderToken(token: string, index: number): string {
   if (/^(?:0|[1-9][0-9]*)$/u.test(token)) {
     return `[${token}]`;
   }
-  if (token.length === 0 || /[.\[\]"']/u.test(token)) {
+  if (token.length === 0 || /[.[\]"']/u.test(token)) {
     return `[${JSON.stringify(token)}]`;
   }
   return index === 0 ? token : `.${token}`;
