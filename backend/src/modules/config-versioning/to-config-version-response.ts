@@ -26,6 +26,11 @@ export type ConfigVersionRecord = {
   /** W3.67 (`BA-config-versioning-15`): fingerprint of the stored snapshot. */
   readonly snapshotHash?: string | null;
   readonly snapshotBytes?: number | null;
+  /**
+   * W3.68 (`BA-config-versioning-16`): when the retention policy emptied the snapshot.
+   * The row keeps its skeleton; the content it described is gone.
+   */
+  readonly snapshotRedactedAt?: Date | null;
 };
 
 /**
@@ -84,6 +89,7 @@ export function toConfigVersionResponse(record: ConfigVersionRecord): ConfigVers
     importedFrom: readImportedFrom(record.importMeta),
     snapshotIntegrity: summary.integrity,
     snapshotBytes: summary.bytes,
+    snapshotRedactedAt: record.snapshotRedactedAt?.toISOString() ?? null,
   };
 }
 

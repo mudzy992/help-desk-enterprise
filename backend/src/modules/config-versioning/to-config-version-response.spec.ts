@@ -32,6 +32,22 @@ function record(overrides: Partial<ConfigVersionRecord> = {}): ConfigVersionReco
   };
 }
 
+/*
+ * W3.68 (`BA-config-versioning-16`): an expired version is still a version. The response
+ * has to say so, otherwise the screen shows the (now empty) snapshot as the real
+ * configuration of that moment.
+ */
+describe('expired snapshot', () => {
+  it('reports when the retention policy emptied the snapshot', () => {
+    const redactedAt = new Date('2027-02-01T03:00:00.000Z');
+    const response = toConfigVersionResponse(record({ snapshotRedactedAt: redactedAt }));
+    expect(response.snapshotRedactedAt).toBe(redactedAt.toISOString());
+    // A retained row says null; the field is present on every row, so a client never
+    // has to guess whether the server is old.
+    expect(toConfigVersionResponse(record()).snapshotRedactedAt).toBeNull();
+  });
+});
+
 const stored = {
   sampleSize: 200,
   routingGroupMismatches: 3,

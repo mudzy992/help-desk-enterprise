@@ -113,6 +113,12 @@ export const configVersioningErrorCodes = {
   diffTooLarge: 'CONFIG_DIFF_TOO_LARGE',
   /** W3.67: the page cursor is not a version number this list can continue from. */
   invalidCursor: 'CONFIG_PAGE_CURSOR_INVALID',
+  /**
+   * W3.68 (`BA-config-versioning-16`): the retention policy has emptied this
+   * version's snapshot. The row stays - that is the audit trail - but the content it
+   * carried is gone, so nothing can be diffed, exported, shadowed or activated from it.
+   */
+  snapshotRedacted: 'CONFIG_SNAPSHOT_REDACTED',
 } as const;
 
 export type ConfigVersioningErrorCode =
@@ -173,4 +179,6 @@ export const configVersioningErrorMessages: Record<
   CONFIG_DIFF_TOO_LARGE:
     'The two configuration versions differ in more places than one diff may report; compare them against a closer version',
   CONFIG_PAGE_CURSOR_INVALID: 'The requested page cursor is not valid for this list',
+  CONFIG_SNAPSHOT_REDACTED:
+    'The snapshot of this config version was redacted by the retention policy; it can no longer be diffed, exported, shadowed or activated',
 };

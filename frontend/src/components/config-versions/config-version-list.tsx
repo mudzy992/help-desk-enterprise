@@ -82,6 +82,17 @@ export function ConfigVersionList({
                       {t("configVersions.snapshotIntegrity.corrupt")}
                     </Badge>
                   ) : null}
+                  {/*
+                    W3.68 (`BA-config-versioning-16`): the retention policy emptied this
+                    snapshot. The row is still the audit trail of the change, so it stays
+                    in the list - with a label that keeps an operator from reading the
+                    (now empty) configuration as the one that was applied.
+                  */}
+                  {version.snapshotRedactedAt ? (
+                    <Badge tone="warning" dot={false} className="ml-1.5">
+                      {t("configVersions.snapshotRedacted")}
+                    </Badge>
+                  ) : null}
                 </td>
                 <td className="max-w-[280px] truncate px-3 text-[12px] text-muted-foreground">
                   {version.releaseNotes ?? t("configVersions.noNotes")}

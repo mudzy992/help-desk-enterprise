@@ -1092,7 +1092,7 @@
     {
       "id": "BA-config-versioning-16",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.68, [435](../implementation/435-w368-ba-config-versioning-16-retention-matrix.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3

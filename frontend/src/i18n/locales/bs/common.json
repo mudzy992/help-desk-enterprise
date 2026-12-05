@@ -2457,6 +2457,7 @@
         "private.privacy.retention.problemContentDays": "Nakon koliko dana od zatvaranja ili otkazivanja se uklanja sadržaj problema; broj, status, datumi i veze ostaju, a kopije u obavještenjima i nacrt baze znanja se redaktuju (0 = isključeno, najmanje 180).",
         "private.privacy.retention.changeContentDays": "Nakon koliko dana od zatvaranja, odbijanja ili otkazivanja se uklanja sadržaj promjene; broj, status, datumi, veze i glasanje CAB-a ostaju, a kalendar usluga se redaktuje (0 = isključeno, najmanje 180).",
         "private.privacy.retention.knowledgeContentDays": "Nakon koliko dana od arhiviranja se uklanja sadržaj članka; oznaka, status, usluga i brojači ostaju, a komentari, dnevni pregledi, zapisi izmjena i obavještenja se redaktuju (0 = isključeno, min. 180).",
+        "private.privacy.retention.configContentDays": "Nakon koliko dana od kreiranja ili aktivacije konfiguracijske verzije se prazni sadržaj njenog snimka; broj, status, datumi i revizorski trag ostaju (0 = isključeno, min. 365).",
         "private.privacy.retention.auditDays": "Nakon koliko dana se revizijski zapisi redigiraju uz kontrolnu tačku lanca (0 = isključeno, najmanje 365).",
         "private.privacy.retention.sessionDays": "Koliko dana se čuvaju istekle i opozvane sesije (0 = isključeno, najmanje 30).",
         "private.privacy.retention.emailDeliveryDays": "Koliko dana se čuva dnevnik isporuke e-maila (0 = isključeno, najmanje 30).",
@@ -2986,6 +2987,7 @@
         "private.privacy.retention.problemContentDays": "Broj dana nakon zatvaranja ili otkazivanja prije nego se sadržaj problema redaktuje; 0 gasi redakciju. Problem ostaje sa brojem, statusom, datumima i vezama, bez opisa, uzroka i rješenja. Isto se redaktuje u obavještenjima i u nacrtu članka baze znanja; objavljeni članak se ne dira, a zapisi pod pravnom blokadom se preskaču.",
         "private.privacy.retention.changeContentDays": "Broj dana nakon zatvaranja, odbijanja ili otkazivanja prije redakcije sadržaja promjene; 0 gasi redakciju. Promjena ostaje sa brojem, statusom, datumima, vezama i glasanjem CAB-a, a nestaju naslov, opis, razlozi, planovi, napomene pregleda i detalji događaja; kalendar usluga i obavještenja se redaktuju uz promjenu, a pravna blokada se poštuje.",
         "private.privacy.retention.knowledgeContentDays": "Broj dana nakon arhiviranja prije redakcije sadržaja članka; 0 gasi redakciju. Članak ostaje sa oznakom (slug), statusom, kategorijom, uslugom, OU, vlasnikom i brojačima pregleda i ocjena, a nestaju naslov, tekst i pokazivači na izvorni tiket; komentari pod člankom se brišu, stari dnevni pregledi i zapisi izmjena se redaktuju, a obavještenja gube tijelo. Pravna blokada vlasnika ili pregledaoca se poštuje.",
+        "private.privacy.retention.configContentDays": "Nakon koliko dana od kreiranja ili aktivacije konfiguracijske verzije se redaktuje sadržaj njenog snimka; 0 gasi redakciju. Verzija zadržava broj, status, datume, domete i revizorski trag, aktivna verzija se nikad ne dira, a pravna blokada se poštuje. Redakcija je nepovratna: verzija se više ne može uporediti, izvesti, aktivirati ni vratiti na nju.",
         "private.privacy.retention.auditDays": "Koliko dana se čuvaju revizijski zapisi; stariji se brišu uz kontrolnu tačku lanca. 0 znači da se revizija čuva trajno, što je sigurnije ali skuplje.",
         "private.privacy.retention.sessionDays": "Koliko dana se čuvaju završene sesije sa IP adresom i podacima preglednika; 0 gasi brisanje. Kraći rok smanjuje količinu ličnih podataka u sistemu.",
         "private.privacy.retention.emailDeliveryDays": "Koliko dana se čuvaju evidencije isporuke emaila, uključujući adresu primaoca; 0 gasi brisanje. Te evidencije su potrebne za dokazivanje obavještenja.",
@@ -5773,6 +5775,7 @@
   },
   "configVersions": {
     "errorSnapshotCorrupted": "Snimak ove verzije više ne odgovara otisku koji je zapisan uz nju. Promijenjen je izvan aplikacije; neće biti prikazan ni primijenjen. Prijavite to administratoru i vratite bazu iz ispravne kopije.",
+    "errorSnapshotRedacted": "Politika čuvanja je nakon isteka roka uklonila sadržaj snimka ove verzije. Verzija ostaje kao zapis o izmjeni, ali se više ne može uporediti, izvesti, testirati sjenom ni aktivirati.",
     "errorSnapshotTooLarge": "Ovaj snimak konfiguracije je veći nego što instalacija dopušta (8 MB). Snimanje je odbijeno, pa verzija nije nastala.",
     "errorDiffTooLarge": "Dvije verzije se razlikuju na više mjesta nego što jedan prikaz razlika može prikazati. Uporedite ih sa bližom verzijom.",
     "errorPageCursor": "Ova stranica liste više nije važeća. Ponovo učitajte listu.",
@@ -5782,6 +5785,7 @@
       "untracked": "bez otiska",
       "corrupt": "oštećen snimak"
     },
+    "snapshotRedacted": "sadržaj istekao",
     "title": "Verzije konfiguracije",
     "intro": "Snapshot settings/routing/SLA/kataloga. Dry-run validacija, aktivacija i rollback s obaveznim razlogom.",
     "loading": "Učitavanje verzija konfiguracije",
@@ -8048,6 +8052,10 @@
         "knowledgeContent": {
           "name": "Sadržaj baze znanja",
           "hint": "Naslov i tekst arhiviranih članaka; oznaka (slug), status, kategorija, usluga, OU, vlasnik i brojači ostaju. Komentari pod člankom se brišu, stari dnevni pregledi i zapisi izmjena se redaktuju, obavještenja gube tijelo, a pokazivači na izvorni tiket se uklanjaju. Pravna blokada se poštuje."
+        },
+        "configContent": {
+          "name": "Sadržaj konfiguracijskih verzija",
+          "hint": "Sadržaj snimka isteklih konfiguracijskih verzija (vrijednosti postavki, katalog, obrasci, šabloni), metapodaci uvoza i replike u zapisu izmjena; broj, status, datumi, dometi i revizorski trag ostaju. Aktivna verzija se nikad ne dira, pravna blokada se poštuje, a istekla verzija se više ne može uporediti, izvesti, aktivirati ni vratiti na nju."
         },
         "audit": {
           "name": "Audit zapisi",

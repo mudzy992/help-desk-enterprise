@@ -114,7 +114,7 @@ describe("settings registry translations (5.3.4)", () => {
     // W3.21 adds the webhook egress allowlist and the plaintext-http exception;
     // W3.64 adds the shadow enforcement switch and its acceptance threshold;
     // W3.65 adds the package import source allowlist and its age limit.
-    expect(allKeys).toHaveLength(527);
+    expect(allKeys).toHaveLength(528);
     expect(allKeys).toContain("private.security.auditWebhook.allowedTargets");
     expect(allKeys).toContain("private.security.auditWebhook.allowInsecureHttp");
     expect(allKeys).toContain("private.privacy.retention.assetTransfersDays");

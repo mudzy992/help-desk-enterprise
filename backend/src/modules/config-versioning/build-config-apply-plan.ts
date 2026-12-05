@@ -13,6 +13,7 @@ import type { ConfigSnapshot } from './config-versioning.types';
 import { diffConfigSnapshots } from './diff-config-snapshots';
 import { parseConfigSnapshot } from './parse-config-snapshot';
 import { assertConfigSnapshotUnmodified } from './config-snapshot-integrity';
+import { assertConfigSnapshotRetained } from './config-snapshot-redaction';
 import { validateConfigSnapshot } from './validate-config-snapshot';
 import type { ConfigVersioningConfiguration } from './config-versioning.types';
 
@@ -93,6 +94,10 @@ export async function buildConfigApplyPlan(input: {
   readonly configuration: ConfigVersioningConfiguration;
   readonly scopes?: readonly string[];
 }): Promise<ConfigApplyPlan> {
+  // W3.68 (`BA-config-versioning-16`): an expired snapshot has no content left to apply.
+  // Its empty collections would read as "remove everything", which is the one instruction
+  // the retention policy must never produce.
+  assertConfigSnapshotRetained(input.record);
   // W3.67 (`BA-config-versioning-15`): the plan is a promise about what activation
   // would apply, so it is computed from a snapshot that still matches its fingerprint.
   assertConfigSnapshotUnmodified(input.record);

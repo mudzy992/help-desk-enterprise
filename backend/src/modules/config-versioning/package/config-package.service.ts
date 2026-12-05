@@ -16,6 +16,7 @@ import { ConfigVersioningError } from '../config-versioning.error';
 import { ConfigVersioningRepository } from '../config-versioning.repository';
 import type { ConfigVersionResponse } from '../config-versioning.types';
 import { readVerifiedConfigSnapshot } from '../config-snapshot-integrity';
+import { assertConfigSnapshotRetained } from '../config-snapshot-redaction';
 import { recordConfigVersionAudit } from '../record-config-version-audit';
 import { toConfigVersionResponse } from '../to-config-version-response';
 import { buildPortableConfig, PortableConfigBuildError } from './build-portable-config';
@@ -130,6 +131,9 @@ export class ConfigPackageService {
       requireLocalSuperAdmin: options.includeEnvironmentBound,
     });
     const record = await requireConfigVersionRecord(this.repository, id);
+    // W3.68 (`BA-config-versioning-16`): an expired snapshot exports an empty package.
+    // Refused by name, because the file would look valid to the target installation.
+    assertConfigSnapshotRetained(record);
     // W3.67 (`BA-config-versioning-15`): exporting a snapshot that no longer matches
     // its fingerprint would put corrupted configuration on a file and ship it to
     // another installation - the one place where "it was already broken here" becomes

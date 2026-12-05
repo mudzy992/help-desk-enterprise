@@ -47,6 +47,7 @@ import {
   assertConfigSnapshotWithinDiffBudget,
   readVerifiedConfigSnapshot,
 } from './config-snapshot-integrity';
+import { assertConfigSnapshotRetained } from './config-snapshot-redaction';
 import { configSnapshotLimits } from './config-versioning.constants';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
 import { mapActiveVersionConflict } from './map-active-version-conflict';
@@ -130,11 +131,15 @@ export class ConfigVersioningService {
       this.configurationLoader,
     );
     const leftRecord = await requireConfigVersionRecord(this.repository, id);
+    // W3.68 (`BA-config-versioning-16`): a diff of an expired snapshot would report the
+    // whole estate as deleted. Both sides must still carry content.
+    assertConfigSnapshotRetained(leftRecord);
     const left = readVerifiedConfigSnapshot(leftRecord);
     const rightRecord = await this.repository.findById(againstId);
     if (rightRecord === null) {
       throw new ConfigVersioningError(configVersioningErrorCodes.againstNotFound);
     }
+    assertConfigSnapshotRetained(rightRecord);
     // W3.67: a diff carries both snapshots in full, so both are checked against the
     // budget and their own fingerprints before anything is serialized into a response.
     const right = readVerifiedConfigSnapshot(rightRecord);

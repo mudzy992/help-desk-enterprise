@@ -21,6 +21,7 @@ import type {
   ConfigVersioningConfiguration,
 } from './config-versioning.types';
 import { readVerifiedConfigSnapshot } from './config-snapshot-integrity';
+import { assertConfigSnapshotRetained } from './config-snapshot-redaction';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
 import { mapActiveVersionConflict } from './map-active-version-conflict';
 import { assertConfigActivationHasDomain } from './assert-config-activation-has-domain';
@@ -60,6 +61,10 @@ export async function executeConfigRollback(input: {
     input.settingsService,
     input.configuration.scopes,
   );
+  // W3.68 (`BA-config-versioning-16`): the target may be older than the retention period,
+  // in which case its content is gone - refuse by name instead of restoring an empty
+  // estate over the live configuration.
+  assertConfigSnapshotRetained(target);
   // W3.67: a rollback restores content, so the content must be the content.
   const snapshot = buildRollbackSnapshot(
     readVerifiedConfigSnapshot(target),

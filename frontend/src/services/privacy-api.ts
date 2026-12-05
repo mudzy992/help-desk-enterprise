@@ -77,6 +77,7 @@ export const retentionCategories = [
   "problemContent",
   "changeContent",
   "knowledgeContent",
+  "configContent",
   "audit",
   "sessions",
   "emailDeliveries",

@@ -21,6 +21,13 @@ export const privacyRetentionMinimumDays = {
   assetTransfers: 1,
   changeContent: 180,
   knowledgeContent: 180,
+  /**
+   * W3.68 (`BA-config-versioning-16`): never shorter than the audit period. Redacting a
+   * snapshot is irreversible - the version can no longer be diffed, exported or rolled
+   * back - and the audit row of the same change is what remains, so the configuration
+   * content must outlive it rather than disappear before it.
+   */
+  configContent: 365,
 } as const;
 
 export const privacyRetentionMaximumDays = 36_500;
@@ -80,6 +87,12 @@ export const privacySettings: readonly SettingDefinition[] = [
     'Days after archiving before article content is redacted (0 = disabled; the controller/DPO sets the period)',
     0,
     privacyRetentionMinimumDays.knowledgeContent,
+  ),
+  retentionSetting(
+    settingKeys.privatePrivacyRetentionConfigContentDays,
+    'Days after a config version was created or activated before its snapshot content, import metadata and change-log replicas are redacted (0 = disabled; the controller/DPO sets the period)',
+    0,
+    privacyRetentionMinimumDays.configContent,
   ),
   retentionSetting(
     settingKeys.privatePrivacyRetentionAuditDays,

@@ -80,6 +80,30 @@ describe('buildConfigApplyPlan', () => {
     expect(plan.parityPolicy).toContain('CONFIG_APPLY_PARITY_MISMATCH');
   });
 
+  /*
+   * W3.68 (`BA-config-versioning-16`): the retention executor writes an empty snapshot
+   * over an expired version. Read as a plan, that empty estate is "delete everything",
+   * which is the one instruction retention must never produce - so the plan refuses the
+   * row by name before it reads it.
+   */
+  it('refuses a version whose snapshot was redacted by the retention policy', async () => {
+    const current = createConfigSnapshotFixture();
+    await expect(
+      buildConfigApplyPlan({
+        record: {
+          id: 'version-7',
+          version: 7,
+          status: 'VALIDATED',
+          snapshot: current,
+          snapshotRedactedAt: new Date('2027-02-01T03:00:00.000Z'),
+        } as never,
+        current,
+        registry: registryDouble({}),
+        configuration: configurationOf(),
+      }),
+    ).rejects.toMatchObject({ code: 'CONFIG_SNAPSHOT_REDACTED' });
+  });
+
   it('names the settings that will be skipped instead of applied', async () => {
     const current = createConfigSnapshotFixture();
     const target = createConfigSnapshotFixture({
