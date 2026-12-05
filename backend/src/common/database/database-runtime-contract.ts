@@ -1,7 +1,7 @@
 import type { PoolConfig } from 'pg';
 
 export const expectedSchemaMigration =
-  '20271210100000_w365_package_import_ledger';
+  '20271211100000_w367_snapshot_integrity';
 
 export function assertDatabaseTransport(
   connectionString: string,

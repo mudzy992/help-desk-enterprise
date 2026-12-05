@@ -28,6 +28,7 @@ import {
   ConfigVersionReasonDto,
   CreateConfigVersionDto,
   DiffConfigVersionQueryDto,
+  ListConfigVersionsQueryDto,
   ExportConfigPackageQueryDto,
   ImportConfigPackageDto,
   RollbackConfigVersionDto,
@@ -144,9 +145,14 @@ export class ConfigVersioningController {
     );
   }
 
+  /**
+   * W3.67 (`BA-config-versioning-15`): a page of versions, not the whole table.
+   * `?limit=&cursor=&status=` narrow it down; the answer carries `hasMore`/`nextCursor`
+   * so a client never infers "there is more" from a short page.
+   */
   @Get()
-  list() {
-    return this.execute(() => this.configVersioningService.list());
+  list(@Query() query: ListConfigVersionsQueryDto) {
+    return this.execute(() => this.configVersioningService.list(query));
   }
 
   /** W3.28: the documented per-domain apply contract (replace / upsert / skip). */

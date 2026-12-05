@@ -16,6 +16,28 @@ export const configVersioningScopeValues = Object.values(
 
 export const configVersioningShadowSampleSize = 200;
 
+/**
+ * W3.67 (`BA-config-versioning-15`): what a stored snapshot may weigh and what a page
+ * of versions may return.
+ *
+ * A snapshot is captured from live state, so its size is a property of the installation,
+ * not of a request — which is why the budget is generous (8 MB is ~40x the largest known
+ * installation snapshot). It exists to stop the pathological case: an installation that
+ * grows a settings map or a form schema without bound turns every list, diff and
+ * activation into a multi-megabyte read, and every backup into a copy of it.
+ */
+export const configSnapshotLimits = {
+  /** Largest canonical snapshot this build writes; bigger captures are refused. */
+  maxBytes: 8 * 1024 * 1024,
+  /** Largest snapshot pair a diff may compare - the response carries both sides. */
+  diffMaxBytes: 8 * 1024 * 1024,
+  /** Largest number of changed paths a diff may return before it stops being readable. */
+  diffMaxChanges: 5_000,
+  /** `GET /config-versions` page size: default and ceiling. */
+  listPageDefault: 25,
+  listPageMax: 100,
+} as const;
+
 export { auditLogGenesisHash } from '../audit-log/audit-log.constants';
 
 export const configVersioningErrorCodes = {
@@ -75,6 +97,22 @@ export const configVersioningErrorCodes = {
   packageExpired: 'CONFIG_PACKAGE_EXPIRED',
   packageReplayed: 'CONFIG_PACKAGE_REPLAYED',
   packageSigningNotConfigured: 'CONFIG_PACKAGE_SIGNING_NOT_CONFIGURED',
+  /**
+   * W3.67 (`BA-config-versioning-15`): the stored JSON no longer matches the hash that
+   * was written with it. Something changed the row outside this application - a manual
+   * edit, a partial restore, a corrupted page. The snapshot is refused, not rendered and
+   * never applied.
+   */
+  snapshotCorrupted: 'CONFIG_SNAPSHOT_CORRUPTED',
+  /**
+   * W3.67: the snapshot this installation just captured is over the size budget.
+   * Refused at write time, so no oversized version ever becomes activatable.
+   */
+  snapshotTooLarge: 'CONFIG_SNAPSHOT_TOO_LARGE',
+  /** W3.67: the two snapshots differ in more paths than a diff may report. */
+  diffTooLarge: 'CONFIG_DIFF_TOO_LARGE',
+  /** W3.67: the page cursor is not a version number this list can continue from. */
+  invalidCursor: 'CONFIG_PAGE_CURSOR_INVALID',
 } as const;
 
 export type ConfigVersioningErrorCode =
@@ -128,4 +166,11 @@ export const configVersioningErrorMessages: Record<
   CONFIG_PACKAGE_REPLAYED: 'This configuration package was already imported here',
   CONFIG_PACKAGE_SIGNING_NOT_CONFIGURED:
     'Package signing keys are configured but no active key could be resolved; nothing was exported',
+  CONFIG_SNAPSHOT_CORRUPTED:
+    'The stored configuration snapshot does not match its recorded hash; it was modified outside this application and will not be read or applied',
+  CONFIG_SNAPSHOT_TOO_LARGE:
+    'The configuration snapshot is larger than this installation allows; nothing was captured',
+  CONFIG_DIFF_TOO_LARGE:
+    'The two configuration versions differ in more places than one diff may report; compare them against a closer version',
+  CONFIG_PAGE_CURSOR_INVALID: 'The requested page cursor is not valid for this list',
 };

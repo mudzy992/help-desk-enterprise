@@ -41,6 +41,25 @@ export type ConfigVersion = {
     readonly exportedAt: string;
     readonly signature: string;
   } | null;
+  /**
+   * W3.67 (`BA-config-versioning-15`): whether the stored snapshot still matches the
+   * hash recorded with it. `untracked` is a row from before the hash existed.
+   */
+  readonly snapshotIntegrity?: ConfigSnapshotIntegrityState;
+  readonly snapshotBytes?: number | null;
+};
+
+/** W3.67: the three states the server can report about a stored snapshot. */
+export type ConfigSnapshotIntegrityState = "ok" | "untracked" | "corrupt";
+
+/**
+ * W3.67: one page of versions. `nextCursor` is opaque - the screen passes it back as
+ * `cursor` and never interprets it.
+ */
+export type ConfigVersionPage = {
+  readonly items: readonly ConfigVersion[];
+  readonly hasMore: boolean;
+  readonly nextCursor: string | null;
 };
 
 export type ConfigPackageReferenceKind =

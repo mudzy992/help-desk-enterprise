@@ -48,13 +48,12 @@ const stored = {
 
 describe('toConfigVersionResponse shadow evidence (BA-config-versioning-12)', () => {
   it('returns null when the version was never shadowed', () => {
-    expect(toConfigVersionResponse(record(), snapshot).shadow).toBeNull();
+    expect(toConfigVersionResponse(record()).shadow).toBeNull();
   });
 
   it('returns the recorded run so a reload does not erase it', () => {
     const response = toConfigVersionResponse(
       record({ shadowedAt: new Date('2026-12-07T09:00:00.000Z'), shadowResult: stored }),
-      snapshot,
     );
 
     expect(response.shadow).toEqual(stored);
@@ -68,7 +67,6 @@ describe('toConfigVersionResponse shadow evidence (BA-config-versioning-12)', ()
         shadowedByUserId: 'user-9',
         shadowResult: withoutActor,
       }),
-      snapshot,
     );
 
     expect(response.shadow?.actorUserId).toBe('user-9');
@@ -77,7 +75,6 @@ describe('toConfigVersionResponse shadow evidence (BA-config-versioning-12)', ()
   it('ignores a malformed stored result instead of failing the whole list', () => {
     const response = toConfigVersionResponse(
       record({ shadowedAt: new Date('2026-12-07T09:00:00.000Z'), shadowResult: { accepted: 'yes' } }),
-      snapshot,
     );
 
     expect(response.shadow).toBeNull();

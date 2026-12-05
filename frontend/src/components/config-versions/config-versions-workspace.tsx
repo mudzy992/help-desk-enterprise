@@ -141,6 +141,9 @@ export function ConfigVersionsWorkspace({
           ) : (
             <ConfigVersionList
               versions={visible}
+              hasMore={admin.hasMore}
+              isLoadingMore={admin.isLoadingMore}
+              onLoadMore={() => void admin.loadMore()}
               selectedId={selectedId}
               onSelect={(versionId) => {
                 setSelectedId(versionId);

@@ -26,7 +26,12 @@ import type {
 import type { SettingRegistryEntry } from "@/services/settings-api";
 import type { TicketPage, TicketResponse } from "@/services/tickets-api";
 import type { UserSummary } from "@/services/users-api";
-import type { ConfigPackageImportReport, ConfigVersion } from "@/services/config-versions-types";
+import type {
+  ConfigPackageImportReport,
+  ConfigVersion,
+  ConfigVersionPage,
+  ConfigSnapshotIntegrityState,
+} from "@/services/config-versions-types";
 
 function principal(value: unknown, context: string) {
   const item = record(value, context);
@@ -211,14 +216,52 @@ export function parseSettingsRegistry(value: unknown): readonly SettingRegistryE
   return objectArray(value, "settings registry", setting);
 }
 
-export function parseConfigVersionList(value: unknown): readonly ConfigVersion[] {
-  return objectArray(value, "config versions", (entry, context) => {
-    const item = record(entry, context);
-    nonEmptyString(item.id, `${context}.id`);
-    nonEmptyString(item.status, `${context}.status`);
-    number(item.version, `${context}.version`);
-    return item as ConfigVersion;
-  });
+const snapshotIntegrityStates: readonly ConfigSnapshotIntegrityState[] = [
+  "ok",
+  "untracked",
+  "corrupt",
+];
+
+function parseSnapshotIntegrity(value: unknown, context: string): void {
+  if (value === undefined) return;
+  if (
+    typeof value !== "string" ||
+    !snapshotIntegrityStates.includes(value as ConfigSnapshotIntegrityState)
+  ) {
+    invalidApiResponse(`${context} is not a known snapshot integrity state`);
+  }
+}
+
+function configVersion(value: unknown, context: string): ConfigVersion {
+  const item = record(value, context);
+  nonEmptyString(item.id, `${context}.id`);
+  nonEmptyString(item.status, `${context}.status`);
+  number(item.version, `${context}.version`);
+  parseSnapshotIntegrity(item.snapshotIntegrity, `${context}.snapshotIntegrity`);
+  return item as ConfigVersion;
+}
+
+/**
+ * W3.67 (`BA-config-versioning-15`): the list is a page, not an array.
+ *
+ * The screen shows "load more" only when the server says there is more, and it sends
+ * `nextCursor` back verbatim - so a shape without the cursor is a contract violation,
+ * not a request for page one.
+ */
+export function parseConfigVersionPage(value: unknown): ConfigVersionPage {
+  const page = record(value, "config versions page");
+  const items = objectArray(page.items, "config versions page.items", (entry, context) =>
+    configVersion(entry, context),
+  );
+  boolean(page.hasMore, "config versions page.hasMore");
+  nullableString(page.nextCursor, "config versions page.nextCursor");
+  if (page.hasMore !== true && page.nextCursor !== null) {
+    invalidApiResponse("config versions page.nextCursor without hasMore");
+  }
+  if (page.hasMore === true && page.nextCursor === null) {
+    invalidApiResponse("config versions page.hasMore without nextCursor");
+  }
+  return { items, hasMore: page.hasMore, nextCursor: page.nextCursor } as ConfigVersionPage;
 }
 
 export function parseConfigPackageImportReport(value: unknown): ConfigPackageImportReport {

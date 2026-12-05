@@ -20,7 +20,7 @@ import type {
   ConfigVersionResponse,
   ConfigVersioningConfiguration,
 } from './config-versioning.types';
-import { parseConfigSnapshot } from './parse-config-snapshot';
+import { readVerifiedConfigSnapshot } from './config-snapshot-integrity';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
 import { mapActiveVersionConflict } from './map-active-version-conflict';
 import { assertConfigActivationHasDomain } from './assert-config-activation-has-domain';
@@ -60,8 +60,9 @@ export async function executeConfigRollback(input: {
     input.settingsService,
     input.configuration.scopes,
   );
+  // W3.67: a rollback restores content, so the content must be the content.
   const snapshot = buildRollbackSnapshot(
-    parseConfigSnapshot(target.snapshot),
+    readVerifiedConfigSnapshot(target),
     target.version,
     new Date().toISOString(),
     currentSnapshot,
@@ -111,5 +112,5 @@ export async function executeConfigRollback(input: {
       }),
   );
   const record = await requireConfigVersionRecord(input.repository, activated.id);
-  return toConfigVersionDetailResponse(record, parseConfigSnapshot(record.snapshot));
+  return toConfigVersionDetailResponse(record, readVerifiedConfigSnapshot(record));
 }
