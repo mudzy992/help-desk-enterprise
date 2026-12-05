@@ -9,10 +9,74 @@ import type { ConfigVersionRecord } from './to-config-version-response';
 export class ConfigVersioningRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  list(): Promise<ConfigVersionRecord[]> {
+  /**
+   * W3.67 (`BA-config-versioning-15`): a page, not the table.
+   *
+   * `POST /config-versions` can be called by any administrator and every import adds a
+   * row, so an installation that has been running for a year answers `GET` with
+   * hundreds of multi-hundred-kilobyte rows and parses each one. The page is ordered by
+   * the version number (unique and immutable), and the cursor is simply "below this
+   * number" - which stays correct while new versions are being created above it.
+   *
+   * `take: limit + 1` is deliberate: the extra row is how the caller learns that there
+   * is another page without a second `count(*)` query.
+   */
+  listPage(input: {
+    readonly limit: number;
+    readonly beforeVersion: number | null;
+    readonly status: ConfigVersionStatus | null;
+  }): Promise<ConfigVersionRecord[]> {
     return this.prisma.configVersion.findMany({
+      where: {
+        ...(input.beforeVersion === null
+          ? {}
+          : { version: { lt: input.beforeVersion } }),
+        ...(input.status === null ? {} : { status: input.status }),
+      },
       orderBy: { version: 'desc' },
+      take: input.limit + 1,
     });
+  }
+
+  /**
+   * W3.67: the integrity sweep walks the whole table without loading it. Ordered by
+   * `id` so the CLI can resume, and projecting only the columns the check needs.
+   */
+  listIntegrityBatch(input: {
+    readonly afterId: string | null;
+    readonly limit: number;
+  }): Promise<
+    Array<
+      Pick<
+        ConfigVersionRecord,
+        'id' | 'version' | 'snapshot' | 'snapshotHash' | 'snapshotBytes'
+      >
+    >
+  > {
+    return this.prisma.configVersion.findMany({
+      where: input.afterId === null ? {} : { id: { gt: input.afterId } },
+      orderBy: { id: 'asc' },
+      take: input.limit,
+      select: {
+        id: true,
+        version: true,
+        snapshot: true,
+        snapshotHash: true,
+        snapshotBytes: true,
+      },
+    });
+  }
+
+  /** W3.67: fills a hash the backfill computed; a row that already has one is untouched. */
+  async setSnapshotIntegrity(
+    id: string,
+    integrity: { readonly hash: string; readonly bytes: number },
+  ): Promise<boolean> {
+    const { count } = await this.prisma.configVersion.updateMany({
+      where: { id, snapshotHash: null },
+      data: { snapshotHash: integrity.hash, snapshotBytes: integrity.bytes },
+    });
+    return count === 1;
   }
 
   findById(id: string): Promise<ConfigVersionRecord | null> {

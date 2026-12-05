@@ -34,6 +34,16 @@ export type ConfigVersionErrorKey =
   | "configVersions.errorPackageExpired"
   | "configVersions.errorPackageReplay"
   | "configVersions.errorPackageSigning"
+  /**
+   * W3.67 (`BA-config-versioning-15`): three answers that were previously one
+   * "invalid snapshot": the row was edited outside the application, the snapshot is
+   * larger than this installation allows, or the two versions differ in more places
+   * than one diff may report.
+   */
+  | "configVersions.errorSnapshotCorrupted"
+  | "configVersions.errorSnapshotTooLarge"
+  | "configVersions.errorDiffTooLarge"
+  | "configVersions.errorPageCursor"
   | "configVersions.errorGeneric";
 
 const packageErrorKeys: Readonly<Record<string, ConfigVersionErrorKey>> = {
@@ -62,8 +72,23 @@ export function mapConfigVersionError(error: unknown): ConfigVersionErrorKey {
   if (packageKey !== undefined) {
     return packageKey;
   }
+  // W3.67: a 413 is either an oversized upload or an oversized snapshot, and the code
+  // says which - the operator's next step is different (smaller file vs. smaller estate).
+  if (error.code === "CONFIG_SNAPSHOT_TOO_LARGE") {
+    return "configVersions.errorSnapshotTooLarge";
+  }
   if (error.status === 413) {
     return "configVersions.errorPackageTooLarge";
+  }
+  if (error.code === "CONFIG_SNAPSHOT_CORRUPTED") {
+    return "configVersions.errorSnapshotCorrupted";
+  }
+  if (error.code === "CONFIG_DIFF_TOO_LARGE") {
+    return "configVersions.errorDiffTooLarge";
+  }
+  // A cursor the server refuses means the page was stale: reload instead of retrying.
+  if (error.code === "CONFIG_PAGE_CURSOR_INVALID") {
+    return "configVersions.errorPageCursor";
   }
   if (error.code === "SHADOW_MODE_DISABLED") {
     return "configVersions.errorShadowDisabled";

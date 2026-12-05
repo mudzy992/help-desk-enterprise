@@ -6,7 +6,7 @@ import {
 } from "@/services/api";
 import {
   parseConfigPackageImportReport,
-  parseConfigVersionList,
+  parseConfigVersionPage,
 } from "@/services/critical-api-parsers";
 import type {
   ConfigPackageImportReport,
@@ -15,9 +15,13 @@ import type {
   ConfigValidationResult,
   ConfigVersion,
   ConfigVersionDiff,
+  ConfigVersionPage,
+  ConfigVersionStatus,
 } from "@/services/config-versions-types";
 
 export type {
+  ConfigSnapshotIntegrityState,
+  ConfigVersionPage,
   ConfigPackageImportReport,
   ConfigPackageMappings,
   ConfigPackageReferenceKind,
@@ -30,8 +34,29 @@ export type {
   ConfigVersionStatus,
 } from "@/services/config-versions-types";
 
-export function listConfigVersions(): Promise<readonly ConfigVersion[]> {
-  return apiRequestValidated("/config-versions", parseConfigVersionList);
+export interface ConfigVersionListQuery {
+  readonly limit?: number;
+  readonly cursor?: string | null;
+  readonly status?: ConfigVersionStatus;
+}
+
+/**
+ * W3.67 (`BA-config-versioning-15`): one page of versions.
+ *
+ * The server orders by version number (descending) and the cursor is "continue below
+ * this one", so passing `nextCursor` back cannot skip or repeat a row while an operator
+ * creates new versions above the page.
+ */
+export function listConfigVersions(query: ConfigVersionListQuery = {}): Promise<ConfigVersionPage> {
+  const parameters = new URLSearchParams();
+  if (query.limit !== undefined) parameters.set("limit", String(query.limit));
+  if (query.cursor) parameters.set("cursor", query.cursor);
+  if (query.status) parameters.set("status", query.status);
+  const suffix = parameters.toString();
+  return apiRequestValidated(
+    `/config-versions${suffix ? `?${suffix}` : ""}`,
+    parseConfigVersionPage,
+  );
 }
 
 export function createConfigVersion(releaseNotes?: string): Promise<ConfigVersion> {

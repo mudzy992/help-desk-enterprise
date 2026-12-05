@@ -1,5 +1,6 @@
 import type { ConfigVersionStatus } from '../../generated/prisma/enums';
 import { readShadowEvidence } from './assert-shadow-evidence-accepted';
+import { readConfigSnapshotSummary } from './config-snapshot-integrity';
 import type {
   ConfigShadowEvidence,
   ConfigSnapshot,
@@ -22,6 +23,9 @@ export type ConfigVersionRecord = {
   readonly shadowedAt?: Date | null;
   readonly shadowedByUserId?: string | null;
   readonly shadowResult?: unknown;
+  /** W3.67 (`BA-config-versioning-15`): fingerprint of the stored snapshot. */
+  readonly snapshotHash?: string | null;
+  readonly snapshotBytes?: number | null;
 };
 
 /**
@@ -59,10 +63,13 @@ function readImportedFrom(value: unknown): ConfigVersionResponse['importedFrom']
   };
 }
 
-export function toConfigVersionResponse(
-  record: ConfigVersionRecord,
-  snapshot: ConfigSnapshot,
-): ConfigVersionResponse {
+/**
+ * W3.67 (`BA-config-versioning-15`): the summary is read from the row itself, so a list
+ * page never has to parse (or trust) the snapshot it does not return, and a corrupt row
+ * is reported as such instead of failing the request.
+ */
+export function toConfigVersionResponse(record: ConfigVersionRecord): ConfigVersionResponse {
+  const summary = readConfigSnapshotSummary(record);
   return {
     id: record.id,
     version: record.version,
@@ -72,9 +79,11 @@ export function toConfigVersionResponse(
     activatedAt: record.activatedAt?.toISOString() ?? null,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
-    rollbackOfVersion: snapshot.rollbackOfVersion,
+    rollbackOfVersion: summary.rollbackOfVersion,
     shadow: readRecordedShadow(record),
     importedFrom: readImportedFrom(record.importMeta),
+    snapshotIntegrity: summary.integrity,
+    snapshotBytes: summary.bytes,
   };
 }
 
@@ -83,7 +92,7 @@ export function toConfigVersionDetailResponse(
   snapshot: ConfigSnapshot,
 ): ConfigVersionDetailResponse {
   return {
-    ...toConfigVersionResponse(record, snapshot),
+    ...toConfigVersionResponse(record),
     snapshot,
   };
 }

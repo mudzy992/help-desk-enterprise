@@ -21,13 +21,15 @@ export function SystemSettingsCard({ entries }: SystemSettingsCardProperties) {
 
   useEffect(() => {
     let cancelled = false;
-    void listConfigVersions()
-      .then((versions) => {
+    // W3.67 (`BA-config-versioning-15`): the list is paginated now, so ask the server
+    // for the version this card is about instead of scanning page one and hoping the
+    // ACTIVE row happens to be on it.
+    void listConfigVersions({ status: "ACTIVE", limit: 1 })
+      .then((page) => {
         if (cancelled) {
           return;
         }
-        const active = versions.find((version) => version.status === "ACTIVE") ?? null;
-        setActiveVersion(active);
+        setActiveVersion(page.items[0] ?? null);
       })
       .catch(() => {
         if (!cancelled) {

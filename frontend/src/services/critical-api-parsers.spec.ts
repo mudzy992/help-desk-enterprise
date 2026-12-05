@@ -5,6 +5,7 @@ import { ApiError } from "@/services/api";
 import {
   parseAuthenticationLogin,
   parseConfigPackageImportReport,
+  parseConfigVersionPage,
   parseCurrentSession,
   parseInstallSetupStatus,
   parseRoutingCoveragePage,
@@ -296,5 +297,46 @@ describe("critical API parsers", () => {
       policy: { ...valid.policy, maxAgeDays: "30" },
     });
     invalid(parseConfigPackageImportReport, { ...valid, blockers: null });
+  });
+
+  /*
+   * W3.67 (`BA-config-versioning-15`): the list is a page, and the cursor is the only
+   * way to ask for the next one. A body shaped like the old bare array must fail here
+   * rather than render an empty table with a silent "no more versions".
+   */
+  it("parses a config version page and rejects a bare array", () => {
+    const item = {
+      id: "version-9",
+      version: 9,
+      status: "ACTIVE",
+      releaseNotes: null,
+      createdByUserId: null,
+      activatedAt: "2026-12-07T09:00:00.000Z",
+      createdAt: "2026-12-07T08:00:00.000Z",
+      updatedAt: "2026-12-07T08:00:00.000Z",
+      rollbackOfVersion: 4,
+      shadow: null,
+      importedFrom: null,
+      snapshotIntegrity: "ok",
+      snapshotBytes: 4096,
+    };
+
+    expect(parseConfigVersionPage({ items: [item], hasMore: true, nextCursor: "7" })).toMatchObject(
+      {
+        items: [{ id: "version-9", snapshotIntegrity: "ok" }],
+        hasMore: true,
+        nextCursor: "7",
+      },
+    );
+
+    const page = { items: [item], hasMore: false, nextCursor: null };
+    expect(parseConfigVersionPage(page).hasMore).toBe(false);
+
+    // The old shape is not a page; accepting it would lose the "load more" affordance.
+    invalid(parseConfigVersionPage, [item]);
+    invalid(parseConfigVersionPage, { ...page, hasMore: true });
+    invalid(parseConfigVersionPage, { ...page, nextCursor: "7" });
+    invalid(parseConfigVersionPage, { ...page, items: [{ ...item, snapshotIntegrity: "maybe" }] });
+    invalid(parseConfigVersionPage, { ...page, items: [{ ...item, version: "9" }] });
   });
 });

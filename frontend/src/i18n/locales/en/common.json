@@ -5752,6 +5752,16 @@
     "loadingMore": "Loading next page…"
   },
   "configVersions": {
+    "errorSnapshotCorrupted": "This version's stored snapshot no longer matches the fingerprint recorded with it. It was modified outside the application; it will not be shown or applied. Report this to the administrator and restore the database from a known-good copy.",
+    "errorSnapshotTooLarge": "This configuration snapshot is larger than the installation allows (8 MB). The capture was refused, so no version was created.",
+    "errorDiffTooLarge": "The two versions differ in more places than one diff may report. Compare each against a closer version.",
+    "errorPageCursor": "This list page is no longer valid. Reload the list.",
+    "loadMore": "Load older versions",
+    "loadingMore": "Loading older versions…",
+    "snapshotIntegrity": {
+      "untracked": "no fingerprint",
+      "corrupt": "corrupted snapshot"
+    },
     "title": "Config versions",
     "intro": "Snapshots of settings, routing, SLA, and catalog. Dry-run validation, activation, and rollback with a required reason.",
     "loading": "Loading config versions",

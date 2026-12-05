@@ -26,6 +26,7 @@
     "cli:apply-settings": "node dist/src/cli/apply-settings.js",
     "cli:install-rerun": "node dist/src/cli/install-rerun.js",
     "cli:rekey-asset-licenses": "node dist/src/cli/rekey-asset-licenses.js",
+    "cli:config-version-snapshots": "node dist/src/cli/config-version-snapshots.js",
     "cli:seed-role-permissions": "node dist/src/cli/seed-default-role-permissions.js",
     "audit:traceability": "node ../scripts/check-backend-findings.mjs",
     "audit:traceability:test": "node --test ../scripts/check-backend-findings.test.mjs",

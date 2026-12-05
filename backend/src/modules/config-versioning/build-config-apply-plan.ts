@@ -12,6 +12,7 @@ import type { ConfigVersionRecord } from './to-config-version-response';
 import type { ConfigSnapshot } from './config-versioning.types';
 import { diffConfigSnapshots } from './diff-config-snapshots';
 import { parseConfigSnapshot } from './parse-config-snapshot';
+import { assertConfigSnapshotUnmodified } from './config-snapshot-integrity';
 import { validateConfigSnapshot } from './validate-config-snapshot';
 import type { ConfigVersioningConfiguration } from './config-versioning.types';
 
@@ -92,6 +93,9 @@ export async function buildConfigApplyPlan(input: {
   readonly configuration: ConfigVersioningConfiguration;
   readonly scopes?: readonly string[];
 }): Promise<ConfigApplyPlan> {
+  // W3.67 (`BA-config-versioning-15`): the plan is a promise about what activation
+  // would apply, so it is computed from a snapshot that still matches its fingerprint.
+  assertConfigSnapshotUnmodified(input.record);
   const target = parseConfigSnapshot(input.record.snapshot);
   const diff = diffConfigSnapshots(input.current, target);
   const counters = new Map<

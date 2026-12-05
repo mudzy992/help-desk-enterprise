@@ -3,6 +3,7 @@ import type { ConfigVersionStatus } from '../../generated/prisma/enums';
 import { rawQueryOf } from '../../common/database/raw-query';
 import type { PrismaService } from '../../common/prisma/prisma.service';
 import { configVersioningErrorCodes } from './config-versioning.constants';
+import { assertConfigSnapshotWithinBudget } from './config-snapshot-integrity';
 import { ConfigVersioningError } from './config-versioning.error';
 import type { ConfigSnapshot } from './config-versioning.types';
 
@@ -47,6 +48,10 @@ export async function createConfigVersionRow(
     readonly importMeta?: Prisma.InputJsonValue | null;
   },
 ): Promise<CreatedConfigVersion> {
+  // W3.67 (`BA-config-versioning-15`): the size budget is enforced before the row
+  // exists, and the fingerprint is written in the same statement as the snapshot, so a
+  // version can never be stored without the hash that describes it.
+  const integrity = assertConfigSnapshotWithinBudget(input.snapshot);
   const query = rawQueryOf(transaction);
   if (query !== null) {
     // Same `::text` cast as the activation lock: `pg_advisory_xact_lock` returns
@@ -62,6 +67,8 @@ export async function createConfigVersionRow(
       version: (latest?.version ?? 0) + 1,
       status: input.status ?? 'DRAFT',
       snapshot: input.snapshot as unknown as Prisma.InputJsonValue,
+      snapshotHash: integrity.hash,
+      snapshotBytes: integrity.bytes,
       releaseNotes: input.releaseNotes,
       createdByUserId: input.createdByUserId,
       ...(input.importMeta === undefined || input.importMeta === null

@@ -1084,7 +1084,7 @@
     {
       "id": "BA-config-versioning-15",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.67, [434](../implementation/434-w367-ba-config-versioning-15-snapshot-integrity-and-pagination.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3

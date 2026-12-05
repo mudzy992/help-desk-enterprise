@@ -5772,6 +5772,16 @@
     "loadingMore": "Učitavanje naredne stranice…"
   },
   "configVersions": {
+    "errorSnapshotCorrupted": "Snimak ove verzije više ne odgovara otisku koji je zapisan uz nju. Promijenjen je izvan aplikacije; neće biti prikazan ni primijenjen. Prijavite to administratoru i vratite bazu iz ispravne kopije.",
+    "errorSnapshotTooLarge": "Ovaj snimak konfiguracije je veći nego što instalacija dopušta (8 MB). Snimanje je odbijeno, pa verzija nije nastala.",
+    "errorDiffTooLarge": "Dvije verzije se razlikuju na više mjesta nego što jedan prikaz razlika može prikazati. Uporedite ih sa bližom verzijom.",
+    "errorPageCursor": "Ova stranica liste više nije važeća. Ponovo učitajte listu.",
+    "loadMore": "Učitaj starije verzije",
+    "loadingMore": "Učitavanje starijih verzija…",
+    "snapshotIntegrity": {
+      "untracked": "bez otiska",
+      "corrupt": "oštećen snimak"
+    },
     "title": "Verzije konfiguracije",
     "intro": "Snapshot settings/routing/SLA/kataloga. Dry-run validacija, aktivacija i rollback s obaveznim razlogom.",
     "loading": "Učitavanje verzija konfiguracije",

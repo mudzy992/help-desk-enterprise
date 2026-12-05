@@ -5,6 +5,8 @@ import {
   isVersionNumberConflict,
 } from './create-config-version-row';
 import { createConfigSnapshotFixture } from './create-config-snapshot-fixture';
+import { computeConfigSnapshotIntegrity } from './config-snapshot-integrity';
+import { configSnapshotLimits, configVersioningErrorCodes } from './config-versioning.constants';
 
 /*
  * W3.32 (`BA-config-versioning-08`): the version number was `SELECT max + 1` and
@@ -29,14 +31,56 @@ function transactionDouble(latestVersion: number | null) {
         calls.push('max');
         return latestVersion === null ? null : { version: latestVersion };
       }),
-      create: jest.fn(async (args: { data: { version: number; status: string } }) => {
-        calls.push('insert');
-        return { id: `version-${args.data.version}`, version: args.data.version };
-      }),
+      create: jest.fn(
+        async (args: {
+          data: {
+            version: number;
+            status: string;
+            snapshotHash?: string;
+            snapshotBytes?: number;
+          };
+        }) => {
+          calls.push('insert');
+          return { id: `version-${args.data.version}`, version: args.data.version };
+        },
+      ),
     },
   };
   return { transaction, calls };
 }
+
+describe('snapshot fingerprint on write (W3.67)', () => {
+  it('stores the hash and the size in the same insert as the snapshot', async () => {
+    const { transaction } = transactionDouble(1);
+    const integrity = computeConfigSnapshotIntegrity(snapshot);
+
+    await createConfigVersionRow(transaction as never, {
+      snapshot,
+      releaseNotes: 'captured',
+      createdByUserId: 'user-1',
+    });
+
+    const data = transaction.configVersion.create.mock.calls[0]![0].data;
+    expect(data.snapshotHash).toBe(integrity.hash);
+    expect(data.snapshotBytes).toBe(integrity.bytes);
+    // One statement: a row can never exist with a snapshot and no fingerprint.
+    expect(transaction.configVersion.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an oversized snapshot before the row is inserted', async () => {
+    const { transaction } = transactionDouble(null);
+    const oversized = { ...snapshot, settings: { 'public.big.blob': 'x'.repeat(configSnapshotLimits.maxBytes) } };
+
+    await expect(
+      createConfigVersionRow(transaction as never, {
+        snapshot: oversized as never,
+        releaseNotes: null,
+        createdByUserId: null,
+      }),
+    ).rejects.toMatchObject({ code: configVersioningErrorCodes.snapshotTooLarge });
+    expect(transaction.configVersion.create).not.toHaveBeenCalled();
+  });
+});
 
 describe('createConfigVersionRow', () => {
   it('takes the version-number lock before reading the maximum, and inserts in between', async () => {

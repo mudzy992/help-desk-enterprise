@@ -24,6 +24,7 @@ import type {
   ConfigShadowEvidence,
   ConfigValidationIssue,
   ConfigVersionDetailResponse,
+  ConfigVersionPage,
   ConfigVersionResponse,
 } from './config-versioning.types';
 import { buildConfigApplyPlan, type ConfigApplyPlan } from './build-config-apply-plan';
@@ -36,7 +37,17 @@ import { projectConfigSnapshotToScopes } from './project-config-snapshot-to-scop
 import { diffConfigSnapshots } from './diff-config-snapshots';
 import { executeConfigRollback } from './execute-config-rollback';
 import { executeConfigShadow } from './execute-config-shadow';
-import { parseConfigSnapshot } from './parse-config-snapshot';
+import {
+  configVersionPageLimit,
+  readConfigVersionPageCursor,
+  toConfigVersionPage,
+  type ConfigVersionPageQuery,
+} from './config-version-page';
+import {
+  assertConfigSnapshotWithinDiffBudget,
+  readVerifiedConfigSnapshot,
+} from './config-snapshot-integrity';
+import { configSnapshotLimits } from './config-versioning.constants';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
 import { mapActiveVersionConflict } from './map-active-version-conflict';
 import {
@@ -75,14 +86,33 @@ export class ConfigVersioningService {
       createdByUserId: actorUserId,
     });
     const record = await requireConfigVersionRecord(this.repository, created.id);
-    return toConfigVersionResponse(record, snapshot);
+    return toConfigVersionResponse(record);
   }
 
-  async list(): Promise<readonly ConfigVersionResponse[]> {
+  /**
+   * W3.67 (`BA-config-versioning-15`): one page, and no snapshot parsing here.
+   *
+   * The old answer was the entire table, and every row was parsed before it was mapped -
+   * so one malformed historical row failed the whole list (the operator saw an empty
+   * screen and `INVALID_CONFIG_SNAPSHOT`), while a healthy installation paid for
+   * hundreds of parses to render twenty-five rows. The page now carries the fingerprint
+   * verdict per row (`snapshotIntegrity`), which is a fact about the row, not an excuse
+   * to return its content.
+   */
+  async list(query: ConfigVersionPageQuery = {}): Promise<ConfigVersionPage> {
     await requireConfigVersioningEnabled(this.configurationLoader);
-    const records = await this.repository.list();
-    return records.map((record) =>
-      toConfigVersionResponse(record, parseConfigSnapshot(record.snapshot)),
+    const limit = configVersionPageLimit(query.limit);
+    const beforeVersion = readConfigVersionPageCursor(query.cursor);
+    const records = await this.repository.listPage({
+      limit,
+      beforeVersion,
+      status: query.status ?? null,
+    });
+    const hasMore = records.length > limit;
+    const page = hasMore ? records.slice(0, limit) : records;
+    return toConfigVersionPage(
+      page.map((record) => toConfigVersionResponse(record)),
+      hasMore,
     );
   }
 
@@ -91,7 +121,7 @@ export class ConfigVersioningService {
     const record = await requireConfigVersionRecord(this.repository, id);
     return toConfigVersionDetailResponse(
       record,
-      parseConfigSnapshot(record.snapshot),
+      readVerifiedConfigSnapshot(record),
     );
   }
 
@@ -99,13 +129,17 @@ export class ConfigVersioningService {
     const configuration = await requireConfigVersioningEnabled(
       this.configurationLoader,
     );
-    const left = parseConfigSnapshot(
-      (await requireConfigVersionRecord(this.repository, id)).snapshot,
-    );
+    const leftRecord = await requireConfigVersionRecord(this.repository, id);
+    const left = readVerifiedConfigSnapshot(leftRecord);
     const rightRecord = await this.repository.findById(againstId);
     if (rightRecord === null) {
       throw new ConfigVersioningError(configVersioningErrorCodes.againstNotFound);
     }
+    // W3.67: a diff carries both snapshots in full, so both are checked against the
+    // budget and their own fingerprints before anything is serialized into a response.
+    const right = readVerifiedConfigSnapshot(rightRecord);
+    assertConfigSnapshotWithinDiffBudget(leftRecord);
+    assertConfigSnapshotWithinDiffBudget(rightRecord);
     // W3.29: show the difference the activation would actually face. Domains out of
     // the effective scope are not applied, so listing their differences would
     // promise changes that cannot happen.
@@ -115,10 +149,21 @@ export class ConfigVersioningService {
         configuredScopes: configuration.scopes,
       }),
     );
-    return diffConfigSnapshots(
+    const diff = diffConfigSnapshots(
       projectConfigSnapshotToScopes(left, domains),
-      projectConfigSnapshotToScopes(parseConfigSnapshot(rightRecord.snapshot), domains),
+      projectConfigSnapshotToScopes(right, domains),
     );
+    if (diff.changes.length > configSnapshotLimits.diffMaxChanges) {
+      throw new ConfigVersioningError(
+        configVersioningErrorCodes.diffTooLarge,
+        undefined,
+        {
+          changes: diff.changes.length,
+          maxChanges: configSnapshotLimits.diffMaxChanges,
+        },
+      );
+    }
+    return diff;
   }
 
   /**
@@ -139,7 +184,7 @@ export class ConfigVersioningService {
       this.configurationLoader,
     );
     const record = await requireConfigVersionRecord(this.repository, id);
-    const targetScopes = parseConfigSnapshot(record.snapshot).scopes;
+    const targetScopes = readVerifiedConfigSnapshot(record).scopes;
     const scopes = effectiveConfigVersioningScopes({
       snapshotScopes: targetScopes,
       configuredScopes: configuration.scopes,
@@ -166,7 +211,7 @@ export class ConfigVersioningService {
       this.configurationLoader,
     );
     const record = await requireConfigVersionRecord(this.repository, id);
-    const snapshot = parseConfigSnapshot(record.snapshot);
+    const snapshot = readVerifiedConfigSnapshot(record);
     const errors = validateConfigSnapshot(snapshot, this.registry, configuration);
     if (errors.length === 0 && record.status === 'DRAFT') {
       // W3.32 (`BA-config-versioning-09`): a compare-and-set, not a blind update.
@@ -212,7 +257,8 @@ export class ConfigVersioningService {
     const normalizedReason = requireChangeReason(reason);
     const record = await requireConfigVersionRecord(this.repository, id);
     assertConfigVersionReadyForActivation(record.status);
-    const snapshot = parseConfigSnapshot(record.snapshot);
+    // W3.67: never activate content that no longer matches what was captured.
+    const snapshot = readVerifiedConfigSnapshot(record);
     // W3.29 (`BA-config-versioning-06`): what this activation may touch - the
     // snapshot's own scope intersected with the configured one, so an installation
     // that versions `settings` only never replaces routing, and a package from
