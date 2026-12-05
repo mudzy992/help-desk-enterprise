@@ -168,7 +168,7 @@ E2E 09 pokriva create, validate, shadow, UI, activate i rollback happy path. Ne 
 | BA-config-versioning-11    | P2       | Catalog/forms/templates missing red se tiho preskače                                        | zatvoreno (W3.33, [430](../implementation/430-w333-ba-config-versioning-11-snapshot-rows-applied-or-refused.md)) |
 | BA-config-versioning-12    | P2       | Shadow ne zapisuje SHADOW status, actor, rezultat ni acceptance threshold                   | zatvoreno (W3.64, [431](../implementation/431-w364-ba-config-versioning-12-shadow-evidence.md)) |
 | BA-config-versioning-13    | P2       | Unsigned package potvrđuje isti operator; nema key ID/rotation/source allowlist/anti-replay | zatvoreno (W3.65, [432](../implementation/432-w365-ba-config-versioning-13-package-identity.md)) |
-| BA-config-versioning-14    | P2       | Package parser nema granularne nested count/depth/size budžete                              | otvoreno |
+| BA-config-versioning-14    | P2       | Package parser nema granularne nested count/depth/size budžete                              | zatvoreno (W3.66, [433](../implementation/433-w366-ba-config-versioning-14-package-field-budgets.md)) |
 | BA-config-versioning-15    | P2       | List/get/diff su nepaginirani i snapshotovi nemaju size/hash/corruption budget              | otvoreno |
 | BA-config-versioning-16    | P2       | Privatni snapshot se duplicira u ConfigVersion/change-log/importMeta bez retention matrice  | otvoreno |
 | BA-config-versioning-17    | P2       | Cache invalidation tokom apply transakcije nema dokaz cross-instance post-commit koherencije | otvoreno |

@@ -10,11 +10,25 @@ import {
   isSupportedConfigPackageFormatVersion,
 } from './config-package-integrity';
 import { assertConfigPackageStructure, ConfigPackageStructureError } from './assert-package-structure';
+import {
+  configPackageBudgets,
+  configPackageSettingKeyPattern,
+  isConfigPackageSettingValue,
+  readConfigPackageBudgetViolation,
+  type ConfigPackageJsonBudget,
+} from './config-package-budgets';
 import type { ConfigPackage, PortableConfig } from './config-package.types';
 
 export class ConfigPackageFormatError extends Error {
-  constructor(readonly path: string) {
-    super(`Invalid config package at ${path}`);
+  /**
+   * W3.66: a budget refusal says *which* budget, so the screen can tell "this list is
+   * too long" from "this field is not a string" without the operator guessing.
+   */
+  constructor(
+    readonly path: string,
+    readonly reason?: string,
+  ) {
+    super(reason === undefined ? `Invalid config package at ${path}` : `Invalid config package at ${path}: ${reason}`);
   }
 }
 
@@ -53,12 +67,47 @@ function priority(value: unknown, path: string): TicketPriority {
   if (typeof value !== 'string' || !priorities.has(value)) throw new ConfigPackageFormatError(path);
   return value as TicketPriority;
 }
-function list<T>(value: unknown, path: string, item: (entry: Obj, path: string) => T): T[] {
-  return arr(value, path).map((entry, position) => item(obj(entry, `${path}[${position}]`), `${path}[${position}]`));
+/**
+ * W3.66: every collection declares its own ceiling. `max` is a row of
+ * `configPackageBudgets`, never a number at the call site, so the table stays the one
+ * place to read (and the one place a test can compare against).
+ */
+function list<T>(value: unknown, path: string, item: (entry: Obj, path: string) => T, max: number): T[] {
+  const entries = arr(value, path);
+  if (entries.length > max) throw new ConfigPackageFormatError(path, `more than ${max} entries`);
+  return entries.map((entry, position) => item(obj(entry, `${path}[${position}]`), `${path}[${position}]`));
+}
+
+/** A string with a field-specific length budget. */
+function boundedText(value: unknown, path: string, max: number, allowEmpty = false): string {
+  const result = str(value, path, allowEmpty);
+  if (result.length > max) throw new ConfigPackageFormatError(path, `longer than ${max} characters`);
+  return result;
+}
+
+function nullableText(value: unknown, path: string, max: number): string | null {
+  if (value === null) return null;
+  return boundedText(value, path, max, true);
+}
+
+/**
+ * W3.66: an embedded JSON value (`weeklyHours`, form `schema`) is bounded on the three
+ * axes the finding names - depth, count and string size - inside its own field.
+ */
+function budgetedJson(value: unknown, path: string, budget: ConfigPackageJsonBudget): JsonValue {
+  const violation = readConfigPackageBudgetViolation(value, budget);
+  if (violation !== null) throw new ConfigPackageFormatError(path, violation);
+  return value as JsonValue;
 }
 
 function parseNaturalKeyArray(value: unknown, path: string): string[] {
-  const values = arr(value, path).map((item, index) => str(item, `${path}[${index}]`));
+  const entries = arr(value, path);
+  if (entries.length > configPackageBudgets.scopeReferences) {
+    throw new ConfigPackageFormatError(path, `more than ${configPackageBudgets.scopeReferences} entries`);
+  }
+  const values = entries.map((item, index) =>
+    boundedText(item, `${path}[${index}]`, configPackageBudgets.referenceLength),
+  );
   if (new Set(values).size !== values.length) throw new ConfigPackageFormatError(path);
   return values;
 }
@@ -83,8 +132,8 @@ function parsePortablePlaybookScope(value: unknown, path: string) {
 function parseTemplateTags(value: unknown, path: string): string[] {
   const tags = arr(value, path).map((item, index) => str(item, `${path}[${index}]`));
   if (
-    tags.length > 10 ||
-    tags.some((tag) => tag.length === 0 || tag.length > 40) ||
+    tags.length > configPackageBudgets.templateTags ||
+    tags.some((tag) => tag.length === 0 || tag.length > configPackageBudgets.templateTagLength) ||
     new Set(tags).size !== tags.length
   ) {
     throw new ConfigPackageFormatError(path);
@@ -94,7 +143,9 @@ function parseTemplateTags(value: unknown, path: string): string[] {
 
 function parsePortablePlaybookSteps(value: unknown, path: string) {
   const steps = arr(value, path);
-  if (steps.length === 0 || steps.length > 50) throw new ConfigPackageFormatError(path);
+  if (steps.length === 0 || steps.length > configPackageBudgets.playbookSteps) {
+    throw new ConfigPackageFormatError(path, `not between 1 and ${configPackageBudgets.playbookSteps} steps`);
+  }
   const keys = new Set<string>();
   return steps.map((raw, index) => {
     const stepPath = `${path}[${index}]`;
@@ -114,8 +165,12 @@ function parsePortablePlaybookSteps(value: unknown, path: string) {
     return {
       stepKey,
       position,
-      title: str(step.title, `${stepPath}.title`),
-      instructions: nstr(step.instructions, `${stepPath}.instructions`),
+      title: boundedText(step.title, `${stepPath}.title`, configPackageBudgets.nameLength),
+      instructions: nullableText(
+        step.instructions,
+        `${stepPath}.instructions`,
+        configPackageBudgets.templateBodyLength,
+      ),
       required: bool(step.required, `${stepPath}.required`),
       knowledgeArticle,
       responseTemplate,
@@ -124,7 +179,7 @@ function parsePortablePlaybookSteps(value: unknown, path: string) {
 }
 
 function nullableReference(value: unknown, path: string): string | null {
-  const result = nstr(value, path);
+  const result = nullableText(value, path, configPackageBudgets.referenceLength);
   if (result !== null && result.trim() === '') throw new ConfigPackageFormatError(path);
   return result;
 }
@@ -136,132 +191,237 @@ function parseNullableDate(value: unknown, path: string): string | null {
 }
 
 function parseContent(value: unknown): PortableConfig {
+  const budgets = configPackageBudgets;
   const content = obj(value, 'content');
-  const settingsRaw = obj(content.settings, 'content.settings');
-  const settings: Record<string, SettingValue> = {};
-  for (const [key, setting] of Object.entries(settingsRaw)) {
-    settings[key] = setting as SettingValue;
-  }
+  const settings = parseSettings(content.settings);
   const routing = obj(content.routing, 'content.routing');
   const sla = obj(content.sla, 'content.sla');
   const catalog = obj(content.catalog, 'content.catalog');
   const forms = obj(content.forms, 'content.forms');
   const templates = content.templates === null ? null : obj(content.templates, 'content.templates');
+  const scopesRaw = arr(content.scopes, 'content.scopes');
+  if (scopesRaw.length > budgets.scopes) {
+    throw new ConfigPackageFormatError('content.scopes', `more than ${budgets.scopes} entries`);
+  }
   return {
-    scopes: arr(content.scopes, 'content.scopes').map((scope, i) => str(scope, `content.scopes[${i}]`)),
+    scopes: scopesRaw.map((scope, i) => boundedText(scope, `content.scopes[${i}]`, budgets.nameLength)),
     settings,
     routing: {
-      rules: list(routing.rules, 'content.routing.rules', (e, p) => ({
-        originUnit: str(e.originUnit, `${p}.originUnit`),
-        service: str(e.service, `${p}.service`),
-        group: str(e.group, `${p}.group`),
-      })),
+      rules: list(
+        routing.rules,
+        'content.routing.rules',
+        (e, p) => ({
+          originUnit: boundedText(e.originUnit, `${p}.originUnit`, budgets.referenceLength),
+          service: boundedText(e.service, `${p}.service`, budgets.referenceLength),
+          group: boundedText(e.group, `${p}.group`, budgets.referenceLength),
+        }),
+        budgets.routingRules,
+      ),
     },
     sla: {
-      calendars: list(sla.calendars, 'content.sla.calendars', (e, p) => ({
-        key: str(e.key, `${p}.key`),
-        name: str(e.name, `${p}.name`),
-        timezone: str(e.timezone, `${p}.timezone`),
-        weeklyHours: (e.weeklyHours ?? null) as JsonValue,
-        isActive: bool(e.isActive, `${p}.isActive`),
-        holidays: list(e.holidays, `${p}.holidays`, (h, hp) => ({
-          date: str(h.date, `${hp}.date`),
-          name: str(h.name, `${hp}.name`, true),
-        })),
-      })),
-      profiles: list(sla.profiles, 'content.sla.profiles', (e, p) => ({
-        key: str(e.key, `${p}.key`),
-        name: str(e.name, `${p}.name`),
-        description: nstr(e.description, `${p}.description`),
-        calendar: str(e.calendar, `${p}.calendar`),
-        isActive: bool(e.isActive, `${p}.isActive`),
-      })),
-      rules: list(sla.rules, 'content.sla.rules', (e, p) => ({
-        profile: str(e.profile, `${p}.profile`),
-        priority: priority(e.priority, `${p}.priority`),
-        responseMinutes: int(e.responseMinutes, `${p}.responseMinutes`),
-        resolutionMinutes: int(e.resolutionMinutes, `${p}.resolutionMinutes`),
-        evaluationOrder: int(e.evaluationOrder, `${p}.evaluationOrder`),
-        organizationalUnit: nstr(e.organizationalUnit, `${p}.organizationalUnit`),
-        service: nstr(e.service, `${p}.service`),
-      })),
-      escalations: list(sla.escalations, 'content.sla.escalations', (e, p) => ({
-        profile: str(e.profile, `${p}.profile`),
-        triggerOffsetMinutes: int(e.triggerOffsetMinutes, `${p}.triggerOffsetMinutes`),
-        targetGroup: nstr(e.targetGroup, `${p}.targetGroup`),
-        ...(e.targetOnCall !== undefined && bool(e.targetOnCall, `${p}.targetOnCall`) ? { targetOnCall: true } : {}),
-      })),
-      priorityMatrix: list(sla.priorityMatrix, 'content.sla.priorityMatrix', (e, p) => ({
-        impact: str(e.impact, `${p}.impact`),
-        urgency: str(e.urgency, `${p}.urgency`),
-        priority: priority(e.priority, `${p}.priority`),
-      })),
+      calendars: list(
+        sla.calendars,
+        'content.sla.calendars',
+        (e, p) => ({
+          key: boundedText(e.key, `${p}.key`, budgets.referenceLength),
+          name: boundedText(e.name, `${p}.name`, budgets.nameLength),
+          timezone: boundedText(e.timezone, `${p}.timezone`, budgets.timezoneLength),
+          weeklyHours: budgetedJson(e.weeklyHours ?? null, `${p}.weeklyHours`, {
+            maxDepth: budgets.weeklyHoursDepth,
+            maxNodes: budgets.weeklyHoursNodes,
+            maxStringLength: budgets.weeklyHoursStringLength,
+          }),
+          isActive: bool(e.isActive, `${p}.isActive`),
+          holidays: list(
+            e.holidays,
+            `${p}.holidays`,
+            (h, hp) => ({
+              date: boundedText(h.date, `${hp}.date`, budgets.holidayDateLength),
+              name: boundedText(h.name, `${hp}.name`, budgets.holidayNameLength, true),
+            }),
+            budgets.slaHolidaysPerCalendar,
+          ),
+        }),
+        budgets.slaCalendars,
+      ),
+      profiles: list(
+        sla.profiles,
+        'content.sla.profiles',
+        (e, p) => ({
+          key: boundedText(e.key, `${p}.key`, budgets.referenceLength),
+          name: boundedText(e.name, `${p}.name`, budgets.nameLength),
+          description: nullableText(e.description, `${p}.description`, budgets.descriptionLength),
+          calendar: boundedText(e.calendar, `${p}.calendar`, budgets.referenceLength),
+          isActive: bool(e.isActive, `${p}.isActive`),
+        }),
+        budgets.slaProfiles,
+      ),
+      rules: list(
+        sla.rules,
+        'content.sla.rules',
+        (e, p) => ({
+          profile: boundedText(e.profile, `${p}.profile`, budgets.referenceLength),
+          priority: priority(e.priority, `${p}.priority`),
+          responseMinutes: int(e.responseMinutes, `${p}.responseMinutes`),
+          resolutionMinutes: int(e.resolutionMinutes, `${p}.resolutionMinutes`),
+          evaluationOrder: int(e.evaluationOrder, `${p}.evaluationOrder`),
+          organizationalUnit: nullableText(e.organizationalUnit, `${p}.organizationalUnit`, budgets.referenceLength),
+          service: nullableText(e.service, `${p}.service`, budgets.referenceLength),
+        }),
+        budgets.slaRules,
+      ),
+      escalations: list(
+        sla.escalations,
+        'content.sla.escalations',
+        (e, p) => ({
+          profile: boundedText(e.profile, `${p}.profile`, budgets.referenceLength),
+          triggerOffsetMinutes: int(e.triggerOffsetMinutes, `${p}.triggerOffsetMinutes`),
+          targetGroup: nullableText(e.targetGroup, `${p}.targetGroup`, budgets.referenceLength),
+          ...(e.targetOnCall !== undefined && bool(e.targetOnCall, `${p}.targetOnCall`) ? { targetOnCall: true } : {}),
+        }),
+        budgets.slaEscalations,
+      ),
+      priorityMatrix: list(
+        sla.priorityMatrix,
+        'content.sla.priorityMatrix',
+        (e, p) => ({
+          impact: boundedText(e.impact, `${p}.impact`, budgets.nameLength),
+          urgency: boundedText(e.urgency, `${p}.urgency`, budgets.nameLength),
+          priority: priority(e.priority, `${p}.priority`),
+        }),
+        budgets.slaPriorityMatrix,
+      ),
     },
     catalog: {
-      services: list(catalog.services, 'content.catalog.services', (e, p) => ({
-        slug: str(e.slug, `${p}.slug`),
-        name: str(e.name, `${p}.name`),
-        category: str(e.category, `${p}.category`),
-        lifecycle: str(e.lifecycle, `${p}.lifecycle`),
-        availability: str(e.availability, `${p}.availability`),
-        classification: str(e.classification, `${p}.classification`),
-        requiresApproval: bool(e.requiresApproval, `${p}.requiresApproval`),
-        isConfidentialDefault: bool(e.isConfidentialDefault, `${p}.isConfidentialDefault`),
-        autoAssignStrategy: str(e.autoAssignStrategy, `${p}.autoAssignStrategy`),
-        slaProfile: nstr(e.slaProfile, `${p}.slaProfile`),
-        policyPack: nstr(e.policyPack, `${p}.policyPack`),
-      })),
+      services: list(
+        catalog.services,
+        'content.catalog.services',
+        (e, p) => ({
+          slug: boundedText(e.slug, `${p}.slug`, budgets.referenceLength),
+          name: boundedText(e.name, `${p}.name`, budgets.nameLength),
+          category: boundedText(e.category, `${p}.category`, budgets.referenceLength),
+          lifecycle: boundedText(e.lifecycle, `${p}.lifecycle`, budgets.nameLength),
+          availability: boundedText(e.availability, `${p}.availability`, budgets.nameLength),
+          classification: boundedText(e.classification, `${p}.classification`, budgets.nameLength),
+          requiresApproval: bool(e.requiresApproval, `${p}.requiresApproval`),
+          isConfidentialDefault: bool(e.isConfidentialDefault, `${p}.isConfidentialDefault`),
+          autoAssignStrategy: boundedText(e.autoAssignStrategy, `${p}.autoAssignStrategy`, budgets.nameLength),
+          slaProfile: nullableText(e.slaProfile, `${p}.slaProfile`, budgets.referenceLength),
+          policyPack: nullableText(e.policyPack, `${p}.policyPack`, budgets.referenceLength),
+        }),
+        budgets.catalogServices,
+      ),
     },
     forms: {
-      versions: list(forms.versions, 'content.forms.versions', (e, p) => ({
-        service: str(e.service, `${p}.service`),
-        version: int(e.version, `${p}.version`),
-        schema: (e.schema ?? null) as JsonValue,
-        status: str(e.status, `${p}.status`),
-      })),
+      versions: list(
+        forms.versions,
+        'content.forms.versions',
+        (e, p) => ({
+          service: boundedText(e.service, `${p}.service`, budgets.referenceLength),
+          version: int(e.version, `${p}.version`),
+          schema: budgetedJson(e.schema ?? null, `${p}.schema`, {
+            maxDepth: budgets.formSchemaDepth,
+            maxNodes: budgets.formSchemaNodes,
+            maxStringLength: budgets.formSchemaStringLength,
+            maxKeysPerObject: budgets.formSchemaKeysPerObject,
+          }),
+          status: boundedText(e.status, `${p}.status`, budgets.nameLength),
+        }),
+        budgets.formVersions,
+      ),
     },
     templates:
       templates === null
         ? null
         : {
-            responseTemplates: list(templates.responseTemplates, 'content.templates.responseTemplates', (e, p) => {
-              const kind = str(e.kind, `${p}.kind`);
-              if (!responseTemplateKinds.has(kind)) throw new ConfigPackageFormatError(`${p}.kind`);
-              const tags = parseTemplateTags(e.tags, `${p}.tags`);
-              const deletedAt = parseNullableDate(e.deletedAt, `${p}.deletedAt`);
-              return {
-                name: str(e.name, `${p}.name`),
-                bodyBs: str(e.bodyBs, `${p}.bodyBs`, true),
-                bodyEn: nstr(e.bodyEn, `${p}.bodyEn`),
-                kind,
-                tags,
-                isActive: bool(e.isActive, `${p}.isActive`),
-                deletedAt,
-                ...(e.scope === undefined
-                  ? {}
-                  : { scope: parsePortableTemplateScope(e.scope, `${p}.scope`) }),
-              };
-            }),
-            playbooks: list(templates.playbooks, 'content.templates.playbooks', (e, p) => {
-              const version = e.version === undefined ? undefined : int(e.version, `${p}.version`);
-              if (version !== undefined && version < 1) throw new ConfigPackageFormatError(`${p}.version`);
-              const deletedAt = parseNullableDate(e.deletedAt, `${p}.deletedAt`);
-              return {
-                name: str(e.name, `${p}.name`),
-                description: nstr(e.description, `${p}.description`),
-                isActive: bool(e.isActive, `${p}.isActive`),
-                deletedAt,
-                ...(version === undefined ? {} : { version }),
-                ...(e.scope === undefined
-                  ? {}
-                  : { scope: parsePortablePlaybookScope(e.scope, `${p}.scope`) }),
-                ...(e.steps === undefined
-                  ? {}
-                  : { steps: parsePortablePlaybookSteps(e.steps, `${p}.steps`) }),
-              };
-            }),
+            responseTemplates: list(
+              templates.responseTemplates,
+              'content.templates.responseTemplates',
+              (e, p) => {
+                const kind = boundedText(e.kind, `${p}.kind`, budgets.nameLength);
+                if (!responseTemplateKinds.has(kind)) throw new ConfigPackageFormatError(`${p}.kind`);
+                const tags = parseTemplateTags(e.tags, `${p}.tags`);
+                const deletedAt = parseNullableDate(e.deletedAt, `${p}.deletedAt`);
+                return {
+                  name: boundedText(e.name, `${p}.name`, budgets.nameLength),
+                  bodyBs: boundedText(e.bodyBs, `${p}.bodyBs`, budgets.templateBodyLength, true),
+                  bodyEn: nullableText(e.bodyEn, `${p}.bodyEn`, budgets.templateBodyLength),
+                  kind,
+                  tags,
+                  isActive: bool(e.isActive, `${p}.isActive`),
+                  deletedAt,
+                  ...(e.scope === undefined
+                    ? {}
+                    : {
+                        scope: parsePortableTemplateScope(e.scope, `${p}.scope`),
+                      }),
+                };
+              },
+              budgets.responseTemplates,
+            ),
+            playbooks: list(
+              templates.playbooks,
+              'content.templates.playbooks',
+              (e, p) => {
+                const version = e.version === undefined ? undefined : int(e.version, `${p}.version`);
+                if (version !== undefined && version < 1) {
+                  throw new ConfigPackageFormatError(`${p}.version`);
+                }
+                const deletedAt = parseNullableDate(e.deletedAt, `${p}.deletedAt`);
+                return {
+                  name: boundedText(e.name, `${p}.name`, budgets.nameLength),
+                  description: nullableText(e.description, `${p}.description`, budgets.descriptionLength),
+                  isActive: bool(e.isActive, `${p}.isActive`),
+                  deletedAt,
+                  ...(version === undefined ? {} : { version }),
+                  ...(e.scope === undefined
+                    ? {}
+                    : {
+                        scope: parsePortablePlaybookScope(e.scope, `${p}.scope`),
+                      }),
+                  ...(e.steps === undefined
+                    ? {}
+                    : {
+                        steps: parsePortablePlaybookSteps(e.steps, `${p}.steps`),
+                      }),
+                };
+              },
+              budgets.playbooks,
+            ),
           },
   };
+}
+
+/**
+ * W3.66: settings were copied into the snapshot as whatever JSON the file carried.
+ *
+ * The registry stores a `string | number | boolean` under a `private.*` / `public.*`
+ * key; a package could put an object, an array, `NaN`-shaped garbage or a 4-MB string
+ * there and it travelled into the plan, the version row and the audit provenance. The
+ * shape is now checked where it enters.
+ */
+function parseSettings(value: unknown): Record<string, SettingValue> {
+  const budgets = configPackageBudgets;
+  const raw = obj(value, 'content.settings');
+  const entries = Object.entries(raw);
+  if (entries.length > budgets.settingsEntries) {
+    throw new ConfigPackageFormatError('content.settings', `more than ${budgets.settingsEntries} entries`);
+  }
+  const settings: Record<string, SettingValue> = {};
+  for (const [key, setting] of entries) {
+    const path = `content.settings.${key}`;
+    if (key.length > budgets.settingKeyLength || !configPackageSettingKeyPattern.test(key)) {
+      throw new ConfigPackageFormatError(path, 'not a setting key this installation can apply');
+    }
+    if (!isConfigPackageSettingValue(setting)) {
+      throw new ConfigPackageFormatError(path, 'not a string, number or boolean');
+    }
+    if (typeof setting === 'string' && setting.length > budgets.settingStringLength) {
+      throw new ConfigPackageFormatError(path, `longer than ${budgets.settingStringLength} characters`);
+    }
+    settings[key] = setting;
+  }
+  return settings;
 }
 
 /** `2026-10-01T00:00:00.000Z` — exactly what the exporter writes. */
@@ -304,9 +464,12 @@ export function parseConfigPackage(value: unknown): ConfigPackage {
   if (!isSupportedConfigPackageFormatVersion(formatVersion)) {
     throw new ConfigPackageFormatError('formatVersion');
   }
-  const signature = root.signature === null || root.signature === undefined ? null : str(root.signature, 'signature');
+  const signature =
+    root.signature === null || root.signature === undefined
+      ? null
+      : boundedText(root.signature, 'signature', 64);
   if (signature !== null && !/^[0-9a-f]{64}$/.test(signature)) throw new ConfigPackageFormatError('signature');
-  const checksum = str(root.checksum, 'checksum');
+  const checksum = boundedText(root.checksum, 'checksum', 64);
   if (!/^[0-9a-f]{64}$/.test(checksum)) throw new ConfigPackageFormatError('checksum');
   // W3.65: the identity fields exist exactly from format 2 on. A v1 file must not
   // smuggle them in (they are outside its checksum) and a v2 file must not omit them.
@@ -333,8 +496,13 @@ export function parseConfigPackage(value: unknown): ConfigPackage {
   return {
     format: configPackageFormat,
     formatVersion,
-    appVersion: str(root.appVersion, 'appVersion', true),
-    sourceEnvironment: str(root.sourceEnvironment, 'sourceEnvironment', true),
+    appVersion: boundedText(root.appVersion, 'appVersion', configPackageBudgets.nameLength, true),
+    sourceEnvironment: boundedText(
+      root.sourceEnvironment,
+      'sourceEnvironment',
+      configPackageBudgets.nameLength,
+      true,
+    ),
     sourceVersion,
     exportedAt: exportedAt(root.exportedAt, 'exportedAt'),
     includesEnvironmentBound: bool(root.includesEnvironmentBound, 'includesEnvironmentBound'),
