@@ -60,7 +60,7 @@ Ovo je i razlog zašto paket mijenja **sve potrošače**, a ne samo builder: `ch
 
 - **Backend:** `change-log-path.ts` (nov), `build-deterministic-diff.ts`, `change-log-redaction.ts`, `read-change-log-diff-entry.ts`, `build-config-apply-plan.ts`, `build-setting-change-log-diff.ts`.
 - **Validacija:** `readChangeLogDiffEntry` **odbacuje** putanju koja nije ispravan pointer (`~2`, goli `~`) umjesto da je prikaže — neispravan pointer ne imenuje nijedno mjesto. Pošto i write putanja prolazi kroz isti čitač (`assertChangeLogInvariants`), takav red se odbija **pri upisu**, a ne otkriva tek pri čitanju.
-- **Frontend:** `changeLogDiffPath` dešifruje pointer u čitljiv oblik: root `$`, `a.b`, `items[0].name`, a token koji bi se čitao kao ugniježđena putanja se citira (`["a.b"]`). Legacy dot putanje se prikazuju kako su zapisane. Time dvije promjene koje imenuju različita mjesta **nikad ne izgledaju isto**.
+- **Frontend:** `changeLogDiffPath` dešifruje pointer u čitljiv oblik: root `$`, `a.b`, `items[0].name`, token koji sadrži tačku (pa bi se čitao kao ugniježđena putanja) se citira — `settings["private.auth.mode"]` — dok `~1`/`~0` dekodirani `/` i `~` ostaju nekvotovani jer separator prikaza je tačka, pa `a/b` ne može značiti `a` → `b`. Legacy dot putanje se prikazuju kako su zapisane. Time dvije promjene koje imenuju različita mjesta **nikad ne izgledaju isto**.
 - **API:** oblik odgovora nepromijenjen (`changes[].path` je i dalje string); mijenja se **sadržaj** stringa, i to je jedina vidljiva promjena za klijenta.
 
 ## 5. Dokaz
@@ -68,7 +68,7 @@ Ovo je i razlog zašto paket mijenja **sve potrošače**, a ne samo builder: `ch
 - **`change-log-path.spec.ts` (11):** escaping/unescaping u ispravnom redu, round-trip kroz separator karaktere (`a.b`, `a/b`, `a~b`, `~1`, prazan token), dotted ključ ≠ ugniježđena putanja, `/` unutar ključa, prepoznavanje pointera i legacy oblika, odbijanje `~2`/golog `~`, legacy putanja bez validacije separatora, leaf token.
 - **`build-deterministic-diff.path-collisions.spec.ts` (8):** dotted ključ i ugniježđena putanja kao **dva reda** (u oba smjera), `a/b` escaping, `~` escaping sa `~01`, array indeks vs numeric ključ bez konflacije, array→object kao jedan `replace`, prazan ključ (`/`) vs root (`''`), deterministički poredak pointera.
 - **Dopunjeni postojeći:** `change-log-invariants.spec.ts` (+1: neispravan pointer je odbijen pri upisu), `read-change-log-diff-entry.spec.ts` (+3: odbačen neispravan pointer, prihvaćen ispravan i legacy, root), `change-log-redaction.spec.ts` (+2: dotted ključ se redaktuje po cijelom imenu, separator u `redactedPaths` je escapovan), `settings`/`routing`/`sla`/`install`/`config-versioning` diff asercije prevedene na pointer oblik bez slabljenja (npr. `toEqual([...])` umjesto `toContain` nigdje nije ublažen).
-- **Frontend:** `change-log-diff-view.spec.ts` (+3: pointer bez separatora u labeli, citiranje tokena koji izgleda kao ugniježđena putanja, legacy dot putanja), `config-version-helpers.spec.ts` (+1: `/sla/rules` → `sla.rules`).
+- **Frontend:** `change-log-diff-view.spec.ts` (+3: pointer bez separatora u labeli, citiranje tokena koji izgleda kao ugniježđena putanja, legacy dot putanja), `config-version-helpers.spec.ts` (+1: `/sla/rules` → `sla.rules`); cijeli frontend **490 fajlova / 1 994 testa** zeleno, `tsc -b` i `prettier --check` čisti.
 - **Lokalno:** `change-log` **14 suite / 114 testova**, `config-versioning + tickets + change-log` **188 suite / 1 146 testova**, `settings + routing + sla + install` **146 suite / 667 testova** — sve zeleno; `tsc --noEmit` bez novih grešaka; `eslint` na izmijenjenim fajlovima čist.
 
 ## 6. Ograničenja (zapisana, ne prećutana)
@@ -77,4 +77,4 @@ Ovo je i razlog zašto paket mijenja **sve potrošače**, a ne samo builder: `ch
 2. Token `0` ne nosi tip kontejnera; razlučivanje je nad dokumentom (RFC 6901), a ne u stringu putanje. Prikaz u frontendu zato koristi `[0]` za numerički token.
 3. `pathFormat` marker i verzionisanje persisted JSON-a **nisu** dio ovog paketa — to je `BA-clog-11` (`W3.75` po novoj numeraciji). Do tada format prepoznajemo po obliku putanje.
 4. Array semantika ostaje pozicijska (`BA-clog-07`, `W3.71`).
-5. E2E acceptance nije pokrenut lokalno (frontend zavisnosti nisu instalirane u sandboxu); gate je CI.
+5. E2E acceptance nije pokrenut lokalno; gate je CI.

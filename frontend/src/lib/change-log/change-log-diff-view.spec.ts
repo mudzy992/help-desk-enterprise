@@ -47,8 +47,13 @@ describe("changeLogDiffSides", () => {
   it("renders a pointer without leaking its separators into the label", () => {
     expect(changeLogDiffPath({ op: "add", path: "/settings", after: 1 })).toBe("settings");
     expect(
-      changeLogDiffPath({ op: "replace", path: "/settings/private.auth.mode", before: 1, after: 2 }),
-    ).toBe("settings.private.auth.mode");
+      changeLogDiffPath({
+        op: "replace",
+        path: "/settings/private.auth.mode",
+        before: 1,
+        after: 2,
+      }),
+    ).toBe('settings["private.auth.mode"]');
     expect(changeLogDiffPath({ op: "add", path: "/items/0/name", after: "x" })).toBe(
       "items[0].name",
     );
@@ -59,8 +64,10 @@ describe("changeLogDiffSides", () => {
     // were stored as `a.b` and rendered the same.
     expect(changeLogDiffPath({ op: "add", path: "/a.b", after: 1 })).toBe('["a.b"]');
     expect(changeLogDiffPath({ op: "add", path: "/a/b", after: 1 })).toBe("a.b");
-    expect(changeLogDiffPath({ op: "add", path: "/a~1b", after: 1 })).toBe('["a/b"]');
-    expect(changeLogDiffPath({ op: "add", path: "/a~0b", after: 1 })).toBe('["a~b"]');
+    // A slash or a tilde inside one token needs no quoting once the separator is
+    // the dot: `a/b` cannot be read as `a` -> `b`.
+    expect(changeLogDiffPath({ op: "add", path: "/a~1b", after: 1 })).toBe("a/b");
+    expect(changeLogDiffPath({ op: "add", path: "/a~0b", after: 1 })).toBe("a~b");
   });
 
   it("keeps a legacy dot path readable exactly as it was written", () => {
