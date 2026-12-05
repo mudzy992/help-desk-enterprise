@@ -43,6 +43,12 @@ export type ConfigVersionErrorKey =
   | "configVersions.errorSnapshotCorrupted"
   | "configVersions.errorSnapshotTooLarge"
   | "configVersions.errorDiffTooLarge"
+  /**
+   * W3.68 (`BA-config-versioning-16`): the retention policy emptied the snapshot after
+   * its period expired. Nothing is broken and nothing can be reloaded - the version is
+   * simply past its retention and can no longer be diffed, exported or applied.
+   */
+  | "configVersions.errorSnapshotRedacted"
   | "configVersions.errorPageCursor"
   | "configVersions.errorGeneric";
 
@@ -82,6 +88,10 @@ export function mapConfigVersionError(error: unknown): ConfigVersionErrorKey {
   }
   if (error.code === "CONFIG_SNAPSHOT_CORRUPTED") {
     return "configVersions.errorSnapshotCorrupted";
+  }
+  // W3.68: the retention policy emptied the snapshot; nothing to diff, export or apply.
+  if (error.code === "CONFIG_SNAPSHOT_REDACTED") {
+    return "configVersions.errorSnapshotRedacted";
   }
   if (error.code === "CONFIG_DIFF_TOO_LARGE") {
     return "configVersions.errorDiffTooLarge";

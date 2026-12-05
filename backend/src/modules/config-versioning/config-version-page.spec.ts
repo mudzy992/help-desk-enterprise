@@ -28,6 +28,7 @@ function item(version: number): ConfigVersionResponse {
     importedFrom: null,
     snapshotIntegrity: 'ok',
     snapshotBytes: 128,
+    snapshotRedactedAt: null,
   };
 }
 

@@ -126,6 +126,9 @@ Activate/rollback/import/export imaju audit, a activate/rollback i change-log. C
 
 ConfigVersion snapshot, importMeta, change-log i audit mogu trajno duplicirati privatnu konfiguraciju, form schema i template body. Nema retention, legal hold, encryption-at-rest/classification ni creator anonymization matrice. `createdByUserId` se SetNull, ali audit/change-log replike ostaju po svojim pravilima.
 
+**Status (W3.68, 2026-12-20): `-16` zatvoren.** [`435`](../implementation/435-w368-ba-config-versioning-16-retention-matrix.md).
+Matrica je sada eksplicitna i izvršna. Nova retention kategorija **`configContent`** (`private.privacy.retention.configContentDays`, default **0**, minimum **365**, obavezan probni prolaz, red izvršenja prije `audit`) redaktuje snimak verzije **poslije `COALESCE(activatedAt, createdAt)`**: skelet ostaje (broj, status, datumi, `schemaVersion`/`capturedAt`/`scopes`/`rollbackOfVersion`, preračunat `snapshotHash`/`snapshotBytes`), a odlazi sav sadržaj — vrijednosti postavki (uključujući SMTP/IMAP lozinke i captcha/webhook secrete), routing, SLA, katalog, šeme obrazaca, šabloni i reference. U istom prolazu: `ChangeLog` replika gubi `reason` i `diff` (puni before/after par), `importMeta` zadržava provinijenciju a gubi `stepUp`/`mappings`/`checksum`, a **anonimizacija** čisti `createdByUserId`, `shadowedByUserId` i `actorUserId` u dokazu sjenke (brojači ostaju). Aktivna verzija se nikad ne dira, pravna blokada vlasnika se poštuje, a upis je compare-and-set na novoj koloni `snapshotRedactedAt` (migracija `20271220100000_w368_config_retention`, aditivna). Redaktovan snimak ostaje parsabilan, pa lista i detalj rade — ali **svaka odluka** (`diff`, plan primjene, `shadow`, `rollback`, izvoz paketa) ga odbija sa **409 `CONFIG_SNAPSHOT_REDACTED`**, jer bi prazna konfiguracija inače značila „obriši sve". Odgovor verzije nosi `snapshotRedactedAt`, a lista bedž „sadržaj istekao". Dokaz: 16 backend testova i 4 frontend testa; lokalno 162 suite / 902 testa zeleno. Sljedeći po planu: **`-17`** (`W3.69`).
+
 ## 11. Testovi i E2E
 
 Pokrenuto:
@@ -173,7 +176,7 @@ E2E 09 pokriva create, validate, shadow, UI, activate i rollback happy path. Ne 
 | BA-config-versioning-13    | P2       | Unsigned package potvrđuje isti operator; nema key ID/rotation/source allowlist/anti-replay | zatvoreno (W3.65, [432](../implementation/432-w365-ba-config-versioning-13-package-identity.md)) |
 | BA-config-versioning-14    | P2       | Package parser nema granularne nested count/depth/size budžete                              | zatvoreno (W3.66, [433](../implementation/433-w366-ba-config-versioning-14-package-field-budgets.md)) |
 | BA-config-versioning-15    | P2       | List/get/diff su nepaginirani i snapshotovi nemaju size/hash/corruption budget              | zatvoreno (W3.67, [434](../implementation/434-w367-ba-config-versioning-15-snapshot-integrity-and-pagination.md)) |
-| BA-config-versioning-16    | P2       | Privatni snapshot se duplicira u ConfigVersion/change-log/importMeta bez retention matrice  | otvoreno |
+| BA-config-versioning-16    | P2       | Privatni snapshot se duplicira u ConfigVersion/change-log/importMeta bez retention matrice  | zatvoreno (W3.68, [435](../implementation/435-w368-ba-config-versioning-16-retention-matrix.md)) |
 | BA-config-versioning-17    | P2       | Cache invalidation tokom apply transakcije nema dokaz cross-instance post-commit koherencije | otvoreno |
 | BA-config-versioning-18    | P3       | Shadow sample zadnjih 200 tiketa nije stratifikovan ni coverage-mjeren                      | otvoreno |
 | BA-config-versioning-19    | P3       | Create/validate/shadow/failure i read/export audit politika nije potpuna                    | otvoreno |
@@ -187,7 +190,8 @@ E2E 09 pokriva create, validate, shadow, UI, activate i rollback happy path. Ne 
 - **05–06,11:** per-domain apply ugovor, scope-gated collect/validate/apply, preflight plan i post-apply recollect/hash parity.
 - **12,18:** durable shadow evidence, stratifikovan sample, coverage i policy threshold.
 - **13–14:** key IDs/rotation, trusted source/anti-replay, dual confirmation i granularni package budgets.
-- **15–17:** pagination/size/hash, retention/redaction i isključivo post-commit cross-instance invalidation.
+- **15, 16:** pagination/size/hash, retention/redaction sa legal holdom i creator anonymization matricom (`configContent`).
+- **17:** isključivo post-commit cross-instance cache invalidation.
 - **19–20:** kompletan security audit i regenerisan Prisma/real DB concurrency/failure/E2E dokaz.
 
 ## 15. Baseline score
@@ -227,7 +231,7 @@ Scope-gated collect/validate/apply, per-domain semantics, preflight plan, hard m
 
 ### Faza 4 — package, cache i retention
 
-Key rotation/source/replay policy, parser budgets, post-commit cache invalidation, snapshot hash/size/pagination i privacy retention.
+Key rotation/source/replay policy, parser budgets, snapshot hash/size/pagination i privacy retention (`configContent`, W3.68) su izvršeni; ostaje post-commit cache invalidation.
 
 ### Faza 5 — finalni gate
 

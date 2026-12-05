@@ -2446,6 +2446,7 @@
         "private.privacy.retention.problemContentDays": "Days after closing or cancelling before problem content is removed; number, status, dates and links stay, and notification copies plus the knowledge draft are redacted (0 = off, minimum 180).",
         "private.privacy.retention.changeContentDays": "Days after closing, rejecting or cancelling before change content is removed; number, status, dates, links and the CAB vote stay, while the service calendar is redacted (0 = off, minimum 180).",
         "private.privacy.retention.knowledgeContentDays": "Days after archiving before article content is removed; slug, status, category, service, unit and counters stay, while comments, daily views, change-log snapshots and notifications are redacted (0 = off, minimum 180).",
+        "private.privacy.retention.configContentDays": "Days after a config version was created or activated before its snapshot content is emptied; number, status, dates and the audit trail stay (0 = off, minimum 365).",
         "private.privacy.retention.auditDays": "Days before audit records are redacted with a chain checkpoint (0 = off, minimum 365).",
         "private.privacy.retention.sessionDays": "Days to keep expired and revoked sessions (0 = off, minimum 30).",
         "private.privacy.retention.emailDeliveryDays": "Days to keep the e-mail delivery log (0 = off, minimum 30).",
@@ -2975,6 +2976,7 @@
         "private.privacy.retention.problemContentDays": "Days after closing or cancelling before problem content is redacted; 0 disables it. The problem keeps its number, status, dates and links, without description, root cause or resolution. Notifications and a draft knowledge article are redacted too; a published article is untouched and legal holds are skipped.",
         "private.privacy.retention.changeContentDays": "Days after closing, rejecting or cancelling before change content is redacted; 0 disables it. The change keeps its number, status, dates, links and the CAB vote, while the title, description, reasons, plans, review notes and event details go; the service calendar and notifications are redacted with it, and legal holds are skipped.",
         "private.privacy.retention.knowledgeContentDays": "Days after archiving before article content is redacted; 0 disables it. The article keeps its slug, status, category, service, unit, owner and the view/rating counters, while the title, body and the pointers to the source ticket go; comments under the article are emptied, old daily views and change-log snapshots are redacted and notifications lose their body. A legal hold on the owner or reviewer is respected.",
+        "private.privacy.retention.configContentDays": "Days after a config version was created or activated before its snapshot content is redacted; 0 disables it. The version keeps its number, status, dates, scopes and the audit trail, the active version is never touched and legal holds are respected. Redaction is irreversible: the version can no longer be diffed, exported, activated or rolled back to.",
         "private.privacy.retention.auditDays": "How many days audit entries are kept; older ones are purged with a chain checkpoint. 0 keeps the audit forever, which is safer but more expensive.",
         "private.privacy.retention.sessionDays": "How many days ended sessions (IP address, browser data) are kept; 0 disables the purge. A shorter period leaves less personal data in the system.",
         "private.privacy.retention.emailDeliveryDays": "How many days email delivery records, including the recipient address, are kept; 0 disables the purge. Those records are what proves a notification was sent.",
@@ -5753,6 +5755,7 @@
   },
   "configVersions": {
     "errorSnapshotCorrupted": "This version's stored snapshot no longer matches the fingerprint recorded with it. It was modified outside the application; it will not be shown or applied. Report this to the administrator and restore the database from a known-good copy.",
+    "errorSnapshotRedacted": "The retention policy removed the content of this version's snapshot after its period expired. The version stays as a record of the change, but it can no longer be diffed, exported, shadowed or activated.",
     "errorSnapshotTooLarge": "This configuration snapshot is larger than the installation allows (8 MB). The capture was refused, so no version was created.",
     "errorDiffTooLarge": "The two versions differ in more places than one diff may report. Compare each against a closer version.",
     "errorPageCursor": "This list page is no longer valid. Reload the list.",
@@ -5762,6 +5765,7 @@
       "untracked": "no fingerprint",
       "corrupt": "corrupted snapshot"
     },
+    "snapshotRedacted": "content expired",
     "title": "Config versions",
     "intro": "Snapshots of settings, routing, SLA, and catalog. Dry-run validation, activation, and rollback with a required reason.",
     "loading": "Loading config versions",
@@ -8008,6 +8012,10 @@
         "knowledgeContent": {
           "name": "Knowledge-base content",
           "hint": "Title and body of archived articles; the slug, status, category, service, unit, owner and counters stay. Comments under the article are emptied, old daily views and change-log snapshots are redacted, notifications lose their body and the pointers to the source ticket are cleared. Legal holds are respected."
+        },
+        "configContent": {
+          "name": "Config-version content",
+          "hint": "Snapshot content of expired config versions (settings values, catalog, forms, templates), their import metadata and their change-log replicas; the number, status, dates, scopes and the audit trail stay. The active version is never touched, legal holds are respected, and an expired version can no longer be diffed, exported, activated or rolled back to."
         },
         "audit": {
           "name": "Audit entries",

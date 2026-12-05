@@ -89,6 +89,9 @@ export const retentionExecutionOrder: readonly RetentionCategory[] = [
   'changeContent',
   // Last of the content categories: an article may be the draft of a problem.
   'knowledgeContent',
+  // The configuration history: redacted after everything it describes, because a
+  // snapshot is the whole estate in one row.
+  'configContent',
   'audit',
 ];
 

@@ -70,6 +70,9 @@ export function mapConfigVersioningError(error: unknown): HttpException {
     // state on disk is not the state this application wrote - the same instruction as
     // a conflict: stop, look, do not apply.
     error.code === configVersioningErrorCodes.snapshotCorrupted ||
+    // W3.68 (`BA-config-versioning-16`): the retention policy emptied this snapshot, so
+    // there is nothing left to diff, export, shadow or apply - refuse, do not pretend.
+    error.code === configVersioningErrorCodes.snapshotRedacted ||
     // W3.67: the diff is real but larger than one answer may carry.
     error.code === configVersioningErrorCodes.diffTooLarge
   ) {

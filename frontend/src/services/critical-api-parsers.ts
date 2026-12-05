@@ -238,6 +238,11 @@ function configVersion(value: unknown, context: string): ConfigVersion {
   nonEmptyString(item.status, `${context}.status`);
   number(item.version, `${context}.version`);
   parseSnapshotIntegrity(item.snapshotIntegrity, `${context}.snapshotIntegrity`);
+  // W3.68 (`BA-config-versioning-16`): optional on the wire (older servers omit it) and
+  // nullable when the snapshot is retained in full.
+  if (item.snapshotRedactedAt !== undefined) {
+    nullableString(item.snapshotRedactedAt, `${context}.snapshotRedactedAt`);
+  }
   return item as ConfigVersion;
 }
 

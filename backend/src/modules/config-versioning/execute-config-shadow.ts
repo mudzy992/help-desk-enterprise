@@ -7,6 +7,7 @@ import type {
 } from './config-versioning.types';
 import { requireConfigVersionRecord } from './config-versioning-access';
 import { readVerifiedConfigSnapshot } from './config-snapshot-integrity';
+import { assertConfigSnapshotRetained } from './config-snapshot-redaction';
 import { collectConfigSnapshot } from './collect-config-snapshot';
 import { computeShadowDiff } from './compute-shadow-diff';
 import { evaluateShadowAcceptance } from './shadow-acceptance-policy';
@@ -46,8 +47,13 @@ export async function executeConfigShadow(input: {
   assertConfigVersionShadowable(record.status);
   // W3.67 (`BA-config-versioning-15`): the run compares live state with a snapshot that
   // still matches its fingerprint, and it never compares against a tampered baseline.
+  // W3.68 (`BA-config-versioning-16`): a shadow run measures a candidate against a
+  // baseline; an expired snapshot carries neither, so the run would report a mismatch
+  // that is really a missing snapshot.
+  assertConfigSnapshotRetained(record);
   const candidate = readVerifiedConfigSnapshot(record);
   const active = await input.repository.findActive();
+  if (active !== null) assertConfigSnapshotRetained(active);
   const baseline =
     active === null
       ? await collectConfigSnapshot(

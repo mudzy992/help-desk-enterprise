@@ -60,6 +60,8 @@ export const retentionCategories = [
   'changeContent',
   // W7.87 (BA-knowledge-base-14): archived articles and their replicas.
   'knowledgeContent',
+  // W3.68 (BA-config-versioning-16): expired config-version snapshots and replicas.
+  'configContent',
 ] as const;
 export type RetentionCategory = (typeof retentionCategories)[number];
 
@@ -73,6 +75,7 @@ export const retentionCategoriesRequiringDryRun: readonly RetentionCategory[] = 
   'assetTransfers',
   'changeContent',
   'knowledgeContent',
+  'configContent',
 ];
 
 export const privacyLimits = {

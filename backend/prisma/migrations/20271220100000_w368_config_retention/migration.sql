@@ -1,0 +1,11 @@
+-- W3.68 (BA-config-versioning-16): retention marker for config-version content.
+--
+-- The retention executor sets this column when the configured period expires: the row
+-- keeps its audit skeleton (number, status, dates, scopes) while the snapshot content,
+-- the import metadata and the change-log replicas are redacted. It is the idempotency
+-- marker of the sweep and the flag the decision paths read to refuse an expired version.
+--
+-- Additive and nullable, so it is safe on a live installation: existing versions stay
+-- retained in full until a period is configured (`private.privacy.retention.configContentDays`,
+-- default 0 = disabled).
+ALTER TABLE "ConfigVersion" ADD COLUMN "snapshotRedactedAt" TIMESTAMP(3);

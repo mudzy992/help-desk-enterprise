@@ -346,6 +346,7 @@ cijeli Val 2 ima tačno 57 paketa (`W2.9`–`W2.66`), bez rupe i bez dvostruke o
 | `W3.65` | `BA-config-versioning-13` | Unsigned potvrđuje isti operator; nema key ID/rotation/source allowlist/anti-replay — povučen naprijed iz P2 serije — izvršen ([432](implementation/432-w365-ba-config-versioning-13-package-identity.md)) |
 | `W3.66` | `BA-config-versioning-14` | Parser nema granularne nested count/depth/size budžete — budžeti po polju (`schema`, `weeklyHours`, `settings`) uz globalne granice iz `W3.65` — izvršen ([433](implementation/433-w366-ba-config-versioning-14-package-field-budgets.md)) |
 | `W3.67` | `BA-config-versioning-15` | List/get/diff nepaginirani, snimak bez size/hash/corruption budžeta — stranica sa cursorom, SHA-256 otisak uz snimak, budžeti za veličinu i diff, backfill CLI — izvršen ([434](implementation/434-w367-ba-config-versioning-15-snapshot-integrity-and-pagination.md)) |
+| `W3.68` | `BA-config-versioning-16` | Snimak/replike/`importMeta` bez retention matrice — kategorija `configContent` (default 0, minimum 365, dry-run), redakcija uz preračunat otisak, `409 CONFIG_SNAPSHOT_REDACTED` na svakoj odluci, autor-anonimizacija, migracija `20271220100000_w368_config_retention` — izvršen ([435](implementation/435-w368-ba-config-versioning-16-retention-matrix.md)) |
 
 ### 5.5a Numeracija paketa — važno pri izvršavanju `BA-clog-06` i `BA-clog-07`
 
@@ -368,7 +369,7 @@ Kada `BA-clog-06` i `BA-clog-07` dođu na red, **ne koristiti** brojeve `W3.32`/
 | SIEM webhook (6) | `W3.42` `BA-security-audit-webhook-04`, `W3.43` `BA-security-audit-webhook-05`, `W3.44` `BA-security-audit-webhook-06`, `W3.45` `BA-security-audit-webhook-07`, `W3.46` `BA-security-audit-webhook-08`, `W3.47` `BA-security-audit-webhook-09` |
 | privacy (7) | `W3.48` `BA-privacy-05`, `W3.49` `BA-privacy-06`, `W3.50` `BA-privacy-07`, `W3.51` `BA-privacy-08`, `W3.52` `BA-privacy-09`, `W3.53` `BA-privacy-10`, `W3.54` `BA-privacy-11` |
 | settings (5) | `W3.55` `BA-settings-04`, `W3.56` `BA-settings-06`, `W3.57` `BA-settings-07`, `W3.58` `BA-settings-08`, `W3.59` `BA-settings-09` |
-| config-versioning (10) | ~~`W3.60` `BA-config-versioning-08`, `W3.61` `BA-config-versioning-09`, `W3.62` `BA-config-versioning-10`~~ (izvršeno u `W3.32`), ~~`W3.63` `BA-config-versioning-11`~~ (izvršeno u `W3.33`), ~~`W3.64` `BA-config-versioning-12`~~ (izvršeno u `W3.64`), ~~`W3.65` `BA-config-versioning-13`~~ (izvršeno u `W3.65`), ~~`W3.66` `BA-config-versioning-14`~~ (izvršeno u `W3.66`), ~~`W3.67` `BA-config-versioning-15`~~ (izvršeno u `W3.67`), `W3.68` `BA-config-versioning-16`, `W3.69` `BA-config-versioning-17` |
+| config-versioning (10) | ~~`W3.60` `BA-config-versioning-08`, `W3.61` `BA-config-versioning-09`, `W3.62` `BA-config-versioning-10`~~ (izvršeno u `W3.32`), ~~`W3.63` `BA-config-versioning-11`~~ (izvršeno u `W3.33`), ~~`W3.64` `BA-config-versioning-12`~~ (izvršeno u `W3.64`), ~~`W3.65` `BA-config-versioning-13`~~ (izvršeno u `W3.65`), ~~`W3.66` `BA-config-versioning-14`~~ (izvršeno u `W3.66`), ~~`W3.67` `BA-config-versioning-15`~~ (izvršeno u `W3.67`), ~~`W3.68` `BA-config-versioning-16`~~ (izvršeno u `W3.68`), `W3.69` `BA-config-versioning-17` |
 
 ### 5.7 P3 (14)
 

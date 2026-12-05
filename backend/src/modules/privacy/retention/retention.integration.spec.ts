@@ -87,6 +87,7 @@ describeIfDatabase('retention (integration)', () => {
         assetTransfers: 0,
         changeContent: 0,
         knowledgeContent: 0,
+        configContent: 0,
         ...overrides,
       },
     }) as unknown as PrivacyConfiguration;

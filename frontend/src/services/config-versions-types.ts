@@ -47,6 +47,12 @@ export type ConfigVersion = {
    */
   readonly snapshotIntegrity?: ConfigSnapshotIntegrityState;
   readonly snapshotBytes?: number | null;
+  /**
+   * W3.68 (`BA-config-versioning-16`): when the retention policy emptied this version's
+   * snapshot. The row keeps its number, status and dates, but describes no configuration
+   * — so the screen says "expired" instead of showing an empty estate as the real one.
+   */
+  readonly snapshotRedactedAt?: string | null;
 };
 
 /** W3.67: the three states the server can report about a stored snapshot. */

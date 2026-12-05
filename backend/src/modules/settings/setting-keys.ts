@@ -628,6 +628,7 @@ export const settingKeys = {
   privatePrivacyRetentionAssetTransfersDays: 'private.privacy.retention.assetTransfersDays',
   privatePrivacyRetentionChangeContentDays: 'private.privacy.retention.changeContentDays',
   privatePrivacyRetentionKnowledgeContentDays: 'private.privacy.retention.knowledgeContentDays',
+  privatePrivacyRetentionConfigContentDays: 'private.privacy.retention.configContentDays',
   privatePrivacyRetentionRunAtLocalTime: 'private.privacy.retention.runAtLocalTime',
   privatePrivacyRetentionMaxMinutesPerNight: 'private.privacy.retention.maxMinutesPerNight',
   privatePrivacyAnonymizationCandidateAfterDays:

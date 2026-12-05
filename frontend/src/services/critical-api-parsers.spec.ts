@@ -338,5 +338,46 @@ describe("critical API parsers", () => {
     invalid(parseConfigVersionPage, { ...page, nextCursor: "7" });
     invalid(parseConfigVersionPage, { ...page, items: [{ ...item, snapshotIntegrity: "maybe" }] });
     invalid(parseConfigVersionPage, { ...page, items: [{ ...item, version: "9" }] });
+    invalid(parseConfigVersionPage, { ...page, items: [{ ...item, snapshotRedactedAt: 7 }] });
+  });
+
+  /*
+   * W3.68 (`BA-config-versioning-16`): a version whose snapshot the retention policy
+   * emptied keeps its row. The wire says so with `snapshotRedactedAt`; a client that
+   * dropped the field would render the empty snapshot as the configuration of the day.
+   */
+  it("keeps the retention marker of an expired version", () => {
+    const item = {
+      id: "version-3",
+      version: 3,
+      status: "ROLLED_BACK",
+      releaseNotes: "[redacted]",
+      createdByUserId: null,
+      activatedAt: "2025-02-01T09:00:00.000Z",
+      createdAt: "2025-01-30T08:00:00.000Z",
+      updatedAt: "2025-02-01T09:00:00.000Z",
+      rollbackOfVersion: null,
+      shadow: null,
+      importedFrom: null,
+      snapshotIntegrity: "ok",
+      snapshotBytes: 512,
+      snapshotRedactedAt: "2028-02-02T02:30:00.000Z",
+    };
+    expect(
+      parseConfigVersionPage({ items: [item], hasMore: false, nextCursor: null }).items[0],
+    ).toMatchObject({ snapshotRedactedAt: "2028-02-02T02:30:00.000Z" });
+
+    // Retained in full: the field is null (or absent on an older server), never invented.
+    expect(
+      parseConfigVersionPage({
+        items: [{ ...item, snapshotRedactedAt: null }],
+        hasMore: false,
+        nextCursor: null,
+      }).items[0].snapshotRedactedAt,
+    ).toBeNull();
+    const { snapshotRedactedAt: _omitted, ...withoutField } = item;
+    expect(() =>
+      parseConfigVersionPage({ items: [withoutField], hasMore: false, nextCursor: null }),
+    ).not.toThrow();
   });
 });

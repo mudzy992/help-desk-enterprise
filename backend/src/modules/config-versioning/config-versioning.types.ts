@@ -241,6 +241,13 @@ export type ConfigVersionResponse = {
   readonly snapshotIntegrity: 'ok' | 'untracked' | 'corrupt';
   /** Canonical size of the stored snapshot, or null for a pre-W3.67 row. */
   readonly snapshotBytes: number | null;
+  /**
+   * W3.68 (`BA-config-versioning-16`): the instant the retention policy emptied this
+   * version's snapshot, or null while the version is retained in full. The row keeps
+   * its audit skeleton (number, status, dates, scopes) but no configuration content, so
+   * the screen can say "expired" instead of showing an empty setup as the real one.
+   */
+  readonly snapshotRedactedAt: string | null;
 };
 
 /**

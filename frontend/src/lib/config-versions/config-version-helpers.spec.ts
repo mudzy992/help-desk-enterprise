@@ -128,5 +128,10 @@ describe("config version helpers", () => {
     expect(mapConfigVersionError(new ApiError(409, "CONFIG_APPLY_INCOMPLETE", "x"))).toBe(
       "configVersions.errorParity",
     );
+    // W3.68: the retention policy emptied the snapshot — a different instruction from
+    // "corrupted" (nothing to repair) and from "stale" (nothing to reload).
+    expect(mapConfigVersionError(new ApiError(409, "CONFIG_SNAPSHOT_REDACTED", "x"))).toBe(
+      "configVersions.errorSnapshotRedacted",
+    );
   });
 });

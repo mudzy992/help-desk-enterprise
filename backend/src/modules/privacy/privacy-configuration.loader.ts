@@ -47,6 +47,7 @@ const retentionKeys: Readonly<Record<RetentionCategory, string>> = {
   assetTransfers: settingKeys.privatePrivacyRetentionAssetTransfersDays,
   changeContent: settingKeys.privatePrivacyRetentionChangeContentDays,
   knowledgeContent: settingKeys.privatePrivacyRetentionKnowledgeContentDays,
+  configContent: settingKeys.privatePrivacyRetentionConfigContentDays,
 };
 
 const retentionDefaults: Readonly<Record<RetentionCategory, number>> = {
@@ -61,6 +62,7 @@ const retentionDefaults: Readonly<Record<RetentionCategory, number>> = {
   assetTransfers: 0,
   changeContent: 0,
   knowledgeContent: 0,
+  configContent: 0,
 };
 
 const retentionMinimums: Readonly<Record<RetentionCategory, number>> = {
@@ -75,6 +77,7 @@ const retentionMinimums: Readonly<Record<RetentionCategory, number>> = {
   assetTransfers: privacyRetentionMinimumDays.assetTransfers,
   changeContent: privacyRetentionMinimumDays.changeContent,
   knowledgeContent: privacyRetentionMinimumDays.knowledgeContent,
+  configContent: privacyRetentionMinimumDays.configContent,
 };
 
 /** Paket 2.6 (§10): privacy settings with safe fallbacks (a bad value never deletes). */
