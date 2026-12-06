@@ -1,5 +1,9 @@
 import { buildChangeLogDiff } from '../change-log/build-change-log-diff';
 import {
+  joinChangeLogPath,
+  readChangeLogPathTokens,
+} from '../change-log/change-log-path';
+import {
   changeLogActions,
   changeLogEntityTypes,
 } from '../change-log/change-log.constants';
@@ -54,7 +58,7 @@ export function buildSettingChangeLogDiff(input: {
         : [
             {
               op: 'add' as const,
-              path: 'resetDependents',
+              path: joinChangeLogPath('', 'resetDependents'),
               after: resetEntries as JsonValue,
             },
           ]),
@@ -118,7 +122,15 @@ function redactDiffEntry(
   definition: SettingDefinition,
   entry: ChangeLogDiffEntry,
 ): ChangeLogDiffEntry {
-  if (entry.path !== 'value') {
+  /*
+    W3.70 (`BA-clog-06`): this compared the path to the literal `value`, which is a
+    dot-era string. Once paths became JSON Pointers (`/value`) the comparison
+    missed, and a `secret` setting's plaintext travelled into `changes` while the
+    snapshots were redacted — caught by the settings leak tests, not by reasoning.
+    The token comparison reads both languages, so a legacy row keeps its rule.
+  */
+  const tokens = readChangeLogPathTokens(entry.path);
+  if (tokens.length !== 1 || tokens[0] !== 'value') {
     return entry;
   }
   if (entry.op === 'add') {

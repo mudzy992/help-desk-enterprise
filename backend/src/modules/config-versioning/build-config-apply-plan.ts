@@ -1,3 +1,4 @@
+import { readChangeLogPathTokens } from '../change-log/change-log-path';
 import type { SettingsRegistry } from '../settings/settings.types';
 import {
   configApplyContractOf,
@@ -71,7 +72,9 @@ export type ConfigApplyPlan = {
 };
 
 const domainOfPath = (path: string): ConfigApplyDomain | null => {
-  const [head] = path.split('.');
+  // W3.70 (`BA-clog-06`): change-log paths are JSON Pointers now, so the head is
+  // the first pointer token (legacy dot rows still read the same way).
+  const [head] = readChangeLogPathTokens(path);
   // `forms` belongs to the catalog phase and `catalog` is its own segment;
   // `references` (organizational units, groups) is context, never written.
   if (head === 'forms') return 'catalog';

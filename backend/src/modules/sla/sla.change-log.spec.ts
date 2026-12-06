@@ -54,7 +54,7 @@ describe('SLA change log', () => {
       true,
     );
     const profileLog = memory.changeLogs[1];
-    expect(profileLog?.diff.changes.some((item) => item.path === 'key')).toBe(true);
+    expect(profileLog?.diff.changes.some((item) => item.path === '/key')).toBe(true);
   });
 
   it('requires a reason and does not log failed mutations', async () => {

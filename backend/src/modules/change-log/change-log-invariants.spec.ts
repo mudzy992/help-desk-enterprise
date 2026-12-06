@@ -112,7 +112,7 @@ describe('assertChangeLogInvariants (W3.19)', () => {
       assertChangeLogInvariants(
         input({
           diff: diff({
-            changes: [{ path: 'value', before: 'local', after: 'entra_ad' } as never],
+            changes: [{ path: '/value', before: 'local', after: 'entra_ad' } as never],
           }),
         }) as never,
       ),
@@ -121,7 +121,7 @@ describe('assertChangeLogInvariants (W3.19)', () => {
     expect(() =>
       assertChangeLogInvariants(
         input({
-          diff: diff({ changes: [{ op: 'add', path: 'value' } as never] }),
+          diff: diff({ changes: [{ op: 'add', path: '/value' } as never] }),
         }) as never,
       ),
     ).toThrow(expect.objectContaining({ code: changeLogErrorCodes.diffInvalid }));
@@ -221,5 +221,29 @@ describe('assertChangeLogInvariants (W3.19)', () => {
       }) as never,
     );
     expect(command.diff.changes).toEqual([]);
+  });
+
+  /*
+    W3.70 (`BA-clog-06`): the path became a JSON Pointer, so it has a shape that
+    can be wrong. Because the write path runs the same reader, a corrupted escape
+    is refused here — a row is never stored with a location nobody can resolve.
+  */
+  it('refuses an entry whose pointer cannot name a location', () => {
+    expect(() =>
+      assertChangeLogInvariants(
+        input({
+          diff: {
+            ...buildChangeLogDiff({
+              action: changeLogActions.update,
+              resourceType: changeLogEntityTypes.setting,
+              resourceId: 'private.auth.mode',
+              before: { value: 'local' },
+              after: { value: 'entra_ad' },
+            }),
+            changes: [{ op: 'replace', path: '/value~2x', before: 'local', after: 'entra_ad' }],
+          } as never,
+        }) as never,
+      ),
+    ).toThrow(/an entry does not match its operation/u);
   });
 });

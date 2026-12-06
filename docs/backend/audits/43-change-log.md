@@ -82,6 +82,9 @@ Path se spaja tačkom bez escaping-a. Objekt `{ "a.b": 1 }` i `{ a: { b: 1 } }` 
 
 To može spojiti dvije različite promjene u isti path Map entry i proizvesti pogrešan audit prikaz. JSON Pointer sa `~0/~1` escapingom ili segment array je obavezan.
 
+**Status (W3.70, 2026-12-21): zatvoreno.** [`437`](../implementation/437-w370-ba-clog-06-json-pointer-paths.md).
+Putanja je sada **RFC 6901 JSON Pointer** (`change-log-path.ts` je jedini vlasnik jezika): root `''`, token prefiksiran `/`, literalni `~` → `~0` i `/` → `~1`. `{ "a.b": 1 }` daje `/a.b`, a `{ a: { b: 1 } }` daje `/a/b` — dvije promjene ostaju dva reda, u oba smjera. Ključ sa `/` više ne izgleda kao dublja lokacija, a `~1` napisan rukom escapuje se u `~01` pa je transformacija povratna. Token `0` je isti za array indeks i numeric object key (tako RFC 6901 nalaže) — razlučuje se nad dokumentom, a promjena tipa kontejnera je **jedan `replace`** (`W3.18`), pa indeks i ključ nikad nisu lažni blizanci u istom diffu. `readChangeLogDiffEntry` odbija neispravan pointer (`~2`, goli `~`). Potrošači su migrirani: centralna redakcija sada čita **literalni leaf ključ** (ključ `token.value` se redaktuje kao cjelina; ranije su ga dijelili `token` i `value` i nijedan nije bio u katalogu secreta), `redactedPaths` govore isti pointer jezik, `domainOfPath` u planu primjene konfiguracije čita prvi token, a frontend prikaz dešifruje pointer (`$`, `a.b`, `items[0].name`, citiranje tokena koji bi se čitao kao ugniježđena putanja). Legacy dot redovi se čitaju i prikazuju kako su zapisani. Dokaz: `change-log-path.spec.ts` **11**, `build-deterministic-diff.path-collisions.spec.ts` **8**, +5 postojećih backend i +4 frontend testa; lokalno 188 suite / 1 146 testova (config-versioning + tickets + change-log) i 146 suite / 667 testova (settings + routing + sla + install) zeleno.
+
 ## 6. Centralni recorder ne provodi invariante
 
 `recordChangeLog()` samo radi `changeLog.create`. Ne provjerava:
@@ -218,7 +221,7 @@ Nisu dokazani: missing/null, empty object/array, array insert/reorder, dotted/nu
 | BA-clog-03  | P1       | Recorder ne provodi reason/action/entity/resource invariants i dopušta međusobno kontradiktoran red | zatvoreno (W3.19, [416](../implementation/416-w319-ba-clog-03-recorder-invariants.md)) |
 | BA-clog-04  | P1       | Nema centralne redakcije/allowliste; before/after/changes mogu trajno duplicirati secret/PII        | zatvoreno (W3.20, [417](../implementation/417-w320-ba-clog-04-central-redaction.md)) |
 | BA-clog-05  | P1       | Transaction atomarnost nije dio API ugovora; mutation i log mogu commitati odvojeno                | zatvoreno (W3.16, [413](../implementation/413-w316-ba-clog-05-change-log-transaction.md)) |
-| BA-clog-06  | P2       | Dot path bez escaping-a kolidira sa literal dotted keyem i array/numeric segmentima                | otvoreno |
+| BA-clog-06  | P2       | Dot path bez escaping-a kolidira sa literal dotted keyem i array/numeric segmentima                | zatvoreno (W3.70, [437](../implementation/437-w370-ba-clog-06-json-pointer-paths.md)) |
 | BA-clog-07  | P2       | Array indeks diff pretvara insert/reorder u netačnu/noisy seriju replace promjena                  | otvoreno |
 | BA-clog-08  | P2       | Nema append-only DB zaštite, hash chain/checkpoint ni integrity verifier                           | otvoreno |
 | BA-clog-09  | P2       | Actor SetNull i live displayName gube/stvaraju retroaktivnu attribution semantiku                  | otvoreno |

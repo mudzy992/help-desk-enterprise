@@ -12,7 +12,7 @@ describe('buildDeterministicDiff', () => {
       { c: 3, b: 1, a: { z: true, y: 'new' } },
     );
     expect(first).toEqual(second);
-    expect(first.map((entry) => entry.path)).toEqual(['a.y', 'c']);
+    expect(first.map((entry) => entry.path)).toEqual(['/a/y', '/c']);
     expect(JSON.stringify(first)).toBe(JSON.stringify(second));
     expect(canonicalizeJson({ b: 1, a: 2 })).toEqual({ a: 2, b: 1 });
   });

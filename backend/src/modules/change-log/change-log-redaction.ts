@@ -2,6 +2,11 @@ import {
   isSecretKey,
   redactedValue,
 } from '../../common/redaction/sensitive-value-policy';
+import {
+  changeLogPathFromTokens,
+  readChangeLogPathLeaf,
+  readChangeLogPathTokens,
+} from './change-log-path';
 import type {
   ChangeLogDiffEntry,
   ChangeLogDiffPayload,
@@ -66,10 +71,17 @@ function redactEntry(
   entry: ChangeLogDiffEntry,
   redacted: string[],
 ): ChangeLogDiffEntry {
-  // The entry names the changed path, so its last segment is the key whose
-  // sensitivity decides the value — the same rule the snapshots follow.
-  const segments = entry.path.split('.');
-  if (isSecretKey(segments[segments.length - 1] ?? '')) {
+  /*
+    The entry names the changed path, so its last token is the key whose
+    sensitivity decides the value — the same rule the snapshots follow.
+
+    W3.70 (`BA-clog-06`): the token is read from the JSON Pointer, not from a dot
+    split. A key called `token.value` used to be split into `token` and `value`,
+    so neither half matched the catalogue and the secret was stored; now the whole
+    literal key is tested and it matches.
+  */
+  const segments = readChangeLogPathTokens(entry.path);
+  if (isSecretKey(readChangeLogPathLeaf(entry.path))) {
     redacted.push(entry.path);
     if (entry.op === 'add') {
       return { ...entry, after: changeLogRedactedValue };
@@ -114,7 +126,8 @@ function redactValue(
     Object.keys(record).map((key) => {
       const nextPath = [...path, key];
       if (isSecretKey(key)) {
-        redacted.push(nextPath.join('.'));
+        // `redactedPaths` speaks the same pointer language as `changes[].path`.
+        redacted.push(changeLogPathFromTokens(nextPath));
         return [key, changeLogRedactedValue];
       }
       return [key, redactValue(record[key], nextPath, redacted)];

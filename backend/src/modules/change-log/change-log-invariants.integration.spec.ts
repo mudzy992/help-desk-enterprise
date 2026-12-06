@@ -113,7 +113,7 @@ describeIfDatabase('change log row invariants (W3.19)', () => {
     const serialized = JSON.stringify(row.diff);
     expect(serialized).not.toContain('plaintext-key');
     expect(serialized).toContain('[REDACTED]');
-    expect(row.diff).toMatchObject({ redactedPaths: ['apiKey'] });
+    expect(row.diff).toMatchObject({ redactedPaths: ['/apiKey'] });
   });
 
   it('stores the normalised reason of a consistent row', async () => {
@@ -129,7 +129,7 @@ describeIfDatabase('change log row invariants (W3.19)', () => {
     const row = await prisma.changeLog.findFirstOrThrow({ where: { entityId: marker } });
     expect(row.reason).toBe('Switch provider');
     expect(row.diff).toMatchObject({
-      changes: [{ op: 'replace', path: 'value', before: 'local', after: 'entra_ad' }],
+      changes: [{ op: 'replace', path: '/value', before: 'local', after: 'entra_ad' }],
     });
   });
 });

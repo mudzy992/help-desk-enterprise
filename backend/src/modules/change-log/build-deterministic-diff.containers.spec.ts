@@ -8,13 +8,13 @@ import { buildDeterministicDiff } from './build-deterministic-diff';
 describe('buildDeterministicDiff — containers have paths (W3.18)', () => {
   it('records an empty object that appeared', () => {
     expect(buildDeterministicDiff({}, { field: {} })).toEqual([
-      { op: 'add', path: 'field', after: {} },
+      { op: 'add', path: '/field', after: {} },
     ]);
   });
 
   it('records an empty array that disappeared', () => {
     expect(buildDeterministicDiff({ field: [] }, {})).toEqual([
-      { op: 'remove', path: 'field', before: [] },
+      { op: 'remove', path: '/field', before: [] },
     ]);
   });
 
@@ -29,37 +29,37 @@ describe('buildDeterministicDiff — containers have paths (W3.18)', () => {
 
   it('describes a primitive replaced by an empty container as one replacement', () => {
     expect(buildDeterministicDiff({ field: 1 }, { field: {} })).toEqual([
-      { op: 'replace', path: 'field', before: 1, after: {} },
+      { op: 'replace', path: '/field', before: 1, after: {} },
     ]);
     expect(buildDeterministicDiff({ field: [] }, { field: 'x' })).toEqual([
-      { op: 'replace', path: 'field', before: [], after: 'x' },
+      { op: 'replace', path: '/field', before: [], after: 'x' },
     ]);
   });
 
   it('replaces an object with an array as a whole instead of mixing child paths', () => {
     expect(buildDeterministicDiff({ field: { a: 1 } }, { field: [1] })).toEqual([
-      { op: 'replace', path: 'field', before: { a: 1 }, after: [1] },
+      { op: 'replace', path: '/field', before: { a: 1 }, after: [1] },
     ]);
   });
 
   it('empties a container through its children, not by re-adding the container', () => {
     expect(buildDeterministicDiff({ field: { a: 1 } }, { field: {} })).toEqual([
-      { op: 'remove', path: 'field.a', before: 1 },
+      { op: 'remove', path: '/field/a', before: 1 },
     ]);
     expect(buildDeterministicDiff({ field: {} }, { field: { a: 1 } })).toEqual([
-      { op: 'add', path: 'field.a', after: 1 },
+      { op: 'add', path: '/field/a', after: 1 },
     ]);
   });
 
   it('removes an absent subtree as one entry carrying its container value', () => {
     expect(buildDeterministicDiff({ a: { b: {} } }, {})).toEqual([
-      { op: 'remove', path: 'a', before: { b: {} } },
+      { op: 'remove', path: '/a', before: { b: {} } },
     ]);
   });
 
   it('names an empty container inside an array by its index', () => {
     expect(buildDeterministicDiff({ a: [] }, { a: [{}] })).toEqual([
-      { op: 'add', path: 'a.0', after: {} },
+      { op: 'add', path: '/a/0', after: {} },
     ]);
   });
 

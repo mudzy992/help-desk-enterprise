@@ -94,6 +94,11 @@ describe("config version helpers", () => {
     expect(formatConfigDiffChange({ op: "replace", path: "", before: {}, after: [] }, absent)).toBe(
       "$: {} → []",
     );
+    // W3.70 (`BA-clog-06`): the backend stores JSON Pointers now, and the panel
+    // must read them as the same location the dot-era rows named.
+    expect(
+      formatConfigDiffChange({ op: "replace", path: "/sla/rules", before: 1, after: 2 }, absent),
+    ).toBe("sla.rules: 1 → 2");
   });
 
   it("maps backend error codes", () => {

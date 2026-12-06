@@ -28,7 +28,7 @@
 | **0** | Trijaža dnevnog full CI-ja | Nijedan dokaz novog paketa ne visi o nerazjašnjenom crvenom runu |
 | **1** | Val 1 — P1 slice: `xcut-08`, `xcut-18`, `xcut-20` (W1.5–W1.7) | Jedini P1 Vala 1 (destruktivni CLI) + dva jeftina security nalaza, nezavisni od svega |
 | **2** | **Val 2** — 57 nalaza (W2.9–W2.65) | Substrat koji svi čitaju: OU/groups scope i sesija — i Val 8 (directory-sync, Teams, policy packs). Prvo ovdje = nema dvostrukog popravljanja |
-| **3** | **Val 3** — 72 nalaza (W3.12–W3.83) | Integritet: change-log, config-versioning, privacy, SIEM, secreti. Naslanja se na Val 2, priprema Val 9/10 |
+| **3** | **Val 3** — 72 nalaza (W3.12–W3.93) | Integritet: change-log, config-versioning, privacy, SIEM, secreti. Naslanja se na Val 2, priprema Val 9/10 |
 | **4** | Val 1 — ostatak: 14 nalaza (W1.8–W1.21) | Platformski dokazi (migration linter, readiness, Redis, metrike, CLI framework) |
 | **5** | **Val 9** — 70 nalaza + plan paket `W9.0` | Health/observability/ops-health/docs; tu se zatvaraju readiness/metrike teme Vala 1 |
 | **6** | **Val 8** — 148 nalaza + plan paket `W8.0` | Najveći val, ali **posljednji od domena** |
@@ -348,24 +348,29 @@ cijeli Val 2 ima tačno 57 paketa (`W2.9`–`W2.66`), bez rupe i bez dvostruke o
 | `W3.67` | `BA-config-versioning-15` | List/get/diff nepaginirani, snimak bez size/hash/corruption budžeta — stranica sa cursorom, SHA-256 otisak uz snimak, budžeti za veličinu i diff, backfill CLI — izvršen ([434](implementation/434-w367-ba-config-versioning-15-snapshot-integrity-and-pagination.md)) |
 | `W3.68` | `BA-config-versioning-16` | Snimak/replike/`importMeta` bez retention matrice — kategorija `configContent` (default 0, minimum 365, dry-run), redakcija uz preračunat otisak, `409 CONFIG_SNAPSHOT_REDACTED` na svakoj odluci, autor-anonimizacija, migracija `20271220100000_w368_config_retention` — izvršen ([435](implementation/435-w368-ba-config-versioning-16-retention-matrix.md)) |
 
-### 5.5a Numeracija paketa — važno pri izvršavanju `BA-clog-06` i `BA-clog-07`
+### 5.5a Numeracija paketa — pravilo i preslikavanje
 
-Petlja je nekoliko puta **povukla P2 nalaze naprijed**, pa su brojevi `W3.32` i `W3.33` zauzeti za config-versioning i **ne označavaju više** ono što stoji u tabeli 5.6:
+Petlja je nekoliko puta **povukla P2 nalaze naprijed**, pa su brojevi iz tabele 5.6 zauzeti prije nego što su njihovi paketi došli na red. Prvo je `W3.32`/`W3.33` otišlo config-versioning nalazima `-08`/`-09`/`-10` i `-11`, a zatim su izvršeni `W3.64`–`W3.69` (config-versioning `-12`…`-17`). Time je **cijeli blok `W3.32`–`W3.41`** iz 5.6, rezervisan za `BA-clog-06`…`-15`, postao nevažeći.
 
-| broj | stvarno izvršeno | stari red u 5.6 (više ne važi) |
+**Pravilo (od `W3.70`):** broj se dodjeljuje **pri izvršavanju**, iz prvog slobodnog broja serije, i to po redu izvršavanja. Rezervacije iz 5.6/5.7 koje tim brojevima smetaju se **pomjeraju naprijed**, a ne prepisuju preko izvršenih paketa. Pomjeranje je besplatno jer rezervisani brojevi nisu nigdje linkovani — jedina referenca je ovaj dokument.
+
+| broj | izvršeno / rezervisano | stari red (više ne važi) |
 | --- | --- | --- |
 | `W3.32` | `BA-config-versioning-08` + `-09` + `-10` ([429](implementation/429-w332-ba-config-versioning-08-10-identity-and-status-inside-transaction.md)) | `BA-clog-06` |
 | `W3.33` | `BA-config-versioning-11` ([430](implementation/430-w333-ba-config-versioning-11-snapshot-rows-applied-or-refused.md)) | `BA-clog-07` |
-| `W3.64` | `BA-config-versioning-12` ([431](implementation/431-w364-ba-config-versioning-12-shadow-evidence.md)) | `BA-config-versioning-12` (isti nalaz, pa nema kolizije) |
-| `W3.65` | `BA-config-versioning-13` ([432](implementation/432-w365-ba-config-versioning-13-package-identity.md)) | `BA-config-versioning-13` (isti nalaz, pa nema kolizije) |
+| `W3.64`–`W3.69` | `BA-config-versioning-12`…`-17` ([431](implementation/431-w364-ba-config-versioning-12-shadow-evidence.md)–[436](implementation/436-w369-ba-config-versioning-17-post-commit-invalidation.md)) | `BA-config-versioning-12`…`-17` (isti nalazi, bez kolizije) |
+| `W3.70` | `BA-clog-06` ([437](implementation/437-w370-ba-clog-06-json-pointer-paths.md)) | `W3.32` |
+| `W3.71`–`W3.79` | `BA-clog-07`…`-15` | `W3.33`–`W3.41` |
+| `W3.80`–`W3.84` | `BA-clog-16`…`-20` | `W3.70`–`W3.74` |
+| `W3.85`–`W3.93` | `BA-security-audit-webhook-10/11`, `BA-privacy-12/13`, `BA-settings-10/11`, `BA-config-versioning-18/19/20` | `W3.75`–`W3.83` |
 
-Kada `BA-clog-06` i `BA-clog-07` dođu na red, **ne koristiti** brojeve `W3.32`/`W3.33` iz tabele 5.6 — dodijeliti im prve slobodne brojeve iz repa serije (`W3.84`/`W3.85`) i tada ih precrtati u 5.6, kao što je urađeno za `W3.32`, `W3.33` i `W3.64`.
+Sljedeći put kad plan i stvarnost se razminu, vrijedi isto: uzmi prvi slobodan broj, upiši preslikavanje ovdje i pomjeri rezervacije.
 
 ### 5.6 P2 (38)
 
 | Klaster | Paketi i nalazi |
 | --- | --- |
-| change-log (10) | `W3.32` `BA-clog-06`, `W3.33` `BA-clog-07`, `W3.34` `BA-clog-08`, `W3.35` `BA-clog-09`, `W3.36` `BA-clog-10`, `W3.37` `BA-clog-11`, `W3.38` `BA-clog-12`, `W3.39` `BA-clog-13`, `W3.40` `BA-clog-14`, `W3.41` `BA-clog-15` |
+| change-log (10) | ~~`W3.70` `BA-clog-06`~~ (izvršeno u `W3.70`, [437](implementation/437-w370-ba-clog-06-json-pointer-paths.md)), `W3.71` `BA-clog-07`, `W3.72` `BA-clog-08`, `W3.73` `BA-clog-09`, `W3.74` `BA-clog-10`, `W3.75` `BA-clog-11`, `W3.76` `BA-clog-12`, `W3.77` `BA-clog-13`, `W3.78` `BA-clog-14`, `W3.79` `BA-clog-15` |
 | SIEM webhook (6) | `W3.42` `BA-security-audit-webhook-04`, `W3.43` `BA-security-audit-webhook-05`, `W3.44` `BA-security-audit-webhook-06`, `W3.45` `BA-security-audit-webhook-07`, `W3.46` `BA-security-audit-webhook-08`, `W3.47` `BA-security-audit-webhook-09` |
 | privacy (7) | `W3.48` `BA-privacy-05`, `W3.49` `BA-privacy-06`, `W3.50` `BA-privacy-07`, `W3.51` `BA-privacy-08`, `W3.52` `BA-privacy-09`, `W3.53` `BA-privacy-10`, `W3.54` `BA-privacy-11` |
 | settings (5) | `W3.55` `BA-settings-04`, `W3.56` `BA-settings-06`, `W3.57` `BA-settings-07`, `W3.58` `BA-settings-08`, `W3.59` `BA-settings-09` |
@@ -373,7 +378,7 @@ Kada `BA-clog-06` i `BA-clog-07` dođu na red, **ne koristiti** brojeve `W3.32`/
 
 ### 5.7 P3 (14)
 
-`W3.70` `BA-clog-16`, `W3.71` `BA-clog-17`, `W3.72` `BA-clog-18`, `W3.73` `BA-clog-19`, `W3.74` `BA-clog-20`, `W3.75` `BA-security-audit-webhook-10`, `W3.76` `BA-security-audit-webhook-11`, `W3.77` `BA-privacy-12`, `W3.78` `BA-privacy-13`, `W3.79` `BA-settings-10`, `W3.80` `BA-settings-11`, `W3.81` `BA-config-versioning-18`, `W3.82` `BA-config-versioning-19`, `W3.83` `BA-config-versioning-20`
+`W3.80` `BA-clog-16`, `W3.81` `BA-clog-17`, `W3.82` `BA-clog-18`, `W3.83` `BA-clog-19`, `W3.84` `BA-clog-20`, `W3.85` `BA-security-audit-webhook-10`, `W3.86` `BA-security-audit-webhook-11`, `W3.87` `BA-privacy-12`, `W3.88` `BA-privacy-13`, `W3.89` `BA-settings-10`, `W3.90` `BA-settings-11`, `W3.91` `BA-config-versioning-18`, `W3.92` `BA-config-versioning-19`, `W3.93` `BA-config-versioning-20`
 
 ## 6. Faza 4 — Val 1, ostatak (14 paketa)
 
