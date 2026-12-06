@@ -86,9 +86,14 @@ U runu `47628140588`, `09-config-ops` je dva puta (original + retry) dobio
   testovima i zelen je, pa „korumpirano odmah nakon kreiranja” traži ili mutaciju reda
   između dva poziva, ili serializacijsku razliku zavisnu od sadržaja.
 
-Zato je sljedeći korak **dijagnostika, ne nagađanje**: pri sljedećoj pojavi treba imati
-`expectedHash`/`actualHash`, `version` i broj bajtova u tekstu greške. Do tada se ova
-pojava vodi kao otvoren nalaz u registru; ne tvrdi se uzrok.
+**Uzrok je utvrđen (2026-12-06).** Detalji su došli iz `details.context` (vidi §6): verzija
+**232** je bila **ACTIVE** red, `expectedBytes === actualBytes === 60939`, a hashovi različiti
+(`470d8608…` vs `f3b1bdd3…`). To je `entitySetHash` kataloga — ista dužina, drugi sadržaj.
+`persistActivatedConfigVersion` je promovisao kandidata sa `snapshot: appliedSnapshot` (apply
+materijalizuje katalog/šablone) i **nije** preračunao `snapshotHash`/`snapshotBytes`, pa je
+ACTIVE red prestao da odgovara sam sebi; `shadow` provjerava ACTIVE red kao baseline, zato je
+svaki sljedeći `POST /config-versions/:id/shadow` vraćao 409. Popravka i dokazi:
+[`438`](../docs/backend/implementation/438-w367b-activation-keeps-its-fingerprint.md).
 
 ## 5. Rerun poslije ovog runa
 
@@ -105,6 +110,7 @@ budu zeleni. Tek tada se prelazi na sljedeći paket.
 | Standardni error envelope više ne odbacuje `context` — strukturirano objašnjenje refusal-a dolazi kao `details.context` | `backend/src/common/request-context/format-error-response.ts` | `format-error-response.spec.ts` (+2 testa), `src/common/request-context` 11 suita / 46 testova |
 | Provjera: `config-versioning` + `settings` + `privacy` nisu dirnuti novim poljem | — | 121 suita / 715 testova zeleno |
 | Prekinut run se **jednom automatski ponavlja**; odluku nosi retry, a `stack-watch.json` čuva `attempts[]` i prozor ispada | `e2e/scripts/run-e2e.mjs` (`readRetryPolicy`, `shouldRetryAfterAbort`, `runSuiteAttempts`) | `e2e/scripts/run-e2e.test.mjs` — 13 testova (+5) |
+| Aktivacija upisuje fingerprint onoga što je zaista upisala (ACTIVE red više ne može postati „corrupt") | `backend/src/modules/config-versioning/persist-activated-config-version.ts` | `persist-activated-config-version.spec.ts` (+2), `config-version-activation.integration.spec.ts` (+2, PostgreSQL) |
 
 `details.context` je aditivan: `code`, `message` i `details` zadržavaju značenje, a klijent koji
 zna samo `code`/`message` ne vidi razliku. Bez toga bi sljedeći `CONFIG_SNAPSHOT_CORRUPTED`
@@ -121,3 +127,26 @@ nekoliko minuta (oba incidenta 2026-12-06). Zato:
 - ako je i retry prekinut, run je crven i anotacija ostaje tačna;
 - `aborted: false` + `outage` u `stack-watch.json` (uspješan retry) daje **warning**
   „stack je bio nedostupan, testovi su ipak odlučili”, a ne tišinu.
+
+## 8. Popravka aktive verzije sa pogrešnim fingerprintom
+
+Simptom: `GET /config-versions` pokazuje `snapshotIntegrity: "corrupt"` na ACTIVE redu, a
+`POST /config-versions/:id/shadow` vraća `409 CONFIG_SNAPSHOT_CORRUPTED` sa
+`details.context.expectedBytes === actualBytes`. To je posljedica starog write puta
+(W3.67b), ne upada — ali se **ne popravlja** prepisivanjem hasha: time bi dokaz nestao.
+
+Postupak (jednom, poslije deploya popravke):
+
+1. `GET /health` mora vratiti `commit` koji sadrži popravku.
+2. Snimi novu verziju iz živog stanja: `POST /config-versions` sa `{"releaseNotes": "..."}`.
+3. `POST /config-versions/:id/validate`.
+4. Aktiviraj je sa razlogom (`Activate` u UI, ili `POST /config-versions/:id/activate`).
+   Aktivacija **ne čita** snapshot prethodnika, pa otrovani red ne blokira ovaj korak —
+   samo prestaje biti `ACTIVE`.
+5. Provjeri: `npm run cli:config-version-snapshots verify` i dalje prijavljuje stari red kao
+   `corrupt` (to je tačno: sadržaj mu se promijenio bez prsta), ali novi ACTIVE red je `ok`
+   i `shadow` ponovo prolazi. Stari red ostaje kao dokaz i ne koristi se.
+
+Ako je shadow gate uključen (`private.configVersioning.shadowMode.requireAcceptedRun`),
+prije aktivacije pusti `POST /config-versions/:id/shadow` za novu verziju — sada prolazi jer
+je baseline ACTIVE red ispravan.

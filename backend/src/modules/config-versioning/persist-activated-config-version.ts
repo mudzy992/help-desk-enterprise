@@ -7,6 +7,7 @@ import { ConfigVersioningError } from './config-versioning.error';
 import { createConfigVersionStaleError } from './config-version-stale';
 import type { ConfigSnapshot } from './config-versioning.types';
 import { lockConfigActivation } from './lock-config-activation';
+import { computeConfigSnapshotIntegrity } from './config-snapshot-integrity';
 import type { ConfigApplyDomain } from './config-apply-contract';
 import { assertShadowEvidenceAccepted } from './assert-shadow-evidence-accepted';
 import type { ConfigVersioningConfiguration } from './config-versioning.types';
@@ -162,6 +163,23 @@ export async function persistActivatedConfigVersion(
     });
   }
 
+  // W3.67 added the snapshot fingerprint; this write replaces the snapshot, so it has
+  // to move the fingerprint with it. Until 2026-12-06 it did not, and that is the whole
+  // `CONFIG_SNAPSHOT_CORRUPTED` story of daily CI run 47628140588:
+  //
+  //   apply returns `applied` = the candidate snapshot *plus* what the apply
+  //   materialised (`catalog` entity-set hash, template ids, ...). The row was
+  //   promoted with that content but kept the hash of the candidate, so the ACTIVE
+  //   row no longer matched its own fingerprint — and `executeConfigShadow` verifies
+  //   the ACTIVE row as the baseline, so *every later* shadow/activation answered 409
+  //   "modified outside this application" until an operator intervened. It only
+  //   surfaced when a concurrent spec had changed the catalog/templates between
+  //   capture and activation, i.e. exactly when `applied !== snapshot` — which is why
+  //   it looked like flakiness for weeks.
+  //
+  // The fingerprint is computed from the snapshot this statement stores, in the same
+  // statement, so the invariant "a row matches what was written" holds by construction.
+  const appliedIntegrity = computeConfigSnapshotIntegrity(appliedSnapshot);
   // Compare-and-set on the status read above: a stale decision writes nothing.
   const promoted = await transaction.configVersion.updateMany({
     where: { id: candidate.id, status: candidate.status },
@@ -169,6 +187,8 @@ export async function persistActivatedConfigVersion(
       status: 'ACTIVE',
       activatedAt: new Date(),
       snapshot: appliedSnapshot as unknown as Prisma.InputJsonValue,
+      snapshotHash: appliedIntegrity.hash,
+      snapshotBytes: appliedIntegrity.bytes,
     },
   });
   if (promoted.count !== 1) {

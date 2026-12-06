@@ -4,6 +4,11 @@ import { ConfigVersioningError } from './config-versioning.error';
 import { createConfigSnapshotFixture } from './create-config-snapshot-fixture';
 import type { ConfigVersioningConfiguration } from './config-versioning.types';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
+import {
+  computeConfigSnapshotIntegrity,
+  readConfigSnapshotIntegrityState,
+  readVerifiedConfigSnapshot,
+} from './config-snapshot-integrity';
 import type { ConfigApplyDomain } from './config-apply-contract';
 import type { ConfigSnapshot } from './config-versioning.types';
 
@@ -48,6 +53,7 @@ function createTransactionDouble(input: {
   const changeLogRows: ChangeLogRow[] = [];
   const auditRows: AuditRow[] = [];
   const updates: Record<string, unknown>[] = [];
+  const updateManyCalls: Record<string, unknown>[] = [];
   const transaction = {
     configVersion: {
       findUnique: jest.fn(async () => ({
@@ -65,7 +71,10 @@ function createTransactionDouble(input: {
         updates.push(args);
         return {};
       }),
-      updateMany: jest.fn(async () => ({ count: input.promoteCount ?? 1 })),
+      updateMany: jest.fn(async (args: Record<string, unknown>) => {
+        updateManyCalls.push(args);
+        return { count: input.promoteCount ?? 1 };
+      }),
     },
     changeLog: {
       create: jest.fn(async (row: ChangeLogRow) => {
@@ -93,7 +102,7 @@ function createTransactionDouble(input: {
       }),
     },
   };
-  return { transaction, changeLogRows, auditRows, updates };
+  return { transaction, changeLogRows, auditRows, updates, updateManyCalls };
 }
 
 const snapshot = createConfigSnapshotFixture();
@@ -469,5 +478,55 @@ describe('persistActivatedConfigVersion', () => {
     const double = createTransactionDouble({ status: 'VALIDATED' });
 
     await expect(activate(double)).resolves.toMatchObject({ configurationRevision: 8 });
+  });
+});
+
+/*
+  Daily CI run 47628140588 (2026-12-06): `09-config-ops` answered
+  `409 CONFIG_SNAPSHOT_CORRUPTED` on the ACTIVE version — the version *this function*
+  had promoted minutes earlier, with `expectedBytes === actualBytes` and two different
+  hashes. The apply returns `applied` (candidate + catalog entity-set hash + template
+  ids), the promotion stored it, and the fingerprint of the candidate stayed behind.
+  `executeConfigShadow` verifies the ACTIVE row as its baseline, so a single activation
+  whose apply materialised anything poisoned every later shadow until a human fixed the
+  row. These tests pin the invariant on the write itself.
+*/
+describe('the promoted row keeps a fingerprint of what was stored (daily CI 47628140588)', () => {
+  it('stores the hash of the applied snapshot, not the hash of the candidate', async () => {
+    const double = createTransactionDouble({ status: 'SHADOW' });
+
+    await activate(double);
+
+    const applied = {
+      ...snapshot,
+      settings: { 'private.ticket.unroutedQueue.enabled': false },
+    };
+    const promotion = double.updateManyCalls.at(-1) as {
+      data: { snapshot: unknown; snapshotHash?: string; snapshotBytes?: number };
+    };
+    expect(promotion).toBeDefined();
+    expect(promotion.data.snapshot).toEqual(applied);
+    expect(promotion.data.snapshotHash).toBe(computeConfigSnapshotIntegrity(applied).hash);
+    expect(promotion.data.snapshotBytes).toBe(computeConfigSnapshotIntegrity(applied).bytes);
+    // The candidate's own fingerprint is *not* what was written — that was the bug.
+    expect(promotion.data.snapshotHash).not.toBe(computeConfigSnapshotIntegrity(snapshot).hash);
+  });
+
+  it('leaves a row the read path accepts, instead of one that answers 409 later', async () => {
+    const double = createTransactionDouble({ status: 'SHADOW' });
+
+    await activate(double);
+
+    const promotion = double.updateManyCalls.at(-1) as {
+      data: { snapshot: unknown; snapshotHash?: string; snapshotBytes?: number };
+    };
+    const stored = {
+      version: 7,
+      snapshot: promotion.data.snapshot,
+      snapshotHash: promotion.data.snapshotHash ?? null,
+      snapshotBytes: promotion.data.snapshotBytes ?? null,
+    };
+    expect(readConfigSnapshotIntegrityState(stored)).toBe('ok');
+    expect(() => readVerifiedConfigSnapshot(stored)).not.toThrow();
   });
 });
