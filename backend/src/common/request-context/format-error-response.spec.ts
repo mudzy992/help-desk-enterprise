@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { resolveExceptionHttpStatus, toStandardErrorResponse } from './format-error-response';
 
 describe('toStandardErrorResponse', () => {
@@ -62,6 +62,61 @@ describe('toStandardErrorResponse', () => {
       'req-both',
     );
     expect(body.details).toEqual({ fields: ['format'], messages: ['format must be csv or json'] });
+  });
+
+  it('carries the structured context of a refusal into details (daily CI 47628140588)', () => {
+    // `CONFIG_SNAPSHOT_CORRUPTED` answered `details: {}` during the outage window of
+    // 2026-12-06, so the run recorded "the snapshot does not match its hash" and
+    // nothing about *which* version or *which* hashes disagreed. `context` existed and
+    // was dropped by the envelope; the answer now keeps it under `details.context`.
+    const body = toStandardErrorResponse(
+      new ConflictException({
+        code: 'CONFIG_SNAPSHOT_CORRUPTED',
+        message: 'The stored configuration snapshot does not match its recorded hash',
+        context: {
+          version: 41,
+          expectedHash: 'a'.repeat(64),
+          actualHash: 'b'.repeat(64),
+          expectedBytes: 2048,
+          actualBytes: 2049,
+        },
+      }),
+      'req-context',
+    );
+    expect(body.code).toBe('CONFIG_SNAPSHOT_CORRUPTED');
+    expect(body.details).toEqual({
+      context: {
+        version: 41,
+        expectedHash: 'a'.repeat(64),
+        actualHash: 'b'.repeat(64),
+        expectedBytes: 2048,
+        actualBytes: 2049,
+      },
+    });
+  });
+
+  it('keeps details and context side by side, and ignores a non-record context', () => {
+    const withBoth = toStandardErrorResponse(
+      new ConflictException({
+        code: 'CONFIG_STALE',
+        message: 'The version is stale',
+        details: { issues: [{ code: 'STALE' }] },
+        context: { expectedStatus: 'DRAFT', actualStatus: 'ACTIVE' },
+      }),
+      'req-both-context',
+    );
+    expect(withBoth.details).toEqual({
+      issues: [{ code: 'STALE' }],
+      context: { expectedStatus: 'DRAFT', actualStatus: 'ACTIVE' },
+    });
+    // A list or an empty record adds nothing: no `context: []`, no `context: {}`.
+    for (const context of [[{ code: 'X' }], {}, null]) {
+      const body = toStandardErrorResponse(
+        new ConflictException({ code: 'CONFIG_STALE', message: 'stale', context }),
+        'req-empty-context',
+      );
+      expect(body.details).toEqual({});
+    }
   });
 
   it('hides unknown errors behind INTERNAL_ERROR', () => {

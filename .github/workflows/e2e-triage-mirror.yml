@@ -73,6 +73,10 @@ jobs:
             break
           done <<< "$CANDIDATES"
           echo "run_id=$RUN_ID" >> "$GITHUB_ENV"
+      # The mirror is the only reader of a failed run's artifact, so its own logic
+      # is proven on every run instead of after the next outage.
+      - name: Test the summary builder
+        run: node --test scripts/build-triage-mirror-summary.test.mjs
       - name: Download the Playwright report of the target run
         if: ${{ env.run_id != '' }}
         env:
@@ -103,55 +107,13 @@ jobs:
             exit 0
           fi
           HEAD_SHA=$(gh api "repos/${{ github.repository }}/actions/runs/${{ env.run_id }}" --jq .head_sha)
-          node - <<'NODE' > triage.md
-          const fs = require('fs');
-          const r = JSON.parse(fs.readFileSync('report/results.json', 'utf8'));
-          const walk = (suite, path, out) => {
-            const here = [...path, suite.title].filter(Boolean).join(' / ');
-            for (const child of suite.suites ?? []) walk(child, [...path, suite.title].filter(Boolean), out);
-            for (const spec of suite.specs ?? []) {
-              for (const test of spec.tests ?? []) {
-                const last = test.results?.[test.results.length - 1];
-                out.push({
-                  file: suite.file ?? '',
-                  path: here,
-                  title: spec.title,
-                  ok: spec.ok,
-                  status: test.status,
-                  expected: test.expectedStatus,
-                  attempts: test.results?.length ?? 0,
-                  line: test.location?.line ?? '?',
-                  error: last?.error?.message ?? '',
-                  stack: (last?.error?.stack ?? '').split('\n').slice(0, 6).join('\n'),
-                  attachments: (last?.attachments ?? []).map((a) => a.name).join(','),
-                });
-              }
-            }
-          };
-          const out = [];
-          for (const s of r.suites ?? []) walk(s, [], out);
-          const files = [...new Set(out.map((t) => t.file).filter(Boolean))];
-          const bad = out.filter((t) => !t.ok && t.status !== 'skipped');
-          const skipped = out.filter((t) => t.status === 'skipped');
-          const lines = ['## E2E triage mirror v2', '',
-            `Files in this report (${files.length}): ${files.join(', ')}`, '',
-            `Stats: ${out.filter((t) => t.status === 'passed').length} passed, ` +
-            `${out.filter((t) => t.status === 'unexpected').length} unexpected, ` +
-            `${out.filter((t) => t.status === 'flaky').length} flaky, ` +
-            `${out.filter((t) => t.status === 'skipped').length} skipped, ` +
-            `${out.filter((t) => ['interrupted','didnotrun'].includes(t.status)).length} not-run.`];
-          for (const t of bad) {
-            lines.push('', `### ${t.file}:${t.line} — ${t.title}`,
-              `- status: ${t.status} after ${t.attempts} attempt(s)`);
-            if (t.error) lines.push('```', ...t.error.split('\n').slice(0, 30), '```');
-            else if (t.stack) lines.push('```', ...t.stack.split('\n'), '```');
-          }
-          for (const t of skipped) {
-            lines.push('', `- skipped: ${t.file}:${t.line} — ${t.title}`);
-          }
-          if (bad.length === 0) lines.push('', 'No failing tests in the artifact.');
-          console.log(lines.join('\n'));
-          NODE
+          # Daily CI 47628140588 (2026-12-06): the mirrored run was stopped by the
+          # stack watchdog, so its artifact carried `stack-watch.json` and the HTML
+          # report but no `results.json`. Reading that file unconditionally turned a
+          # diagnostic job red on top of an infrastructure outage. The builder names
+          # which situation it sees (per-test report, aborted suite, nothing at all)
+          # and exits 0 in every one of them.
+          node scripts/build-triage-mirror-summary.mjs report "${{ env.run_id }}" > triage.md
           wc -c triage.md
           SUMMARY=$(jq -Rs . < triage.md)
           gh api "repos/${{ github.repository }}/check-runs" \
