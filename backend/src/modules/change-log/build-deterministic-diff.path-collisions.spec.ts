@@ -52,12 +52,17 @@ describe('buildDeterministicDiff — path collisions (W3.70)', () => {
     ]);
   });
 
-  it('names an array element by position and a numeric key by the same token without conflating them', () => {
+  it('names a numeric object key by its token, and no longer by a position that is not one', () => {
     // `0` is one token in both cases, which is what RFC 6901 prescribes; what
     // matters is that a document cannot be both an array and an object at the
     // same location, so the two never meet inside one diff.
+    //
+    // W3.71 (`BA-clog-07`): the array half stopped naming positions at all. An
+    // element is not identified by its index — an insert or a reorder moves every
+    // element behind it — so a changed list is one `replace` of the list. The
+    // numeric object key still gets `/0/id`, because there the key *is* identity.
     expect(buildDeterministicDiff([{ id: 'a' }], [{ id: 'b' }])).toEqual([
-      { op: 'replace', path: '/0/id', before: 'a', after: 'b' },
+      { op: 'replace', path: '', before: [{ id: 'a' }], after: [{ id: 'b' }] },
     ]);
     expect(buildDeterministicDiff({ '0': { id: 'a' } }, { '0': { id: 'b' } })).toEqual([
       { op: 'replace', path: '/0/id', before: 'a', after: 'b' },

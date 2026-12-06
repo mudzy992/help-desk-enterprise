@@ -30,8 +30,8 @@ type MaybeJson = JsonValue | Absent;
  * - present on one side only -> `add`/`remove` of the value as it is, empty
  *   container included.
  *
- * Array elements are still compared by position — keyed collection semantics is
- * `BA-clog-07`, deliberately not part of this package.
+ * W3.71 (`BA-clog-07`): array elements are **not** compared by position any more —
+ * an array is compared as one value (see `diffNode`).
  *
  * W3.70 (`BA-clog-06`): every path is an RFC 6901 JSON Pointer (`change-log-path.ts`),
  * so a key that contains a dot or a slash no longer shares a path with a nested
@@ -62,14 +62,15 @@ function diffNode(before: MaybeJson, after: MaybeJson, path: string): ChangeLogD
     );
   }
   if (Array.isArray(before) && Array.isArray(after)) {
-    const length = Math.max(before.length, after.length);
-    return Array.from({ length }, (_, index) =>
-      diffNode(
-        index < before.length ? before[index] : ABSENT,
-        index < after.length ? after[index] : ABSENT,
-        joinChangeLogPath(path, String(index)),
-      ),
-    ).flat();
+    // W3.71 (`BA-clog-07`): a list is one value. Comparing it by position claims an
+    // identity positions do not carry — an insert at the front makes every element
+    // after it "changed", a reorder turns one move into N replacements, and both
+    // name a value at a path that holds something else on the other side. The
+    // honest statement is that the list is not the list it was, so the whole array
+    // is one `replace` at its own path. Element identity would need keyed paths
+    // (`/rules/<id>`), which are not RFC 6901 pointers into an array and would
+    // bring back the second path language W3.70 removed; see the package doc.
+    return jsonEquals(before, after) ? [] : [{ op: 'replace', path, before, after }];
   }
   return jsonEquals(before, after)
     ? []

@@ -185,9 +185,19 @@ describe('diffConfigSnapshots', () => {
       },
     });
     const diff = diffConfigSnapshots(before, after);
-    expect(diff.changes.some((entry) => entry.path.includes('groupId'))).toBe(
-      true,
-    );
+    // W3.71 (`BA-clog-07`): the diff is still the change-log diff, but a list is
+    // compared as one value, so the edited rule arrives as a replacement of
+    // `routing.rules` rather than as a `groupId` row at position 0. The assertion
+    // therefore names the list and both of its states — and proves the reuse by
+    // reading what the change-log diff produces, not by matching a substring.
+    expect(diff.changes).toEqual([
+      {
+        op: 'replace',
+        path: '/routing/rules',
+        before: before.routing.rules,
+        after: after.routing.rules,
+      },
+    ]);
   });
 });
 

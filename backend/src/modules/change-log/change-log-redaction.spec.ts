@@ -143,6 +143,31 @@ describe('redactChangeLogDiff (W3.20)', () => {
     ]);
   });
 
+  /*
+    W3.71 (`BA-clog-07`): a list is now replaced whole, so the secret-bearing
+    element is no longer its own `changes` entry. Redaction descends into the
+    replaced value, so the wider entry does not become a wider leak — it names the
+    element by index instead of holding it.
+  */
+  it('redacts secrets inside a list replaced as one value', () => {
+    const { diff, redactedPaths } = redactChangeLogDiff(
+      diffOf(
+        { integrations: [{ id: 'hook', apiKey: 'old' }] },
+        { integrations: [{ id: 'hook', apiKey: 'new' }] },
+      ),
+    );
+
+    expect(redactedPaths).toEqual(['/integrations/0/apiKey']);
+    expect(diff.changes).toEqual([
+      {
+        op: 'replace',
+        path: '/integrations',
+        before: [{ id: 'hook', apiKey: changeLogRedactedValue }],
+        after: [{ id: 'hook', apiKey: changeLogRedactedValue }],
+      },
+    ]);
+  });
+
   it('escapes the separator inside a redacted path', () => {
     const { redactedPaths } = redactChangeLogDiff(
       diffOf({ 'a/b': { password: 'x' } }, { 'a/b': { password: 'y' } }),

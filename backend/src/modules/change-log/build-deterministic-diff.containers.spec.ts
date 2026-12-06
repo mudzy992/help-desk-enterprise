@@ -57,9 +57,13 @@ describe('buildDeterministicDiff — containers have paths (W3.18)', () => {
     ]);
   });
 
-  it('names an empty container inside an array by its index', () => {
+  it('records a list that gained an empty container as one replacement of the list', () => {
+    // W3.71 (`BA-clog-07`): the array used to be descended by position, which
+    // named `/a/0`. An index is not an identity — the same change written as one
+    // replacement of the list says what happened without asserting that the
+    // element at position 0 existed before.
     expect(buildDeterministicDiff({ a: [] }, { a: [{}] })).toEqual([
-      { op: 'add', path: '/a/0', after: {} },
+      { op: 'replace', path: '/a', before: [], after: [{}] },
     ]);
   });
 

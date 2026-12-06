@@ -73,9 +73,17 @@ describe('buildConfigApplyPlan', () => {
     const routing = plan.domains.find((domain) => domain.domain === 'routing');
     const settings = plan.domains.find((domain) => domain.domain === 'settings');
     expect(routing?.mode).toBe('replace');
-    expect(routing?.removed).toBe(1);
+    // W3.71 (`BA-clog-07`): emptying `routing.rules` is one replacement of the list,
+    // not a `remove` at `/routing/rules/0`. The plan counts diff entries — a list is
+    // an entry like any other, and the domain mode (`replace`) already says that the
+    // whole collection is what changes.
+    expect(routing?.removed).toBe(0);
+    expect(routing?.replaced).toBe(1);
     expect(settings?.replaced).toBe(1);
-    expect(plan.totals.removed).toBeGreaterThanOrEqual(1);
+    // Totals are the sum of the domain counters, so they move with them: two
+    // replacements (one list, one setting) and nothing removed by entry.
+    expect(plan.totals.replaced).toBeGreaterThanOrEqual(2);
+    expect(plan.totals.removed).toBe(0);
     expect(plan.notApplied).toEqual(['references']);
     expect(plan.parityPolicy).toContain('CONFIG_APPLY_PARITY_MISMATCH');
   });
