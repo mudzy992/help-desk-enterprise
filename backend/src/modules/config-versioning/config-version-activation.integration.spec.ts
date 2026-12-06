@@ -9,6 +9,8 @@ import {
   readConfigSnapshotIntegrityState,
   readVerifiedConfigSnapshot,
 } from './config-snapshot-integrity';
+import { createConfigSnapshotFixture } from './create-config-snapshot-fixture';
+import type { ConfigSnapshot } from './config-versioning.types';
 
 /*
   W3.27 (`BA-config-versioning-04`) against a real PostgreSQL, with two
@@ -217,64 +219,48 @@ describeIfDatabase('config version activation (W3.27)', () => {
 describeIfDatabase('config version snapshot fingerprint (daily CI 47628140588)', () => {
   jest.setTimeout(120_000);
   let client: PrismaClient;
+  const inserted: string[] = [];
 
   beforeAll(() => {
     client = new PrismaClient({ adapter: new PrismaPg({ connectionString: url! }) });
+  });
+
+  afterEach(async () => {
+    if (inserted.length > 0) {
+      await client.configVersion.deleteMany({ where: { id: { in: inserted } } });
+      inserted.length = 0;
+    }
   });
 
   afterAll(async () => {
     await client.$disconnect();
   });
 
-  it('reads back ok when the promoted snapshot and its fingerprint were written together', async () => {
-    // `applied` is the candidate plus what an apply materialises: the catalog
-    // entity-set hash changed, so the bytes stay the same and the hash does not.
-    const applied = {
-      ...emptySnapshot,
-      catalog: {
-        ...emptySnapshot.catalog,
-        entitySetHash: 'f3b1bdd39ce5c4fc1d0f8c89e9b10af8871fec9b392ebc9ff98af4d4cbdc4eb7',
-      },
+  /**
+   * `applied` is the candidate plus what an apply materialises: the catalog state hash
+   * is recomputed (`apply-catalog-snapshot.ts` writes `catalogStateHash`), a 64-hex
+   * string — same length, different value, which is why the incident reported
+   * `expectedBytes === actualBytes`.
+   */
+  function applyMaterialisedDifference(): {
+    readonly candidate: ConfigSnapshot;
+    readonly applied: ConfigSnapshot;
+  } {
+    const candidate: ConfigSnapshot = {
+      ...createConfigSnapshotFixture(),
+      catalogStateHash: 'a'.repeat(64),
     };
-    const integrity = computeConfigSnapshotIntegrity(applied);
-    const latest = await client.configVersion.findFirst({
-      orderBy: { version: 'desc' },
-      select: { version: true },
-    });
-    const row = await client.configVersion.create({
-      data: {
-        version: (latest?.version ?? 0) + 1,
-        status: 'ACTIVE',
-        activatedAt: new Date(),
-        snapshot: applied,
-        snapshotHash: integrity.hash,
-        snapshotBytes: integrity.bytes,
-        releaseNotes: `W3.67b ${stamp}`,
-      },
-      select: { id: true, version: true, snapshot: true, snapshotHash: true, snapshotBytes: true },
-    });
-    try {
-      const readBack = await client.configVersion.findUniqueOrThrow({
-        where: { id: row.id },
-        select: { version: true, snapshot: true, snapshotHash: true, snapshotBytes: true },
-      });
-      expect(readConfigSnapshotIntegrityState(readBack)).toBe('ok');
-      expect(() => readVerifiedConfigSnapshot(readBack)).not.toThrow();
-      // The JSONB round trip must not move the serialization the hash is taken over.
-      expect(computeConfigSnapshotIntegrity(readBack.snapshot).hash).toBe(integrity.hash);
-      expect(computeConfigSnapshotIntegrity(readBack.snapshot).bytes).toBe(integrity.bytes);
-    } finally {
-      await client.configVersion.deleteMany({ where: { id: row.id } });
-    }
-  });
+    const applied: ConfigSnapshot = { ...candidate, catalogStateHash: 'f'.repeat(64) };
+    return { candidate, applied };
+  }
 
-  it('reports corrupt when the snapshot was replaced and the fingerprint was not', async () => {
-    const candidate = emptySnapshot;
-    const applied = {
-      ...emptySnapshot,
-      catalog: { ...emptySnapshot.catalog, entitySetHash: 'a'.repeat(64) },
-    };
-    const candidateIntegrity = computeConfigSnapshotIntegrity(candidate);
+  async function insertVersion(input: {
+    readonly snapshot: ConfigSnapshot;
+    readonly snapshotHash: string;
+    readonly snapshotBytes: number;
+    readonly status: 'VALIDATED' | 'ACTIVE';
+    readonly releaseNotes: string;
+  }): Promise<string> {
     const latest = await client.configVersion.findFirst({
       orderBy: { version: 'desc' },
       select: { version: true },
@@ -282,25 +268,65 @@ describeIfDatabase('config version snapshot fingerprint (daily CI 47628140588)',
     const row = await client.configVersion.create({
       data: {
         version: (latest?.version ?? 0) + 1,
-        status: 'VALIDATED',
-        snapshot: applied,
-        snapshotHash: candidateIntegrity.hash,
-        snapshotBytes: candidateIntegrity.bytes,
-        releaseNotes: `W3.67b stale ${stamp}`,
+        status: input.status,
+        ...(input.status === 'ACTIVE' ? { activatedAt: new Date() } : {}),
+        snapshot: input.snapshot as never,
+        snapshotHash: input.snapshotHash,
+        snapshotBytes: input.snapshotBytes,
+        releaseNotes: input.releaseNotes,
       },
       select: { id: true },
     });
-    try {
-      const readBack = await client.configVersion.findUniqueOrThrow({
-        where: { id: row.id },
-        select: { version: true, snapshot: true, snapshotHash: true, snapshotBytes: true },
-      });
-      expect(readConfigSnapshotIntegrityState(readBack)).toBe('corrupt');
-      expect(computeConfigSnapshotIntegrity(readBack.snapshot).bytes).toBe(
-        candidateIntegrity.bytes,
-      );
-    } finally {
-      await client.configVersion.deleteMany({ where: { id: row.id } });
-    }
+    inserted.push(row.id);
+    return row.id;
+  }
+
+  it('reads back ok when the promoted snapshot and its fingerprint were written together', async () => {
+    const { candidate, applied } = applyMaterialisedDifference();
+    const integrity = computeConfigSnapshotIntegrity(applied);
+    const id = await insertVersion({
+      snapshot: applied,
+      snapshotHash: integrity.hash,
+      snapshotBytes: integrity.bytes,
+      status: 'ACTIVE',
+      releaseNotes: `W3.67b ${stamp}`,
+    });
+
+    const readBack = await client.configVersion.findUniqueOrThrow({
+      where: { id },
+      select: { version: true, snapshot: true, snapshotHash: true, snapshotBytes: true },
+    });
+    expect(readConfigSnapshotIntegrityState(readBack)).toBe('ok');
+    expect(() => readVerifiedConfigSnapshot(readBack)).not.toThrow();
+    // The JSONB round trip must not move the serialization the hash is taken over.
+    expect(computeConfigSnapshotIntegrity(readBack.snapshot).hash).toBe(integrity.hash);
+    expect(computeConfigSnapshotIntegrity(readBack.snapshot).bytes).toBe(integrity.bytes);
+    // And the write was not a no-op: `applied` is not the candidate.
+    expect(computeConfigSnapshotIntegrity(candidate).hash).not.toBe(integrity.hash);
+  });
+
+  it('reports corrupt when the snapshot was replaced and the fingerprint was not', async () => {
+    const { candidate, applied } = applyMaterialisedDifference();
+    const candidateIntegrity = computeConfigSnapshotIntegrity(candidate);
+    const appliedIntegrity = computeConfigSnapshotIntegrity(applied);
+    const id = await insertVersion({
+      snapshot: applied,
+      snapshotHash: candidateIntegrity.hash,
+      snapshotBytes: candidateIntegrity.bytes,
+      status: 'VALIDATED',
+      releaseNotes: `W3.67b stale ${stamp}`,
+    });
+
+    const readBack = await client.configVersion.findUniqueOrThrow({
+      where: { id },
+      select: { version: true, snapshot: true, snapshotHash: true, snapshotBytes: true },
+    });
+    expect(readConfigSnapshotIntegrityState(readBack)).toBe('corrupt');
+    // Same serialized size, different content — exactly what the incident reported.
+    expect(computeConfigSnapshotIntegrity(readBack.snapshot).bytes).toBe(
+      appliedIntegrity.bytes,
+    );
+    expect(appliedIntegrity.bytes).toBe(candidateIntegrity.bytes);
+    expect(appliedIntegrity.hash).not.toBe(candidateIntegrity.hash);
   });
 });
