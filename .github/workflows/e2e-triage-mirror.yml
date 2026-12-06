@@ -73,6 +73,15 @@ jobs:
             break
           done <<< "$CANDIDATES"
           echo "run_id=$RUN_ID" >> "$GITHUB_ENV"
+      # The mirror used to need no checkout: every step talked to the API through
+      # `gh`. The summary builder is repository code now, so the job checks out (and
+      # pins Node) before it tests it — without this, `node --test scripts/…` ran in a
+      # workspace that had no scripts/ at all and the cron went red on 2026-12-06
+      # (run 47682127160) before it mirrored anything.
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
       # The mirror is the only reader of a failed run's artifact, so its own logic
       # is proven on every run instead of after the next outage.
       - name: Test the summary builder
