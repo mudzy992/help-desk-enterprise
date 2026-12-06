@@ -139,6 +139,22 @@ function buildDetails(
   if (messages !== undefined) {
     details.messages = messages;
   }
+  // Daily CI run 47628140588 (2026-12-06): `09-config-ops` got
+  // `409 CONFIG_SNAPSHOT_CORRUPTED` with `details: {}` — no version, no hashes, no
+  // byte counts — so the one incident where the reason *is* the whole answer was
+  // undiagnosable from the client. The structured explanation already existed:
+  // `ConfigVersioningError.context` (W3.27) carries it, but this envelope mapped
+  // only `code`, `message` and `details`, so every `context` was silently dropped.
+  // `details` is a free-form record, so the explanation travels under
+  // `details.context` — additive, no existing key is overwritten, and a client that
+  // only knows `code`/`message` is unaffected.
+  const context = record.context;
+  if (typeof context === 'object' && context !== null && !Array.isArray(context)) {
+    const contextRecord = context as Record<string, unknown>;
+    if (Object.keys(contextRecord).length > 0 && details.context === undefined) {
+      details.context = { ...contextRecord };
+    }
+  }
   return details;
 }
 

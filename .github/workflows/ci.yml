@@ -698,6 +698,12 @@ jobs:
         run: node scripts/check-backend-findings.mjs
       - name: Test the findings guard itself
         run: node --test scripts/check-backend-findings.test.mjs
+      # Daily CI 47628140588 (2026-12-06): the scheduled triage mirror went red on a
+      # run the stack watchdog had aborted — its artifact had no `results.json`. The
+      # mirror now reports that situation instead of failing on it; the builder is
+      # tested here as well, because the mirror workflow only runs on its own cron.
+      - name: Test the triage-mirror summary builder
+        run: node --test scripts/build-triage-mirror-summary.test.mjs
       # W7.92 (BA-knowledge-base-19): the knowledge-base concurrency/failure matrix is executable —
       # every scenario must still name a spec *and* a test that exists, is not skipped, and (for
       # PostgreSQL specs) is registered with the isolated integration runner.
@@ -1231,6 +1237,11 @@ jobs:
           # ~45 s with one annotation and `stack-watch.json`, instead of 47 minutes
           # and 18 red tests that describe the outage. `E2E_STACK_WATCHDOG=off`
           # disables it.
+          # Daily CI 47628140588 and PR run 47656632202 (2026-12-06) were both stopped
+          # by it while the host refused TCP connections, and both stacks answered
+          # again minutes later, so an aborted run is retried once by the wrapper
+          # itself (`E2E_STACK_OUTAGE_RETRIES`, default 1). The retry decides the job;
+          # a stack that stays down is still red.
           node scripts/run-e2e.mjs "${args[@]}" "${files[@]}"
       # Always, so a red run leaves a readable trace in the log and as an artifact.
       # The second argument is the watchdog report: it turns the timeouts that ran

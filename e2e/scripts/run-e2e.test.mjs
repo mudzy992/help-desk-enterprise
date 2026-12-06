@@ -5,7 +5,10 @@ import {
   describeProbe,
   looksLikeProxyPage,
   pageTitle,
+  readRetryPolicy,
   registerProbe,
+  runSuiteAttempts,
+  shouldRetryAfterAbort,
 } from './run-e2e.mjs';
 
 const at = (second) => new Date(Date.UTC(2026, 10, 17, 8, 50, second)).toISOString();
@@ -77,4 +80,96 @@ test('registerProbe keeps the probe list bounded', () => {
   for (let second = 0; second < 90; second += 1) registerProbe(state, healthy(second));
   assert.equal(state.probes.length, 60);
   assert.equal(state.probes.at(-1).at, at(89));
+});
+
+/*
+  Daily CI 47628140588 and PR run 47656632202 (2026-12-06): both were stopped by the
+  watchdog during the same kind of outage, and both stacks answered again minutes
+  later. The recovery the annotation asks a human for ("re-run: Actions -> CI -> Run
+  workflow") is now performed once, automatically — without ever turning a still-broken
+  stack into a green run.
+*/
+
+test('readRetryPolicy defaults to one retry after two minutes', () => {
+  assert.deepEqual(readRetryPolicy({}), { retries: 1, delayMs: 120_000 });
+  assert.deepEqual(readRetryPolicy({ E2E_STACK_OUTAGE_RETRIES: '0' }), {
+    retries: 0,
+    delayMs: 120_000,
+  });
+  assert.deepEqual(
+    readRetryPolicy({ E2E_STACK_OUTAGE_RETRIES: '2', E2E_STACK_OUTAGE_RETRY_DELAY_MS: '5000' }),
+    { retries: 2, delayMs: 5_000 },
+  );
+  // Garbage and too-small values fall back instead of disabling the watchdog's retry.
+  assert.deepEqual(
+    readRetryPolicy({ E2E_STACK_OUTAGE_RETRIES: 'nope', E2E_STACK_OUTAGE_RETRY_DELAY_MS: '10' }),
+    { retries: 1, delayMs: 120_000 },
+  );
+});
+
+test('shouldRetryAfterAbort allows exactly the configured number of retries', () => {
+  assert.equal(shouldRetryAfterAbort({ attempt: 1, retries: 1 }), true);
+  assert.equal(shouldRetryAfterAbort({ attempt: 2, retries: 1 }), false);
+  assert.equal(shouldRetryAfterAbort({ attempt: 2, retries: 2 }), true);
+  assert.equal(shouldRetryAfterAbort({ attempt: 3, retries: 2 }), false);
+  assert.equal(shouldRetryAfterAbort({ attempt: 1, retries: 0 }), false);
+  assert.equal(shouldRetryAfterAbort({ attempt: 0, retries: 1 }), false);
+});
+
+test('runSuiteAttempts retries an aborted attempt and lets the retry decide the job', async () => {
+  const slept = [];
+  const logged = [];
+  const outcome = await runSuiteAttempts({
+    retryPolicy: { retries: 1, delayMs: 2_000 },
+    sleep: async (ms) => slept.push(ms),
+    log: (line) => logged.push(line),
+    runAttempt: async (attempt) =>
+      attempt === 1 ? { attempt, aborted: true, exitCode: 1 } : { attempt, aborted: false, exitCode: 0 },
+  });
+  assert.equal(outcome.aborted, false);
+  assert.equal(outcome.exitCode, 0);
+  assert.deepEqual(
+    outcome.attempts.map((attempt) => attempt.attempt),
+    [1, 2],
+  );
+  assert.deepEqual(slept, [2_000]);
+  assert.match(logged[0], /Retrying in 2 s \(attempt 2 of 2\)/);
+});
+
+test('runSuiteAttempts stops after a real failure instead of spending a retry', async () => {
+  let calls = 0;
+  const outcome = await runSuiteAttempts({
+    retryPolicy: { retries: 1, delayMs: 1_000 },
+    sleep: async () => assert.fail('a failing suite must not be retried'),
+    runAttempt: async (attempt) => {
+      calls += 1;
+      return { attempt, aborted: false, exitCode: 2 };
+    },
+  });
+  assert.equal(calls, 1);
+  assert.equal(outcome.aborted, false);
+  assert.equal(outcome.exitCode, 2);
+});
+
+test('runSuiteAttempts stays red when the retry is aborted too', async () => {
+  const outcome = await runSuiteAttempts({
+    retryPolicy: { retries: 1, delayMs: 1_000 },
+    sleep: async () => undefined,
+    log: () => undefined,
+    runAttempt: async (attempt) => ({ attempt, aborted: true, exitCode: 1 }),
+  });
+  assert.equal(outcome.aborted, true);
+  assert.equal(outcome.exitCode, 1);
+  assert.equal(outcome.attempts.length, 2);
+});
+
+test('runSuiteAttempts with retries disabled fails the first aborted attempt', async () => {
+  const outcome = await runSuiteAttempts({
+    retryPolicy: { retries: 0, delayMs: 1_000 },
+    sleep: async () => assert.fail('retries are disabled'),
+    runAttempt: async (attempt) => ({ attempt, aborted: true, exitCode: 0 }),
+  });
+  assert.equal(outcome.aborted, true);
+  // An aborted attempt always exits non-zero, even if the child exited 0 on SIGTERM.
+  assert.equal(outcome.exitCode, 1);
 });
