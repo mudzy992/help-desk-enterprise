@@ -17,6 +17,7 @@ Ovaj runbook pokriva dvije stvari koje su se prvi put srele u **dnevnom CI runu
 | 09:13:52.211 | posljednji neuspjeli probe; 7 od 60 probea palo u 2 epizode | `stack-watch.json` |
 | ~09:14 | **watchdog zaustavio Playwright** nakon 4 uzastopna neuspjeha; ostatak specova nije ni pokrenut | anotacija joba |
 | 09:14:20 | `E2E triage mirror` run `47632029706` crven: publish korak čitao `report/results.json` kojeg nema | stepovi joba `146026547175` |
+| 13:50:59–13:59:29 | **drugi incident istog dana**: 10 od 42 probea palo u 5 epizoda, watchdog opet zaustavio run (PR run `47656632202`, job `146105997163`) | anotacija joba |
 
 Zeleni su bili `Detect changes`, `Backend build + test`, `Backend PostgreSQL + Redis
 integration`, `Frontend build + test`, `Docs guard`, `Backend container + supply chain`;
@@ -34,7 +35,10 @@ Uz to je u istom prozoru zabilježen **jedan `409 CONFIG_SNAPSHOT_CORRUPTED`** u
    kodu.
 2. Uporedi prozor iz anotacije (`firstAt`–`lastAt`) sa **deploy/restart istorijom**
    stacka (Coolify/GHCR, `docker ps`, `compose ps`).
-3. Ako je prozor pokriven deployem/restartom: **rerun** workflowa
+3. Wrapper sada sam napravi **jedan** automatski retry nakon prekida
+   (`E2E_STACK_OUTAGE_RETRIES=1`, čeka `E2E_STACK_OUTAGE_RETRY_DELAY_MS=120000`), pa ako
+   je stack proradio u međuvremenu run bude zelen bez ičije intervencije. Ako je i retry
+   prekinut, stack je nedostupan duže od ~2 minute: `rerun` workflowa
    (`Actions → CI → Run workflow`), bez izmjene koda.
 4. Ako prozor **nije** pokriven deployem, to je stvarna nedostupnost: tada se gleda
    `/health` semantika, `restart` policy i resursi kontejnera (runbook
@@ -100,7 +104,20 @@ budu zeleni. Tek tada se prelazi na sljedeći paket.
 | Test builderа ide u `Docs guard` job i u sam mirror workflow (prije publish koraka) | `.github/workflows/ci.yml`, `.github/workflows/e2e-triage-mirror.yml` | `node --test scripts/build-triage-mirror-summary.test.mjs` u oba workflowa |
 | Standardni error envelope više ne odbacuje `context` — strukturirano objašnjenje refusal-a dolazi kao `details.context` | `backend/src/common/request-context/format-error-response.ts` | `format-error-response.spec.ts` (+2 testa), `src/common/request-context` 11 suita / 46 testova |
 | Provjera: `config-versioning` + `settings` + `privacy` nisu dirnuti novim poljem | — | 121 suita / 715 testova zeleno |
+| Prekinut run se **jednom automatski ponavlja**; odluku nosi retry, a `stack-watch.json` čuva `attempts[]` i prozor ispada | `e2e/scripts/run-e2e.mjs` (`readRetryPolicy`, `shouldRetryAfterAbort`, `runSuiteAttempts`) | `e2e/scripts/run-e2e.test.mjs` — 13 testova (+5) |
 
 `details.context` je aditivan: `code`, `message` i `details` zadržavaju značenje, a klijent koji
 zna samo `code`/`message` ne vidi razliku. Bez toga bi sljedeći `CONFIG_SNAPSHOT_CORRUPTED`
 opet stigao kao `details: {}`, bez verzije i bez hashova.
+
+## 7. Zašto retry, a ne „blaži" watchdog
+
+Watchdog je ostao isti (4 uzastopna neuspjeha × 15 s). Popuštati prag značilo bi pustiti
+Playwright kroz stvarnu nedostupnost i dobiti 18 crvenih testova koji opisuju istu stvar.
+Retry napada ono zbog čega je run bio crven iako proizvod nije: stack se vratio za
+nekoliko minuta (oba incidenta 2026-12-06). Zato:
+
+- prekinut run se ponavlja **jednom**, poslije 2 minute;
+- ako je i retry prekinut, run je crven i anotacija ostaje tačna;
+- `aborted: false` + `outage` u `stack-watch.json` (uspješan retry) daje **warning**
+  „stack je bio nedostupan, testovi su ipak odlučili”, a ne tišinu.
