@@ -123,8 +123,17 @@ describe('recordChangeLog writes a chain link (W3.72)', () => {
     const storedDiff = stored.diff as ChangeLogDiffPayload;
     // The secret never reached the row, and the hash describes what did.
     expect(JSON.stringify(storedDiff)).not.toContain('new-secret');
+    /*
+      W3.75 (`BA-clog-11`): the stored payload is the redacted diff **plus the
+      version the writer wrote it under**. The version is inside the diff on
+      purpose — the digest the chain commits to covers it, so rewriting a row's
+      version breaks the same hash as rewriting its content.
+    */
     expect(JSON.stringify(storedDiff)).toBe(
-      JSON.stringify(redactChangeLogDiff(input).diff),
+      JSON.stringify({
+        version: 2,
+        ...redactChangeLogDiff(input).diff,
+      }),
     );
     expect(stored.hash).toBe(
       computeChangeLogHash({

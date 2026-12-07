@@ -892,7 +892,7 @@
     {
       "id": "BA-clog-11",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.75, [443](../implementation/443-w375-ba-clog-11-versioned-diff-parser.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3

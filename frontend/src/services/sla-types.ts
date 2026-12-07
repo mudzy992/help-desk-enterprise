@@ -56,10 +56,14 @@ export type SlaChangeLogEntry = {
   readonly actorUserId: string | null;
   readonly actorDisplayName: string | null;
   readonly createdAt: string;
+  /** `null` when the row cannot be interpreted (see `RoutingChangeLogEntry`). */
   readonly diff: {
     readonly action: string;
     readonly changes: readonly ChangeLogDiffChange[];
-  };
+  } | null;
+  readonly diffStatus: "current" | "legacy" | "unsupported" | "invalid";
+  readonly diffVersion: number | null;
+  readonly diffDroppedEntries: number;
 };
 
 export type CalendarWriteInput = {
