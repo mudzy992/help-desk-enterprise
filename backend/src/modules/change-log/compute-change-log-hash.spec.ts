@@ -1,6 +1,7 @@
 import { changeLogGenesisHash } from './change-log.constants';
 import {
   buildChangeLogHashPayload,
+  changeLogHashVersions,
   computeChangeLogDiffDigest,
   computeChangeLogHash,
   type ChangeLogHashInput,
@@ -54,7 +55,7 @@ describe('computeChangeLogHash (W3.72)', () => {
   });
 
   it('hashes the payload, not the object key order of the caller', () => {
-    const payload = buildChangeLogHashPayload(baseInput());
+    const payload = buildChangeLogHashPayload(changeLogHashVersions.v2, baseInput());
     expect(Object.keys(JSON.parse(payload) as object)).toEqual([
       'v',
       'prev',
@@ -66,9 +67,12 @@ describe('computeChangeLogHash (W3.72)', () => {
       'reason',
       'actorUserId',
       'diff',
+      'actorType',
+      'actorSubject',
+      'actorLabel',
     ]);
     expect(JSON.parse(payload)).toMatchObject({
-      v: 1,
+      v: 2,
       prev: changeLogGenesisHash,
       id: 'row-1',
       at: '2026-12-21T09:00:00.000Z',
@@ -85,5 +89,54 @@ describe('computeChangeLogHash (W3.72)', () => {
     expect(computeChangeLogDiffDigest({ a: [1, 2] } as never)).not.toBe(
       computeChangeLogDiffDigest({ a: [2, 1] } as never),
     );
+  });
+
+  /*
+    W3.73 (`BA-clog-09`): the envelope a row was written under is stated by the
+    row, and the two envelopes are not interchangeable — otherwise a v1 row could
+    be re-attributed and still verify, which is the defect this package closes.
+  */
+  describe('actor snapshot (v2)', () => {
+    const snapshot = {
+      actorType: 'user',
+      actorSubject: 'user-1',
+      actorLabel: 'Amra Hodžić',
+    } as const;
+
+    it.each<[string, Partial<ChangeLogHashInput>]>([
+      ['actor type', { actorType: 'system' }],
+      ['actor subject', { actorSubject: 'user-2' }],
+      ['actor label', { actorLabel: 'Neko Drugi' }],
+    ])('changes when the %s changes', (_label, overrides) => {
+      expect(computeChangeLogHash(baseInput({ ...snapshot, ...overrides }))).not.toBe(
+        computeChangeLogHash(baseInput(snapshot)),
+      );
+    });
+
+    it('is the default envelope for new rows', () => {
+      expect(computeChangeLogHash(baseInput(snapshot))).toBe(
+        computeChangeLogHash(baseInput(snapshot), changeLogHashVersions.v2),
+      );
+      expect(computeChangeLogHash(baseInput(snapshot))).not.toBe(
+        computeChangeLogHash(baseInput(snapshot), changeLogHashVersions.v1),
+      );
+    });
+
+    it('leaves the v1 envelope untouched by the snapshot', () => {
+      // A row written before W3.73 has no snapshot; re-hashing it must not depend
+      // on columns that did not exist when it was written.
+      expect(
+        computeChangeLogHash(baseInput({ actorLabel: 'Amra Hodžić' }), changeLogHashVersions.v1),
+      ).toBe(computeChangeLogHash(baseInput(), changeLogHashVersions.v1));
+      expect(
+        buildChangeLogHashPayload(changeLogHashVersions.v1, baseInput(snapshot)),
+      ).not.toContain('actorLabel');
+    });
+
+    it('treats a missing label as a value, not as a missing key', () => {
+      expect(
+        computeChangeLogHash(baseInput({ ...snapshot, actorLabel: null })),
+      ).not.toBe(computeChangeLogHash(baseInput({ ...snapshot, actorLabel: '' })));
+    });
   });
 });

@@ -1,3 +1,4 @@
+import type { ChangeLogActorSnapshotClient } from './change-log-actor';
 import type {
   changeLogActions,
   changeLogDiffOperations,
@@ -81,6 +82,13 @@ export type RecordChangeLogInput = {
  * needs", not "a Prisma client".
  */
 export type ChangeLogPrismaClient = {
+  /**
+   * W3.73 (`BA-clog-09`): the recorder reads the actor's name once, at write
+   * time, inside the same transaction. Optional because a double only has to
+   * model what it exercises — a missing delegate means "no label captured",
+   * which is a state the column already has to represent.
+   */
+  readonly user?: ChangeLogActorSnapshotClient['user'];
   readonly changeLog: {
     create: (args: { data: Record<string, unknown> }) => Promise<unknown>;
     findFirst: (args: {

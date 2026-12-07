@@ -9,6 +9,7 @@ import { auditLogActions } from '../audit-log/audit-log.constants';
 import type { AuditLogWriteClient } from '../audit-log/audit-log.types';
 import type { UserAuditContext, PrincipalInvalidationHook } from './users.types';
 import { recordUserChange } from './record-user-change';
+import { preserveChangeLogActorSubject } from '../change-log/preserve-change-log-actor';
 import { userDeletedAuditMetadata } from './user-delete-audit';
 import {
   userDeleteBlockers,
@@ -124,6 +125,16 @@ export async function deleteUser(
       version moves **first** and the message is committed with it. The dispatcher
       then publishes `null` (the account is gone), which drops the cache pointer.
     */
+    /*
+      W3.73 (`BA-clog-09`): rows written before the actor snapshot existed carry
+      only the foreign key that this delete is about to null. Copying the id into
+      `actorSubject` first keeps "the same person did these rows" answerable; the
+      copy runs in a named maintenance session because the log is append-only.
+    */
+    await preserveChangeLogActorSubject(
+      transaction as unknown as Parameters<typeof preserveChangeLogActorSubject>[0],
+      userId,
+    );
     committedAuthzVersion = await bumpUserAuthzVersion(transaction, userId);
     await scheduleUserPrincipalInvalidation(cacheInvalidation, transaction, {
       userId,

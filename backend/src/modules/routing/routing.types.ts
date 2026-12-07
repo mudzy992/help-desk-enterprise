@@ -43,6 +43,11 @@ export type RoutingChangeLogResponse = {
   readonly reason: string;
   readonly actorUserId: string | null;
   readonly actorDisplayName: string | null;
+  /** W3.73 (`BA-clog-09`): name at write time; `unknown` for rows older than the snapshot. */
+  readonly actorType: 'system' | 'user' | 'unknown';
+  readonly actorSubject: string | null;
+  readonly actorDeleted: boolean;
+  readonly actorLabelErased: boolean;
   readonly createdAt: string;
   readonly diff: ChangeLogDiffPayload;
 };

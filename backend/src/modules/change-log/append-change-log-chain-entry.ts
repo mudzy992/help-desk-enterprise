@@ -8,6 +8,8 @@ import {
   computeChangeLogDiffDigest,
   computeChangeLogHash,
 } from './compute-change-log-hash';
+import type { ChangeLogActorSnapshot } from './change-log-actor';
+import { changeLogActorSnapshot as actorSnapshotOf } from './change-log-actor';
 import type { ChangeLogPrismaClient, JsonValue } from './change-log.types';
 
 /*
@@ -25,7 +27,7 @@ import type { ChangeLogPrismaClient, JsonValue } from './change-log.types';
 export type ChangeLogChainFields = {
   readonly id: string;
   readonly createdAt: Date;
-  readonly hashVersion: (typeof changeLogHashVersions)['v1'];
+  readonly hashVersion: (typeof changeLogHashVersions)['v2'];
   readonly chainPartition: string;
   readonly previousHash: string;
   readonly hash: string;
@@ -37,6 +39,12 @@ export type ChangeLogChainInput = {
   readonly reason: string;
   readonly diff: JsonValue;
   readonly actorUserId: string | null;
+  /**
+   * W3.73 (`BA-clog-09`): the attribution the row commits to. Omitted by callers
+   * that only build a link (tests, replays); then the row is hashed as a system
+   * snapshot with the given actor id — never with a name nobody supplied.
+   */
+  readonly actor?: ChangeLogActorSnapshot;
   readonly now?: Date;
 };
 
@@ -82,6 +90,7 @@ export async function appendChangeLogChainEntry(
   );
   const id = randomUUID();
   const diffDigest = computeChangeLogDiffDigest(input.diff);
+  const actor = input.actor ?? actorSnapshotOf(input.actorUserId, null);
   const hash = computeChangeLogHash({
     previousHash,
     id,
@@ -91,12 +100,15 @@ export async function appendChangeLogChainEntry(
     entityId: input.entityId,
     reason: input.reason,
     actorUserId: input.actorUserId,
+    actorType: actor.actorType,
+    actorSubject: actor.actorSubject,
+    actorLabel: actor.actorLabel,
     diffDigest,
   });
   return {
     id,
     createdAt,
-    hashVersion: changeLogHashVersions.v1,
+    hashVersion: changeLogHashVersions.v2,
     chainPartition,
     previousHash,
     hash,

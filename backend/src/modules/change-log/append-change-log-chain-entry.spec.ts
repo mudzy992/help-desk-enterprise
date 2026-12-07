@@ -56,7 +56,7 @@ describe('appendChangeLogChainEntry (W3.72)', () => {
     expect(fields).toMatchObject({
       previousHash: changeLogGenesisHash,
       chainPartition: 'setting',
-      hashVersion: 1,
+      hashVersion: 2,
       createdAt: new Date('2026-12-21T09:00:00.000Z'),
     });
     expect(fields.hash).toBe(
@@ -69,9 +69,74 @@ describe('appendChangeLogChainEntry (W3.72)', () => {
         entityId: input.entityId,
         reason: input.reason,
         actorUserId: input.actorUserId,
+        // W3.73: an input without a snapshot is hashed as `user` + the id, with no
+        // label — a link is never built from a name nobody supplied.
+        actorType: 'user',
+        actorSubject: 'user-1',
+        actorLabel: null,
         diffDigest: computeChangeLogDiffDigest(input.diff),
       }),
     );
+  });
+
+  it('commits the actor snapshot into the link (W3.73)', async () => {
+    const { client } = clientDouble(null);
+    const actor = { actorType: 'user', actorSubject: 'user-1', actorLabel: 'Amra Hodžić' } as const;
+
+    const withLabel = await appendChangeLogChainEntry(client, { ...input, actor });
+    const withoutLabel = await appendChangeLogChainEntry(client, {
+      ...input,
+      actor: { ...actor, actorLabel: null },
+      now: new Date('2026-12-21T09:30:00.000Z'),
+    });
+    const renamed = await appendChangeLogChainEntry(client, {
+      ...input,
+      actor: { ...actor, actorLabel: 'Amra H.' },
+      now: new Date('2026-12-21T09:31:00.000Z'),
+    });
+
+    expect(withLabel.hashVersion).toBe(2);
+    expect(
+      computeChangeLogHash({
+        previousHash: changeLogGenesisHash,
+        id: withLabel.id,
+        createdAt: withLabel.createdAt,
+        chainPartition: 'setting',
+        entityType: input.entityType,
+        entityId: input.entityId,
+        reason: input.reason,
+        actorUserId: input.actorUserId,
+        actorType: actor.actorType,
+        actorSubject: actor.actorSubject,
+        actorLabel: actor.actorLabel,
+        diffDigest: computeChangeLogDiffDigest(input.diff),
+      }),
+    ).toBe(withLabel.hash);
+    // The label is content: two links that differ only in the name are two hashes.
+    expect(renamed.hash).not.toBe(withoutLabel.hash);
+  });
+
+  it('hashes a system action as a system row, not as an anonymous user', async () => {
+    const { client } = clientDouble(null);
+
+    const fields = await appendChangeLogChainEntry(client, { ...input, actorUserId: null });
+
+    expect(
+      computeChangeLogHash({
+        previousHash: changeLogGenesisHash,
+        id: fields.id,
+        createdAt: fields.createdAt,
+        chainPartition: 'setting',
+        entityType: input.entityType,
+        entityId: input.entityId,
+        reason: input.reason,
+        actorUserId: null,
+        actorType: 'system',
+        actorSubject: null,
+        actorLabel: null,
+        diffDigest: computeChangeLogDiffDigest(input.diff),
+      }),
+    ).toBe(fields.hash);
   });
 
   it('links to the head it read, not to the row it happens to be next to', async () => {

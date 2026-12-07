@@ -362,7 +362,8 @@ Petlja je nekoliko puta **povukla P2 nalaze naprijed**, pa su brojevi iz tabele 
 | `W3.70` | `BA-clog-06` ([437](implementation/437-w370-ba-clog-06-json-pointer-paths.md)) | `W3.32` |
 | `W3.71` | `BA-clog-07` ([439](implementation/439-w371-ba-clog-07-array-semantics.md)) | `W3.33` |
 | `W3.72` | `BA-clog-08` ([440](implementation/440-w372-ba-clog-08-append-only-chain.md)) | `W3.34` |
-| `W3.73`–`W3.79` | `BA-clog-09`…`-15` | `W3.35`–`W3.41` |
+| `W3.73` | `BA-clog-09` ([441](implementation/441-w373-ba-clog-09-actor-snapshot.md)) | `W3.35` |
+| `W3.74`–`W3.79` | `BA-clog-10`…`-15` | `W3.36`–`W3.41` |
 | `W3.80`–`W3.84` | `BA-clog-16`…`-20` | `W3.70`–`W3.74` |
 | `W3.85`–`W3.93` | `BA-security-audit-webhook-10/11`, `BA-privacy-12/13`, `BA-settings-10/11`, `BA-config-versioning-18/19/20` | `W3.75`–`W3.83` |
 
@@ -372,7 +373,7 @@ Sljedeći put kad plan i stvarnost se razminu, vrijedi isto: uzmi prvi slobodan 
 
 | Klaster | Paketi i nalazi |
 | --- | --- |
-| change-log (10) | ~~`W3.70` `BA-clog-06`~~ (izvršeno u `W3.70`, [437](implementation/437-w370-ba-clog-06-json-pointer-paths.md)), ~~`W3.71` `BA-clog-07`~~ (izvršeno u `W3.71`, [439](implementation/439-w371-ba-clog-07-array-semantics.md)), ~~`W3.72` `BA-clog-08`~~ (izvršeno u `W3.72`, [440](implementation/440-w372-ba-clog-08-append-only-chain.md)), `W3.73` `BA-clog-09`, `W3.74` `BA-clog-10`, `W3.75` `BA-clog-11`, `W3.76` `BA-clog-12`, `W3.77` `BA-clog-13`, `W3.78` `BA-clog-14`, `W3.79` `BA-clog-15` |
+| change-log (10) | ~~`W3.70` `BA-clog-06`~~ (izvršeno u `W3.70`, [437](implementation/437-w370-ba-clog-06-json-pointer-paths.md)), ~~`W3.71` `BA-clog-07`~~ (izvršeno u `W3.71`, [439](implementation/439-w371-ba-clog-07-array-semantics.md)), ~~`W3.72` `BA-clog-08`~~ (izvršeno u `W3.72`, [440](implementation/440-w372-ba-clog-08-append-only-chain.md)), ~~`W3.73` `BA-clog-09`~~ (izvršeno u `W3.73`, [441](implementation/441-w373-ba-clog-09-actor-snapshot.md)), `W3.74` `BA-clog-10`, `W3.75` `BA-clog-11`, `W3.76` `BA-clog-12`, `W3.77` `BA-clog-13`, `W3.78` `BA-clog-14`, `W3.79` `BA-clog-15` |
 | SIEM webhook (6) | `W3.42` `BA-security-audit-webhook-04`, `W3.43` `BA-security-audit-webhook-05`, `W3.44` `BA-security-audit-webhook-06`, `W3.45` `BA-security-audit-webhook-07`, `W3.46` `BA-security-audit-webhook-08`, `W3.47` `BA-security-audit-webhook-09` |
 | privacy (7) | `W3.48` `BA-privacy-05`, `W3.49` `BA-privacy-06`, `W3.50` `BA-privacy-07`, `W3.51` `BA-privacy-08`, `W3.52` `BA-privacy-09`, `W3.53` `BA-privacy-10`, `W3.54` `BA-privacy-11` |
 | settings (5) | `W3.55` `BA-settings-04`, `W3.56` `BA-settings-06`, `W3.57` `BA-settings-07`, `W3.58` `BA-settings-08`, `W3.59` `BA-settings-09` |

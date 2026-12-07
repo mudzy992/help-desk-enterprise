@@ -1,7 +1,9 @@
 import { changeLogGenesisHash } from './change-log.constants';
 import {
+  changeLogHashVersions,
   computeChangeLogDiffDigest,
   computeChangeLogHash,
+  type ChangeLogHashedVersion,
 } from './compute-change-log-hash';
 import {
   verifyChangeLogChain,
@@ -19,27 +21,40 @@ import {
 
 const diff = (value: string) => ({ changes: [], before: value, after: value }) as never;
 
+const actorLabel = 'Amra Hodžić';
+
 function chainOf(
   rows: readonly { id: string; value: string; partition?: string; at?: string }[],
-  options: { readonly tamperIndex?: number } = {},
+  options: {
+    readonly tamperIndex?: number;
+    /** W3.73: rows carry the envelope they were written under. */
+    readonly version?: ChangeLogHashedVersion;
+  } = {},
 ): ChangeLogChainRecord[] {
+  const version = options.version ?? changeLogHashVersions.v2;
   const heads = new Map<string, string>();
   return rows.map((row, index) => {
     const partition = row.partition ?? 'setting';
     const previousHash = heads.get(partition) ?? changeLogGenesisHash;
     const createdAt = new Date(row.at ?? `2026-12-21T09:00:0${index}.000Z`);
     const recordDiff = diff(row.value);
-    const hash = computeChangeLogHash({
-      previousHash,
-      id: row.id,
-      createdAt,
-      chainPartition: partition,
-      entityType: partition,
-      entityId: `entity-${row.id}`,
-      reason: `reason ${row.id}`,
-      actorUserId: 'user-1',
-      diffDigest: computeChangeLogDiffDigest(recordDiff),
-    });
+    const hash = computeChangeLogHash(
+      {
+        previousHash,
+        id: row.id,
+        createdAt,
+        chainPartition: partition,
+        entityType: partition,
+        entityId: `entity-${row.id}`,
+        reason: `reason ${row.id}`,
+        actorUserId: 'user-1',
+        actorType: version === changeLogHashVersions.v2 ? 'user' : null,
+        actorSubject: version === changeLogHashVersions.v2 ? 'user-1' : null,
+        actorLabel: version === changeLogHashVersions.v2 ? actorLabel : null,
+        diffDigest: computeChangeLogDiffDigest(recordDiff),
+      },
+      version,
+    );
     heads.set(partition, hash);
     const isTampered = index === options.tamperIndex;
     return {
@@ -48,9 +63,12 @@ function chainOf(
       entityId: `entity-${row.id}`,
       reason: `reason ${row.id}`,
       actorUserId: 'user-1',
+      actorType: version === changeLogHashVersions.v2 ? 'user' : null,
+      actorSubject: version === changeLogHashVersions.v2 ? 'user-1' : null,
+      actorLabel: version === changeLogHashVersions.v2 ? actorLabel : null,
       diff: isTampered ? diff('rewritten') : recordDiff,
       createdAt,
-      hashVersion: 1,
+      hashVersion: version,
       chainPartition: partition,
       previousHash,
       hash,
@@ -237,6 +255,77 @@ describe('verifyChangeLogChain (W3.72)', () => {
       ok: true,
       checked: 1,
       legacy: 1,
+    });
+  });
+
+  /*
+    W3.73 (`BA-clog-09`): attribution is part of the row, so it is part of what
+    the chain can catch. A re-attributed row is a rewritten row.
+  */
+  describe('actor snapshot in the envelope', () => {
+    it('verifies a row written under the older v1 envelope', () => {
+      const records = chainOf(
+        [
+          { id: 'a', value: 'one' },
+          { id: 'b', value: 'two' },
+        ],
+        { version: changeLogHashVersions.v1 },
+      );
+
+      expect(verifyChangeLogChain({ records })).toMatchObject({
+        ok: true,
+        checked: 2,
+        legacy: 0,
+      });
+    });
+
+    it('does not read a v1 row with the v2 envelope', () => {
+      const records = chainOf([{ id: 'a', value: 'one' }], { version: changeLogHashVersions.v1 });
+
+      // Same row, claimed to be v2: the envelope no longer matches its content.
+      const relabelled = [{ ...records[0], hashVersion: changeLogHashVersions.v2 }];
+
+      expect(verifyChangeLogChain({ records: relabelled })).toMatchObject({
+        ok: false,
+        reason: 'HASH_MISMATCH',
+        recordId: 'a',
+      });
+    });
+
+    it('names the row whose actor label was rewritten', () => {
+      const records = chainOf([
+        { id: 'a', value: 'one' },
+        { id: 'b', value: 'two' },
+      ]);
+      const renamed = [records[0], { ...records[1], actorLabel: 'Neko Drugi' }];
+
+      expect(verifyChangeLogChain({ records: renamed })).toMatchObject({
+        ok: false,
+        reason: 'HASH_MISMATCH',
+        recordId: 'b',
+      });
+    });
+
+    it('names the row whose actor was swapped', () => {
+      const records = chainOf([{ id: 'a', value: 'one' }]);
+      const swapped = [{ ...records[0], actorSubject: 'user-2', actorUserId: null }];
+
+      expect(verifyChangeLogChain({ records: swapped })).toMatchObject({
+        ok: false,
+        reason: 'HASH_MISMATCH',
+        recordId: 'a',
+      });
+    });
+
+    it('refuses a hash version it cannot read instead of calling it intact', () => {
+      const records = chainOf([{ id: 'a', value: 'one' }]);
+      const unknown = [{ ...records[0], hashVersion: 7 }];
+
+      expect(verifyChangeLogChain({ records: unknown })).toMatchObject({
+        ok: false,
+        reason: 'HASH_MISMATCH',
+        recordId: 'a',
+      });
     });
   });
 });

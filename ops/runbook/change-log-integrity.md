@@ -85,6 +85,21 @@ SELECT set_config('app.change_log_maintenance', 'on', true),
 E2E cleanup (`ops/sql/cleanup-e2e-data.sql`) otvara istu sesiju sa razlogom
 `e2e cleanup`.
 
+## Akter u redu (W3.73)
+
+Red pamti aktera **onako kako je bio u trenutku promjene**:
+
+| polje | značenje |
+| --- | --- |
+| `actorType` | `system` (nema ljudskog aktera) ili `user`; `NULL` = red je stariji od snapshota |
+| `actorSubject` | stabilni id aktera; preživljava brisanje naloga |
+| `actorLabel` | ime u trenutku upisa; `[erased]` poslije anonimizacije |
+
+- **Rename naloga ne mijenja historiju.** Ako korisnik kaže „piše da sam ja mijenjao, ali ime je staro" — tako i treba: red tvrdi ime od dana promjene.
+- **Obrisan nalog:** `actorUserId` je `NULL` (FK), ali `actorSubject` i `actorLabel` ostaju; API vraća `actorDeleted: true`.
+- **`[erased]`:** anonimizacija je uklonila ime (lični podatak), a `actorSubject` je zadržan radi odgovornosti. Ne „popravljajte" to ručno.
+- **`actorType: null`:** red je stariji od W3.73; prikaz koristi živo ime jer drugog nema. Ne upisujte snapshot rukom — to bi bila tvrdnja o danu promjene koju ne možete potkrijepiti.
+
 ## Ograničenja koja treba znati pri incidentu
 
 1. Lanac je **po tipu entiteta** — ne tvrdi globalni redoslijed između domena.

@@ -39,6 +39,7 @@ describe('deleteUser', () => {
     };
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      changeLog: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       // W2.46: the total requested-ticket count comes from its own query.
       ticket: { count: jest.fn().mockResolvedValue(0) },
       userRole: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -115,6 +116,7 @@ describe('deleteUser', () => {
       };
       const transaction = {
         $executeRaw: jest.fn().mockResolvedValue(1),
+        changeLog: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         ticket: { count: jest.fn().mockResolvedValue(0) },
         userRole: { findFirst: jest.fn().mockResolvedValue(null) },
         knowledgeFeedback: { findMany: jest.fn().mockResolvedValue([]) },
@@ -147,6 +149,7 @@ describe('deleteUser', () => {
     const auditFailure = new Error('audit insert failed');
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      changeLog: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       // W2.46: the total requested-ticket count comes from its own query.
       ticket: { count: jest.fn().mockResolvedValue(0) },
       userRole: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -178,6 +181,7 @@ describe('deleteUser', () => {
   it('repairs the rating totals of the articles the removed votes no longer rate', async () => {
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      changeLog: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       // W2.46: the total requested-ticket count comes from its own query.
       ticket: { count: jest.fn().mockResolvedValue(0) },
       userRole: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -249,6 +253,7 @@ describe('deleteUser', () => {
       .mockResolvedValueOnce(null);
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      changeLog: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       // W2.46: the total requested-ticket count comes from its own query.
       ticket: { count: jest.fn().mockResolvedValue(0) },
       userRole: { findFirst: roleFindFirst },
@@ -280,6 +285,7 @@ describe('deleteUser', () => {
   it('does not audit or delete a user with open tickets', async () => {
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      changeLog: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       // W2.46: the total requested-ticket count comes from its own query.
       ticket: { count: jest.fn().mockResolvedValue(0) },
       userRole: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -335,6 +341,7 @@ describe('deleteUser restrictive relations (W2.46)', () => {
     };
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      changeLog: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       // W2.46: the total requested-ticket count comes from its own query.
       ticket: { count: jest.fn().mockResolvedValue(0) },
       userRole: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -372,6 +379,7 @@ describe('deleteUser restrictive relations (W2.46)', () => {
     };
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      changeLog: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       // W2.46: the total requested-ticket count comes from its own query.
       ticket: { count: jest.fn().mockResolvedValue(0) },
       userRole: { findFirst: jest.fn().mockResolvedValue(null) },

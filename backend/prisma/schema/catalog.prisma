@@ -150,6 +150,18 @@ model ChangeLog {
   diff       Json
   actorUserId String?
   actor      User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  /// W3.73 (`BA-clog-09`): who acted, captured **at write time**.
+  /// `system` (no human actor) or `user`; `null` marks a row written before the
+  /// snapshot existed — the read path then says "unknown" instead of guessing.
+  actorType    String?
+  /// The actor's id copied out of the foreign key. `actorUserId` is a *live*
+  /// link that `onDelete: SetNull` clears when the account is deleted; this
+  /// column is what still answers "the same person did these rows" afterwards.
+  actorSubject String?
+  /// The actor's display name as it was when the row was written. Read paths use
+  /// this, never the live `User.displayName`, so a rename cannot rewrite history.
+  /// An erasure replaces it with a marker; the subject stays.
+  actorLabel   String?
   scopeOriginUnitId String?
   scopeServiceId String?
   createdAt  DateTime @default(now())
@@ -167,6 +179,7 @@ model ChangeLog {
   @@index([entityType, entityId])
   @@index([entityType, scopeServiceId, scopeOriginUnitId, createdAt, id], map: "ChangeLog_routing_scope_page_idx")
   @@index([actorUserId])
+  @@index([actorSubject])
   @@index([chainPartition, createdAt, id], map: "ChangeLog_chain_partition_idx")
 }
 

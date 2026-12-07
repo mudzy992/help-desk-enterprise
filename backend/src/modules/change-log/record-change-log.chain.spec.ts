@@ -14,9 +14,17 @@ import type { ChangeLogDiffPayload, JsonValue } from './change-log.types';
 
 type Created = { readonly data: Record<string, unknown> };
 
-function chainedClient() {
+function chainedClient(actor: { displayName: string } | null = { displayName: 'Amra Hodžić' }) {
   const created: Created[] = [];
+  const lookups: { id: string }[] = [];
   const client = {
+    // W3.73 (`BA-clog-09`): the recorder reads the actor once, at write time.
+    user: {
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        lookups.push(where);
+        return actor;
+      },
+    },
     $executeRaw: async () => 0,
     changeLog: {
       findFirst: async ({ where }: { where: Record<string, unknown> }) => {
@@ -33,7 +41,7 @@ function chainedClient() {
       },
     },
   };
-  return { created, transaction: asChangeLogTransaction(client) };
+  return { created, lookups, transaction: asChangeLogTransaction(client) };
 }
 
 const diffFor = (after: string): ChangeLogDiffPayload => ({
@@ -61,7 +69,7 @@ describe('recordChangeLog writes a chain link (W3.72)', () => {
     expect(created[0].data).toMatchObject({
       chainPartition: 'setting',
       previousHash: changeLogGenesisHash,
-      hashVersion: 1,
+      hashVersion: 2,
     });
     expect(created[0].data.hash).toMatch(/^[0-9a-f]{64}$/u);
     expect(created[0].data.id).toEqual(expect.any(String));
@@ -128,9 +136,76 @@ describe('recordChangeLog writes a chain link (W3.72)', () => {
         entityId: 'private.smtp.password',
         reason: 'rotated',
         actorUserId: 'user-1',
+        actorType: 'user',
+        actorSubject: 'user-1',
+        actorLabel: 'Amra Hodžić',
         diffDigest: computeChangeLogDiffDigest(storedDiff as unknown as JsonValue),
       }),
     );
+  });
+
+  /*
+    W3.73 (`BA-clog-09`): the snapshot is taken from the account as it is at this
+    moment, and the row never asks the account again. A rename afterwards is a
+    different fact about a different day.
+  */
+  it('stores the actor snapshot taken at write time (W3.73)', async () => {
+    const { created, lookups, transaction } = chainedClient({ displayName: 'Amra Hodžić' });
+
+    await recordChangeLog(transaction, {
+      entityType: 'setting',
+      entityId: 'private.auth.mode',
+      reason: 'mode changed',
+      diff: diffFor('entra_ad'),
+      actorUserId: 'user-1',
+    });
+
+    expect(lookups).toEqual([{ id: 'user-1' }]);
+    expect(created[0].data).toMatchObject({
+      actorUserId: 'user-1',
+      actorType: 'user',
+      actorSubject: 'user-1',
+      actorLabel: 'Amra Hodžić',
+    });
+  });
+
+  it('keeps the subject and records no label when the account is already gone', async () => {
+    const { created, transaction } = chainedClient(null);
+
+    await recordChangeLog(transaction, {
+      entityType: 'setting',
+      entityId: 'private.auth.mode',
+      reason: 'mode changed',
+      diff: diffFor('entra_ad'),
+      actorUserId: 'user-1',
+    });
+
+    // The row still says who acted; it does not claim a name it could not read.
+    expect(created[0].data).toMatchObject({
+      actorType: 'user',
+      actorSubject: 'user-1',
+      actorLabel: null,
+    });
+  });
+
+  it('records a system action as a system row, not as an anonymous user', async () => {
+    const { created, lookups, transaction } = chainedClient();
+
+    await recordChangeLog(transaction, {
+      entityType: 'setting',
+      entityId: 'private.auth.mode',
+      reason: 'seeded by migration',
+      diff: diffFor('entra_ad'),
+      actorUserId: null,
+    });
+
+    expect(lookups).toEqual([]);
+    expect(created[0].data).toMatchObject({
+      actorUserId: null,
+      actorType: 'system',
+      actorSubject: null,
+      actorLabel: null,
+    });
   });
 
   it('writes nothing when the row is refused, so no link is spent on it', async () => {

@@ -14,6 +14,23 @@ export const changeLogEntityTypes = {
   configVersion: 'config_version',
 } as const;
 
+/**
+ * W3.73 (`BA-clog-09`): who acted. `system` means "no human actor" — a scheduler,
+ * a migration, an install step — and is a fact the row states, not the absence
+ * of one.
+ */
+export const changeLogActorTypes = {
+  system: 'system',
+  user: 'user',
+} as const;
+
+/**
+ * W3.73: an erasure may not keep the person's name in `actorLabel`, and deleting
+ * the row to remove it would destroy later links. The marker says what happened
+ * instead, next to the `actorSubject` that still answers "the same actor".
+ */
+export const changeLogActorErasedLabel = '[erased]';
+
 export const changeLogActions = {
   create: 'create',
   update: 'update',

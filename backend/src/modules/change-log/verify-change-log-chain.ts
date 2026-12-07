@@ -1,4 +1,9 @@
-import { computeChangeLogDiffDigest, computeChangeLogHash, changeLogHashVersions } from './compute-change-log-hash';
+import {
+  computeChangeLogDiffDigest,
+  computeChangeLogHash,
+  changeLogHashVersions,
+  type ChangeLogHashedVersion,
+} from './compute-change-log-hash';
 import { changeLogGenesisHash } from './change-log.constants';
 import type { JsonValue } from './change-log.types';
 
@@ -23,6 +28,10 @@ export type ChangeLogChainRecord = {
   readonly entityId: string;
   readonly reason: string;
   readonly actorUserId: string | null;
+  /** W3.73 (`BA-clog-09`): part of the v2 envelope; ignored when re-hashing v1. */
+  readonly actorType?: string | null;
+  readonly actorSubject?: string | null;
+  readonly actorLabel?: string | null;
   readonly diff: JsonValue;
   readonly createdAt: Date;
   readonly hashVersion: number;
@@ -149,17 +158,48 @@ export function verifyChangeLogChain(input: {
       checked += 1;
       continue;
     }
-    const expectedHash = computeChangeLogHash({
-      previousHash: expectedPrevious,
-      id: record.id,
-      createdAt: record.createdAt,
-      chainPartition: partition,
-      entityType: record.entityType,
-      entityId: record.entityId,
-      reason: record.reason,
-      actorUserId: record.actorUserId,
-      diffDigest: computeChangeLogDiffDigest(record.diff),
-    });
+    /*
+      W3.73 (`BA-clog-09`): the envelope a row was written under is stated by the
+      row (`hashVersion`). v2 rows commit to the actor snapshot as well, so a
+      re-attributed row stops verifying; v1 rows written before the snapshot
+      existed are still checked with the envelope they actually used. An unknown
+      version is not read as either — it is a break, because "I do not know how
+      to check this" must not be reported as "this is intact".
+    */
+    const hashedVersion = hashedVersionOf(record);
+    if (hashedVersion === null) {
+      return {
+        ok: false,
+        checked,
+        legacy,
+        sealed,
+        partitions: startSize(heads, ordered),
+        heads,
+        reason: 'HASH_MISMATCH',
+        recordId: record.id,
+        partition,
+        position,
+        expectedHash: undefined,
+        actualHash: hash,
+      };
+    }
+    const expectedHash = computeChangeLogHash(
+      {
+        previousHash: expectedPrevious,
+        id: record.id,
+        createdAt: record.createdAt,
+        chainPartition: partition,
+        entityType: record.entityType,
+        entityId: record.entityId,
+        reason: record.reason,
+        actorUserId: record.actorUserId,
+        actorType: record.actorType ?? null,
+        actorSubject: record.actorSubject ?? null,
+        actorLabel: record.actorLabel ?? null,
+        diffDigest: computeChangeLogDiffDigest(record.diff),
+      },
+      hashedVersion,
+    );
     if (hash !== expectedHash) {
       return {
         ok: false,
@@ -188,6 +228,12 @@ export function verifyChangeLogChain(input: {
     partitions: Object.keys(heads).length,
     heads,
   };
+}
+
+function hashedVersionOf(record: ChangeLogChainRecord): ChangeLogHashedVersion | null {
+  if (record.hashVersion === changeLogHashVersions.v1) return changeLogHashVersions.v1;
+  if (record.hashVersion === changeLogHashVersions.v2) return changeLogHashVersions.v2;
+  return null;
 }
 
 function startSize(

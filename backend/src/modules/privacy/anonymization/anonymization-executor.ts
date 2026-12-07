@@ -1,5 +1,6 @@
 import { DbNull } from '@prisma/client/runtime/client';
 import type { PrismaService } from '../../../common/prisma/prisma.service';
+import { changeLogActorErasedLabel } from '../../change-log/change-log.constants';
 import { enterChangeLogMaintenance } from '../../change-log/enter-change-log-maintenance';
 import type { InboundRawStore } from '../../inbound-email/inbound-raw-store';
 import type { TicketAttachmentStorage } from '../../tickets/attachments/attachments.types';
@@ -499,7 +500,7 @@ export class AnonymizationExecutor {
     // Change log entries about or by the person.
     const changeLogs = await this.prisma.changeLog.findMany({
       where: { OR: [{ entityId: u }, { actorUserId: u }] },
-      select: { id: true, reason: true, diff: true },
+      select: { id: true, reason: true, diff: true, actorUserId: true, actorLabel: true },
     });
     if (changeLogs.length > 0) {
       /*
@@ -507,16 +508,30 @@ export class AnonymizationExecutor {
         rows that name the subject, so it has to open a named maintenance session —
         the rows are sealed, the rewrite is recorded in `ChangeLogMaintenance`, and
         the chain link to them stays verifiable.
+
+        W3.73 (`BA-clog-09`): the actor snapshot is the person's name in every row
+        they ever wrote, so it is personal data like any other. The label is
+        replaced with a marker; `actorSubject` stays, because "the same actor did
+        these rows" is accountability, not identity — and deleting the row to
+        remove the name would break every later link in the chain.
       */
       await this.prisma.$transaction(async (transaction) => {
         await enterChangeLogMaintenance(transaction, 'anonymization: change log mentions');
         for (const row of changeLogs) {
           const reason = scrubber.scrub(row.reason);
           const diff = scrubber.scrubJson(row.diff);
-          if (reason.count + diff.count === 0) continue;
+          const eraseActorLabel =
+            row.actorUserId === u &&
+            row.actorLabel !== null &&
+            row.actorLabel !== changeLogActorErasedLabel;
+          if (reason.count + diff.count === 0 && !eraseActorLabel) continue;
           await transaction.changeLog.update({
             where: { id: row.id },
-            data: { reason: reason.text, ...(diff.count > 0 ? { diff: diff.value as never } : {}) },
+            data: {
+              reason: reason.text,
+              ...(diff.count > 0 ? { diff: diff.value as never } : {}),
+              ...(eraseActorLabel ? { actorLabel: changeLogActorErasedLabel } : {}),
+            },
           });
           add('changeLogs', 1);
         }

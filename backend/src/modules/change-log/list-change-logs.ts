@@ -1,4 +1,5 @@
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { describeChangeLogActor } from './change-log-actor';
 import { changeLogActions } from './change-log.constants';
 import type { ChangeLogDiffPayload } from './change-log.types';
 import { readChangeLogDiffEntries } from './read-change-log-diff-entry';
@@ -8,8 +9,22 @@ export type ChangeLogListEntry = {
   readonly entityType: string;
   readonly entityId: string;
   readonly reason: string;
+  /** Live link; `onDelete: SetNull` clears it when the account is deleted. */
   readonly actorUserId: string | null;
+  /**
+   * W3.73 (`BA-clog-09`): the name **at the time of the change**, not the current
+   * one. For rows written before the snapshot existed this falls back to the live
+   * name (nothing better exists), and `actorType` says `unknown` so a caller can
+   * tell the two apart.
+   */
   readonly actorDisplayName: string | null;
+  readonly actorType: 'system' | 'user' | 'unknown';
+  /** Stable actor id: survives the account, unlike `actorUserId`. */
+  readonly actorSubject: string | null;
+  /** The account is gone; the row still says who it was. */
+  readonly actorDeleted: boolean;
+  /** The label was replaced by an erasure; the subject still identifies the actor. */
+  readonly actorLabelErased: boolean;
   readonly createdAt: string;
   readonly diff: ChangeLogDiffPayload;
 };
@@ -109,17 +124,36 @@ function toChangeLogListEntry(entry: {
   readonly entityId: string;
   readonly reason: string;
   readonly actorUserId: string | null;
+  readonly actorType: string | null;
+  readonly actorSubject: string | null;
+  readonly actorLabel: string | null;
   readonly actor: { readonly displayName: string } | null;
   readonly createdAt: Date;
   readonly diff: unknown;
 }): ChangeLogListEntry {
+  /*
+    W3.73 (`BA-clog-09`): the snapshot wins. The join is still here for rows
+    written before it existed, and the description says `unknown` for those
+    instead of pretending the live name is the name at the time.
+  */
+  const actor = describeChangeLogActor({
+    actorUserId: entry.actorUserId,
+    actorType: entry.actorType ?? null,
+    actorSubject: entry.actorSubject ?? null,
+    actorLabel: entry.actorLabel ?? null,
+    liveDisplayName: entry.actor?.displayName ?? null,
+  });
   return {
     id: entry.id,
     entityType: entry.entityType,
     entityId: entry.entityId,
     reason: entry.reason,
     actorUserId: entry.actorUserId,
-    actorDisplayName: entry.actor?.displayName ?? null,
+    actorDisplayName: actor.label,
+    actorType: actor.type,
+    actorSubject: actor.subject,
+    actorDeleted: actor.deleted,
+    actorLabelErased: actor.erased,
     createdAt: entry.createdAt.toISOString(),
     diff: readChangeLogDiff(entry),
   };

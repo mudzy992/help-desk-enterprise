@@ -80,6 +80,10 @@ const rowSelect = {
   entityId: true,
   reason: true,
   actorUserId: true,
+  // W3.73 (`BA-clog-09`): the v2 envelope commits to the actor snapshot.
+  actorType: true,
+  actorSubject: true,
+  actorLabel: true,
   diff: true,
   createdAt: true,
   hashVersion: true,

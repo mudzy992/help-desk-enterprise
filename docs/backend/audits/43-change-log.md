@@ -154,6 +154,9 @@ Ako change log služi samo UX historiji, dokumentacija mora to jasno reći i sec
 
 System actor i “actor deleted” nisu razlikovani. Potrebni su immutable actor snapshot (`actorType`, stable subject ID/pseudonym, display label at event time) i privacy-aware pseudonymization koja ne uništava accountability. Actor deletion policy mora biti usklađena s retention/legal basisom.
 
+**Status (W3.73, 2026-12-22): zatvoreno.** [`441`](../implementation/441-w373-ba-clog-09-actor-snapshot.md).
+Recorder sada čita aktera **jednom, unutar transakcije promjene** i upisuje snapshot: `actorType` (`system`/`user`), `actorSubject` (kopija id-a, ne referenca — `onDelete: SetNull` više ne može obrisati atribuciju) i `actorLabel` (ime u trenutku upisa, zamrznuto). Read path koristi snapshot umjesto živog `displayName`, pa rename ne mijenja historiju; red bez ljudskog aktera je `system`, a red stariji od snapshota je `unknown` — `NULL` se ne čita ni kao jedno ni kao drugo. Tri polja su uključena u hash envelope **v2** (W3.72 `v1` redovi se provjeravaju svojim envelopeom, nepoznata verzija je prekid), pa se red ne može re-atribuirati i dalje verifikovati. `deleteUser` prije brisanja kopira id u `actorSubject` za redove bez snapshota (unutar imenovane maintenance sesije) — kopira se identifikator koji red već sadrži, ne ime, jer `W2.47` na delete putu ime ne čita. Anonimizacija zamjenjuje `actorLabel` markerom `[erased]` i **zadržava** subjekt: ime je lični podatak, „isti akter je napisao ove redove" je odgovornost. **Bez backfill-a:** popuniti `actorLabel` današnjim imenom bilo bi upravo tvrdnja koju paket ukida. Dokaz: `change-log-actor` **12**, `preserve-change-log-actor` **5**, `list-change-logs` **5**, `change-log-actor.integration` **4** (PostgreSQL: rename, delete, legacy kopija, lanac), `anonymization.integration` **+1**; hash **+6**, append **+2**, verifier **+5**, recorder **+3**; pun backend **1075 suita / 6813 testova**. Ograničenja: stariji redovi ostaju bez snapshota, običan `deleteUser` nije erasure i ne uklanja ime iz historije.
+
 ## 11. Read API helper
 
 `listChangeLogs` filtrira entityType i opcionalni entityId, ali nema:
@@ -230,7 +233,7 @@ Nisu dokazani: missing/null, empty object/array, array insert/reorder, dotted/nu
 | BA-clog-06  | P2       | Dot path bez escaping-a kolidira sa literal dotted keyem i array/numeric segmentima                | zatvoreno (W3.70, [437](../implementation/437-w370-ba-clog-06-json-pointer-paths.md)) |
 | BA-clog-07  | P2       | Array indeks diff pretvara insert/reorder u netačnu/noisy seriju replace promjena                  | zatvoreno (W3.71, [439](../implementation/439-w371-ba-clog-07-array-semantics.md)) |
 | BA-clog-08  | P2       | Nema append-only DB zaštite, hash chain/checkpoint ni integrity verifier                           | zatvoreno (W3.72, [440](../implementation/440-w372-ba-clog-08-append-only-chain.md)) |
-| BA-clog-09  | P2       | Actor SetNull i live displayName gube/stvaraju retroaktivnu attribution semantiku                  | otvoreno |
+| BA-clog-09  | P2       | Actor SetNull i live displayName gube/stvaraju retroaktivnu attribution semantiku                  | zatvoreno (W3.73, [441](../implementation/441-w373-ba-clog-09-actor-snapshot.md)) |
 | BA-clog-10  | P2       | List helper nema pagination/limit/date/scope/authorization i može učitati cijelu historiju         | otvoreno |
 | BA-clog-11  | P2       | Persisted JSON se castuje bez version/schema validacije                                            | otvoreno |
 | BA-clog-12  | P2       | Nema retention/legal-hold/partitioning/createdAt index ni storage-growth budžeta                   | otvoreno |

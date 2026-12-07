@@ -42,6 +42,9 @@ function chain(rows: readonly { id: string; value: string; partition?: string; a
       entityId: `entity-${row.id}`,
       reason: `reason ${row.id}`,
       actorUserId: 'user-1',
+      actorType: 'user',
+      actorSubject: 'user-1',
+      actorLabel: 'Amra Hodžić',
       diffDigest: computeChangeLogDiffDigest(recordDiff),
     });
     heads.set(partition, hash);
@@ -51,9 +54,12 @@ function chain(rows: readonly { id: string; value: string; partition?: string; a
       entityId: `entity-${row.id}`,
       reason: `reason ${row.id}`,
       actorUserId: 'user-1',
+      actorType: 'user',
+      actorSubject: 'user-1',
+      actorLabel: 'Amra Hodžić',
       diff: recordDiff,
       createdAt,
-      hashVersion: 1,
+      hashVersion: 2,
       chainPartition: partition,
       previousHash,
       hash,

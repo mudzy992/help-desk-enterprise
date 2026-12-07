@@ -4,6 +4,7 @@ import type {
   RecordChangeLogInput,
 } from './change-log.types';
 import { appendChangeLogChainEntry } from './append-change-log-chain-entry';
+import { readChangeLogActorSnapshot } from './change-log-actor';
 import { assertChangeLogInvariants } from './change-log-invariants';
 import { redactChangeLogDiff } from './change-log-redaction';
 import {
@@ -41,12 +42,21 @@ export async function recordChangeLog(
     the row about to be written, so a later edit to this row — or to any row before
     it — stops verifying.
   */
+  /*
+    W3.73 (`BA-clog-09`): the actor is read **now**, in this transaction, and
+    written into the row. Reading it later (a join at display time) is what made
+    a rename rewrite history, and relying on the foreign key alone is what made a
+    deletion erase attribution. A missing account is not an error: the row keeps
+    the subject and records that no label was available.
+  */
+  const actor = await readChangeLogActorSnapshot(prisma, command.actorUserId);
   const chain = await appendChangeLogChainEntry(prisma, {
     entityType: command.entityType,
     entityId: command.entityId,
     reason: command.reason,
     diff: diff as unknown as JsonValue,
     actorUserId: command.actorUserId,
+    actor,
   });
   await prisma.changeLog.create({
     data: {
@@ -56,6 +66,9 @@ export async function recordChangeLog(
       reason: command.reason,
       diff,
       actorUserId: command.actorUserId,
+      actorType: actor.actorType,
+      actorSubject: actor.actorSubject,
+      actorLabel: actor.actorLabel,
       scopeOriginUnitId: command.scopeOriginUnitId,
       scopeServiceId: command.scopeServiceId,
     } as Record<string, unknown>,

@@ -230,6 +230,25 @@ describeIfDatabase('anonymization (integration)', () => {
       },
     });
     ids.kbLog = kbLog.id;
+    /*
+      W3.73 (`BA-clog-09`): a row this person wrote carries their name in
+      `actorLabel`. It is their personal data like any other copy, so the erasure
+      must replace it — while `actorSubject` stays, because "the same actor wrote
+      these rows" is accountability and deleting the row would break the chain.
+    */
+    const actedLog = await prisma.changeLog.create({
+      data: {
+        entityType: 'setting',
+        entityId: `anon-actor-${stamp}`,
+        reason: 'Postavka promijenjena',
+        diff: { after: { value: 'entra_ad' } },
+        actorUserId: subject.id,
+        actorType: 'user',
+        actorSubject: subject.id,
+        actorLabel: 'Amra Hodžić',
+      },
+    });
+    ids.actedLog = actedLog.id;
     await prisma.knowledgeInterceptResolution.create({
       data: { userId: subject.id, serviceId: svc.id, organizationalUnitId: unit.id, primaryArticleId: article.id },
     });
@@ -397,6 +416,11 @@ describeIfDatabase('anonymization (integration)', () => {
     expect(JSON.stringify({ title: kbCopy.title, body: kbCopy.body, payload: kbCopy.payload })).not.toMatch(/Amra|Hodžić/i);
     const kbHistory = await prisma.changeLog.findUniqueOrThrow({ where: { id: ids.kbLog } });
     expect(JSON.stringify(kbHistory)).not.toMatch(/Amra|Hodžić/i);
+    const actedHistory = await prisma.changeLog.findUniqueOrThrow({ where: { id: ids.actedLog } });
+    // The name is gone, the actor is not: the subject still identifies the same row author.
+    expect(actedHistory.actorLabel).toBe('[erased]');
+    expect(actedHistory.actorSubject).toBe(ids.subject);
+    expect(JSON.stringify(actedHistory)).not.toMatch(/Amra|Hodžić/i);
     expect(await prisma.knowledgeInterceptResolution.count({ where: { userId: ids.subject } })).toBe(0);
 
     const erasure = await prisma.privacyErasure.findUniqueOrThrow({ where: { id: ids.erasure } });
