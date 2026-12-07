@@ -93,18 +93,20 @@ describe("useTicketContext activity errors", () => {
     `truncated` flag exists to prevent.
   */
   it("keeps the truncation flag so the panel can say the history is a window", async () => {
-    vi.mocked(getTicketHistory).mockReset().mockResolvedValue({
-      items: [
-        {
-          id: "row-1",
-          createdAt: "2026-12-22T09:00:00.000Z",
-          actorUserId: "user-1",
-          actorName: "Amra Hodžić",
-          changes: [{ field: "status", from: "OPEN", to: "IN_PROGRESS" }],
-        },
-      ],
-      truncated: true,
-    });
+    vi.mocked(getTicketHistory)
+      .mockReset()
+      .mockResolvedValue({
+        items: [
+          {
+            id: "row-1",
+            createdAt: "2026-12-22T09:00:00.000Z",
+            actorUserId: "user-1",
+            actorName: "Amra Hodžić",
+            changes: [{ field: "status", from: "OPEN", to: "IN_PROGRESS" }],
+          },
+        ],
+        truncated: true,
+      });
 
     const { result } = renderHook(() => useTicketContext("ticket-1", revision));
 
