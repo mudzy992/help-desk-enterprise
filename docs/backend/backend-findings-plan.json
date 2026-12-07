@@ -884,7 +884,7 @@
     {
       "id": "BA-clog-10",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.74, [442](../implementation/442-w374-ba-clog-10-bounded-history-reads.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3

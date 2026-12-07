@@ -51,6 +51,8 @@ export type TicketContextState = {
   readonly actions: TicketAllowedActions | null;
   readonly candidates: TicketCandidatesResponse | null;
   readonly history: readonly TicketHistoryEntry[];
+  /** W3.74: older edits exist that this page does not contain. */
+  readonly historyTruncated: boolean;
   readonly publicActivity: readonly TicketPublicActivityEntry[];
   readonly slaContext: TicketSlaContextResponse | null;
   readonly errors: TicketContextErrors;
@@ -63,6 +65,7 @@ const initialState: Omit<TicketContextState, "retry"> = {
   actions: null,
   candidates: null,
   history: [],
+  historyTruncated: false,
   publicActivity: [],
   slaContext: null,
   errors: noErrors,
@@ -132,7 +135,8 @@ export function useTicketContext(
             : new Map(people.value.groups.map((group) => [group.id, group.name])),
         actions: actions.value,
         candidates: current.candidates,
-        history: history.value ?? [],
+        history: history.value?.items ?? [],
+        historyTruncated: history.value?.truncated === true,
         publicActivity: publicActivity.value ?? [],
         slaContext: sla.value,
         errors: {

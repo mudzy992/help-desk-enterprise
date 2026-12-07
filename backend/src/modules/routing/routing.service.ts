@@ -210,7 +210,14 @@ export class RoutingService {
         this.prisma,
         resolveRoutingReadAssignments(viewer),
       );
-      return this.listChangeLogPage(query, undefined, scopePairs ?? undefined);
+      return this.listChangeLogPage(
+        query,
+        undefined,
+        scopePairs ?? undefined,
+        // `null` = the viewer is not restricted to assignments; that decision was
+        // made by `ensureReadAccess` and the resolver above, not by this query.
+        scopePairs === null,
+      );
     });
   }
 
@@ -366,6 +373,12 @@ export class RoutingService {
       readonly originUnitId: string;
       readonly serviceId: string | null;
     }[],
+    /**
+     * W3.74 (`BA-clog-10`): an unrestricted viewer (`scopePairs` unresolved to
+     * `null`) reads the whole routing domain. The helper refuses a query that names
+     * no scope, so the authorization that makes it legitimate is stated here.
+     */
+    authorizedDomainRead = false,
   ): Promise<RoutingChangeLogPage> {
     const take = Math.min(
       routingListMaximumTake,
@@ -376,6 +389,7 @@ export class RoutingService {
       entityType: changeLogEntityTypes.routingRule,
       entityId,
       scopePairs,
+      authorizedDomainRead,
       take,
       ...(cursor === null
         ? {}

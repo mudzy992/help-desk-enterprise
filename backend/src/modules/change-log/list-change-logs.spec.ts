@@ -1,4 +1,4 @@
-import { listChangeLogs } from './list-change-logs';
+import { listChangeLogPage } from './list-change-logs';
 import { changeLogActorErasedLabel } from './change-log.constants';
 
 /*
@@ -59,7 +59,12 @@ describe('listChangeLogs actor description (W3.73)', () => {
       },
     ]);
 
-    const [entry] = await listChangeLogs(prisma as never, { entityType: 'setting' });
+    const { items } = await listChangeLogPage(prisma as never, {
+      entityType: 'setting',
+      entityId: 'private.auth.mode',
+      take: 10,
+    });
+    const entry = items[0];
 
     expect(entry).toMatchObject({
       actorDisplayName: 'Amra Hodžić',
@@ -82,7 +87,12 @@ describe('listChangeLogs actor description (W3.73)', () => {
       },
     ]);
 
-    const [entry] = await listChangeLogs(prisma as never, { entityType: 'setting' });
+    const { items } = await listChangeLogPage(prisma as never, {
+      entityType: 'setting',
+      entityId: 'private.auth.mode',
+      take: 10,
+    });
+    const entry = items[0];
 
     // The FK is null because `onDelete: SetNull` did its job; the row did not.
     expect(entry).toMatchObject({
@@ -105,7 +115,12 @@ describe('listChangeLogs actor description (W3.73)', () => {
       },
     ]);
 
-    const [entry] = await listChangeLogs(prisma as never, { entityType: 'setting' });
+    const { items } = await listChangeLogPage(prisma as never, {
+      entityType: 'setting',
+      entityId: 'private.auth.mode',
+      take: 10,
+    });
+    const entry = items[0];
 
     expect(entry).toMatchObject({
       actorDisplayName: changeLogActorErasedLabel,
@@ -126,7 +141,12 @@ describe('listChangeLogs actor description (W3.73)', () => {
       },
     ]);
 
-    const [entry] = await listChangeLogs(prisma as never, { entityType: 'setting' });
+    const { items } = await listChangeLogPage(prisma as never, {
+      entityType: 'setting',
+      entityId: 'private.auth.mode',
+      take: 10,
+    });
+    const entry = items[0];
 
     expect(entry).toMatchObject({ actorType: 'system', actorDisplayName: null, actorDeleted: false });
   });
@@ -143,7 +163,12 @@ describe('listChangeLogs actor description (W3.73)', () => {
       },
     ]);
 
-    const [entry] = await listChangeLogs(prisma as never, { entityType: 'setting' });
+    const { items } = await listChangeLogPage(prisma as never, {
+      entityType: 'setting',
+      entityId: 'private.auth.mode',
+      take: 10,
+    });
+    const entry = items[0];
 
     expect(entry).toMatchObject({
       actorType: 'unknown',

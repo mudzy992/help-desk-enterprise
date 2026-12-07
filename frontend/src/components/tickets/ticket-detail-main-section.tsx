@@ -32,6 +32,7 @@ export function TicketDetailMainSection({ model }: { readonly model: TicketDetai
           authorNames={model.authorNames}
           requesterName={model.requesterName}
           history={context.history}
+          historyTruncated={context.historyTruncated}
           publicActivity={context.publicActivity}
           historyErrorKey={context.errors.history}
           publicActivityErrorKey={context.errors.publicActivity}

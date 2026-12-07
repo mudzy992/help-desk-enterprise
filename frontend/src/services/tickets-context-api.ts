@@ -91,7 +91,17 @@ export function getTicketCandidates(ticketId: string): Promise<TicketCandidatesR
   return apiRequest(`/tickets/${ticketId}/candidates`);
 }
 
-export function getTicketHistory(ticketId: string): Promise<readonly TicketHistoryEntry[]> {
+/**
+ * W3.74 (`BA-clog-10`): the history is a bounded page (newest field edits), and
+ * the response says whether older edits exist. Showing a window as if it were the
+ * whole story is the reason this is not just an array.
+ */
+export type TicketHistoryResponse = {
+  readonly items: readonly TicketHistoryEntry[];
+  readonly truncated: boolean;
+};
+
+export function getTicketHistory(ticketId: string): Promise<TicketHistoryResponse> {
   return apiRequest(`/tickets/${ticketId}/history`);
 }
 

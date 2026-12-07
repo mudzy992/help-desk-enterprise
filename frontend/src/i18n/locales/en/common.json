@@ -6738,6 +6738,7 @@
       "system": "System",
       "emptyTitle": "No recorded activity",
       "emptyBody": "System events and changes will appear here.",
+      "historyTruncated": "Only the recent changes are shown; older changes to this ticket are not in this view.",
       "approvalDecision": "approval decision",
       "unknownEvent": "action performed on the ticket",
       "events": {

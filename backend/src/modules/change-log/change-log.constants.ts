@@ -64,9 +64,29 @@ export const changeLogErrorCodes = {
   maintenanceReasonRequired: 'CHANGE_LOG_MAINTENANCE_REASON_REQUIRED',
   /** W3.72: the row or checkpoint handed to the verifier cannot be read at all. */
   chainRecordInvalid: 'CHANGE_LOG_CHAIN_RECORD_INVALID',
+  /** W3.74 (`BA-clog-10`): a history query that names no scope is "all history". */
+  listScopeRequired: 'CHANGE_LOG_LIST_SCOPE_REQUIRED',
+  /** W3.74: `take` is missing, not an integer, or above the maximum page. */
+  listTakeInvalid: 'CHANGE_LOG_LIST_TAKE_INVALID',
+  /** W3.74: the date window ends before it starts. */
+  listRangeInvalid: 'CHANGE_LOG_LIST_RANGE_INVALID',
 } as const;
 
 export const maximumChangeReasonLength = 512;
+
+/**
+ * W3.74 (`BA-clog-10`): a history read is a page, never "the history".
+ *
+ * The ticket history used to load every row of a ticket (actor join and full JSON
+ * diff included) before filtering in memory, so the cost of a request grew with
+ * the age of the ticket — a slow query for the user and an availability risk for
+ * everyone else. `maximumTake` is the largest page the helper will answer, and
+ * `defaultTake` is the page a caller gets when it does not ask for one.
+ */
+export const changeLogListLimits = {
+  defaultTake: 50,
+  maximumTake: 200,
+} as const;
 
 /**
  * W3.72 (`BA-clog-08`): the chain starts here. A row that links to the genesis

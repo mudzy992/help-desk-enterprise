@@ -1,6 +1,7 @@
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { describeChangeLogActor } from './change-log-actor';
-import { changeLogActions } from './change-log.constants';
+import { changeLogActions, changeLogErrorCodes, changeLogListLimits } from './change-log.constants';
+import { ChangeLogError } from './change-log.error';
 import type { ChangeLogDiffPayload } from './change-log.types';
 import { readChangeLogDiffEntries } from './read-change-log-diff-entry';
 
@@ -35,24 +36,109 @@ export type ChangeLogPage = {
   readonly hasMore: boolean;
 };
 
+/**
+ * W3.74 (`BA-clog-10`): what a caller has to name to read history at all.
+ *
+ * `entityId`/`entityIds` read one subject's history; `scopePairs` reads the
+ * history the caller is assigned to (routing, SLA). A query that names none of
+ * them is refused before it reaches the database, because that is the shape that
+ * loads the whole table — unless the caller states that it has authorized a
+ * domain-wide read (`authorizedDomainRead`).
+ *
+ * That flag is not a convenience. The routing change log genuinely lists every
+ * rule's history for an administrator, and authorization happens in the caller
+ * (`ensureReadAccess` + an unrestricted scope resolving to `null`). Making it
+ * explicit means a forgotten or copy-pasted query cannot page the whole table by
+ * accident: "I checked, and this viewer may read the domain" is a sentence
+ * somebody had to write.
+ */
+export type ChangeLogListQuery = {
+  readonly entityType: string;
+  readonly entityId?: string;
+  readonly entityIds?: readonly string[];
+  readonly scopePairs?: readonly {
+    readonly originUnitId: string;
+    readonly serviceId: string | null;
+  }[];
+  /**
+   * The caller authorized a read across subjects (e.g. an administrator listing
+   * routing history). Still one bounded page, never an unbounded scan.
+   */
+  readonly authorizedDomainRead?: boolean;
+  /** W3.74: only these reasons, filtered in SQL instead of in memory afterwards. */
+  readonly reasons?: readonly string[];
+  /** W3.74: inclusive window on `createdAt`; one side is enough. */
+  readonly occurredAtOrAfter?: Date;
+  readonly occurredAtOrBefore?: Date;
+  readonly take: number;
+  readonly cursor?: { readonly createdAt: Date; readonly id: string };
+};
+
+/**
+ * Refuses a query that is not a page, before any SQL is sent.
+ *
+ * Exported because the rules are the contract: a caller may check its own input
+ * first and get the same answer the helper would give.
+ */
+export function assertChangeLogListQuery(input: ChangeLogListQuery): void {
+  /*
+    An explicitly empty list (`entityIds: []`, `scopePairs: []`) is a named scope
+    that matches nothing — the database answers zero rows and that is the correct
+    answer. Only a query that names *no* scope at all is refused.
+  */
+  const scoped =
+    (typeof input.entityId === 'string' && input.entityId.length > 0) ||
+    input.entityIds !== undefined ||
+    input.scopePairs !== undefined ||
+    input.authorizedDomainRead === true;
+  if (input.entityType.trim().length === 0 || !scoped) {
+    throw new ChangeLogError(
+      changeLogErrorCodes.listScopeRequired,
+      'a change log read must name an entity or a scope; "all history" is not a page',
+    );
+  }
+  if (
+    !Number.isInteger(input.take) ||
+    input.take < 1 ||
+    input.take > changeLogListLimits.maximumTake
+  ) {
+    throw new ChangeLogError(
+      changeLogErrorCodes.listTakeInvalid,
+      `a change log page takes 1..${changeLogListLimits.maximumTake} rows, got ${input.take}`,
+    );
+  }
+  if (
+    input.occurredAtOrAfter !== undefined &&
+    input.occurredAtOrBefore !== undefined &&
+    input.occurredAtOrAfter.getTime() > input.occurredAtOrBefore.getTime()
+  ) {
+    throw new ChangeLogError(
+      changeLogErrorCodes.listRangeInvalid,
+      'the change log window ends before it starts',
+    );
+  }
+}
+
 export async function listChangeLogPage(
   prisma: PrismaService,
-  input: {
-    readonly entityType: string;
-    readonly entityId?: string;
-    readonly entityIds?: readonly string[];
-    readonly scopePairs?: readonly {
-      readonly originUnitId: string;
-      readonly serviceId: string | null;
-    }[];
-    readonly take: number;
-    readonly cursor?: { readonly createdAt: Date; readonly id: string };
-  },
+  input: ChangeLogListQuery,
 ): Promise<ChangeLogPage> {
+  assertChangeLogListQuery(input);
   const entityWhere = {
     entityType: input.entityType,
     ...(input.entityId === undefined ? {} : { entityId: input.entityId }),
     ...(input.entityIds === undefined ? {} : { entityId: { in: [...input.entityIds] } }),
+    ...(input.reasons === undefined || input.reasons.length === 0
+      ? {}
+      : { reason: { in: [...input.reasons] } }),
+    ...(input.occurredAtOrAfter === undefined && input.occurredAtOrBefore === undefined
+      ? {}
+      : {
+          createdAt: {
+            ...(input.occurredAtOrAfter === undefined ? {} : { gte: input.occurredAtOrAfter }),
+            ...(input.occurredAtOrBefore === undefined ? {} : { lte: input.occurredAtOrBefore }),
+          },
+        }),
   };
   const baseWhere = input.scopePairs === undefined
     ? entityWhere
@@ -94,28 +180,6 @@ export async function listChangeLogPage(
     total,
     hasMore: entries.length > input.take,
   };
-}
-
-export async function listChangeLogs(
-  prisma: PrismaService,
-  input: {
-    readonly entityType: string;
-    readonly entityId?: string;
-  },
-): Promise<readonly ChangeLogListEntry[]> {
-  const entries = await prisma.changeLog.findMany({
-    where: {
-      entityType: input.entityType,
-      ...(input.entityId === undefined ? {} : { entityId: input.entityId }),
-    },
-    orderBy: { createdAt: 'desc' },
-    include: {
-      actor: {
-        select: { displayName: true },
-      },
-    },
-  });
-  return entries.map(toChangeLogListEntry);
 }
 
 function toChangeLogListEntry(entry: {
