@@ -4,7 +4,6 @@ import {
   type ChangeLogCheckpointHead,
 } from '../modules/change-log/change-log-checkpoint';
 import { computeChangeLogDiffDigest, computeChangeLogHash } from '../modules/change-log/compute-change-log-hash';
-import type { ChangeLogChainRecord } from '../modules/change-log/verify-change-log-chain';
 import {
   formatVerifyReport,
   verifyChangeLog,

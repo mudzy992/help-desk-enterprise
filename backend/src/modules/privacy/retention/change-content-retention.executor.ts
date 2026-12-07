@@ -1,5 +1,6 @@
 import { DbNull } from '@prisma/client/runtime/client';
 import { enterChangeLogMaintenance } from '../../change-log/enter-change-log-maintenance';
+import { buildSealedChangeLogDiff, sealedChangeLogReasons } from '../../change-log/sealed-change-log-diff';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { serviceDowntimeWindowChangeLogEntityType } from '../../service-catalog/record-service-catalog-change';
 import { retentionRedactionMarker } from './retention-markers';
@@ -145,7 +146,7 @@ export function createChangeContentRetentionExecutor(prisma: PrismaClient): Rete
             entityType: serviceDowntimeWindowChangeLogEntityType(),
             entityId: { in: windows.map((window) => window.id) },
           },
-          data: { reason: retentionRedactionMarker, diff: { redacted: retentionRedactionMarker } },
+          data: { reason: retentionRedactionMarker, diff: buildSealedChangeLogDiff(sealedChangeLogReasons.retention) },
         });
       }
       if (notifications.length > 0) {

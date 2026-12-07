@@ -150,7 +150,9 @@ export type RoutingChangeLogEntry = {
     readonly action: string;
     readonly changes: readonly ChangeLogDiffChange[];
   } | null;
-  readonly diffStatus: "current" | "legacy" | "unsupported" | "invalid";
+  readonly diffStatus: "current" | "legacy" | "sealed" | "unsupported" | "invalid";
+  /** Why the content was removed, for a `sealed` row. */
+  readonly diffSealedReason: string | null;
   readonly diffVersion: number | null;
   /** Entries the server refused to read; the panel says so instead of hiding them. */
   readonly diffDroppedEntries: number;

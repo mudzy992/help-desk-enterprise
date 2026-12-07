@@ -1,5 +1,6 @@
 import { DbNull } from '@prisma/client/runtime/client';
 import { enterChangeLogMaintenance } from '../../change-log/enter-change-log-maintenance';
+import { buildSealedChangeLogDiff, sealedChangeLogReasons } from '../../change-log/sealed-change-log-diff';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { Prisma } from '../../../generated/prisma/client';
 import { changeLogEntityTypes } from '../../change-log/change-log.constants';
@@ -8,7 +9,6 @@ import {
   type ConfigSnapshotIntegrity,
 } from '../../config-versioning/config-snapshot-integrity';
 import {
-  configSnapshotRedactionMarker,
   redactConfigImportMeta,
   redactConfigShadowResult,
   redactConfigSnapshot,
@@ -219,7 +219,7 @@ export function createConfigContentRetentionExecutor(
         },
         data: {
           reason: retentionRedactionMarker,
-          diff: { redacted: configSnapshotRedactionMarker },
+          diff: buildSealedChangeLogDiff(sealedChangeLogReasons.retention),
         },
       });
     });

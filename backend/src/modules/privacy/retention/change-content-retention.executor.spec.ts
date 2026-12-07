@@ -1,5 +1,6 @@
 import { createChangeContentRetentionExecutor } from './change-content-retention.executor';
 import { retentionRedactionMarker } from './retention-markers';
+import { buildSealedChangeLogDiff, sealedChangeLogReasons } from '../../change-log/sealed-change-log-diff';
 
 /*
   BA-changes-17: closed, rejected and cancelled changes must lose their content
@@ -124,7 +125,10 @@ describe('changeContent retention executor', () => {
     // The service history kept the same `number · title` in its change log.
     expect(prisma.changeLog.updateMany).toHaveBeenCalledWith({
       where: { entityType: 'service_downtime_window', entityId: { in: ['w1'] } },
-      data: { reason: retentionRedactionMarker, diff: { redacted: retentionRedactionMarker } },
+      data: {
+        reason: retentionRedactionMarker,
+        diff: buildSealedChangeLogDiff(sealedChangeLogReasons.retention),
+      },
     });
     // The notification keeps its translation key and its payload (ids only).
     expect(prisma.notification.updateMany).toHaveBeenCalledWith({

@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from '../../../generated/prisma/client';
 import { enterChangeLogMaintenance } from '../../change-log/enter-change-log-maintenance';
+import { buildSealedChangeLogDiff, sealedChangeLogReasons } from '../../change-log/sealed-change-log-diff';
 import { changeLogEntityTypes } from '../../change-log/change-log.constants';
 import { retentionRedactionMarker } from './retention-markers';
 import type { RetentionBatch, RetentionExecutor, RetentionPreview } from './retention-executors';
@@ -187,7 +188,7 @@ export function createKnowledgeContentRetentionExecutor(
             entityType: changeLogEntityTypes.knowledgeArticle,
             entityId: { in: ids },
           },
-          data: { reason: retentionRedactionMarker, diff: { redacted: retentionRedactionMarker } },
+          data: { reason: retentionRedactionMarker, diff: buildSealedChangeLogDiff(sealedChangeLogReasons.retention) },
         });
       }
       if (notifications.length > 0) {
@@ -203,7 +204,7 @@ export function createKnowledgeContentRetentionExecutor(
             id: { in: orphans.map((row) => row.id) },
             reason: { not: retentionRedactionMarker },
           },
-          data: { reason: retentionRedactionMarker, diff: { redacted: retentionRedactionMarker } },
+          data: { reason: retentionRedactionMarker, diff: buildSealedChangeLogDiff(sealedChangeLogReasons.retention) },
         });
       }
     });

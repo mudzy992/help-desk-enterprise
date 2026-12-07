@@ -177,6 +177,10 @@ model ChangeLog {
   sealedAt     DateTime?
 
   @@index([entityType, entityId])
+  /// W3.76 (`BA-clog-12`): a retention run asks "rows of these entity classes
+  /// older than this instant". `(entityType, entityId)` answers entity history but
+  /// not that question, so the scan that the policy needs had no index at all.
+  @@index([entityType, createdAt, id], map: "ChangeLog_entity_created_at_idx")
   @@index([entityType, scopeServiceId, scopeOriginUnitId, createdAt, id], map: "ChangeLog_routing_scope_page_idx")
   @@index([actorUserId])
   @@index([actorSubject])

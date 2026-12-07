@@ -1,5 +1,6 @@
 import { createKnowledgeContentRetentionExecutor } from './knowledge-content-retention.executor';
 import { retentionRedactionMarker } from './retention-markers';
+import { buildSealedChangeLogDiff, sealedChangeLogReasons } from '../../change-log/sealed-change-log-diff';
 
 /*
   W7.87 (BA-knowledge-base-14): an archived article must lose its content after
@@ -139,7 +140,10 @@ describe('knowledgeContent retention executor', () => {
     // The change-log snapshot stores the title, so the whole diff goes.
     expect(prisma.changeLog.updateMany).toHaveBeenCalledWith({
       where: { entityType: 'knowledge_article', entityId: { in: ['a1', 'a2'] } },
-      data: { reason: retentionRedactionMarker, diff: { redacted: retentionRedactionMarker } },
+      data: {
+        reason: retentionRedactionMarker,
+        diff: buildSealedChangeLogDiff(sealedChangeLogReasons.retention),
+      },
     });
     // The in-app copy points at the article through payload.articleId.
     expect(prisma.notification.findMany).toHaveBeenCalledWith(
@@ -199,7 +203,10 @@ describe('knowledgeContent retention executor', () => {
     );
     expect(prisma.changeLog.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ['log-2', 'log-1', 'log-3'] }, reason: { not: retentionRedactionMarker } },
-      data: { reason: retentionRedactionMarker, diff: { redacted: retentionRedactionMarker } },
+      data: {
+        reason: retentionRedactionMarker,
+        diff: buildSealedChangeLogDiff(sealedChangeLogReasons.retention),
+      },
     });
     expect(batch.items).toBe(3);
     // No slug exists for a deleted article; the ref names the row it came from.

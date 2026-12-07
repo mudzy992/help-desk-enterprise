@@ -34,13 +34,32 @@ export const changeLogDiffVersions = {
    * accepts both entry spellings and loses nothing.
    */
   v2: 2,
+  /**
+   * W3.76 (`BA-clog-12`): the content is **gone by policy**, and the row says so.
+   *
+   * Retention and erasure replace the diff instead of editing it, and the database
+   * trigger marks the row `sealedAt` because the content that produced its hash is
+   * the content being removed. Until now the replacement was `{ redacted: "[redacted]" }`
+   * — a shape no version promised, which the reader could only call "unreadable".
+   * The sealed payload answers the question the reader actually has: *why* is
+   * there nothing here?
+   */
+  sealed: 3,
 } as const;
 
 export type ChangeLogDiffVersion =
   (typeof changeLogDiffVersions)[keyof typeof changeLogDiffVersions];
 
-/** The version this build writes. */
+/** The version this build writes for an ordinary change. */
 export const currentChangeLogDiffVersion = changeLogDiffVersions.v2;
+
+/**
+ * W3.76 (`BA-clog-12`): the highest version this build can **read**. Sealed rows
+ * are not written by the recorder, but they are written by retention and erasure,
+ * so a reader that did not know version 3 would report every redacted row as
+ * "from a newer build".
+ */
+export const maximumSupportedChangeLogDiffVersion = changeLogDiffVersions.sealed;
 
 /**
  * What is actually stored: the payload plus the version it was written under.
