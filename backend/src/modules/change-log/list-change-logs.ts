@@ -1,9 +1,12 @@
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { describeChangeLogActor } from './change-log-actor';
-import { changeLogActions, changeLogErrorCodes, changeLogListLimits } from './change-log.constants';
+import { changeLogErrorCodes, changeLogListLimits } from './change-log.constants';
 import { ChangeLogError } from './change-log.error';
 import type { ChangeLogDiffPayload } from './change-log.types';
-import { readChangeLogDiffEntries } from './read-change-log-diff-entry';
+import {
+  parsePersistedChangeLogDiff,
+  type ChangeLogDiffReadStatus,
+} from './parse-persisted-change-log-diff';
 
 export type ChangeLogListEntry = {
   readonly id: string;
@@ -27,7 +30,18 @@ export type ChangeLogListEntry = {
   /** The label was replaced by an erasure; the subject still identifies the actor. */
   readonly actorLabelErased: boolean;
   readonly createdAt: string;
-  readonly diff: ChangeLogDiffPayload;
+  /**
+   * W3.75 (`BA-clog-11`): `null` when the row cannot be interpreted — a diff
+   * written by a newer build, or one whose JSON does not match any version this
+   * build reads. An empty `changes` list is a statement ("nothing changed") and
+   * is therefore not used to represent "cannot read it".
+   */
+  readonly diff: ChangeLogDiffPayload | null;
+  /** Which rules the row was read under, and what had to be dropped. */
+  readonly diffStatus: ChangeLogDiffReadStatus;
+  /** The version recorded in the row; `null` for rows written before it existed. */
+  readonly diffVersion: number | null;
+  readonly diffDroppedEntries: number;
 };
 
 export type ChangeLogPage = {
@@ -207,6 +221,10 @@ function toChangeLogListEntry(entry: {
     actorLabel: entry.actorLabel ?? null,
     liveDisplayName: entry.actor?.displayName ?? null,
   });
+  const diff = parsePersistedChangeLogDiff(entry.diff, {
+    entityType: entry.entityType,
+    entityId: entry.entityId,
+  });
   return {
     id: entry.id,
     entityType: entry.entityType,
@@ -219,31 +237,9 @@ function toChangeLogListEntry(entry: {
     actorDeleted: actor.deleted,
     actorLabelErased: actor.erased,
     createdAt: entry.createdAt.toISOString(),
-    diff: readChangeLogDiff(entry),
-  };
-}
-
-/**
- * W3.17 (`BA-clog-01`): every reader gets entries with `op`, including rows
- * written before the op model existed (see `readChangeLogDiffEntry`). Parsing
- * here instead of in each caller keeps the ticket history, routing, SLA and
- * config-version views on one interpretation of the same JSON.
- */
-function readChangeLogDiff(entry: {
-  readonly entityType: string;
-  readonly entityId: string;
-  readonly diff: unknown;
-}): ChangeLogDiffPayload {
-  const diff = entry.diff as Partial<ChangeLogDiffPayload> | null | undefined;
-  return {
-    action: diff?.action ?? changeLogActions.update,
-    resourceType: diff?.resourceType ?? entry.entityType,
-    resourceId: diff?.resourceId ?? entry.entityId,
-    before: diff?.before ?? null,
-    after: diff?.after ?? null,
-    changes: readChangeLogDiffEntries(diff?.changes),
-    ...(Array.isArray(diff?.redactedPaths)
-      ? { redactedPaths: diff.redactedPaths.filter((path) => typeof path === 'string') }
-      : {}),
+    diff: diff.diff,
+    diffStatus: diff.status,
+    diffVersion: diff.version,
+    diffDroppedEntries: diff.droppedEntries,
   };
 }

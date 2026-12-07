@@ -101,7 +101,7 @@ describe('routing bounded list pagination', () => {
 
     const ownHistory = await routing.listRuleChanges(own.id, {}, scopedViewer());
     expect(ownHistory.total).toBe(2);
-    expect(ownHistory.items.map((entry) => entry.diff.action)).toEqual(['delete', 'create']);
+    expect(ownHistory.items.map((entry) => entry.diff?.action)).toEqual(['delete', 'create']);
     await expect(
       routing.listRuleChanges(foreign.id, {}, scopedViewer()),
     ).rejects.toMatchObject({ status: 403 });

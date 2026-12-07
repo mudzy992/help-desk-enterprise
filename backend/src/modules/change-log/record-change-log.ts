@@ -1,8 +1,8 @@
-import type {
-  ChangeLogDiffPayload,
-  JsonValue,
-  RecordChangeLogInput,
-} from './change-log.types';
+import {
+  currentChangeLogDiffVersion,
+  type PersistedChangeLogDiff,
+} from './change-log-diff-version';
+import type { ChangeLogDiffPayload, JsonValue, RecordChangeLogInput } from './change-log.types';
 import { appendChangeLogChainEntry } from './append-change-log-chain-entry';
 import { readChangeLogActorSnapshot } from './change-log-actor';
 import { assertChangeLogInvariants } from './change-log-invariants';
@@ -75,6 +75,28 @@ export async function recordChangeLog(
   });
 }
 
-function toPersistedDiff(diff: ChangeLogDiffPayload): ChangeLogDiffPayload {
-  return JSON.parse(JSON.stringify(diff)) as ChangeLogDiffPayload;
+/**
+ * W3.75 (`BA-clog-11`): the writer says which shape it wrote.
+ *
+ * The payload is rebuilt field by field instead of spread, so a key a caller put
+ * into `diff` by accident cannot reach the column — the version is the writer's
+ * statement, not the caller's. The JSON round-trip stays because it strips the
+ * `undefined`s a spread can leak, but it now runs on values this function chose.
+ *
+ * The version is inside the payload, so it is part of the diff digest that the
+ * chain commits to: rewriting a row's version breaks its hash like any other
+ * edit.
+ */
+function toPersistedDiff(diff: ChangeLogDiffPayload): PersistedChangeLogDiff {
+  const persisted = {
+    version: currentChangeLogDiffVersion,
+    action: diff.action,
+    resourceType: diff.resourceType,
+    resourceId: diff.resourceId,
+    before: diff.before,
+    after: diff.after,
+    changes: diff.changes,
+    ...(diff.redactedPaths === undefined ? {} : { redactedPaths: [...diff.redactedPaths] }),
+  };
+  return JSON.parse(JSON.stringify(persisted)) as PersistedChangeLogDiff;
 }

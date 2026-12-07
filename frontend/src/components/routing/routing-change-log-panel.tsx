@@ -26,8 +26,10 @@ export function RoutingChangeLogPanel({ entries }: RoutingChangeLogPanelProperti
         {entries.map((entry) => (
           <li key={entry.id} className="px-4 py-4">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="neutral" dot={false} className="tnum">
-                {entry.diff.action} · {entry.entityType}
+              <Badge tone={entry.diff === null ? "danger" : "neutral"} dot={false} className="tnum">
+                {entry.diff === null
+                  ? `${t(unreadableKey(entry.diffStatus))} · ${entry.entityType}`
+                  : `${entry.diff.action} · ${entry.entityType}`}
               </Badge>
               <span className="text-[11.5px] text-muted-foreground">
                 {entry.actorDisplayName ?? t("routing.changeUnknownActor")} ·{" "}
@@ -47,7 +49,22 @@ export function RoutingChangeLogPanel({ entries }: RoutingChangeLogPanelProperti
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/40">
-                  {entry.diff.changes.length === 0 ? (
+                  {/*
+                    W3.75 (`BA-clog-11`): a diff this build cannot read is not an
+                    empty diff. Saying "no changes" would be the quiet lie the
+                    cast used to tell; the row says which case it is instead.
+                  */}
+                  {entry.diff === null ? (
+                    <tr className={tableRowClassName}>
+                      <td
+                        className="px-3 py-1.5 text-[11.5px] italic text-muted-foreground"
+                        colSpan={3}
+                        data-testid="routing-change-unreadable"
+                      >
+                        {t(unreadableKey(entry.diffStatus))}
+                      </td>
+                    </tr>
+                  ) : entry.diff.changes.length === 0 ? (
                     <tr className={tableRowClassName}>
                       <td className="px-3 py-1.5 text-[11.5px] text-muted-foreground" colSpan={3}>
                         {entry.diff.action}
@@ -87,6 +104,17 @@ export function RoutingChangeLogPanel({ entries }: RoutingChangeLogPanelProperti
                       );
                     })
                   )}
+                  {entry.diffDroppedEntries > 0 ? (
+                    <tr className={tableRowClassName}>
+                      <td
+                        className="px-3 py-1.5 text-[11px] italic text-muted-foreground"
+                        colSpan={3}
+                        data-testid="routing-change-dropped"
+                      >
+                        {t("ui.changeLog.droppedEntries", { count: entry.diffDroppedEntries })}
+                      </td>
+                    </tr>
+                  ) : null}
                 </tbody>
               </table>
             </ScrollRegion>
@@ -95,6 +123,17 @@ export function RoutingChangeLogPanel({ entries }: RoutingChangeLogPanelProperti
       </ul>
     </Card>
   );
+}
+
+/**
+ * `unsupported` and `invalid` are different facts: one row is newer than this
+ * build, the other is damaged. The panel repeats the server's distinction instead
+ * of collapsing both into "error".
+ */
+function unreadableKey(
+  status: RoutingChangeLogEntry["diffStatus"],
+): "ui.changeLog.newerVersion" | "ui.changeLog.unreadable" {
+  return status === "unsupported" ? "ui.changeLog.newerVersion" : "ui.changeLog.unreadable";
 }
 
 function stringifyChange(value: unknown): string {

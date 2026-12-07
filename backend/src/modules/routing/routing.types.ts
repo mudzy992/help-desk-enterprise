@@ -1,5 +1,6 @@
 import type { routingOutcomes } from './routing.constants';
 import type { ChangeLogDiffPayload } from '../change-log/change-log.types';
+import type { ChangeLogDiffReadStatus } from '../change-log/parse-persisted-change-log-diff';
 
 export type RoutingOutcome =
   (typeof routingOutcomes)[keyof typeof routingOutcomes];
@@ -49,7 +50,15 @@ export type RoutingChangeLogResponse = {
   readonly actorDeleted: boolean;
   readonly actorLabelErased: boolean;
   readonly createdAt: string;
-  readonly diff: ChangeLogDiffPayload;
+  /**
+   * W3.75 (`BA-clog-11`): `null` when the row cannot be interpreted — a diff
+   * written by a newer build, or JSON that matches no version this build reads.
+   * An empty `changes` list means "nothing changed" and is never used for that.
+   */
+  readonly diff: ChangeLogDiffPayload | null;
+  readonly diffStatus: ChangeLogDiffReadStatus;
+  readonly diffVersion: number | null;
+  readonly diffDroppedEntries: number;
 };
 
 export type RoutingListQuery = {

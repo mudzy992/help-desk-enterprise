@@ -51,9 +51,19 @@ export function SlaChangeLogPanel({ entries }: SlaChangeLogPanelProperties) {
               </td>
               <td className="px-4 text-[12.5px]">{entry.reason}</td>
               <td className="px-4 text-[12px] text-muted-foreground">
-                {entry.diff.changes.length === 0
-                  ? entry.diff.action
-                  : entry.diff.changes.map((change) => formatChange(change)).join("; ")}
+                {/* W3.75 (`BA-clog-11`): `null` is "cannot read", not "no changes". */}
+                {entry.diff === null
+                  ? t(
+                      entry.diffStatus === "unsupported"
+                        ? "ui.changeLog.newerVersion"
+                        : "ui.changeLog.unreadable",
+                    )
+                  : entry.diff.changes.length === 0
+                    ? entry.diff.action
+                    : entry.diff.changes.map((change) => formatChange(change)).join("; ")}
+                {entry.diffDroppedEntries > 0
+                  ? ` · ${t("ui.changeLog.droppedEntries", { count: entry.diffDroppedEntries })}`
+                  : null}
               </td>
             </tr>
           ))}

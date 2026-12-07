@@ -141,10 +141,19 @@ export type RoutingChangeLogEntry = {
   readonly actorUserId: string | null;
   readonly actorDisplayName: string | null;
   readonly createdAt: string;
+  /**
+   * `null` when the row cannot be interpreted — written by a newer build, or JSON
+   * that matches no diff version this build reads. An empty `changes` list means
+   * "nothing changed" and is never used to stand in for "cannot be shown".
+   */
   readonly diff: {
     readonly action: string;
     readonly changes: readonly ChangeLogDiffChange[];
-  };
+  } | null;
+  readonly diffStatus: "current" | "legacy" | "unsupported" | "invalid";
+  readonly diffVersion: number | null;
+  /** Entries the server refused to read; the panel says so instead of hiding them. */
+  readonly diffDroppedEntries: number;
 };
 
 export type RoutingRuleDeleteImpact = {

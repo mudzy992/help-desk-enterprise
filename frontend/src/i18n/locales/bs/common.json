@@ -147,7 +147,12 @@
     "save": "Sačuvaj",
     "changeLog": {
       "notSet": "nije postojalo",
-      "removed": "uklonjeno"
+      "removed": "uklonjeno",
+      "newerVersion": "zapis je napisan novijom verzijom — ovaj prikaz ga ne može pročitati",
+      "unreadable": "zapis nije moguće pročitati",
+      "droppedEntries_one": "{{count}} izmjena u ovom zapisu nije prikazana",
+      "droppedEntries_few": "{{count}} izmjene u ovom zapisu nisu prikazane",
+      "droppedEntries_other": "{{count}} izmjena u ovom zapisu nije prikazano"
     }
   },
   "notifications": {

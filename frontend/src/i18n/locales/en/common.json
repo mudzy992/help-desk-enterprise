@@ -145,7 +145,12 @@
     "save": "Save",
     "changeLog": {
       "notSet": "did not exist",
-      "removed": "removed"
+      "removed": "removed",
+      "newerVersion": "this row was written by a newer version — this view cannot read it",
+      "unreadable": "this row cannot be read",
+      "droppedEntries_one": "{{count}} change in this row is not shown",
+      "droppedEntries_few": "{{count}} changes in this row are not shown",
+      "droppedEntries_other": "{{count}} changes in this row are not shown"
     }
   },
   "notifications": {

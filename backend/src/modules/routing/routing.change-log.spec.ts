@@ -189,7 +189,7 @@ describe('RoutingService change log', () => {
       targetGroupId: null,
     });
     const listed = await routing.listChanges({}, viewer);
-    expect(listed.items.map((entry) => entry.diff.action)).toEqual([
+    expect(listed.items.map((entry) => entry.diff?.action)).toEqual([
       'delete',
       'update',
       'create',
