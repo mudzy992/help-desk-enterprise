@@ -35,17 +35,17 @@ type ChangeLogDeleteClient = {
  */
 export async function deleteChangeLogRows(
   client: ChangeLogDeleteClient,
-  where: Record<string, unknown>,
+  args: { readonly where: Record<string, unknown> },
   reason = 'test cleanup',
 ): Promise<void> {
   if (isRootChangeLogClient(client) && typeof client.$transaction === 'function') {
     await client.$transaction(async (transaction) => {
       const scoped = transaction as ChangeLogDeleteClient;
       await enterChangeLogMaintenance(scoped, reason);
-      await scoped.changeLog.deleteMany({ where });
+      await scoped.changeLog.deleteMany(args);
     });
     return;
   }
   await enterChangeLogMaintenance(client, reason);
-  await client.changeLog.deleteMany({ where });
+  await client.changeLog.deleteMany(args);
 }

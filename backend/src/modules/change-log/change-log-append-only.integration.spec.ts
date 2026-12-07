@@ -32,7 +32,11 @@ describeIfDatabase('change log append-only and chain (W3.72)', () => {
   });
 
   afterAll(async () => {
-    await deleteChangeLogRows(prisma as never, { entityId: { startsWith: marker } }, 'integration test cleanup');
+    await deleteChangeLogRows(
+      prisma as never,
+      { where: { entityId: { startsWith: marker } } },
+      'integration test cleanup',
+    );
     await prisma.$executeRaw`DELETE FROM "ChangeLogCheckpoint" WHERE "note" LIKE ${`%${marker}%`}`;
     await prisma.$disconnect();
   });
@@ -137,7 +141,11 @@ describeIfDatabase('change log append-only and chain (W3.72)', () => {
   });
 
   it('deletes through the named helper, which is what tests and retention use', async () => {
-    await deleteChangeLogRows(prisma as never, { entityId: marker }, 'integration test cleanup');
+    await deleteChangeLogRows(
+      prisma as never,
+      { where: { entityId: marker } },
+      'integration test cleanup',
+    );
     expect(await prisma.changeLog.count({ where: { entityId: marker } })).toBe(0);
   });
 });

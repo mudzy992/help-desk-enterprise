@@ -70,7 +70,7 @@ describe('deleteChangeLogRows (W3.72)', () => {
     };
 
     expect(isRootChangeLogClient(client)).toBe(true);
-    await deleteChangeLogRows(client, { entityId: 'ticket-1' });
+    await deleteChangeLogRows(client, { where: { entityId: 'ticket-1' } });
 
     expect(deleted).toEqual([{ entityId: 'ticket-1' }]);
   });
@@ -89,7 +89,11 @@ describe('deleteChangeLogRows (W3.72)', () => {
       },
     };
 
-    await deleteChangeLogRows(transaction, { entityId: 'ticket-2' }, 'integration test cleanup');
+    await deleteChangeLogRows(
+      transaction,
+      { where: { entityId: 'ticket-2' } },
+      'integration test cleanup',
+    );
 
     expect(deleted).toEqual([{ entityId: 'ticket-2' }]);
   });
