@@ -56,7 +56,11 @@ describe('deleteKnowledgeArticle (W7.88 tombstone policy)', () => {
       knowledgeFeedback: { count: jest.fn().mockResolvedValue(4) },
       knowledgeArticleView: { count: jest.fn().mockResolvedValue(2) },
       notification: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      changeLog: { create: jest.fn().mockResolvedValue({}) },
+      changeLog: {
+        // W3.72 (`BA-clog-08`): no chain in this double; every row links to genesis.
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({}),
+      },
       auditLog: {
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({}),

@@ -238,6 +238,13 @@ export function createInMemoryTicketsPrisma() {
     ),
     ...slaLayer.delegates,
     changeLog: {
+      /*
+        W3.72 (`BA-clog-08`): the recorder reads the head of the chain and takes a
+        transaction-scoped advisory lock before it writes. This in-memory store has
+        no chain, so every row links to the genesis digest; the chain itself is
+        proven by its own spec and against PostgreSQL in the integration suite.
+      */
+      findFirst: async () => null,
       create: async ({ data }: { data: InMemoryTicketChangeLog }) => {
         changeLogs.push(data);
         return data;
@@ -248,11 +255,15 @@ export function createInMemoryTicketsPrisma() {
       () => nextPrefixedId('audit'),
       now,
     ),
+    // W3.72: the advisory lock is a statement, not a model call, so the double
+    // accepts it and does nothing with it.
+    $executeRaw: async () => 0,
     // Keep this tagged INSERT on the transaction client only. Response serializers
     // detect root `$queryRaw` to select the real-Prisma joined-read path.
     $transaction: async (callback: (client: unknown) => Promise<unknown>) => {
       const transaction = {
         ...prisma,
+        $executeRaw: async () => 0,
         $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
           const sql = strings.join('?');
           if (!sql.includes('INSERT INTO "OutboxMessage"')) return [];

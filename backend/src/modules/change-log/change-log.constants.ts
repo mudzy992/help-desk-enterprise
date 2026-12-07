@@ -43,6 +43,36 @@ export const changeLogErrorCodes = {
   diffInvalid: 'DIFF_INVALID',
   /** `create` without an `after` (or `delete` without a `before`) describes nothing. */
   diffContradictsAction: 'DIFF_CONTRADICTS_ACTION',
+  /** W3.72 (`BA-clog-08`): a maintenance session was opened without saying why. */
+  maintenanceReasonRequired: 'CHANGE_LOG_MAINTENANCE_REASON_REQUIRED',
+  /** W3.72: the row or checkpoint handed to the verifier cannot be read at all. */
+  chainRecordInvalid: 'CHANGE_LOG_CHAIN_RECORD_INVALID',
 } as const;
 
 export const maximumChangeReasonLength = 512;
+
+/**
+ * W3.72 (`BA-clog-08`): the chain starts here. A row that links to the genesis
+ * digest is the first row of its partition; the value is a fixed string rather
+ * than an empty hash so "no previous row" has exactly one spelling.
+ */
+export const changeLogGenesisHash = '0'.repeat(64);
+
+/**
+ * The first key of the two-key advisory lock that serialises appends inside one
+ * partition. Two writers that read the same head would produce two rows linking
+ * to it, and a fork is indistinguishable from tampering. The lock is transaction
+ * scoped, so it is released by the commit that writes the row it protected.
+ */
+export const changeLogChainLockKey = 872_001;
+
+/**
+ * Maintenance session that makes an UPDATE/DELETE/TRUNCATE on `ChangeLog` legal.
+ * The database trigger reads these two settings, and it refuses the statement
+ * when either the toggle is missing or the reason is blank — a nameless rewrite
+ * is exactly what `BA-clog-08` is about.
+ */
+export const changeLogMaintenanceSettings = {
+  toggle: 'app.change_log_maintenance',
+  reason: 'app.change_log_maintenance_reason',
+} as const;

@@ -106,7 +106,11 @@ type HarnessPrisma = {
   readonly serviceCategory: { readonly count: jest.Mock };
   readonly knowledgeArticle: { readonly count: jest.Mock };
   readonly responseTemplate: { readonly count: jest.Mock };
-  readonly changeLog: { readonly create: jest.Mock };
+  /* W3.72 (`BA-clog-08`): the recorder reads the chain head and takes the
+     transaction-scoped lock; this harness keeps no chain, so every row links to
+     the genesis digest. */
+  readonly changeLog: { readonly findFirst: jest.Mock; readonly create: jest.Mock };
+  readonly $executeRaw: jest.Mock;
   readonly $transaction: jest.Mock;
 };
 
@@ -147,7 +151,9 @@ function createHarness(
     serviceCategory: { count: jest.fn(async () => 1) },
     knowledgeArticle: { count: jest.fn(async () => 1) },
     responseTemplate: { count: jest.fn(async () => 1) },
+    $executeRaw: jest.fn(async () => 0),
     changeLog: {
+      findFirst: jest.fn(async () => null),
       create: jest.fn(async (args: { data: Record<string, unknown> }) => {
         changeLogs.push(args.data);
         return args.data;

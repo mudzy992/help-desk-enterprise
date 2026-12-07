@@ -8,6 +8,7 @@ import {
 } from './change-log.constants';
 import { recordChangeLog } from './record-change-log';
 import { withChangeLog } from './change-log-transaction';
+import { deleteChangeLogRows } from '../../modules/change-log/delete-change-log-rows';
 
 /*
   W3.19 (`BA-clog-03`) against a real PostgreSQL.
@@ -32,7 +33,7 @@ describeIfDatabase('change log row invariants (W3.19)', () => {
   });
 
   afterAll(async () => {
-    await prisma.changeLog.deleteMany({ where: { entityId: { startsWith: marker } } });
+    await deleteChangeLogRows(prisma, { where: { entityId: { startsWith: marker } } });
     await prisma.$disconnect();
   });
 

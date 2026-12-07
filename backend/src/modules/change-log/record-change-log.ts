@@ -1,7 +1,9 @@
 import type {
   ChangeLogDiffPayload,
+  JsonValue,
   RecordChangeLogInput,
 } from './change-log.types';
+import { appendChangeLogChainEntry } from './append-change-log-chain-entry';
 import { assertChangeLogInvariants } from './change-log-invariants';
 import { redactChangeLogDiff } from './change-log-redaction';
 import {
@@ -32,12 +34,27 @@ export async function recordChangeLog(
     diff: redactChangeLogDiff(input.diff).diff,
   });
   const prisma = asChangeLogTransaction(transaction);
+  const diff = toPersistedDiff(command.diff);
+  /*
+    W3.72 (`BA-clog-08`): the row is a link, not an insert. The head of the
+    partition is read under a transaction-scoped advisory lock and the hash covers
+    the row about to be written, so a later edit to this row — or to any row before
+    it — stops verifying.
+  */
+  const chain = await appendChangeLogChainEntry(prisma, {
+    entityType: command.entityType,
+    entityId: command.entityId,
+    reason: command.reason,
+    diff: diff as unknown as JsonValue,
+    actorUserId: command.actorUserId,
+  });
   await prisma.changeLog.create({
     data: {
+      ...chain,
       entityType: command.entityType,
       entityId: command.entityId,
       reason: command.reason,
-      diff: toPersistedDiff(command.diff),
+      diff,
       actorUserId: command.actorUserId,
       scopeOriginUnitId: command.scopeOriginUnitId,
       scopeServiceId: command.scopeServiceId,

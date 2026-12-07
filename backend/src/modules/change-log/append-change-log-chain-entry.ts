@@ -1,0 +1,104 @@
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  changeLogChainLockKey,
+  changeLogGenesisHash,
+} from './change-log.constants';
+import {
+  changeLogHashVersions,
+  computeChangeLogDiffDigest,
+  computeChangeLogHash,
+} from './compute-change-log-hash';
+import type { ChangeLogPrismaClient, JsonValue } from './change-log.types';
+
+/*
+  W3.72 (`BA-clog-08`): the append half of the chain.
+
+  A link is computed from three inputs: the head of the partition, the row that is
+  about to be written, and the time it is written at. Two writers that both read
+  the same head would each produce a valid-looking link to it — a fork that no
+  verifier can tell apart from tampering. The advisory lock below is what makes
+  "the head" a fact instead of a race: it is transaction scoped, so it is released
+  by the commit that writes the row it protected, and it is taken before the head
+  is read.
+*/
+
+export type ChangeLogChainFields = {
+  readonly id: string;
+  readonly createdAt: Date;
+  readonly hashVersion: (typeof changeLogHashVersions)['v1'];
+  readonly chainPartition: string;
+  readonly previousHash: string;
+  readonly hash: string;
+};
+
+export type ChangeLogChainInput = {
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly reason: string;
+  readonly diff: JsonValue;
+  readonly actorUserId: string | null;
+  readonly now?: Date;
+};
+
+/**
+ * One chain per entity type.
+ *
+ * A single global chain would serialise every write in the product behind one
+ * advisory lock, and change-log writes happen inside business transactions —
+ * ticket edits, settings, routing, SLA — so the lock would be held for as long as
+ * the slowest of them. Partitioning by entity type keeps the guarantee local to
+ * the rows a reader compares anyway, and the verifier still reports one head per
+ * partition.
+ */
+export function changeLogChainPartitionOf(entityType: string): string {
+  return entityType;
+}
+
+function partitionLockKeyOf(partition: string): number {
+  return createHash('sha256').update(partition, 'utf8').digest().readInt32BE(0);
+}
+
+export async function appendChangeLogChainEntry(
+  client: ChangeLogPrismaClient,
+  input: ChangeLogChainInput,
+): Promise<ChangeLogChainFields> {
+  const chainPartition = changeLogChainPartitionOf(input.entityType);
+  await client.$executeRaw`
+    SELECT pg_advisory_xact_lock(${changeLogChainLockKey}, ${partitionLockKeyOf(chainPartition)})`;
+  const head = await client.changeLog.findFirst({
+    where: { chainPartition, hash: { not: null } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { createdAt: true, hash: true },
+  });
+  const previousHash = head?.hash ?? changeLogGenesisHash;
+  /*
+    `createdAt` is the chain's order. Two rows of one partition inside the same
+    millisecond would leave the verifier guessing which came first, and a guess is
+    not evidence — so the new row is at least one millisecond after its head.
+  */
+  const now = input.now ?? new Date();
+  const createdAt = new Date(
+    Math.max(now.getTime(), (head?.createdAt.getTime() ?? -1) + 1),
+  );
+  const id = randomUUID();
+  const diffDigest = computeChangeLogDiffDigest(input.diff);
+  const hash = computeChangeLogHash({
+    previousHash,
+    id,
+    createdAt,
+    chainPartition,
+    entityType: input.entityType,
+    entityId: input.entityId,
+    reason: input.reason,
+    actorUserId: input.actorUserId,
+    diffDigest,
+  });
+  return {
+    id,
+    createdAt,
+    hashVersion: changeLogHashVersions.v1,
+    chainPartition,
+    previousHash,
+    hash,
+  };
+}

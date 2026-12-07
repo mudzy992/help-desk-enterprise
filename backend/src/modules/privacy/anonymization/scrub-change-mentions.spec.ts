@@ -94,6 +94,12 @@ describe('scrubChangeMentions', () => {
         findMany: jest.fn().mockResolvedValue(state.changeLogs),
         update: jest.fn().mockResolvedValue({}),
       },
+      /*
+        W3.72 (`BA-clog-08`): a change log rewrite opens a named maintenance
+        session, so the double has to offer the transaction and the statement the
+        session is set with.
+      */
+      $executeRaw: jest.fn().mockResolvedValue(0),
       $queryRaw: jest.fn().mockResolvedValue(state.mentionedEvents),
     };
     return prisma;

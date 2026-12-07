@@ -38,6 +38,8 @@ describe('changeContent retention executor', () => {
         updateMany: jest.fn().mockResolvedValue({ count: changes.length }),
       },
       changeApproval: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      /* W3.72 (`BA-clog-08`): a retention rewrite opens a named maintenance session. */
+      $executeRaw: jest.fn().mockResolvedValue(0),
       changeLog: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       changeEvent: { updateMany: jest.fn().mockResolvedValue({ count: 4 }) },
       serviceDowntimeWindow: {

@@ -6,6 +6,7 @@ import { ServiceAvailabilityService } from './service-availability.service';
 import { defaultServiceLifecycleConfiguration } from './service-catalog.constants';
 import { ServiceCatalogService } from './service-catalog.service';
 import { withServiceDowntimeWindowMutationLock } from './with-service-downtime-window-mutation-lock';
+import { deleteChangeLogRows } from '../../modules/change-log/delete-change-log-rows';
 
 const databaseUrl = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = databaseUrl ? describe : describe.skip;
@@ -189,7 +190,7 @@ describeIfDatabase(
                 });
           const windowIds = windows.map((window) => window.id);
           if (windowIds.length > 0) {
-            await client.changeLog.deleteMany({
+            await deleteChangeLogRows(client, {
               where: { entityId: { in: windowIds } },
             });
             await client.serviceDowntimeWindow.deleteMany({

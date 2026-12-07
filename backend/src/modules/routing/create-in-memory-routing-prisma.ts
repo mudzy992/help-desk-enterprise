@@ -217,7 +217,13 @@ export function createInMemoryRoutingPrisma() {
           }),
     },
     routingRule: createRoutingRuleDelegate(rules, nextId, now),
+    /* W3.72 (`BA-clog-08`): the recorder reads the chain head and takes the
+       transaction-scoped lock before it writes. This double keeps no chain, so
+       every row links to the genesis digest — these tests assert what was written,
+       and the chain itself is proven by its own spec and against PostgreSQL. */
+    $executeRaw: async () => 0,
     changeLog: {
+      findFirst: async () => null,
       create: async ({
         data,
       }: {

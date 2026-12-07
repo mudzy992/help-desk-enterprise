@@ -4,6 +4,7 @@ import { PrismaClient } from "../../generated/prisma/client";
 import type { Prisma } from "../../generated/prisma/client";
 import { ServiceFormsService } from "./service-forms.service";
 import { defaultServiceFormsConfiguration } from "./service-forms.constants";
+import { deleteChangeLogRows } from '../../modules/change-log/delete-change-log-rows';
 
 const databaseUrl = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = databaseUrl ? describe : describe.skip;
@@ -244,7 +245,7 @@ describeIfDatabase(
             await db.ticket.deleteMany({ where: { id: { in: ticketIds } } });
           }
           if (formVersionIds.length > 0) {
-            await db.changeLog.deleteMany({
+            await deleteChangeLogRows(db, {
               where: { entityId: { in: formVersionIds } },
             });
             await db.formVersion.deleteMany({

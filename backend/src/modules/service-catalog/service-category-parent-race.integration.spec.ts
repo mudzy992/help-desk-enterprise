@@ -4,6 +4,7 @@ import { PrismaClient } from '../../generated/prisma/client';
 import { defaultServiceLifecycleConfiguration } from './service-catalog.constants';
 import { ServiceCatalogService } from './service-catalog.service';
 import { withServiceCategoryParentMutationLock } from './with-service-category-parent-mutation-lock';
+import { deleteChangeLogRows } from '../../modules/change-log/delete-change-log-rows';
 
 const databaseUrl = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = databaseUrl ? describe : describe.skip;
@@ -170,7 +171,7 @@ describeIfDatabase(
             where: { id: { in: categoryIds } },
             data: { parentId: null },
           });
-          await client.changeLog.deleteMany({
+          await deleteChangeLogRows(client, {
             where: { entityId: { in: categoryIds } },
           });
           await client.serviceCategory.deleteMany({

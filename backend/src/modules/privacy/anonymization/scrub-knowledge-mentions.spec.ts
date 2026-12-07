@@ -48,6 +48,8 @@ describe('scrubKnowledgeMentions', () => {
         findMany: jest.fn().mockResolvedValue(input?.changeLogs ?? []),
         update: jest.fn().mockResolvedValue({}),
       },
+      // W3.72 (`BA-clog-08`): the rewrite opens a named maintenance session.
+      $executeRaw: jest.fn().mockResolvedValue(0),
       knowledgeInterceptResolution: {
         deleteMany: jest.fn().mockResolvedValue({ count: input?.intercepts ?? 0 }),
       },

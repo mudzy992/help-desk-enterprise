@@ -868,7 +868,7 @@
     {
       "id": "BA-clog-08",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.72, [440](../implementation/440-w372-ba-clog-08-append-only-chain.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3

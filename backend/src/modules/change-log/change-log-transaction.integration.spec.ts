@@ -4,6 +4,7 @@ import { changeLogActions, changeLogEntityTypes } from './change-log.constants';
 import { ChangeLogTransactionError, withChangeLog } from './change-log-transaction';
 import { recordChangeLog } from './record-change-log';
 import { recordSlaChange } from '../sla/record-sla-change';
+import { deleteChangeLogRows } from '../../modules/change-log/delete-change-log-rows';
 
 /*
   W3.16 (`BA-clog-05`) against a real PostgreSQL.
@@ -37,7 +38,7 @@ describeIfDatabase('change log transaction boundary (W3.16)', () => {
   });
 
   afterAll(async () => {
-    await prisma.changeLog.deleteMany({ where: { entityId: { startsWith: marker } } });
+    await deleteChangeLogRows(prisma, { where: { entityId: { startsWith: marker } } });
     await prisma.$disconnect();
   });
 

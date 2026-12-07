@@ -77,6 +77,7 @@ function createTransactionDouble(input: {
       }),
     },
     changeLog: {
+      findFirst: async () => null,
       create: jest.fn(async (row: ChangeLogRow) => {
         changeLogRows.push(row);
         return row;

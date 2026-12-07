@@ -140,8 +140,16 @@ DELETE FROM "TeamsSimulatorMessage"
 
 DELETE FROM "IdempotencyRecord" WHERE key ILIKE 'e2e%';
 
+-- W3.72 (`BA-clog-08`): the change log is append-only. A cleanup deletes rows it
+-- created, so it opens a named maintenance session for the statement below; the
+-- database records it in "ChangeLogMaintenance" with the reason and the row count.
+SELECT set_config('app.change_log_maintenance', 'on', true),
+       set_config('app.change_log_maintenance_reason', 'e2e cleanup', true);
+
 DELETE FROM "ChangeLog"
  WHERE reason ILIKE 'e2e%' OR reason ILIKE '% E2E' OR reason ILIKE '%(E2E)%';
+
+SELECT set_config('app.change_log_maintenance', 'off', true);
 
 DELETE FROM "DataSubjectRequest" WHERE "subjectLabel" ILIKE 'e2e%';
 DELETE FROM "SavedView" WHERE name ILIKE 'e2e%';

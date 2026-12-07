@@ -7,6 +7,7 @@ import {
   serviceChangeLogEntityType,
 } from './record-service-catalog-change';
 import { ServiceCatalogService } from './service-catalog.service';
+import { deleteChangeLogRows } from '../../modules/change-log/delete-change-log-rows';
 
 const databaseUrl = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = databaseUrl ? describe : describe.skip;
@@ -68,7 +69,7 @@ describeIfDatabase('service catalog optimistic concurrency PostgreSQL integratio
     const cleanup = client(adminClient);
     try {
       if (serviceIds.length > 0 || categoryIds.length > 0) {
-        await cleanup.changeLog.deleteMany({
+        await deleteChangeLogRows(cleanup, {
           where: { entityId: { in: [...serviceIds, ...categoryIds] } },
         });
       }

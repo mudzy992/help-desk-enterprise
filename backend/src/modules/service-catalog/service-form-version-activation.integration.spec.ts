@@ -13,6 +13,7 @@ import {
   toServiceSnapshot,
 } from '../config-versioning/serialize-config-snapshot';
 import { withServiceFormActivationLock } from './with-service-form-activation-lock';
+import { deleteChangeLogRows } from '../../modules/change-log/delete-change-log-rows';
 
 const databaseUrl = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = databaseUrl ? describe : describe.skip;
@@ -271,7 +272,7 @@ describeIfDatabase(
       try {
         if (client !== undefined) {
           if (formVersionIds.length > 0) {
-            await client.changeLog.deleteMany({
+            await deleteChangeLogRows(client, {
               where: { entityId: { in: formVersionIds } },
             });
             await client.formVersion.deleteMany({

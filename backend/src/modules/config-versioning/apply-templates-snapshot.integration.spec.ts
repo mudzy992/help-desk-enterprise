@@ -4,6 +4,7 @@ import { createConfigSnapshotFixture } from './create-config-snapshot-fixture';
 import type { ConfigSnapshot } from './config-versioning.types';
 import { configVersioningErrorCodes } from './config-versioning.constants';
 import { applyTemplatesSnapshot } from './apply-templates-snapshot';
+import { deleteChangeLogRows } from '../../modules/change-log/delete-change-log-rows';
 
 const databaseUrl = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = databaseUrl ? describe : describe.skip;
@@ -40,7 +41,7 @@ describeIfDatabase('config template snapshot domain policy (PostgreSQL, BA-templ
     if (client === undefined) return;
     try {
       for (const fixture of [...fixtures].reverse()) {
-        await client.changeLog.deleteMany({
+        await deleteChangeLogRows(client, {
           where: {
             entityType: { in: ['response_template', 'playbook'] },
             entityId: { in: [fixture.templateId, fixture.playbookId] },

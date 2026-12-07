@@ -5,6 +5,7 @@ import { auditLogActions, auditLogEntityTypes } from '../audit-log/audit-log.con
 import { createTestAuthorizationContext } from '../authorization/create-test-authorization-context';
 import { deleteKnowledgeArticle } from './delete-knowledge-article';
 import { KnowledgeBaseService } from './knowledge-base.service';
+import { deleteChangeLogRows } from '../../modules/change-log/delete-change-log-rows';
 
 /**
  * W7.88 (`BA-knowledge-base-15`): a hard delete is a tombstone, not a bare `delete()`.
@@ -121,7 +122,7 @@ describeIfDatabase('knowledge article delete tombstone (integration)', () => {
     if (db === undefined) return;
     const ids = [publishedId, draftId].filter((id) => id !== '');
     await db.auditLog.deleteMany({ where: { entityId: { in: ids } } });
-    await db.changeLog.deleteMany({ where: { entityId: { in: ids } } });
+    await deleteChangeLogRows(db, { where: { entityId: { in: ids } } });
     if (notificationId !== '') await db.notification.delete({ where: { id: notificationId } });
     await db.knowledgeFeedback.deleteMany({ where: { articleId: { in: ids } } });
     await db.knowledgeArticleView.deleteMany({ where: { articleId: { in: ids } } });

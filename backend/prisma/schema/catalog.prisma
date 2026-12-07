@@ -153,8 +153,51 @@ model ChangeLog {
   scopeOriginUnitId String?
   scopeServiceId String?
   createdAt  DateTime @default(now())
+  /// W3.72 (`BA-clog-08`): hash chain per entity type. `0` marks a row written
+  /// before the chain existed — it cannot be proven, so it is reported as such
+  /// instead of being given a hash derived from the values it holds today.
+  hashVersion Int      @default(0)
+  chainPartition String @default("global")
+  previousHash String?
+  hash         String?
+  /// W3.72: content rewritten by a named maintenance session (anonymization,
+  /// retention). The chain link to this row stays checkable; the content does not.
+  sealedAt     DateTime?
 
   @@index([entityType, entityId])
   @@index([entityType, scopeServiceId, scopeOriginUnitId, createdAt, id], map: "ChangeLog_routing_scope_page_idx")
   @@index([actorUserId])
+  @@index([chainPartition, createdAt, id], map: "ChangeLog_chain_partition_idx")
+}
+
+/// W3.72 (`BA-clog-08`): the change log is append-only, but redaction
+/// (anonymization) and retention legitimately rewrite rows. Such statements run
+/// only inside a session that asked for maintenance by name, and every one of
+/// them is recorded here by a database trigger — a rewrite is never silent.
+model ChangeLogMaintenance {
+  id           String   @id @default(cuid())
+  /// UPDATE | DELETE | TRUNCATE
+  operation    String
+  rowsAffected Int
+  reason       String
+  dbUser       String
+  statementAt  DateTime @default(now())
+
+  @@index([statementAt])
+}
+
+/// W3.72 (`BA-clog-08`): a published chain head per partition. Verification
+/// starts from the latest checkpoint when older rows were archived or purged, so
+/// a legitimate gap is not reported as tampering and tampering is not hidden by
+/// a gap. Unsigned by design: it protects the reader from a wrong starting point,
+/// not from an attacker who can rewrite the whole database.
+model ChangeLogCheckpoint {
+  id             String   @id @default(cuid())
+  createdAt      DateTime @default(now())
+  rowCount       Int
+  partitionHeads Json
+  headsDigest    String
+  note           String?
+
+  @@index([createdAt])
 }

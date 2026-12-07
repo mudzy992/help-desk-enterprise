@@ -80,6 +80,8 @@ describe('configContent retention executor', () => {
           return { count: results[updates.length - 1] ?? 0 };
         }),
       },
+      /* W3.72 (`BA-clog-08`): a retention rewrite opens a named maintenance session. */
+      $executeRaw: jest.fn().mockResolvedValue(0),
       changeLog: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
     };
     const prisma = {

@@ -2,6 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../generated/prisma/client';
 import { createTestAuthorizationContext } from '../authorization/create-test-authorization-context';
 import { KnowledgePortalService } from './portal/knowledge-portal.service';
+import { deleteChangeLogRows } from '../../modules/change-log/delete-change-log-rows';
 
 /**
  * W7.84 (`BA-knowledge-base-10`): "a category is never archived while it still holds live content" and "an article
@@ -63,7 +64,7 @@ describeIfDatabase('knowledge category archive guard against placement (integrat
     const db = prisma;
     if (db === undefined) return;
     if (articleIds.length > 0) {
-      await db.changeLog.deleteMany({ where: { entityId: { in: articleIds } } });
+      await deleteChangeLogRows(db, { where: { entityId: { in: articleIds } } });
       await db.knowledgeArticle.deleteMany({ where: { id: { in: articleIds } } });
     }
     // After its change-log rows, or the actor's foreign key keeps the user alive.

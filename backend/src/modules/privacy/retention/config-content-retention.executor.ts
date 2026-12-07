@@ -1,4 +1,5 @@
 import { DbNull } from '@prisma/client/runtime/client';
+import { enterChangeLogMaintenance } from '../../change-log/enter-change-log-maintenance';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { Prisma } from '../../../generated/prisma/client';
 import { changeLogEntityTypes } from '../../change-log/change-log.constants';
@@ -209,6 +210,7 @@ export function createConfigContentRetentionExecutor(
       }
       // The replicas: the reason and the before/after snapshot pair of every change-log
       // entry that pointed at one of these versions.
+      await enterChangeLogMaintenance(transaction, 'retention: configuration content');
       await transaction.changeLog.updateMany({
         where: {
           entityType: changeLogEntityTypes.configVersion,

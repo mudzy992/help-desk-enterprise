@@ -21,6 +21,7 @@ import { retentionRedactionMarker } from './retention-markers';
 import { RetentionService } from './retention.service';
 import { LegalHoldService } from '../legal-hold/legal-hold.service';
 import { emailDeliveryStatuses } from '../../notifications/email/email-template.constants';
+import { deleteChangeLogRows } from '../../../modules/change-log/delete-change-log-rows';
 
 const url = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = url ? describe : describe.skip;
@@ -920,7 +921,7 @@ describeIfDatabase('retention (integration)', () => {
       'Ažuriranje živog članka',
     );
 
-    await prisma.changeLog.deleteMany({ where: { id: { in: [orphan.id, liveLog.id] } } });
+    await deleteChangeLogRows(prisma, { where: { id: { in: [orphan.id, liveLog.id] } } });
     await prisma.knowledgeArticle.delete({ where: { id: liveArticle.id } });
   });
 

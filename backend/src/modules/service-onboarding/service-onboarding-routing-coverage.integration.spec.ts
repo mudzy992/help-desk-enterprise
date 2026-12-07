@@ -16,6 +16,7 @@ import { buildRoutingConfigurationReference } from '../routing/build-routing-con
 import { defaultRoutingConfiguration } from '../routing/routing.constants';
 import { RoutingService } from '../routing/routing.service';
 import { defaultServiceLifecycleConfiguration } from '../service-catalog/service-catalog.constants';
+import { deleteChangeLogRows } from '../../modules/change-log/delete-change-log-rows';
 
 const databaseUrl = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = databaseUrl ? describe : describe.skip;
@@ -186,7 +187,7 @@ describeIfDatabase(
     afterAll(async () => {
       if (prisma === undefined) return;
       try {
-        await db().changeLog.deleteMany({
+        await deleteChangeLogRows(db(), {
           where: {
             entityId: { in: [serviceId, ...(onboardingId === undefined ? [] : [onboardingId])] },
           },

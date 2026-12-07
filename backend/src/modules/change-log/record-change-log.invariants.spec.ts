@@ -16,7 +16,13 @@ describe('recordChangeLog refuses contradictory rows (W3.19)', () => {
   const createClient = () => {
     const created: Record<string, unknown>[] = [];
     const client = {
+      /* W3.72 (`BA-clog-08`): the recorder reads the chain head and takes the
+         transaction-scoped lock before it writes. This double keeps no chain, so
+         every row links to the genesis digest — these tests assert what was written,
+         and the chain itself is proven by its own spec and against PostgreSQL. */
+      $executeRaw: async () => 0,
       changeLog: {
+        findFirst: async () => null,
         create: (args: { data: Record<string, unknown> }) => {
           created.push(args.data);
           return Promise.resolve({});

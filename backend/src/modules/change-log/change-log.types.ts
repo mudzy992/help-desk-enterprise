@@ -71,8 +71,26 @@ export type RecordChangeLogInput = {
   readonly scopeServiceId?: string;
 };
 
+/**
+ * W3.72 (`BA-clog-08`): the row this module writes is a chain link, so the client
+ * must also be able to read the current head of the partition and to take the
+ * transaction-scoped advisory lock that keeps two writers from forking it.
+ *
+ * The shape stays structural and narrow on purpose: the recorder is called from
+ * more than fifty places, and the contract is "the three operations a link
+ * needs", not "a Prisma client".
+ */
 export type ChangeLogPrismaClient = {
   readonly changeLog: {
     create: (args: { data: Record<string, unknown> }) => Promise<unknown>;
+    findFirst: (args: {
+      readonly where: Record<string, unknown>;
+      readonly orderBy: readonly Record<string, 'asc' | 'desc'>[];
+      readonly select: Record<string, true>;
+    }) => Promise<{ readonly createdAt: Date; readonly hash: string | null } | null>;
   };
+  readonly $executeRaw: (
+    strings: TemplateStringsArray,
+    ...values: readonly unknown[]
+  ) => Promise<number>;
 };

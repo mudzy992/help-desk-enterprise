@@ -140,10 +140,13 @@ function createMatrixPrisma(
       }) => Promise<PriorityMatrixRuleRecord | null>;
     };
     changeLog: {
+      /** W3.72 (`BA-clog-08`): no chain in this double; every row links to genesis. */
+      findFirst: () => Promise<{ createdAt: Date; hash: string | null } | null>;
       create: (args: {
         data: { entityType: string; entityId: string; reason: string };
       }) => Promise<Record<string, unknown>>;
     };
+    $executeRaw: () => Promise<number>;
     $transaction: {
       <T>(arg: readonly Promise<T>[]): Promise<T[]>;
       <T>(callback: (client: unknown) => Promise<T>): Promise<T>;
@@ -218,6 +221,8 @@ function createMatrixPrisma(
         ) ?? null,
     },
     changeLog: {
+      /* W3.72 (`BA-clog-08`): no chain in this double; every row links to genesis. */
+      findFirst: async () => null,
       create: async ({
         data,
       }: {
@@ -231,6 +236,7 @@ function createMatrixPrisma(
         return { id: `log-${changeLogs.length}`, ...data };
       },
     },
+    $executeRaw: async () => 0,
     $transaction: async <T>(
       arg: readonly Promise<T>[] | ((client: unknown) => Promise<T>),
     ): Promise<T[] | T> =>

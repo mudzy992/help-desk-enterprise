@@ -1,5 +1,6 @@
 import { DbNull } from '@prisma/client/runtime/client';
 import type { PrismaService } from '../../../common/prisma/prisma.service';
+import { enterChangeLogMaintenance } from '../../change-log/enter-change-log-maintenance';
 import type { InboundRawStore } from '../../inbound-email/inbound-raw-store';
 import type { TicketAttachmentStorage } from '../../tickets/attachments/attachments.types';
 import {
@@ -500,15 +501,26 @@ export class AnonymizationExecutor {
       where: { OR: [{ entityId: u }, { actorUserId: u }] },
       select: { id: true, reason: true, diff: true },
     });
-    for (const row of changeLogs) {
-      const reason = scrubber.scrub(row.reason);
-      const diff = scrubber.scrubJson(row.diff);
-      if (reason.count + diff.count === 0) continue;
-      await this.prisma.changeLog.update({
-        where: { id: row.id },
-        data: { reason: reason.text, ...(diff.count > 0 ? { diff: diff.value as never } : {}) },
+    if (changeLogs.length > 0) {
+      /*
+        W3.72 (`BA-clog-08`): `ChangeLog` is append-only. An erasure rewrites the
+        rows that name the subject, so it has to open a named maintenance session —
+        the rows are sealed, the rewrite is recorded in `ChangeLogMaintenance`, and
+        the chain link to them stays verifiable.
+      */
+      await this.prisma.$transaction(async (transaction) => {
+        await enterChangeLogMaintenance(transaction, 'anonymization: change log mentions');
+        for (const row of changeLogs) {
+          const reason = scrubber.scrub(row.reason);
+          const diff = scrubber.scrubJson(row.diff);
+          if (reason.count + diff.count === 0) continue;
+          await transaction.changeLog.update({
+            where: { id: row.id },
+            data: { reason: reason.text, ...(diff.count > 0 ? { diff: diff.value as never } : {}) },
+          });
+          add('changeLogs', 1);
+        }
       });
-      add('changeLogs', 1);
     }
     return { counts, pausedScheduleIds };
   }

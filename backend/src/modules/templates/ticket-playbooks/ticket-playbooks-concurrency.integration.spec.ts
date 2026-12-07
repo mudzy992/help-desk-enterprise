@@ -8,6 +8,7 @@ import { loadAccessibleTicket } from '../../tickets/load-accessible-ticket';
 import { attachPlaybookToTicket } from './attach-playbook-to-ticket';
 import { TicketPlaybooksService } from './ticket-playbooks.service';
 import { TemplatesError } from '../templates.error';
+import { deleteChangeLogRows } from '../../../modules/change-log/delete-change-log-rows';
 
 jest.mock('../../tickets/load-accessible-ticket', () => ({
   loadAccessibleTicket: jest.fn(),
@@ -43,7 +44,7 @@ describeIfDatabase('ticket playbook mutation serialization (PostgreSQL integrati
     if (prisma === undefined) return;
     try {
       for (const fixture of [...fixtures].reverse()) {
-        await prisma.changeLog.deleteMany({
+        await deleteChangeLogRows(prisma, {
           where: { entityType: 'ticket_playbook', actorUserId: fixture.actorUserId },
         });
         await prisma.ticket.deleteMany({ where: { id: fixture.ticketId } });

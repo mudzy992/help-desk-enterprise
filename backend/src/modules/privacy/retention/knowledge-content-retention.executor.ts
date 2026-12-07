@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from '../../../generated/prisma/client';
+import { enterChangeLogMaintenance } from '../../change-log/enter-change-log-maintenance';
 import { changeLogEntityTypes } from '../../change-log/change-log.constants';
 import { retentionRedactionMarker } from './retention-markers';
 import type { RetentionBatch, RetentionExecutor, RetentionPreview } from './retention-executors';
@@ -170,6 +171,7 @@ export function createKnowledgeContentRetentionExecutor(
         await transaction.knowledgeArticleView.deleteMany({
           where: { articleId: { in: ids }, day: { lt: cutoff } },
         });
+        await enterChangeLogMaintenance(transaction, 'retention: knowledge content');
         await transaction.changeLog.updateMany({
           where: {
             entityType: changeLogEntityTypes.knowledgeArticle,

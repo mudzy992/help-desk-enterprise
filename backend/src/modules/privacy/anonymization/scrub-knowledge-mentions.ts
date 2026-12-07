@@ -1,3 +1,4 @@
+import { withChangeLogMaintenance } from '../../change-log/enter-change-log-maintenance';
 import type { PrismaService } from '../../../common/prisma/prisma.service';
 import { collectKnowledgeMentions, knowledgeMentionTokens } from './knowledge-mentions';
 import type { TextScrubber } from './text-scrubber';
@@ -113,18 +114,31 @@ export async function scrubKnowledgeMentions(input: {
   }
 
   let changedChangeLogs = 0;
-  for (const entry of scope.changeLogs) {
-    const reason = scrubber.scrub(entry.reason);
-    const diff = scrubber.scrubJson(entry.diff);
-    if (reason.count + diff.count === 0) continue;
-    await prisma.changeLog.update({
-      where: { id: entry.id },
-      data: {
-        reason: reason.text,
-        ...(diff.count > 0 ? { diff: diff.value as never } : {}),
+  /*
+    W3.72 (`BA-clog-08`): the log is append-only, so a rewrite opens a named
+    maintenance session. The rows it touches are sealed by the trigger, and the
+    statement itself is recorded in `ChangeLogMaintenance`.
+  */
+  if (scope.changeLogs.length > 0) {
+    await withChangeLogMaintenance(
+      prisma,
+      'anonymization: change log mentions',
+      async (transaction) => {
+      for (const entry of scope.changeLogs) {
+        const reason = scrubber.scrub(entry.reason);
+        const diff = scrubber.scrubJson(entry.diff);
+        if (reason.count + diff.count === 0) continue;
+        await transaction.changeLog.update({
+          where: { id: entry.id },
+          data: {
+            reason: reason.text,
+            ...(diff.count > 0 ? { diff: diff.value as never } : {}),
+          },
+        });
+        changedChangeLogs += 1;
+      }
       },
-    });
-    changedChangeLogs += 1;
+    );
   }
 
   let changedSources = 0;

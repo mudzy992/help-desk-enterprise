@@ -41,6 +41,8 @@ describe('knowledgeContent retention executor', () => {
       },
       knowledgeFeedback: { updateMany: jest.fn().mockResolvedValue({ count: 3 }) },
       knowledgeArticleView: { deleteMany: jest.fn().mockResolvedValue({ count: 7 }) },
+      /* W3.72 (`BA-clog-08`): a retention rewrite opens a named maintenance session. */
+      $executeRaw: jest.fn().mockResolvedValue(0),
       changeLog: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
       notification: {
         findMany: jest.fn().mockResolvedValue([{ id: 'n1' }]),

@@ -7,6 +7,7 @@ import {
 } from './service-forms.constants';
 import { ServiceFormsService } from './service-forms.service';
 import { withServiceFormVersionMutationLock } from './with-service-form-activation-lock';
+import { deleteChangeLogRows } from '../../modules/change-log/delete-change-log-rows';
 
 const databaseUrl = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = databaseUrl ? describe : describe.skip;
@@ -175,7 +176,7 @@ describeIfDatabase(
             ]),
           ];
           if (formIds.length > 0) {
-            await client.changeLog.deleteMany({
+            await deleteChangeLogRows(client, {
               where: { entityId: { in: formIds } },
             });
             await client.formVersion.deleteMany({

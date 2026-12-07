@@ -260,7 +260,13 @@ function createFake(initial: Partial<State> = {}): Fake {
     serviceCategory: { count: jest.fn(async ({ where }: { readonly where: { readonly id: { readonly in: readonly string[] } } }) => where.id.in.filter((id) => id === 'category-1').length) },
     group: { count: jest.fn(async ({ where }: { readonly where: { readonly id: { readonly in: readonly string[] } } }) => where.id.in.filter((id) => id === 'group-1').length) },
     knowledgeArticle: { count: jest.fn(async ({ where }: { readonly where: { readonly id: { readonly in: readonly string[] } } }) => where.id.in.filter((id) => id === 'article-1').length) },
+    /* W3.72 (`BA-clog-08`): the recorder reads the chain head and takes the
+       transaction-scoped lock before it writes. This double keeps no chain, so
+       every row links to the genesis digest — these tests assert what was written,
+       and the chain itself is proven by its own spec and against PostgreSQL. */
+    $executeRaw: async () => 0,
     changeLog: {
+      findFirst: async () => null,
       create: jest.fn(async ({ data }: { readonly data: Record<string, unknown> }) => {
         state.changeLogs.push(data);
         return data;

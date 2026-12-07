@@ -2,6 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../generated/prisma/client';
 import { createTestAuthorizationContext } from '../authorization/create-test-authorization-context';
 import { KnowledgePortalService } from './portal/knowledge-portal.service';
+import { deleteChangeLogRows } from '../../modules/change-log/delete-change-log-rows';
 
 /**
  * W7.83 (`BA-knowledge-base-09`): a placement and its change-log entry are one write.
@@ -66,7 +67,7 @@ describeIfDatabase('knowledge article placement atomicity (integration)', () => 
   afterAll(async () => {
     const db = prisma;
     if (db === undefined) return;
-    await db.changeLog.deleteMany({ where: { entityId: articleId } });
+    await deleteChangeLogRows(db, { where: { entityId: articleId } });
     if (articleId !== '') await db.knowledgeArticle.delete({ where: { id: articleId } });
     if (categoryA !== '') await db.knowledgeCategory.delete({ where: { id: categoryA } });
     if (categoryB !== '') await db.knowledgeCategory.delete({ where: { id: categoryB } });

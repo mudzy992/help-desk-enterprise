@@ -10,6 +10,7 @@ import {
   TicketSideEffectOutboxReconciler,
 } from './ticket-side-effect-outbox-reconciler.service';
 import type { TicketRecord } from './tickets.types';
+import { deleteChangeLogRows } from '../../modules/change-log/delete-change-log-rows';
 
 type Fixture = {
   readonly id: string;
@@ -55,7 +56,7 @@ describeIfDatabase('ticket playbook auto-attach/realtime outbox (PostgreSQL inte
           where: { ticketId: fixture.ticketId },
           select: { id: true },
         });
-        await prisma.changeLog.deleteMany({
+        await deleteChangeLogRows(prisma, {
           where: {
             entityType: 'ticket_playbook',
             entityId: { in: checklistRows.map(({ id }) => id) },

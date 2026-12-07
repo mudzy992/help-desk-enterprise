@@ -97,6 +97,7 @@ export function createInMemoryInstallSeedPrisma() {
       return true;
     }),
     changeLog: {
+      findFirst: async () => null,
       create: async ({ data }: { data: InMemoryInstallSeedChangeLog }) => {
         changeLogs.push(data);
         return data;

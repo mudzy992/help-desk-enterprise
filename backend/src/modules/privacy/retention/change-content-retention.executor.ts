@@ -1,4 +1,5 @@
 import { DbNull } from '@prisma/client/runtime/client';
+import { enterChangeLogMaintenance } from '../../change-log/enter-change-log-maintenance';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { serviceDowntimeWindowChangeLogEntityType } from '../../service-catalog/record-service-catalog-change';
 import { retentionRedactionMarker } from './retention-markers';
@@ -138,6 +139,7 @@ export function createChangeContentRetentionExecutor(prisma: PrismaClient): Rete
       });
       if (windows.length > 0) {
         // The service history kept `number · title` in `diff.after.message`.
+        await enterChangeLogMaintenance(transaction, 'retention: change request content');
         await transaction.changeLog.updateMany({
           where: {
             entityType: serviceDowntimeWindowChangeLogEntityType(),

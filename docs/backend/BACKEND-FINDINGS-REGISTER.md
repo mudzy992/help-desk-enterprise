@@ -804,7 +804,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 43 | `change-log` | `BA-clog-05` | P1 | Transaction atomarnost nije dio API ugovora; mutation i log mogu commitati odvojeno | zatvoreno (W3.16) | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-06` | P2 | Dot path bez escaping-a kolidira sa literal dotted keyem i array/numeric segmentima | zatvoreno (W3.70) | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-07` | P2 | Array indeks diff pretvara insert/reorder u netačnu/noisy seriju replace promjena | zatvoreno (W3.71) | [43-change-log.md](audits/43-change-log.md) |
-| 43 | `change-log` | `BA-clog-08` | P2 | Nema append-only DB zaštite, hash chain/checkpoint ni integrity verifier | otvoreno | [43-change-log.md](audits/43-change-log.md) |
+| 43 | `change-log` | `BA-clog-08` | P2 | Nema append-only DB zaštite, hash chain/checkpoint ni integrity verifier | zatvoreno (W3.72) | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-09` | P2 | Actor SetNull i live displayName gube/stvaraju retroaktivnu attribution semantiku | otvoreno | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-10` | P2 | List helper nema pagination/limit/date/scope/authorization i može učitati cijelu historiju | otvoreno | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-11` | P2 | Persisted JSON se castuje bez version/schema validacije | otvoreno | [43-change-log.md](audits/43-change-log.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **426**
-- Otvoreno: **272** (P1 54 / P2 151 / P3 67)
+- Zatvoreno: **427**
+- Otvoreno: **271** (P1 54 / P2 150 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

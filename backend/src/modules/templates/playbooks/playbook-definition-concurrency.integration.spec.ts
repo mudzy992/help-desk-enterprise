@@ -3,6 +3,7 @@ import { PrismaClient } from '../../../generated/prisma/client';
 import { permissionKeys } from '../../authorization/authorization.constants';
 import type { AuthorizationContext } from '../../authorization/authorization.types';
 import { PlaybooksService } from './playbooks.service';
+import { deleteChangeLogRows } from '../../../modules/change-log/delete-change-log-rows';
 
 const databaseUrl = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = databaseUrl ? describe : describe.skip;
@@ -89,7 +90,7 @@ describeIfDatabase('playbook definition optimistic concurrency (PostgreSQL integ
   afterAll(async () => {
     if (prisma === undefined) return;
     try {
-      await prisma.changeLog.deleteMany({
+      await deleteChangeLogRows(prisma, {
         where: { entityType: 'playbook', entityId: playbookId },
       });
       await prisma.playbook.deleteMany({ where: { id: playbookId } });

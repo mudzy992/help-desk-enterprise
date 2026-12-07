@@ -6,6 +6,7 @@ import type { AuthorizationContext } from '../../authorization/authorization.typ
 import { executeTemplatesOperation } from '../map-templates-error';
 import { PlaybooksService, type PlaybookResponse } from './playbooks.service';
 import type { PlaybookInput } from './normalize-playbook-input';
+import { deleteChangeLogRows } from '../../../modules/change-log/delete-change-log-rows';
 
 const databaseUrl = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = databaseUrl ? describe : describe.skip;
@@ -159,7 +160,7 @@ describeIfDatabase('playbook case-insensitive live-name uniqueness (PostgreSQL i
     if (prisma === undefined) return;
     try {
       const ids = [...fixtureIds, ...createRaceIds];
-      await prisma.changeLog.deleteMany({
+      await deleteChangeLogRows(prisma, {
         where: { entityType: 'playbook', entityId: { in: ids } },
       });
       await prisma.playbook.deleteMany({ where: { id: { in: ids } } });
