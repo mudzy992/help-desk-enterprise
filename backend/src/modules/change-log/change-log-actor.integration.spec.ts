@@ -4,7 +4,7 @@ import { buildChangeLogDiff } from './build-change-log-diff';
 import { changeLogActions, changeLogEntityTypes } from './change-log.constants';
 import { recordChangeLog } from './record-change-log';
 import { withChangeLog } from './change-log-transaction';
-import { listChangeLogs } from './list-change-logs';
+import { listChangeLogPage } from './list-change-logs';
 import { deleteChangeLogRows } from './delete-change-log-rows';
 import { preserveChangeLogActorSubject } from './preserve-change-log-actor';
 import { verifyChangeLogChain } from './verify-change-log-chain';
@@ -45,6 +45,15 @@ describeIfDatabase('change log actor snapshot (W3.73)', () => {
       select: { id: true, displayName: true },
     });
 
+  const firstEntry = async (entityId: string) => {
+    const page = await listChangeLogPage(prisma as never, {
+      entityType: changeLogEntityTypes.setting,
+      entityId,
+      take: 10,
+    });
+    return page.items[0];
+  };
+
   const writeRow = async (actorUserId: string | null, entityId: string) =>
     withChangeLog(prisma, async (transaction) => {
       await recordChangeLog(transaction, {
@@ -68,10 +77,7 @@ describeIfDatabase('change log actor snapshot (W3.73)', () => {
 
     await prisma.user.update({ where: { id: user.id }, data: { displayName: 'Amra H.' } });
 
-    const [entry] = await listChangeLogs(prisma as never, {
-      entityType: changeLogEntityTypes.setting,
-      entityId: `actor-${stamp}-renamed`,
-    });
+    const entry = await firstEntry(`actor-${stamp}-renamed`);
     const stored = await prisma.changeLog.findFirstOrThrow({
       where: { entityId: `actor-${stamp}-renamed` },
     });
@@ -96,10 +102,7 @@ describeIfDatabase('change log actor snapshot (W3.73)', () => {
     await prisma.user.delete({ where: { id: user.id } });
 
     const after = await prisma.changeLog.findFirstOrThrow({ where: { entityId } });
-    const [entry] = await listChangeLogs(prisma as never, {
-      entityType: changeLogEntityTypes.setting,
-      entityId,
-    });
+    const entry = await firstEntry(entityId);
 
     expect(after.actorUserId).toBeNull();
     expect(after.actorSubject).toBe(user.id);
@@ -136,10 +139,7 @@ describeIfDatabase('change log actor snapshot (W3.73)', () => {
     await prisma.user.delete({ where: { id: user.id } });
 
     const after = await prisma.changeLog.findFirstOrThrow({ where: { entityId } });
-    const [entry] = await listChangeLogs(prisma as never, {
-      entityType: changeLogEntityTypes.setting,
-      entityId,
-    });
+    const entry = await firstEntry(entityId);
 
     expect(copied).toBeGreaterThanOrEqual(1);
     expect(after.actorSubject).toBe(user.id);

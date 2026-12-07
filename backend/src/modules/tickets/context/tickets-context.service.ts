@@ -9,7 +9,7 @@ import type { TicketMutationContext } from '../tickets.types';
 import type {
   TicketAllowedActions,
   TicketCandidatesResponse,
-  TicketHistoryEntry,
+  TicketHistoryResponse,
   TicketPeopleResponse,
   TicketPublicActivityEntry,
   TicketSlaContextResponse,
@@ -62,7 +62,7 @@ export class TicketsContextService {
   history(
     ticketId: string,
     context: TicketMutationContext,
-  ): Promise<readonly TicketHistoryEntry[]> {
+  ): Promise<TicketHistoryResponse> {
     return this.run(context, (bound) =>
       loadTicketHistory(
         this.prisma,

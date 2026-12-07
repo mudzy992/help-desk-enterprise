@@ -6763,6 +6763,7 @@
       "system": "Sistem",
       "emptyTitle": "Nema zabilježenih aktivnosti",
       "emptyBody": "Sistemski događaji i izmjene pojavit će se ovdje.",
+      "historyTruncated": "Prikazane su novije izmjene; starije izmjene ovog tiketa nisu u ovom prikazu.",
       "approvalDecision": "odluka o odobrenju",
       "unknownEvent": "izvršena radnja na tiketu",
       "events": {

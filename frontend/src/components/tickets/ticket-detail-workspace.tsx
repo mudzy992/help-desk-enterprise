@@ -33,6 +33,7 @@ interface TicketDetailWorkspaceProperties {
   readonly authorNames: ReadonlyMap<string, string>;
   readonly requesterName: string;
   readonly history: readonly TicketHistoryEntry[];
+  readonly historyTruncated?: boolean;
   readonly publicActivity: readonly TicketPublicActivityEntry[];
   readonly historyErrorKey?: TicketErrorKey | null;
   readonly publicActivityErrorKey?: TicketErrorKey | null;
@@ -139,6 +140,7 @@ export function TicketDetailWorkspace(props: TicketDetailWorkspaceProperties) {
             <TicketActivityList
               messages={props.messages}
               history={props.history}
+              historyTruncated={props.historyTruncated}
               publicEntries={props.publicActivity}
               isStaff={props.isStaff}
               authorNames={props.authorNames}

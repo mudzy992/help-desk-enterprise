@@ -44,6 +44,16 @@ export type TicketHistoryEntry = {
   readonly changes: readonly TicketHistoryChange[];
 };
 
+/**
+ * W3.74 (`BA-clog-10`): the history panel is a bounded page, and it says so.
+ * `truncated` means older edits exist that this response does not contain — the
+ * client shows that instead of presenting a window as if it were the whole story.
+ */
+export type TicketHistoryResponse = {
+  readonly items: readonly TicketHistoryEntry[];
+  readonly truncated: boolean;
+};
+
 export type TicketComposerAccess = 'requester' | 'staff' | 'both';
 
 export type TicketReopenAllowedAction = {

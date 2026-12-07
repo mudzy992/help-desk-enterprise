@@ -45,6 +45,8 @@ interface TicketActivityListProperties {
   readonly messages: readonly TicketMessageResponse[];
   readonly history: readonly TicketHistoryEntry[];
   readonly publicEntries: readonly TicketPublicActivityEntry[];
+  /** W3.74: older edits exist than this page contains. */
+  readonly historyTruncated?: boolean;
   readonly isStaff: boolean;
   readonly authorNames: ReadonlyMap<string, string>;
   readonly errorKey?: TicketErrorKey | null;
@@ -55,6 +57,7 @@ export function TicketActivityList({
   messages,
   history,
   publicEntries,
+  historyTruncated = false,
   isStaff,
   authorNames,
   errorKey = null,
@@ -90,11 +93,25 @@ export function TicketActivityList({
           />
         </div>
       ) : (
-        <ul className="fade-in divide-y divide-border/50">
-          {items.map((item) => (
-            <ActivityRow key={item.id} item={item} locale={i18n.language} />
-          ))}
-        </ul>
+        <>
+          <ul className="fade-in divide-y divide-border/50">
+            {items.map((item) => (
+              <ActivityRow key={item.id} item={item} locale={i18n.language} />
+            ))}
+          </ul>
+          {/*
+            W3.74 (`BA-clog-10`): the panel reads a bounded page. Saying so is the
+            difference between "this is the history" and "this is part of it".
+          */}
+          {isStaff && historyTruncated ? (
+            <p
+              className="border-t border-border/50 px-4 py-2 text-[11.5px] text-muted-foreground"
+              data-testid="ticket-history-truncated"
+            >
+              {t("tickets.activity.historyTruncated")}
+            </p>
+          ) : null}
+        </>
       )}
     </Card>
   );

@@ -66,7 +66,7 @@ describe("useTicketContext activity errors", () => {
     vi.mocked(getTicketHistory)
       .mockReset()
       .mockRejectedValueOnce(new Error("temporarily offline"))
-      .mockResolvedValue([]);
+      .mockResolvedValue({ items: [], truncated: false });
     vi.mocked(getTicketPublicActivity).mockReset();
     vi.mocked(getTicketCandidates).mockReset();
     vi.mocked(reportClientError).mockReset();
@@ -85,5 +85,32 @@ describe("useTicketContext activity errors", () => {
     await waitFor(() => expect(getTicketHistory).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(result.current.errors.history).toBeNull());
     expect(result.current.history).toEqual([]);
+  });
+
+  /*
+    W3.74 (`BA-clog-10`): the history is a bounded page, and the panel has to be
+    able to say so. A window presented as the whole story is the failure mode the
+    `truncated` flag exists to prevent.
+  */
+  it("keeps the truncation flag so the panel can say the history is a window", async () => {
+    vi.mocked(getTicketHistory)
+      .mockReset()
+      .mockResolvedValue({
+        items: [
+          {
+            id: "row-1",
+            createdAt: "2026-12-22T09:00:00.000Z",
+            actorUserId: "user-1",
+            actorName: "Amra Hodžić",
+            changes: [{ field: "status", from: "OPEN", to: "IN_PROGRESS" }],
+          },
+        ],
+        truncated: true,
+      });
+
+    const { result } = renderHook(() => useTicketContext("ticket-1", revision));
+
+    await waitFor(() => expect(result.current.history).toHaveLength(1));
+    expect(result.current.historyTruncated).toBe(true);
   });
 });
