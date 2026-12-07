@@ -153,6 +153,17 @@ export function createKnowledgeContentRetentionExecutor(
           });
 
     await prisma.$transaction(async (transaction) => {
+      /*
+        W3.72 (`BA-clog-08`): the change log is append-only, so every branch below
+        that rewrites it opens ONE named session first. It has to be here and not
+        inside the `ids` branch: a batch that only carries orphan replicas (the
+        article is already gone, W7.88) rewrites the log too, and a session opened
+        only for the article branch would leave that one refused by the trigger.
+        Opening it is not a write; it dies with this transaction either way.
+      */
+      if (ids.length > 0 || orphans.length > 0) {
+        await enterChangeLogMaintenance(transaction, 'retention: knowledge content');
+      }
       // A batch that only carries orphan replicas must not issue empty writes.
       if (ids.length > 0) {
         await transaction.knowledgeArticle.updateMany({
@@ -171,7 +182,6 @@ export function createKnowledgeContentRetentionExecutor(
         await transaction.knowledgeArticleView.deleteMany({
           where: { articleId: { in: ids }, day: { lt: cutoff } },
         });
-        await enterChangeLogMaintenance(transaction, 'retention: knowledge content');
         await transaction.changeLog.updateMany({
           where: {
             entityType: changeLogEntityTypes.knowledgeArticle,

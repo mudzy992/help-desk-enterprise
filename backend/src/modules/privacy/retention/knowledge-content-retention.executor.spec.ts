@@ -187,6 +187,16 @@ describe('knowledgeContent retention executor', () => {
     const batch = await executor(prisma).executeBatch(cutoff);
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    /*
+      W3.72 (`BA-clog-08`): the rewrite only succeeds because the session was
+      opened first. This is the regression that shipped once: the session was
+      opened inside the `ids` branch, so a batch of orphan replicas alone hit the
+      append-only trigger and the whole retention transaction was refused.
+    */
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.changeLog.updateMany.mock.invocationCallOrder[0],
+    );
     expect(prisma.changeLog.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ['log-2', 'log-1', 'log-3'] }, reason: { not: retentionRedactionMarker } },
       data: { reason: retentionRedactionMarker, diff: { redacted: retentionRedactionMarker } },
