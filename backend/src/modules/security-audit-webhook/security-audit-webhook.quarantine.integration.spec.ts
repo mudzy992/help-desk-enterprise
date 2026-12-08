@@ -8,8 +8,11 @@ import {
 import type { AuditWebhookPoster } from './security-audit-webhook.poster';
 import { SecurityAuditWebhookPrismaStore } from './security-audit-webhook.store';
 import {
+  securityAuditWebhookSettleMilliseconds,
   securityAuditWebhookStateId,
 } from './security-audit-webhook.constants';
+import { auditWebhookEpochCursor } from './security-audit-webhook.batch';
+import { resolveAuditWebhookSettledBefore } from './security-audit-webhook.settle';
 import { settingKeys } from '../settings/setting-keys';
 
 /*
@@ -270,5 +273,100 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
   it('counts the quarantine for the status card and the alarm', async () => {
     const counts = await store.countQuarantine();
     expect(counts).toEqual({ pending: 0, expired: 0 });
+  });
+
+  /*
+    W3.42 (`BA-security-audit-webhook-04`): the acceptance criterion of the
+    finding is a long transaction, so this test holds a real one open for longer
+    than the settle window and checks the two horizons against the database
+    itself:
+
+    - `now - settle` (the old bound) already contains the row another session
+      committed meanwhile, so the old tick would export it and move the cursor
+      past the open transaction's older `createdAt`;
+    - the commit-order horizon (`min(now - settle, xact_start)`) contains
+      neither, so the cursor cannot move;
+    - once the transaction commits, both rows are exported in `createdAt` order.
+  */
+  it('does not move the cursor past a transaction that is still open (W3.42)', async () => {
+    const settle = securityAuditWebhookSettleMilliseconds;
+    const startedAt = new Date();
+    let releaseGate: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    let inserted: () => void = () => undefined;
+    const insertedSignal = new Promise<void>((resolve) => {
+      inserted = resolve;
+    });
+
+    const slowTransaction = prisma.$transaction(
+      async (tx) => {
+        const created = await tx.auditLog.create({
+          data: {
+            action: 'auth.w342_slow',
+            entityType: 'user',
+            entityId: `${marker}-w342-slow`,
+            hash: `${marker}-w342-slow-hash`,
+            hashVersion: 6,
+            chainPartition: 'global',
+          },
+        });
+        inserted();
+        await gate;
+        return created.id;
+      },
+      { timeout: 60_000, maxWait: 20_000 },
+    );
+
+    await insertedSignal;
+    // Another session commits while the slow transaction is still open, with a
+    // `createdAt` a few seconds after the slow transaction started.
+    const fastRow = await prisma.auditLog.create({
+      data: {
+        action: 'auth.w342_fast',
+        entityType: 'user',
+        entityId: `${marker}-w342-fast`,
+        hash: `${marker}-w342-fast-hash`,
+        hashVersion: 6,
+        chainPartition: 'global',
+        createdAt: new Date(startedAt.getTime() + 3_000),
+      },
+    });
+
+    // Hold the transaction past the settle window - the only state in which the
+    // old bound and the commit-order bound disagree.
+    const holdUntil = startedAt.getTime() + settle + 3_500;
+    const remaining = holdUntil - Date.now();
+    if (remaining > 0) {
+      await new Promise((resolve) => setTimeout(resolve, remaining));
+    }
+
+    const checkedAt = new Date();
+    const open = await store.openTransactions();
+    expect(open.unreadable).toBe(0);
+    expect(open.oldest).not.toBeNull();
+    const horizon = resolveAuditWebhookSettledBefore({
+      now: checkedAt,
+      settleMilliseconds: settle,
+      openTransactions: open,
+    });
+    const wallClockHorizon = new Date(checkedAt.getTime() - settle);
+    expect(horizon.getTime()).toBeLessThan(wallClockHorizon.getTime());
+
+    const withWallClock = await store.findBatch(auditWebhookEpochCursor, wallClockHorizon, 50);
+    expect(withWallClock.map((candidate) => candidate.id)).toContain(fastRow.id);
+    const commitSafe = await store.findBatch(auditWebhookEpochCursor, horizon, 50);
+    expect(commitSafe.map((candidate) => candidate.id)).not.toContain(fastRow.id);
+
+    releaseGate();
+    const slowId = await slowTransaction;
+
+    const afterCommit = await store.findBatch(
+      auditWebhookEpochCursor,
+      new Date(Date.now() - settle),
+      50,
+    );
+    expect(afterCommit.map((candidate) => candidate.id)).toEqual([slowId, fastRow.id]);
   });
 });

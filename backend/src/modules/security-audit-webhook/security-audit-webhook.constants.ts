@@ -17,7 +17,14 @@ export const securityAuditWebhookActionPrefixes = ['auth.', 'security.'] as cons
 export const securityAuditWebhookBatchSize = 100;
 /** Caps the work of one tick; a backlog is drained over several ticks. */
 export const securityAuditWebhookMaxBatchesPerTick = 10;
-/** A row becomes eligible only after this lag, so a late commit is not skipped. */
+/**
+ * The **floor** of the settle window, not the whole rule. W3.42
+ * (`BA-security-audit-webhook-04`): a transaction that is still open can commit
+ * a row older than `now - settle` (`createdAt` is its start), so the effective
+ * bound is `min(now - settle, oldest open transaction start)` — see
+ * `security-audit-webhook.settle.ts`. This value still covers clock skew and the
+ * case where no transaction is open at all.
+ */
 export const securityAuditWebhookSettleMilliseconds = 10_000;
 /**
  * W3.22 (`BA-security-audit-webhook-01`): a failure streak longer than this stops

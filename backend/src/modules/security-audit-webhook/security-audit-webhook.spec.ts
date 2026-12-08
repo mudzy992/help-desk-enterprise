@@ -26,6 +26,8 @@ import {
   securityAuditWebhookQuarantineRetentionMilliseconds,
   securityAuditWebhookSettleMilliseconds,
 } from './security-audit-webhook.constants';
+import type { AuditWebhookOpenTransactions } from './security-audit-webhook.settle';
+import { resolveAuditWebhookSettledBefore } from './security-audit-webhook.settle';
 import { securityAuditWebhookSettings } from '../settings/definitions/security-audit-webhook-settings';
 import { settingKeys } from '../settings/setting-keys';
 
@@ -33,7 +35,6 @@ type PostInput = Parameters<AuditWebhookPoster>[0];
 type PostResult = Promise<AuditWebhookPostResult>;
 
 const now = new Date('2026-10-12T10:00:00.000Z');
-const settled = new Date(now.getTime() - securityAuditWebhookSettleMilliseconds);
 
 function row(
   index: number,
@@ -65,7 +66,16 @@ type FakeQuarantineRow = {
   missingEvents: number | null;
 };
 
-function makeStore(rows: AuditWebhookRow[], initial: Partial<AuditWebhookState> = {}) {
+type StoreOptions = {
+  /** W3.42: the open transactions the store would see at this tick. */
+  openTransactions?: () => AuditWebhookOpenTransactions;
+};
+
+function makeStore(
+  rows: AuditWebhookRow[],
+  initial: Partial<AuditWebhookState> = {},
+  options: StoreOptions = {},
+) {
   let state: AuditWebhookState = {
     cursor: null,
     pendingSince: null,
@@ -85,9 +95,20 @@ function makeStore(rows: AuditWebhookRow[], initial: Partial<AuditWebhookState> 
     r.createdAt.getTime() > c.createdAt.getTime() || (r.createdAt.getTime() === c.createdAt.getTime() && r.id > c.id);
   const atOrBefore = (r: AuditWebhookRow, c: { createdAt: Date; id: string }) =>
     r.createdAt.getTime() < c.createdAt.getTime() || (r.createdAt.getTime() === c.createdAt.getTime() && r.id <= c.id);
-  const eligible = (r: AuditWebhookRow) => isAuditWebhookAction(r.action) && r.createdAt.getTime() <= settled.getTime();
+  const openTransactions = options.openTransactions ?? (() => ({ oldest: null, unreadable: 0 }));
+  // The fake row set only holds committed rows, so the horizon the delivery
+  // resolves is the only thing the eligibility check needs to know.
+  const horizon = () =>
+    resolveAuditWebhookSettledBefore({
+      now,
+      settleMilliseconds: securityAuditWebhookSettleMilliseconds,
+      openTransactions: openTransactions(),
+    });
+  const eligible = (r: AuditWebhookRow) =>
+    isAuditWebhookAction(r.action) && r.createdAt.getTime() <= horizon().getTime();
   const store: AuditWebhookStore = {
     loadState: async () => state,
+    openTransactions: async () => openTransactions(),
     saveState: async (next) => {
       state = next;
       saves.push(next);
@@ -97,7 +118,10 @@ function makeStore(rows: AuditWebhookRow[], initial: Partial<AuditWebhookState> 
       const last = list[list.length - 1];
       return last === undefined ? null : { createdAt: last.createdAt, id: last.id };
     },
-    findBatch: async (cursor, before, take) => rows.filter((r) => eligible(r) && isAfter(r, cursor)).slice(0, take),
+    findBatch: async (cursor, before, take) =>
+      rows
+        .filter((r) => r.createdAt.getTime() <= before.getTime() && eligible(r) && isAfter(r, cursor))
+        .slice(0, take),
     countAfter: async (cursor) => rows.filter((r) => eligible(r) && isAfter(r, cursor)).length,
     quarantineRange: async (input) => {
       const key = `${input.from.id}..${input.to.id}`;

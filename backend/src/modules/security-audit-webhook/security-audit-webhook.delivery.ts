@@ -20,6 +20,10 @@ import {
   securityAuditWebhookSettleMilliseconds,
 } from './security-audit-webhook.constants';
 import type { AuditWebhookPoster } from './security-audit-webhook.poster';
+import {
+  resolveAuditWebhookSettledBefore,
+  type AuditWebhookOpenTransactions,
+} from './security-audit-webhook.settle';
 
 export const securityAuditWebhookStoreToken = 'SECURITY_AUDIT_WEBHOOK_STORE';
 export const securityAuditWebhookPosterToken = 'SECURITY_AUDIT_WEBHOOK_POSTER';
@@ -66,6 +70,12 @@ export type AuditWebhookQuarantineCounts = {
 export interface AuditWebhookStore {
   loadState(): Promise<AuditWebhookState>;
   saveState(state: AuditWebhookState): Promise<void>;
+  /**
+   * W3.42 (`BA-security-audit-webhook-04`): transactions still open in this
+   * database, so the settle bound is a fact about commit order instead of a
+   * guess about wall-clock lag.
+   */
+  openTransactions(): Promise<AuditWebhookOpenTransactions>;
   /** Cursor of the newest exported-kind row that is settled, or null when there is none. */
   newestCursor(settledBefore: Date): Promise<AuditWebhookCursor | null>;
   findBatch(cursor: AuditWebhookCursor, settledBefore: Date, take: number): Promise<AuditWebhookRow[]>;
@@ -173,7 +183,21 @@ export class SecurityAuditWebhookDelivery {
 
   async runTick(now: Date = new Date()): Promise<AuditWebhookRoundResult> {
     const config = await this.configLoader.load();
-    const settledBefore = new Date(now.getTime() - securityAuditWebhookSettleMilliseconds);
+    // W3.42: `now - settle` stays the floor, but a transaction that is still
+    // open can commit a row older than that floor (`createdAt` is the
+    // transaction start). Its `xact_start` is the real horizon, so the cursor
+    // never moves past a row that has not committed yet.
+    const openTransactions = await this.store.openTransactions();
+    if (openTransactions.unreadable > 0) {
+      this.logger.warn(
+        `security_audit_webhook_settle_unreadable=${openTransactions.unreadable}`,
+      );
+    }
+    const settledBefore = resolveAuditWebhookSettledBefore({
+      now,
+      settleMilliseconds: securityAuditWebhookSettleMilliseconds,
+      openTransactions,
+    });
     let state = await this.store.loadState();
 
     if (!config.enabled || config.url === '' || config.secret === '') {

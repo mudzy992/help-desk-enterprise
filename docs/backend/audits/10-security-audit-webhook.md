@@ -127,7 +127,7 @@ Nema direktnog E2E testa sa stvarnim PostgreSQL + Redis/BullMQ + HTTP receiverom
 | BA-security-audit-webhook-01 | P1       | 24h failure nepovratno odbacuje sigurnosni backlog          | zatvoreno (W3.22, [419](../implementation/419-w322-ba-security-audit-webhook-01-quarantine-replay.md)) |
 | BA-security-audit-webhook-02 | P1       | Aktivacija preskače događaje nastale prije prvog ticka      | zatvoreno (W3.23, [420](../implementation/420-w323-ba-security-audit-webhook-02-activation-watermark.md)) |
 | BA-security-audit-webhook-03 | P1       | Proizvoljan HTTP(S) cilj omogućava SSRF i plaintext izvoz   | zatvoreno (W3.21, [418](../implementation/418-w321-ba-security-audit-webhook-03-egress-policy.md)) |
-| BA-security-audit-webhook-04 | P2       | Settle cursor može preskočiti kasno commitovane redove      | otvoreno |
+| BA-security-audit-webhook-04 | P2       | Settle cursor može preskočiti kasno commitovane redove      | zatvoreno (W3.42, [448](../implementation/448-w342-ba-security-audit-webhook-04-commit-safe-settle.md)) |
 | BA-security-audit-webhook-05 | P2       | State nema CAS/lock za paralelne tickove                    | otvoreno |
 | BA-security-audit-webhook-06 | P2       | Processor skriva infrastrukturni kvar od BullMQ/statusa     | otvoreno |
 | BA-security-audit-webhook-07 | P2       | Secret nema minimalnu entropy/rotation epoch politiku       | otvoreno |
@@ -182,6 +182,9 @@ Cilj se sada validira **prije svakog slanja** i adresa se **pinuje** za konekcij
 **Korekcija:** monotoni ledger sequence/outbox ID dodijeljen pri commit-safe appendu ili overlap scan sa durable dedupe; ne oslanjati se na wall-clock settle.  
 **Acceptance:** transakcija otvorena >settle i commitovana nakon novijih redova ipak se tačno jednom/at-least-once izveze.  
 **Owner/veličina/zavisnosti:** audit-log + webhook, L; BA-audit-log chain model.
+
+**Status (W3.42, 2027-01-08): zatvoreno.** [`448`](../implementation/448-w342-ba-security-audit-webhook-04-commit-safe-settle.md).
+Settle više nije zidni sat. Granica je `min(now - settle, min(xact_start) - 1ms)`, gdje se `min(xact_start)` čita iz `pg_stat_activity` za otvorene transakcije ove baze: `AuditLog.createdAt` je `now()`, dakle **početak** transakcije, pa red iz transakcije koja je još otvorena ne može imati `createdAt` iznad te granice — kursor fizički ne može prestići red koji će tek biti commitovan. Zidni sat ostaje kao pod (odstupanje satova, nijedna otvorena transakcija), nikad kao pomjeranje prozora na novije. Jedan milisekund ispod `xact_start` čuva tie-break po `id`-u. Sesije kojima rola ne vidi `xact_start` se **prijavljuju** (`security_audit_webhook_settle_unreadable=<n>`) umjesto da se prećute. Dokaz: 3 testa granice + scenario „transakcija otvorena duže od settle, commit poslije novijeg reda" (izvezen tačno jednom) + regresioni test koji pokazuje da bi stari pod taj red izgubio + PostgreSQL integracioni test sa stvarnom transakcijom otvorenom ~13,5 s.
 
 ### BA-security-audit-webhook-05 — State nema CAS/lock za paralelne tickove
 

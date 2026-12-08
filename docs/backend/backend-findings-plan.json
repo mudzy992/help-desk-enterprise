@@ -3932,7 +3932,7 @@
     {
       "id": "BA-security-audit-webhook-04",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.42, [448](../implementation/448-w342-ba-security-audit-webhook-04-commit-safe-settle.md))",
       "source": "10-security-audit-webhook.md",
       "owner": "WS-C",
       "wave": 3
