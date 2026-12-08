@@ -22,6 +22,10 @@ import { RetentionService } from './retention.service';
 import { LegalHoldService } from '../legal-hold/legal-hold.service';
 import { emailDeliveryStatuses } from '../../notifications/email/email-template.constants';
 import { deleteChangeLogRows } from '../../../modules/change-log/delete-change-log-rows';
+import {
+  buildSealedChangeLogDiff,
+  sealedChangeLogReasons,
+} from '../../change-log/sealed-change-log-diff';
 
 const url = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = url ? describe : describe.skip;
@@ -832,7 +836,11 @@ describeIfDatabase('retention (integration)', () => {
 
     const log = await prisma.changeLog.findFirstOrThrow({ where: { entityId: dueArticle.id } });
     expect(log.reason).toBe(retentionRedactionMarker);
-    expect(log.diff).toEqual({ redacted: retentionRedactionMarker });
+    // W3.76 (`BA-clog-12`): the content is replaced by a **versioned** sealed
+    // payload, and the trigger marks the row in the same statement. `{ redacted }`
+    // was a shape no version promised, so the reader could only call it unreadable.
+    expect(log.diff).toEqual(buildSealedChangeLogDiff(sealedChangeLogReasons.retention));
+    expect(log.sealedAt).toBeInstanceOf(Date);
 
     const copy = await prisma.notification.findUniqueOrThrow({ where: { id: notification.id } });
     expect(copy.body).toBeNull();
@@ -914,7 +922,8 @@ describeIfDatabase('retention (integration)', () => {
 
     const redacted = await prisma.changeLog.findUniqueOrThrow({ where: { id: orphan.id } });
     expect(redacted.reason).toBe(retentionRedactionMarker);
-    expect(redacted.diff).toEqual({ redacted: retentionRedactionMarker });
+    expect(redacted.diff).toEqual(buildSealedChangeLogDiff(sealedChangeLogReasons.retention));
+    expect(redacted.sealedAt).toBeInstanceOf(Date);
     // The article still exists, so its history is not an orphan: it keeps its trail
     // (the article itself is PUBLISHED, so the article half does not touch it either).
     expect((await prisma.changeLog.findUniqueOrThrow({ where: { id: liveLog.id } })).reason).toBe(
