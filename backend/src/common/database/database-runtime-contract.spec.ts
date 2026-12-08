@@ -54,7 +54,7 @@ describe('database runtime contract', () => {
     expect(query.text).toContain('finished_at IS NULL');
     // Deliberately literal: a new migration must be a conscious edit here, not something the test infers.
     expect(expectedSchemaMigration).toBe(
-      '20271230100000_w378_change_log_correlation',
+      '20280108120000_w343_webhook_state_lease',
     );
   });
 });

@@ -178,6 +178,12 @@ model SecurityAuditWebhookState {
   quarantinedTotal Int   @default(0)
   replayedTotal    Int   @default(0)
   expiredTotal     Int   @default(0)
+  /// W3.43 (`BA-security-audit-webhook-05`): the tick that owns the row.
+  /// Only the owner may commit, so two ticks can never read the same cursor and
+  /// write it back with one increment lost.
+  lockOwner       String?
+  /// When the owner's lease expires; a crashed tick lets the next one take over.
+  lockUntil       DateTime?
   updatedAt       DateTime @updatedAt
 }
 

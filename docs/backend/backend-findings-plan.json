@@ -3940,7 +3940,7 @@
     {
       "id": "BA-security-audit-webhook-05",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.43, [449](../implementation/449-w343-ba-security-audit-webhook-05-state-lease.md))",
       "source": "10-security-audit-webhook.md",
       "owner": "WS-C",
       "wave": 3

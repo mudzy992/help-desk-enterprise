@@ -20,6 +20,7 @@ import {
   type AuditWebhookOpenTransactions,
 } from './security-audit-webhook.settle';
 import { securityAuditWebhookSettleMilliseconds } from './security-audit-webhook.constants';
+import type { AuditWebhookStateDelta } from './security-audit-webhook.lease';
 
 /*
   W3.42 (`BA-security-audit-webhook-04`): the acceptance criterion is a scenario,
@@ -54,6 +55,8 @@ function row(id: string, createdAt: Date): AuditWebhookRow {
 
 function emptyState(): AuditWebhookState {
   return {
+    lockOwner: null,
+    lockUntil: null,
     cursor: null,
     pendingSince: null,
     sentTotal: 0,
@@ -98,8 +101,32 @@ function makeSlowStore(visible: AuditWebhookRow[], late: AuditWebhookRow): SlowS
     (candidate.createdAt.getTime() === cursor.createdAt.getTime() && candidate.id > cursor.id);
   const store: AuditWebhookStore = {
     loadState: async () => state,
-    saveState: async (next) => {
-      state = next;
+    acquireLease: async (owner) => {
+      if (state.lockOwner !== null && state.lockOwner !== owner) {
+        if (state.lockUntil !== null && state.lockUntil.getTime() > Date.now()) return false;
+      }
+      state = { ...state, lockOwner: owner, lockUntil: new Date(Date.now() + 600_000) };
+      return true;
+    },
+    commitState: async (owner, delta: AuditWebhookStateDelta) => {
+      if (state.lockOwner !== owner) return false;
+      state = {
+        ...state,
+        cursor: delta.cursor === undefined ? state.cursor : delta.cursor,
+        pendingSince: delta.pendingSince === undefined ? state.pendingSince : delta.pendingSince,
+        lastSuccessAt: delta.lastSuccessAt === undefined ? state.lastSuccessAt : delta.lastSuccessAt,
+        lastErrorCode: delta.lastErrorCode === undefined ? state.lastErrorCode : delta.lastErrorCode,
+        sentTotal: state.sentTotal + (delta.sent ?? 0),
+        failedTotal: state.failedTotal + (delta.failed ?? 0),
+        droppedTotal: state.droppedTotal + (delta.dropped ?? 0),
+        quarantinedTotal: state.quarantinedTotal + (delta.quarantined ?? 0),
+        replayedTotal: state.replayedTotal + (delta.replayed ?? 0),
+        expiredTotal: state.expiredTotal + (delta.expired ?? 0),
+      };
+      return true;
+    },
+    releaseLease: async (owner) => {
+      if (state.lockOwner === owner) state = { ...state, lockOwner: null, lockUntil: null };
     },
     openTransactions: async () => open,
     newestCursor: async (before) => {

@@ -242,7 +242,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-02` | P1 | Aktivacija preskače događaje nastale prije prvog ticka | zatvoreno (W3.23) | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-03` | P1 | Proizvoljan HTTP(S) cilj omogućava SSRF i plaintext izvoz | zatvoreno (W3.21) | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-04` | P2 | Settle cursor može preskočiti kasno commitovane redove | zatvoreno (W3.42, [448](../implementation/448-w342-ba-security-audit-webhook-04-commit-safe-settle.md)) | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
-| 10 | `security-audit-webhook` | `BA-security-audit-webhook-05` | P2 | State nema CAS/lock za paralelne tickove | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
+| 10 | `security-audit-webhook` | `BA-security-audit-webhook-05` | P2 | State nema CAS/lock za paralelne tickove | zatvoreno (W3.43, [449](../implementation/449-w343-ba-security-audit-webhook-05-state-lease.md)) | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-06` | P2 | Processor skriva infrastrukturni kvar od BullMQ/statusa | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-07` | P2 | Secret nema minimalnu entropy/rotation epoch politiku | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-08` | P2 | Batch nema byte/depth budget niti outbound redaction schema | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **435**
-- Otvoreno: **263** (P1 54 / P2 142 / P3 67)
+- Zatvoreno: **436**
+- Otvoreno: **262** (P1 54 / P2 141 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

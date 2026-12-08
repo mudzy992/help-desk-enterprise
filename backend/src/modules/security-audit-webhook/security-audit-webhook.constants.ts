@@ -36,6 +36,14 @@ export const securityAuditWebhookGiveUpMilliseconds = 24 * 60 * 60 * 1000;
 export const securityAuditWebhookQuarantineRetentionMilliseconds = 30 * 24 * 60 * 60 * 1000;
 /** Bounds the replay work of one tick; a backlog drains over several ticks. */
 export const securityAuditWebhookMaxReplayRangesPerTick = 2;
+/**
+ * W3.43 (`BA-security-audit-webhook-05`): how long a tick owns the state row.
+ * Generous on purpose - one tick is at most `maxBatchesPerTick` posts of the
+ * 5 s timeout plus two replay ranges, so ten minutes means the lease only ever
+ * expires when the process itself is gone (crash, deploy, network partition),
+ * which is exactly when the next tick must be allowed to take over.
+ */
+export const securityAuditWebhookLeaseMilliseconds = 10 * 60_000;
 /** The only reason a range is quarantined today: the give-up window. */
 export const securityAuditWebhookQuarantineReason = 'GIVE_UP';
 export const securityAuditWebhookTimeoutMilliseconds = 5_000;

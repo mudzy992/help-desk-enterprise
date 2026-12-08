@@ -276,6 +276,54 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
   });
 
   /*
+    W3.43 (`BA-security-audit-webhook-05`): the acceptance criterion is about two
+    ticks at once. The first holds the lease while its POST is still in flight;
+    the second must find the row owned and do nothing - not a second send, not a
+    counter reset, not a cursor moved under the first one.
+  */
+  it('lets exactly one of two parallel ticks send (W3.43)', async () => {
+    const ids = await seedRows(3, 90);
+    await prisma.securityAuditWebhookState.create({ data: { id: securityAuditWebhookStateId } });
+
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const heldPost = jest.fn<ReturnType<AuditWebhookPoster>, Parameters<AuditWebhookPoster>>(
+      async () => {
+        await gate;
+        return { ok: true as const };
+      },
+    );
+    const secondPost = jest.fn<ReturnType<AuditWebhookPoster>, Parameters<AuditWebhookPoster>>(
+      async () => ({ ok: true as const }),
+    );
+
+    const first = deliveryWith(config, heldPost).runTick(now);
+    // Wait until the first tick owns the row: the store is the only thing that
+    // can tell us, and polling it is exactly what a second worker would see.
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      const held = await store.loadState();
+      if (held.lockOwner !== null) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    const second = await deliveryWith(config, secondPost).runTick(now);
+    expect(second).toEqual({ status: 'busy' });
+    expect(secondPost).not.toHaveBeenCalled();
+
+    release();
+    expect(await first).toEqual({ status: 'sent', events: 3 });
+
+    const finalState = await store.loadState();
+    expect(finalState.lockOwner).toBeNull();
+    expect(finalState.lockUntil).toBeNull();
+    expect(finalState.sentTotal).toBe(3);
+    expect(finalState.cursor?.id).toBe(ids[ids.length - 1]);
+  });
+
+  /*
     W3.42 (`BA-security-audit-webhook-04`): the acceptance criterion of the
     finding is a long transaction, so this test holds a real one open for longer
     than the settle window and checks the two horizons against the database

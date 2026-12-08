@@ -128,7 +128,7 @@ Nema direktnog E2E testa sa stvarnim PostgreSQL + Redis/BullMQ + HTTP receiverom
 | BA-security-audit-webhook-02 | P1       | Aktivacija preskače događaje nastale prije prvog ticka      | zatvoreno (W3.23, [420](../implementation/420-w323-ba-security-audit-webhook-02-activation-watermark.md)) |
 | BA-security-audit-webhook-03 | P1       | Proizvoljan HTTP(S) cilj omogućava SSRF i plaintext izvoz   | zatvoreno (W3.21, [418](../implementation/418-w321-ba-security-audit-webhook-03-egress-policy.md)) |
 | BA-security-audit-webhook-04 | P2       | Settle cursor može preskočiti kasno commitovane redove      | zatvoreno (W3.42, [448](../implementation/448-w342-ba-security-audit-webhook-04-commit-safe-settle.md)) |
-| BA-security-audit-webhook-05 | P2       | State nema CAS/lock za paralelne tickove                    | otvoreno |
+| BA-security-audit-webhook-05 | P2       | State nema CAS/lock za paralelne tickove                    | zatvoreno (W3.43, [449](../implementation/449-w343-ba-security-audit-webhook-05-state-lease.md)) |
 | BA-security-audit-webhook-06 | P2       | Processor skriva infrastrukturni kvar od BullMQ/statusa     | otvoreno |
 | BA-security-audit-webhook-07 | P2       | Secret nema minimalnu entropy/rotation epoch politiku       | otvoreno |
 | BA-security-audit-webhook-08 | P2       | Batch nema byte/depth budget niti outbound redaction schema | otvoreno |
@@ -188,12 +188,15 @@ Settle više nije zidni sat. Granica je `min(now - settle, min(xact_start) - 1ms
 
 ### BA-security-audit-webhook-05 — State nema CAS/lock za paralelne tickove
 
-**Severity/status:** P2, otvoreno.  
-**Dokaz:** odvojeni `loadState`/`saveState` upsert bez versiona ili advisory locka. BullMQ lock je normalna zaštita, ali DB invariant ne postoji.  
+**Severity/status:** P2, zatvoreno (W3.43, 2027-01-08).  
+**Dokaz:** odvojeni `loadState`/`saveState` upsert bez versiona ili advisory locka. BullMQ lock je normalna zaštita, ali DB invariant nije postojala.  
 **Uticaj/root cause:** stalled/manual/duplicate execution može izgubiti counter increment, regresirati cursor/failure state i proizvesti nekontrolisane duplikate.  
 **Korekcija:** DB lease/advisory lock ili optimistic version CAS; monotono cursor pravilo i atomic counter increments.  
 **Acceptance:** dva paralelna ticka imaju jednog ownera ili conflict/retry bez cursor regresije i izgubljenih brojača.  
 **Owner/veličina/zavisnosti:** webhook/platform, M.
+
+**Status (W3.43, 2027-01-08): zatvoreno.** [`449`](../implementation/449-w343-ba-security-audit-webhook-05-state-lease.md).
+State red nosi `lockOwner`/`lockUntil`; preuzimanje je **jedan** uslovni `UPDATE` (provjera i prisvajanje su ista naredba), svaki upis ide kroz `commitState(owner, delta)` sa `WHERE lockOwner = owner`, brojači su SQL inkrementi, a kursor samo naprijed (`advanceAuditWebhookCursor`). TTL 10 min pokriva i najduži tick, pa lease ističe samo kad je proces zaista otišao. Tick koji ne dobije red vraća `busy` bez ijednog POST-a i upisa; tick koji izgubi lease vraća `conflict` i odbacuje rezultat (receiver ionako dedupira po `event.id`). Dokaz: 8 testova lease pravila, 5 testova vlasništva nad tickom (uključujući „kursor ne smije unazad" i odbačeni rezultat), i PostgreSQL integracioni test sa dva paralelna ticka gdje tačno jedan šalje. Migracija `20280108120000_w343_webhook_state_lease` je add-only (dvije nullable kolone).
 
 ### BA-security-audit-webhook-06 — Processor skriva infrastrukturni kvar od BullMQ/statusa
 

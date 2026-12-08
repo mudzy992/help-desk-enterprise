@@ -7,6 +7,7 @@ import {
   type AuditWebhookRow,
 } from './security-audit-webhook.batch';
 import { securityAuditWebhookActionPrefixes, securityAuditWebhookStateId } from './security-audit-webhook.constants';
+import { auditWebhookLeaseUntil, type AuditWebhookStateDelta } from './security-audit-webhook.lease';
 import type { AuditWebhookOpenTransactions } from './security-audit-webhook.settle';
 import type {
   AuditWebhookQuarantineCounts,
@@ -43,27 +44,63 @@ export class SecurityAuditWebhookPrismaStore implements AuditWebhookStore {
       quarantinedTotal: row.quarantinedTotal,
       replayedTotal: row.replayedTotal,
       expiredTotal: row.expiredTotal,
+      lockOwner: row.lockOwner,
+      lockUntil: row.lockUntil,
     };
   }
 
-  async saveState(state: AuditWebhookState): Promise<void> {
-    const data = {
-      cursorCreatedAt: state.cursor?.createdAt ?? null,
-      cursorId: state.cursor?.id ?? null,
-      pendingSince: state.pendingSince,
-      sentTotal: state.sentTotal,
-      failedTotal: state.failedTotal,
-      droppedTotal: state.droppedTotal,
-      lastSuccessAt: state.lastSuccessAt,
-      lastErrorCode: state.lastErrorCode,
-      quarantinedTotal: state.quarantinedTotal,
-      replayedTotal: state.replayedTotal,
-      expiredTotal: state.expiredTotal,
-    };
-    await this.prisma.securityAuditWebhookState.upsert({
-      where: { id: stateId },
-      create: { id: stateId, ...data },
-      update: data,
+  /**
+   * W3.43 (`BA-security-audit-webhook-05`): takes the state row, or reports who
+   * has it. **One** conditional UPDATE - the check and the claim are the same
+   * statement, so there is no read-then-write window two ticks could both win.
+   * `isAuditWebhookLeaseFree` describes the same rule and is what the unit tests
+   * pin.
+   */
+  async acquireLease(owner: string, now: Date, ttlMilliseconds: number): Promise<boolean> {
+    const until = auditWebhookLeaseUntil(now, ttlMilliseconds);
+    const result = await this.prisma.securityAuditWebhookState.updateMany({
+      where: {
+        id: stateId,
+        OR: [{ lockOwner: null }, { lockUntil: null }, { lockUntil: { lte: now } }],
+      },
+      data: { lockOwner: owner, lockUntil: until },
+    });
+    return result.count === 1;
+  }
+
+  /**
+   * Commits what a tick changed. The `lockOwner` condition is the invariant: a
+   * tick whose lease expired while it was stalled matches nothing and gets
+   * `false`, so its stale counters and cursor never reach the row.
+   */
+  async commitState(owner: string, delta: AuditWebhookStateDelta): Promise<boolean> {
+    const counters: Record<string, { increment: number }> = {};
+    if (delta.sent) counters.sentTotal = { increment: delta.sent };
+    if (delta.failed) counters.failedTotal = { increment: delta.failed };
+    if (delta.dropped) counters.droppedTotal = { increment: delta.dropped };
+    if (delta.quarantined) counters.quarantinedTotal = { increment: delta.quarantined };
+    if (delta.replayed) counters.replayedTotal = { increment: delta.replayed };
+    if (delta.expired) counters.expiredTotal = { increment: delta.expired };
+    const result = await this.prisma.securityAuditWebhookState.updateMany({
+      where: { id: stateId, lockOwner: owner },
+      data: {
+        ...counters,
+        ...(delta.cursor === undefined
+          ? {}
+          : { cursorCreatedAt: delta.cursor?.createdAt ?? null, cursorId: delta.cursor?.id ?? null }),
+        ...(delta.pendingSince === undefined ? {} : { pendingSince: delta.pendingSince }),
+        ...(delta.lastSuccessAt === undefined ? {} : { lastSuccessAt: delta.lastSuccessAt }),
+        ...(delta.lastErrorCode === undefined ? {} : { lastErrorCode: delta.lastErrorCode }),
+      },
+    });
+    return result.count === 1;
+  }
+
+  /** Gives the row back. Only the owner can, so a late tick cannot unlock a new one. */
+  async releaseLease(owner: string): Promise<void> {
+    await this.prisma.securityAuditWebhookState.updateMany({
+      where: { id: stateId, lockOwner: owner },
+      data: { lockOwner: null, lockUntil: null },
     });
   }
 

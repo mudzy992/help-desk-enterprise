@@ -27,6 +27,8 @@ import {
   securityAuditWebhookSettleMilliseconds,
 } from './security-audit-webhook.constants';
 import type { AuditWebhookOpenTransactions } from './security-audit-webhook.settle';
+import type { AuditWebhookStateDelta } from './security-audit-webhook.lease';
+import { securityAuditWebhookLeaseMilliseconds } from './security-audit-webhook.constants';
 import { resolveAuditWebhookSettledBefore } from './security-audit-webhook.settle';
 import { securityAuditWebhookSettings } from '../settings/definitions/security-audit-webhook-settings';
 import { settingKeys } from '../settings/setting-keys';
@@ -69,6 +71,8 @@ type FakeQuarantineRow = {
 type StoreOptions = {
   /** W3.42: the open transactions the store would see at this tick. */
   openTransactions?: () => AuditWebhookOpenTransactions;
+  /** W3.43: makes every commit fail, as if another tick had taken the lease. */
+  rejectCommit?: boolean;
 };
 
 function makeStore(
@@ -77,6 +81,8 @@ function makeStore(
   options: StoreOptions = {},
 ) {
   let state: AuditWebhookState = {
+    lockOwner: null,
+    lockUntil: null,
     cursor: null,
     pendingSince: null,
     sentTotal: 0,
@@ -90,6 +96,19 @@ function makeStore(
     ...initial,
   };
   const saves: AuditWebhookState[] = [];
+  const applyDelta = (base: AuditWebhookState, delta: AuditWebhookStateDelta): AuditWebhookState => ({
+    ...base,
+    cursor: delta.cursor === undefined ? base.cursor : delta.cursor,
+    pendingSince: delta.pendingSince === undefined ? base.pendingSince : delta.pendingSince,
+    lastSuccessAt: delta.lastSuccessAt === undefined ? base.lastSuccessAt : delta.lastSuccessAt,
+    lastErrorCode: delta.lastErrorCode === undefined ? base.lastErrorCode : delta.lastErrorCode,
+    sentTotal: base.sentTotal + (delta.sent ?? 0),
+    failedTotal: base.failedTotal + (delta.failed ?? 0),
+    droppedTotal: base.droppedTotal + (delta.dropped ?? 0),
+    quarantinedTotal: base.quarantinedTotal + (delta.quarantined ?? 0),
+    replayedTotal: base.replayedTotal + (delta.replayed ?? 0),
+    expiredTotal: base.expiredTotal + (delta.expired ?? 0),
+  });
   const quarantine: FakeQuarantineRow[] = [];
   const isAfter = (r: AuditWebhookRow, c: { createdAt: Date; id: string }) =>
     r.createdAt.getTime() > c.createdAt.getTime() || (r.createdAt.getTime() === c.createdAt.getTime() && r.id > c.id);
@@ -109,9 +128,26 @@ function makeStore(
   const store: AuditWebhookStore = {
     loadState: async () => state,
     openTransactions: async () => openTransactions(),
-    saveState: async (next) => {
-      state = next;
-      saves.push(next);
+    acquireLease: async (owner, at) => {
+      if (state.lockOwner !== null && state.lockOwner !== owner) {
+        const until = state.lockUntil;
+        if (until !== null && until.getTime() > at.getTime()) return false;
+      }
+      state = {
+        ...state,
+        lockOwner: owner,
+        lockUntil: new Date(at.getTime() + securityAuditWebhookLeaseMilliseconds),
+      };
+      return true;
+    },
+    commitState: async (owner, delta) => {
+      if (options.rejectCommit === true || state.lockOwner !== owner) return false;
+      state = applyDelta(state, delta);
+      saves.push(state);
+      return true;
+    },
+    releaseLease: async (owner) => {
+      if (state.lockOwner === owner) state = { ...state, lockOwner: null, lockUntil: null };
     },
     newestCursor: async (before) => {
       const list = rows.filter((r) => isAuditWebhookAction(r.action) && r.createdAt.getTime() <= before.getTime());
@@ -178,7 +214,17 @@ function makeStore(
       expired: quarantine.filter((entry) => entry.state === 'EXPIRED').length,
     }),
   };
-  return { store, saves, quarantine, rows, current: () => state };
+  return {
+    store,
+    saves,
+    quarantine,
+    rows,
+    current: () => state,
+    /** W3.43: pretend another tick owns the row right now. */
+    setLease: (owner: string | null, until: Date | null) => {
+      state = { ...state, lockOwner: owner, lockUntil: until };
+    },
+  };
 }
 
 function makeDelivery(config: AuditWebhookConfig, store: AuditWebhookStore, post: jest.Mock) {
@@ -676,5 +722,87 @@ describe('audit webhook: settings', () => {
     expect(() => assertValue?.('ftp://siem.example/hook')).toThrow();
     expect(() => assertValue?.('https://user:pw@siem.example/hook')).toThrow();
     expect(() => assertValue?.(`https://x.example/${'a'.repeat(2100)}`)).toThrow();
+  });
+});
+
+/*
+  W3.43 (`BA-security-audit-webhook-05`): the tick is a lease holder now, so the
+  tests here are about who may write - not about what is written. The acceptance
+  criterion of the finding is "two parallel ticks have one owner, or a conflict
+  with no cursor regression and no lost counters".
+*/
+describe('audit webhook: one owning tick (W3.43)', () => {
+  it('does nothing at all when another tick holds the lease', async () => {
+    const rows = [row(1), row(2)];
+    const fake = makeStore(rows, { cursor: auditWebhookEpochCursor });
+    fake.setLease('another-tick', new Date(now.getTime() + 60_000));
+    const post = okPost();
+
+    const result = await makeDelivery(enabledConfig, fake.store, post).runTick(now);
+
+    expect(result).toEqual({ status: 'busy' });
+    expect(post).not.toHaveBeenCalled();
+    expect(fake.saves).toEqual([]);
+    expect(fake.current().lockOwner).toBe('another-tick');
+  });
+
+  it('takes over a lease whose TTL has run out', async () => {
+    const rows = [row(1)];
+    const fake = makeStore(rows, { cursor: auditWebhookEpochCursor });
+    fake.setLease('stalled-tick', new Date(now.getTime() - 1));
+    const post = okPost();
+
+    const result = await makeDelivery(enabledConfig, fake.store, post).runTick(now);
+
+    expect(result).toEqual({ status: 'sent', events: 1 });
+    // Its own lease, given back at the end of the tick.
+    expect(fake.current().lockOwner).toBeNull();
+  });
+
+  it('drops the result of a tick that lost the lease while it worked', async () => {
+    const rows = [row(1), row(2)];
+    const fake = makeStore(rows, { cursor: auditWebhookEpochCursor }, { rejectCommit: true });
+    const post = okPost();
+
+    const result = await makeDelivery(enabledConfig, fake.store, post).runTick(now);
+
+    expect(result).toEqual({ status: 'conflict' });
+    // The rows went out, but nothing was committed - no cursor, no counters.
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(fake.current().cursor).toEqual(auditWebhookEpochCursor);
+    expect(fake.current().sentTotal).toBe(0);
+  });
+
+  it('adds the counters of two sequential ticks instead of overwriting them', async () => {
+    const rows = [row(1), row(2)];
+    const fake = makeStore(rows, { cursor: auditWebhookEpochCursor });
+    const first = okPost();
+    await makeDelivery(enabledConfig, fake.store, first).runTick(now);
+    const second = okPost();
+    await makeDelivery(enabledConfig, fake.store, second).runTick(new Date(now.getTime() + 1_000));
+
+    expect(fake.current().sentTotal).toBe(2);
+    expect(fake.current().cursor).toEqual({ createdAt: rows[1].createdAt, id: rows[1].id });
+  });
+
+  it('never moves the cursor backwards when the rows it pointed at are gone', async () => {
+    // Retention deleted the rows behind the cursor; the disabled branch computes
+    // "newest settled row" as null and would have rewound the cursor to the
+    // epoch, re-sending everything the export had already delivered.
+    const state = {
+      cursor: { createdAt: new Date(now.getTime() - 120_000), id: 'row-kept' },
+      sentTotal: 5,
+    };
+    const fake = makeStore([], state);
+    const post = okPost();
+
+    const result = await makeDelivery(
+      { ...enabledConfig, enabled: false },
+      fake.store,
+      post,
+    ).runTick(now);
+
+    expect(result).toEqual({ status: 'disabled' });
+    expect(fake.current().cursor).toEqual(state.cursor);
   });
 });

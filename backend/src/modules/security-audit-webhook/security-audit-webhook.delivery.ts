@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { settingKeys } from '../settings/setting-keys';
@@ -13,6 +14,7 @@ import {
 import {
   securityAuditWebhookBatchSize,
   securityAuditWebhookGiveUpMilliseconds,
+  securityAuditWebhookLeaseMilliseconds,
   securityAuditWebhookMaxBatchesPerTick,
   securityAuditWebhookMaxReplayRangesPerTick,
   securityAuditWebhookQuarantineReason,
@@ -20,6 +22,11 @@ import {
   securityAuditWebhookSettleMilliseconds,
 } from './security-audit-webhook.constants';
 import type { AuditWebhookPoster } from './security-audit-webhook.poster';
+import {
+  advanceAuditWebhookCursor,
+  isEmptyAuditWebhookDelta,
+  type AuditWebhookStateDelta,
+} from './security-audit-webhook.lease';
 import {
   resolveAuditWebhookSettledBefore,
   type AuditWebhookOpenTransactions,
@@ -40,6 +47,9 @@ export type AuditWebhookState = {
   readonly quarantinedTotal: number;
   readonly replayedTotal: number;
   readonly expiredTotal: number;
+  /** W3.43: who owns the row, and until when. See `security-audit-webhook.lease.ts`. */
+  readonly lockOwner: string | null;
+  readonly lockUntil: Date | null;
 };
 
 /** W3.22: a skipped cursor range waiting for replay. */
@@ -69,7 +79,18 @@ export type AuditWebhookQuarantineCounts = {
 
 export interface AuditWebhookStore {
   loadState(): Promise<AuditWebhookState>;
-  saveState(state: AuditWebhookState): Promise<void>;
+  /**
+   * W3.43 (`BA-security-audit-webhook-05`): one conditional UPDATE that claims
+   * the state row for `owner` until `now + ttl`. `false` means another tick owns
+   * it, and this one must do nothing at all.
+   */
+  acquireLease(owner: string, now: Date, ttlMilliseconds: number): Promise<boolean>;
+  /**
+   * Writes only while `owner` still holds the lease; `false` means the lease was
+   * lost while the tick worked, so its result must not reach the row.
+   */
+  commitState(owner: string, delta: AuditWebhookStateDelta): Promise<boolean>;
+  releaseLease(owner: string): Promise<void>;
   /**
    * W3.42 (`BA-security-audit-webhook-04`): transactions still open in this
    * database, so the settle bound is a fact about commit order instead of a
@@ -119,6 +140,10 @@ export type AuditWebhookConfig = {
 
 export type AuditWebhookRoundResult =
   | { readonly status: 'disabled' }
+  /** W3.43: another tick holds the lease; this one did not touch anything. */
+  | { readonly status: 'busy' }
+  /** W3.43: the lease was lost mid-tick, so nothing was committed. */
+  | { readonly status: 'conflict' }
   | { readonly status: 'idle' }
   | { readonly status: 'sent'; readonly events: number }
   | {
@@ -182,6 +207,35 @@ export class SecurityAuditWebhookDelivery {
   ) {}
 
   async runTick(now: Date = new Date()): Promise<AuditWebhookRoundResult> {
+    const owner = randomUUID();
+    // W3.43 (`BA-security-audit-webhook-05`): the tick owns the state row before
+    // it reads it. `loadState` creates the row when it is missing, which is why
+    // it runs first - `acquireLease` is an UPDATE and cannot create.
+    const initial = await this.store.loadState();
+    if (
+      !(await this.store.acquireLease(owner, now, securityAuditWebhookLeaseMilliseconds))
+    ) {
+      // Another tick is working. Doing nothing is the correct behaviour: it will
+      // commit its own cursor and counters, and this one would only double-count.
+      return { status: 'busy' };
+    }
+    try {
+      return await this.runOwnedTick(owner, initial, now);
+    } finally {
+      await this.store.releaseLease(owner);
+    }
+  }
+
+  /**
+   * The tick itself, running as the lease owner. Reads the state loaded before
+   * the lease and commits the difference at the end, so a `loadState` that raced
+   * the previous tick's commit cannot overwrite newer numbers.
+   */
+  private async runOwnedTick(
+    owner: string,
+    initial: AuditWebhookState,
+    now: Date,
+  ): Promise<AuditWebhookRoundResult> {
     const config = await this.configLoader.load();
     // W3.42: `now - settle` stays the floor, but a transaction that is still
     // open can commit a row older than that floor (`createdAt` is the
@@ -198,14 +252,13 @@ export class SecurityAuditWebhookDelivery {
       settleMilliseconds: securityAuditWebhookSettleMilliseconds,
       openTransactions,
     });
-    let state = await this.store.loadState();
+    let state = initial;
 
     if (!config.enabled || config.url === '' || config.secret === '') {
       const next = (await this.store.newestCursor(settledBefore)) ?? state.cursor ?? auditWebhookEpochCursor;
       if (!sameCursor(next, state.cursor) || state.pendingSince !== null) {
-        await this.store.saveState({
-          ...state,
-          cursor: next,
+        await this.store.commitState(owner, {
+          cursor: advanceAuditWebhookCursor(initial.cursor, next),
           pendingSince: null,
         });
       }
@@ -326,7 +379,28 @@ export class SecurityAuditWebhookDelivery {
       }
     }
 
-    await this.store.saveState(state);
+    const delta: AuditWebhookStateDelta = {
+      cursor: advanceAuditWebhookCursor(initial.cursor, state.cursor),
+      pendingSince: state.pendingSince,
+      lastSuccessAt: state.lastSuccessAt,
+      lastErrorCode: state.lastErrorCode,
+      sent: state.sentTotal - initial.sentTotal,
+      failed: state.failedTotal - initial.failedTotal,
+      dropped: state.droppedTotal - initial.droppedTotal,
+      quarantined: state.quarantinedTotal - initial.quarantinedTotal,
+      replayed: state.replayedTotal - initial.replayedTotal,
+      expired: state.expiredTotal - initial.expiredTotal,
+    };
+    if (!isEmptyAuditWebhookDelta(delta)) {
+      const committed = await this.store.commitState(owner, delta);
+      if (!committed) {
+        // The lease was taken over while this tick worked (it stalled past the
+        // TTL). Its cursor and counters are stale by definition, so they are
+        // dropped instead of written; the next tick re-reads the rows.
+        this.logger.warn('security_audit_webhook_state_conflict');
+        return { status: 'conflict' };
+      }
+    }
     if (failure !== null) {
       this.logger.warn(
         `security_audit_webhook_failed code=${failure.code} quarantined=${failure.dropped} pending_since=${state.pendingSince?.toISOString() ?? 'none'}`,
