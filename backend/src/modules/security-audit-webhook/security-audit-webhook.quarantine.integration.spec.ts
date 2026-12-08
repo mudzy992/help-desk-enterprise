@@ -14,6 +14,8 @@ import {
 import { auditWebhookEpochCursor } from './security-audit-webhook.batch';
 import { resolveAuditWebhookSettledBefore } from './security-audit-webhook.settle';
 import { settingKeys } from '../settings/setting-keys';
+import { auditLogActions } from '../audit-log/audit-log.constants';
+import { auditWebhookKeyId, generateAuditWebhookSecret } from './security-audit-webhook.key';
 
 /*
   W3.22 (`BA-security-audit-webhook-01`) and W3.23 (`BA-security-audit-webhook-02`)
@@ -43,6 +45,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     enabled: true,
     url: 'https://siem.example/hook',
     secret: 's3cret',
+    previousSecret: '',
     allowInsecureHttp: false,
     allowedTargets: '',
     enabledSince: null,
@@ -461,5 +464,112 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     expect(state?.lockOwner).toBeNull();
     expect(state?.lockUntil).toBeNull();
     expect(post).not.toHaveBeenCalled();
+  });
+
+  /*
+    W3.45 (`BA-security-audit-webhook-07`) on the storage side: the rotation is a
+    row in the state (key id, time, counter) plus one audit row that proves it,
+    and the cursor is untouched - a rotation must not drop or duplicate a batch.
+  */
+  describe('key epoch (W3.45)', () => {
+    const cleanRotations = () =>
+      prisma.auditLog.deleteMany({
+        where: { action: auditLogActions.securityAuditWebhookKeyRotated },
+      });
+
+    beforeEach(cleanRotations);
+    afterAll(cleanRotations);
+
+    const okPoster = () =>
+      jest.fn<ReturnType<AuditWebhookPoster>, Parameters<AuditWebhookPoster>>(async () => ({
+        ok: true as const,
+      }));
+
+    const readState = () =>
+      prisma.securityAuditWebhookState.findUniqueOrThrow({
+        where: { id: securityAuditWebhookStateId },
+      });
+
+    it('writes the active key, its time and the counter, and audits it without the secret', async () => {
+      const secret = generateAuditWebhookSecret();
+      const keyId = auditWebhookKeyId(secret);
+      await seedRows(1, 200);
+      const rotatedConfig = { ...config, secret };
+
+      const result = await deliveryWith(rotatedConfig, okPoster()).runTick(now);
+      expect(result).toMatchObject({ status: 'sent', events: 1 });
+
+      const state = await readState();
+      expect(state.activeKeyId).toBe(keyId);
+      expect(state.keyRotationsTotal).toBe(1);
+      expect(state.keyRotatedAt).not.toBeNull();
+
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: { action: auditLogActions.securityAuditWebhookKeyRotated, entityId: keyId },
+      });
+      expect(audit.metadata).toMatchObject({ keyId, previousKeyId: null, graceKeyPresent: false });
+      // The whole point of the redaction: the secret never reaches the audit chain.
+      expect(JSON.stringify(audit)).not.toContain(secret);
+    });
+
+    it('records a rotation once, and keeps the cursor so nothing is replayed', async () => {
+      const first = generateAuditWebhookSecret();
+      await seedRows(1, 200);
+      await deliveryWith({ ...config, secret: first }, okPoster()).runTick(now);
+      const firstState = await readState();
+      const cursorAfterFirst = { at: firstState.cursorCreatedAt, id: firstState.cursorId };
+
+      // Same key again: no second rotation row.
+      await seedRows(1, 150);
+      await deliveryWith({ ...config, secret: first }, okPoster()).runTick(now);
+      expect((await readState()).keyRotationsTotal).toBe(1);
+
+      // New key: one more row, previous id kept, cursor untouched.
+      const second = generateAuditWebhookSecret();
+      await seedRows(1, 100);
+      await deliveryWith({ ...config, secret: second, previousSecret: first }, okPoster()).runTick(now);
+
+      const state = await readState();
+      expect(state.keyRotationsTotal).toBe(2);
+      expect(state.activeKeyId).toBe(auditWebhookKeyId(second));
+      // The cursor moved forward over the batch that was sent after the rotation;
+      // it was neither reset (a replay) nor pushed to the newest row (a drop).
+      expect(state.cursorCreatedAt?.getTime() ?? 0).toBeGreaterThan(
+        cursorAfterFirst.at?.getTime() ?? 0,
+      );
+
+      const rotation = await prisma.auditLog.findFirstOrThrow({
+        where: {
+          action: auditLogActions.securityAuditWebhookKeyRotated,
+          entityId: auditWebhookKeyId(second),
+        },
+      });
+      expect(rotation.metadata).toMatchObject({
+        keyId: auditWebhookKeyId(second),
+        previousKeyId: auditWebhookKeyId(first),
+        graceKeyPresent: true,
+      });
+    });
+
+    it('accepts two ticks racing on the same key without a duplicate rotation', async () => {
+      const secret = generateAuditWebhookSecret();
+      await seedRows(2, 200);
+      const rotatedConfig = { ...config, secret };
+      await Promise.all([
+        deliveryWith(rotatedConfig, okPoster()).runTick(now),
+        deliveryWith(rotatedConfig, okPoster()).runTick(now),
+      ]);
+
+      const rows = await prisma.auditLog.count({
+        where: {
+          action: auditLogActions.securityAuditWebhookKeyRotated,
+          entityId: auditWebhookKeyId(secret),
+        },
+      });
+      // The lease lets one tick win; the guard in `updateMany` makes the counter
+      // reflect the truth even if it did not.
+      expect(rows).toBe(1);
+      expect((await readState()).keyRotationsTotal).toBe(1);
+    });
   });
 });

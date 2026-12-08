@@ -16,6 +16,10 @@ export type SecurityAuditWebhookQuarantine = {
   readonly quarantinedTotal: number;
   readonly replayedTotal: number;
   readonly expiredTotal: number;
+  /** W3.45: `null` until the first tick records the key it signs with. */
+  readonly activeKeyId?: string | null;
+  readonly keyRotatedAt?: Date | null;
+  readonly keyRotationsTotal?: number;
 };
 
 export type SecurityAuditWebhookStatus = {
@@ -43,7 +47,18 @@ export type SecurityAuditWebhookStatus = {
    * counter increment and nothing else.
    */
   readonly quarantine: SecurityAuditWebhookQuarantine;
+  /**
+   * W3.45 (`BA-security-audit-webhook-07`): which signing key the export uses,
+   * when it changed and how often. The id, never the secret.
+   */
+  readonly key: SecurityAuditWebhookKeyStatus;
   readonly generatedAt: string;
+};
+
+export type SecurityAuditWebhookKeyStatus = {
+  readonly id: string | null;
+  readonly rotatedAt: string | null;
+  readonly rotations: number;
 };
 
 export type AuditWebhookStatusStateRow = {
@@ -56,6 +71,10 @@ export type AuditWebhookStatusStateRow = {
   readonly quarantinedTotal: number;
   readonly replayedTotal: number;
   readonly expiredTotal: number;
+  /** W3.45: `null` until the first tick records the key it signs with. */
+  readonly activeKeyId?: string | null;
+  readonly keyRotatedAt?: Date | null;
+  readonly keyRotationsTotal?: number;
 };
 
 const minuteMs = 60_000;
@@ -88,6 +107,11 @@ export function buildAuditWebhookStatus(input: {
       quarantinedTotal: state?.quarantinedTotal ?? 0,
       replayedTotal: state?.replayedTotal ?? 0,
       expiredTotal: state?.expiredTotal ?? 0,
+    },
+    key: {
+      id: state?.activeKeyId ?? null,
+      rotatedAt: state?.keyRotatedAt ? state.keyRotatedAt.toISOString() : null,
+      rotations: state?.keyRotationsTotal ?? 0,
     },
     generatedAt: now.toISOString(),
   };

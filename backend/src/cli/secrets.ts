@@ -15,6 +15,11 @@ import { deriveTombstoneKey } from '../modules/privacy/anonymization/tombstones'
 import { deriveExportMasterKey } from '../modules/privacy/export/export-cipher';
 import { formatPinnedSecret, readExplicitSecret } from '../common/security/read-explicit-secret';
 import type { PrismaService } from '../common/prisma/prisma.service';
+import {
+  assessAuditWebhookSecret,
+  auditWebhookKeyId,
+  generateAuditWebhookSecret,
+} from '../modules/security-audit-webhook/security-audit-webhook.key';
 
 /*
   Secret rotation helper (ops/runbook/rotacija-tajni.md). Never prints a secret,
@@ -24,6 +29,8 @@ import type { PrismaService } from '../common/prisma/prisma.service';
     node dist/src/cli/secrets.js pins
     node dist/src/cli/secrets.js reencrypt-mfa [--apply] [--reason "..."]
     node dist/src/cli/secrets.js reencrypt-settings [--apply] [--reason "..."]
+    node dist/src/cli/secrets.js webhook-secret [--count 2]
+    node dist/src/cli/secrets.js webhook-secret --check "<secret>"
 
   Exit codes: 0 ok · 1 action needed / failed · 2 usage or configuration error.
 */
@@ -250,6 +257,37 @@ async function reencryptSettings(env: Env, apply: boolean, reason: string | null
   }
 }
 
+/*
+  W3.45 (`BA-security-audit-webhook-07`): the "generated option" for the export
+  secret, and a way to check one an operator already has. Prints the secret only
+  in generate mode - that is the point of it - and the key id, which the SIEM
+  needs to tell the keys apart. No database is opened here.
+*/
+export function webhookSecret(count: number, check: string | null): number {
+  if (check !== null) {
+    const verdict = assessAuditWebhookSecret(check);
+    if (!verdict.ok) {
+      console.error(`weak: ${verdict.reason}`);
+      return 1;
+    }
+    console.log(`ok key_id=${auditWebhookKeyId(check)}`);
+    return 0;
+  }
+  const wanted = Number.isFinite(count) && count > 0 ? Math.min(Math.trunc(count), 10) : 1;
+  for (let index = 0; index < wanted; index += 1) {
+    const secret = generateAuditWebhookSecret();
+    const verdict = assessAuditWebhookSecret(secret);
+    if (!verdict.ok) {
+      // The generator must satisfy its own policy; failing loudly beats printing
+      // a value the settings form would reject.
+      console.error(`generated secret failed the policy: ${verdict.reason}`);
+      return 1;
+    }
+    console.log(`secret=${secret} key_id=${auditWebhookKeyId(secret)}`);
+  }
+  return 0;
+}
+
 function readArgument(name: string): string | null {
   const index = process.argv.indexOf(`--${name}`);
   const value = index >= 0 ? process.argv[index + 1] : undefined;
@@ -262,8 +300,12 @@ async function main(): Promise<number> {
   if (command === 'pins') return pins(process.env);
   if (command === 'reencrypt-mfa') return reencryptMfa(process.env, process.argv.includes('--apply'), readArgument('reason'));
   if (command === 'reencrypt-settings') return reencryptSettings(process.env, process.argv.includes('--apply'), readArgument('reason'));
+  if (command === 'webhook-secret') {
+    const raw = readArgument('count');
+    return webhookSecret(raw === null ? 1 : Number(raw), readArgument('check'));
+  }
   console.error(
-    'Usage: secrets <status | pins | reencrypt-mfa | reencrypt-settings> [--apply --reason "..."]',
+    'Usage: secrets <status | pins | reencrypt-mfa | reencrypt-settings | webhook-secret> [--apply --reason "..." | --count N | --check "<secret>"]',
   );
   return 2;
 }

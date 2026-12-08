@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { auditLogActions, auditLogEntityTypes } from '../audit-log/audit-log.constants';
+import { recordAuditEntry } from '../audit-log/record-audit-entry';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import {
   auditWebhookEpochCursor,
@@ -10,6 +12,7 @@ import { securityAuditWebhookActionPrefixes, securityAuditWebhookStateId } from 
 import { auditWebhookLeaseUntil, type AuditWebhookStateDelta } from './security-audit-webhook.lease';
 import type { AuditWebhookOpenTransactions } from './security-audit-webhook.settle';
 import type {
+  AuditWebhookKeyRotationInput,
   AuditWebhookQuarantineCounts,
   AuditWebhookQuarantineInput,
   AuditWebhookQuarantineRange,
@@ -46,6 +49,9 @@ export class SecurityAuditWebhookPrismaStore implements AuditWebhookStore {
       expiredTotal: row.expiredTotal,
       lockOwner: row.lockOwner,
       lockUntil: row.lockUntil,
+      activeKeyId: row.activeKeyId,
+      keyRotatedAt: row.keyRotatedAt,
+      keyRotationsTotal: row.keyRotationsTotal,
     };
   }
 
@@ -94,6 +100,44 @@ export class SecurityAuditWebhookPrismaStore implements AuditWebhookStore {
       },
     });
     return result.count === 1;
+  }
+
+  /**
+   * W3.45 (`BA-security-audit-webhook-07`): one transaction - the key id and its
+   * moment land on the state row, and a `security.audit_webhook.key_rotated` row
+   * lands in the audit log. The condition makes it idempotent: a second tick that
+   * still sees the old id writes nothing, so the counter cannot drift.
+   *
+   * The audit metadata carries the two ids, the moment and whether a grace key
+   * was present - **never the secret**, which is the point of an id.
+   */
+  async recordKeyRotation(input: AuditWebhookKeyRotationInput): Promise<void> {
+    await this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.securityAuditWebhookState.updateMany({
+        where: {
+          id: stateId,
+          OR: [{ activeKeyId: null }, { activeKeyId: { not: input.keyId } }],
+        },
+        data: {
+          activeKeyId: input.keyId,
+          keyRotatedAt: input.now,
+          keyRotationsTotal: { increment: 1 },
+        },
+      });
+      if (updated.count === 0) return;
+      await recordAuditEntry(transaction, {
+        action: auditLogActions.securityAuditWebhookKeyRotated,
+        entityType: auditLogEntityTypes.securityKey,
+        entityId: input.keyId,
+        actorUserId: null,
+        metadata: {
+          keyId: input.keyId,
+          previousKeyId: input.previousKeyId,
+          rotatedAt: input.now.toISOString(),
+          graceKeyPresent: input.graceKeyPresent,
+        },
+      });
+    });
   }
 
   /** Gives the row back. Only the owner can, so a late tick cannot unlock a new one. */

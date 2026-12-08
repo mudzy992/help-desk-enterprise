@@ -9,6 +9,8 @@ export const auditActionScopeRegistry: Readonly<Record<string, AuditScopePolicy>
   // W1.5: a CLI run belongs to the installation, not to one organisational unit.
   [auditLogActions.cliCommandExecuted]: 'global',
   [auditLogActions.securityMfaSecretsReencrypted]: 'global',
+  // W3.45: a signing key belongs to the installation, not to an organisational unit.
+  [auditLogActions.securityAuditWebhookKeyRotated]: 'global',
   [auditLogActions.opsDlqBaselineAcknowledged]: 'global',
   [auditLogActions.opsAlertTestSent]: 'global',
   // W2.35b: the manual directory catalog is installation-level metadata owned by

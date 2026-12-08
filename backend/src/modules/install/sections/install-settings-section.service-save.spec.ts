@@ -114,7 +114,9 @@ it('writes the answered marker with the allowlisted values', async () => {
     );
     await harness.settingsService.setSettingValue(
       settingKeys.privateSecurityAuditWebhookSecret,
-      'stvarna-tajna',
+      // W3.45: the secret setting enforces the entropy policy, so a test value
+      // has to be a real one - 32 characters, no placeholder word.
+      'vTx3Qm9pLrz2Kd7WbYf4Nc8HsA6Je1Ug',
       { reason: 'test', actorUserId: harness.actorUserId },
     );
 
@@ -140,7 +142,67 @@ it('writes the answered marker with the allowlisted values', async () => {
       await harness.settingsService.getSecretForInternalUse(
         settingKeys.privateSecurityAuditWebhookSecret,
       ),
-    ).toBe('stvarna-tajna');
+    ).toBe('vTx3Qm9pLrz2Kd7WbYf4Nc8HsA6Je1Ug');
+  });
+
+  it('saves the grace key beside the secret, so a rotation is not a blind jump (W3.45)', async () => {
+    const harness = await createSectionHarness();
+    await harness.settingsService.setSettingValue(
+      settingKeys.privateSecurityAuditWebhookUrl,
+      'https://audit.example.com/hook',
+      { reason: 'test', actorUserId: harness.actorUserId },
+    );
+
+    const saved = await harness.sectionService.saveSection('auditWebhook', {
+      values: [
+        {
+          key: settingKeys.privateSecurityAuditWebhookSecret,
+          value: 'vTx3Qm9pLrz2Kd7WbYf4Nc8HsA6Je1Ug',
+        },
+        {
+          key: settingKeys.privateSecurityAuditWebhookSecretPrevious,
+          value: 'Fi8dQu2XzR5oTb7NwEy1Kc4Vm9Ls3AgH',
+        },
+      ],
+    });
+
+    expect(saved.answered).toBe(true);
+    // Both keys are secrets at rest - the section never renders either of them.
+    for (const key of [
+      settingKeys.privateSecurityAuditWebhookSecret,
+      settingKeys.privateSecurityAuditWebhookSecretPrevious,
+    ]) {
+      expect(String(storedValue(harness, key))).toMatch(/^enc:v1:/);
+    }
+    expect(
+      await harness.settingsService.getSecretForInternalUse(
+        settingKeys.privateSecurityAuditWebhookSecretPrevious,
+      ),
+    ).toBe('Fi8dQu2XzR5oTb7NwEy1Kc4Vm9Ls3AgH');
+  });
+
+  it('refuses a weak export secret at the section, not only at the settings service (W3.45)', async () => {
+    const harness = await createSectionHarness();
+    await harness.settingsService.setSettingValue(
+      settingKeys.privateSecurityAuditWebhookUrl,
+      'https://audit.example.com/hook',
+      { reason: 'test', actorUserId: harness.actorUserId },
+    );
+
+    await expect(
+      harness.sectionService.saveSection('auditWebhook', {
+        values: [
+          { key: settingKeys.privateSecurityAuditWebhookSecret, value: 'changeme-changeme' },
+        ],
+      }),
+    ).rejects.toMatchObject({ status: 422 });
+
+    // The reason names the rule, and no value was written.
+    expect(
+      await harness.settingsService.getSecretForInternalUse(
+        settingKeys.privateSecurityAuditWebhookSecret,
+      ),
+    ).toBeUndefined();
   });
 
   it('honours the requires of the definitions', async () => {

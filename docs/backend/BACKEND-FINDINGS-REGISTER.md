@@ -244,7 +244,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-04` | P2 | Settle cursor može preskočiti kasno commitovane redove | zatvoreno (W3.42, [448](../implementation/448-w342-ba-security-audit-webhook-04-commit-safe-settle.md)) | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-05` | P2 | State nema CAS/lock za paralelne tickove | zatvoreno (W3.43, [449](../implementation/449-w343-ba-security-audit-webhook-05-state-lease.md)) | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-06` | P2 | Processor skriva infrastrukturni kvar od BullMQ/statusa | zatvoreno (W3.44, [450](../implementation/450-w344-ba-security-audit-webhook-06-visible-tick-failures.md)) | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
-| 10 | `security-audit-webhook` | `BA-security-audit-webhook-07` | P2 | Secret nema minimalnu entropy/rotation epoch politiku | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
+| 10 | `security-audit-webhook` | `BA-security-audit-webhook-07` | P2 | Secret nema minimalnu entropy/rotation epoch politiku | zatvoreno (W3.45, [451](../implementation/451-w345-ba-security-audit-webhook-07-key-entropy-rotation.md)) | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-08` | P2 | Batch nema byte/depth budget niti outbound redaction schema | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-09` | P2 | Nema storage-backed end-to-end/concurrency dokaza | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
 | 10 | `security-audit-webhook` | `BA-security-audit-webhook-10` | P3 | Status/counter model je nedovoljan za reconciliation | otvoreno | [10-security-audit-webhook.md](audits/10-security-audit-webhook.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **437**
-- Otvoreno: **261** (P1 54 / P2 140 / P3 67)
+- Zatvoreno: **438**
+- Otvoreno: **260** (P1 54 / P2 139 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

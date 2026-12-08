@@ -31,6 +31,7 @@ import {
   resolveAuditWebhookSettledBefore,
   type AuditWebhookOpenTransactions,
 } from './security-audit-webhook.settle';
+import { auditWebhookKeyId } from './security-audit-webhook.key';
 import {
   asSecurityAuditWebhookTickError,
   securityAuditWebhookTickErrorCodes,
@@ -55,6 +56,10 @@ export type AuditWebhookState = {
   /** W3.43: who owns the row, and until when. See `security-audit-webhook.lease.ts`. */
   readonly lockOwner: string | null;
   readonly lockUntil: Date | null;
+  /** W3.45: the key id the export signs with, when it changed and how often. */
+  readonly activeKeyId: string | null;
+  readonly keyRotatedAt: Date | null;
+  readonly keyRotationsTotal: number;
 };
 
 /** W3.22: a skipped cursor range waiting for replay. */
@@ -97,6 +102,12 @@ export interface AuditWebhookStore {
   commitState(owner: string, delta: AuditWebhookStateDelta): Promise<boolean>;
   releaseLease(owner: string): Promise<void>;
   /**
+   * W3.45 (`BA-security-audit-webhook-07`): records that the export now signs
+   * with a different key - the id, the moment and an audit row that carries the
+   * ids only. Idempotent: a second call for the same key writes nothing.
+   */
+  recordKeyRotation(input: AuditWebhookKeyRotationInput): Promise<void>;
+  /**
    * W3.42 (`BA-security-audit-webhook-04`): transactions still open in this
    * database, so the settle bound is a fact about commit order instead of a
    * guess about wall-clock lag.
@@ -126,10 +137,24 @@ export interface AuditWebhookStore {
   countQuarantine(): Promise<AuditWebhookQuarantineCounts>;
 }
 
+export type AuditWebhookKeyRotationInput = {
+  readonly keyId: string;
+  readonly previousKeyId: string | null;
+  readonly graceKeyPresent: boolean;
+  readonly now: Date;
+};
+
 export type AuditWebhookConfig = {
   readonly enabled: boolean;
   readonly url: string;
   readonly secret: string;
+  /**
+   * W3.45 (`BA-security-audit-webhook-07`): the key still accepted during a
+   * rotation window. Empty outside it; when set, a batch the endpoint rejects
+   * with 401/403 is retried once with this key, so a rotation cannot turn into a
+   * failed streak that ends in a quarantine.
+   */
+  readonly previousSecret: string;
   /**
    * W3.23 (`BA-security-audit-webhook-02`): when the `enabled` setting was
    * written - the durable activation watermark. It is the setting row's own
@@ -166,13 +191,14 @@ export class SecurityAuditWebhookConfigLoader {
   ) {}
 
   async load(): Promise<AuditWebhookConfig> {
-    const [enabledRow, url, secret, allowedTargets, allowInsecureHttp] = await Promise.all([
+    const [enabledRow, url, secret, previousSecret, allowedTargets, allowInsecureHttp] = await Promise.all([
       this.prisma.appSetting.findUnique({
         where: { key: settingKeys.privateSecurityAuditWebhookEnabled },
         select: { value: true, updatedAt: true },
       }),
       this.settings.getSetting(settingKeys.privateSecurityAuditWebhookUrl),
       this.settings.getSecretForInternalUse(settingKeys.privateSecurityAuditWebhookSecret),
+      this.settings.getSecretForInternalUse(settingKeys.privateSecurityAuditWebhookSecretPrevious),
       this.settings.getSetting(settingKeys.privateSecurityAuditWebhookAllowedTargets),
       this.settings.getSetting(settingKeys.privateSecurityAuditWebhookAllowInsecureHttp),
     ]);
@@ -184,6 +210,7 @@ export class SecurityAuditWebhookConfigLoader {
       enabledSince: enabled ? (enabledRow?.updatedAt ?? null) : null,
       url: typeof url === 'string' ? url : '',
       secret: typeof secret === 'string' ? secret : '',
+      previousSecret: typeof previousSecret === 'string' ? previousSecret : '',
       allowedTargets: typeof allowedTargets === 'string' ? allowedTargets : '',
       allowInsecureHttp: allowInsecureHttp === true,
     };
@@ -341,16 +368,18 @@ export class SecurityAuditWebhookDelivery {
         if (state.pendingSince !== null) state = { ...state, pendingSince: null };
         break;
       }
-      const result = await this.post({
-        url: config.url,
-        secret: config.secret,
-        body: buildAuditWebhookBatch(rows, now),
-        now,
-        targetPolicy: {
-          allowInsecureHttp: config.allowInsecureHttp,
-          allowedTargets: config.allowedTargets,
-        },
-      });
+      if (batchIndex === 0) {
+        // W3.45 (`BA-security-audit-webhook-07`): the state row knows which key
+        // the export signs with. A tick that finds a different one records the
+        // rotation (id and time, never the secret) and writes the audit row that
+        // proves it. Recorded here, not before the guard: a disabled export
+        // signs nothing, so it must not claim a key.
+        const rotatedKeyId = await this.recordKeyRotationIfChanged(owner, state, config, now);
+        if (rotatedKeyId) {
+          this.logger.log(`security_audit_webhook_key_rotated key_id=${rotatedKeyId}`);
+        }
+      }
+      const result = await this.postBatch(config, config.secret, rows, now);
       if (result.ok) {
         const last = rows[rows.length - 1];
         sentEvents += rows.length;
@@ -464,6 +493,75 @@ export class SecurityAuditWebhookDelivery {
   }
 
   /**
+   * W3.45: returns the key id when it changed, so the caller can log it once.
+   * A tick that records a rotation does **not** touch the cursor: the backlog is
+   * signed with whichever key is active and re-signed is never needed, so a
+   * rotation cannot drop or duplicate a row.
+   */
+  private async recordKeyRotationIfChanged(
+    _owner: string,
+    initial: AuditWebhookState,
+    config: AuditWebhookConfig,
+    now: Date,
+  ): Promise<string | null> {
+    if (config.secret === '') return null;
+    const keyId = auditWebhookKeyId(config.secret);
+    if (keyId === initial.activeKeyId) return null;
+    await this.store.recordKeyRotation({
+      keyId,
+      previousKeyId: initial.activeKeyId,
+      graceKeyPresent: config.previousSecret !== '',
+      now,
+    });
+    return keyId;
+  }
+
+  /**
+   * W3.45: sends one batch, and if the endpoint rejects the **key** (401/403)
+   * while a previous secret is still configured, tries that key once. The
+   * receiver holds both keys for the length of the rotation window; without this
+   * the first tick after a rotation would start a failure streak that ends in a
+   * quarantine after 24 h.
+   */
+  private async postBatch(
+    config: AuditWebhookConfig,
+    secret: string,
+    rows: readonly AuditWebhookRow[],
+    now: Date,
+  ): Promise<
+    | { readonly ok: true; readonly usedGraceKey: boolean }
+    | { readonly ok: false; readonly code: string; readonly usedGraceKey: boolean }
+  > {
+    const targetPolicy = {
+      allowInsecureHttp: config.allowInsecureHttp,
+      allowedTargets: config.allowedTargets,
+    };
+    const first = await this.post({
+      url: config.url,
+      secret,
+      body: buildAuditWebhookBatch(rows, now),
+      now,
+      targetPolicy,
+    });
+    if (first.ok) return { ok: true, usedGraceKey: false };
+    const keyRejected = first.code === 'HTTP_401' || first.code === 'HTTP_403';
+    if (!keyRejected || config.previousSecret === '' || config.previousSecret === secret) {
+      return { ok: false, code: first.code, usedGraceKey: false };
+    }
+    this.logger.warn('security_audit_webhook_key_grace_used');
+    const retry = await this.post({
+      url: config.url,
+      secret: config.previousSecret,
+      body: buildAuditWebhookBatch(rows, now),
+      now,
+      targetPolicy,
+    });
+    return retry.ok
+      ? { ok: true, usedGraceKey: true }
+      : { ok: false, code: retry.code, usedGraceKey: true };
+  }
+
+  /**
    * W3.22 (`BA-security-audit-webhook-01`): sends the quarantined ranges again.
    *
    * Bounded per tick, oldest first, and it stops at the first failure so a
@@ -496,16 +594,7 @@ export class SecurityAuditWebhookDelivery {
           exhausted = true;
           break;
         }
-        const result = await this.post({
-          url: config.url,
-          secret: config.secret,
-          body: buildAuditWebhookBatch(rows, now),
-          now,
-          targetPolicy: {
-            allowInsecureHttp: config.allowInsecureHttp,
-            allowedTargets: config.allowedTargets,
-          },
-        });
+        const result = await this.postBatch(config, config.secret, rows, now);
         if (!result.ok) {
           await this.store.markQuarantineAttempt(range.id);
           failed = true;

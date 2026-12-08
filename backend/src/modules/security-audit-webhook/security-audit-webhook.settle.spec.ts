@@ -35,6 +35,7 @@ const enabled: AuditWebhookConfig = {
   enabled: true,
   url: 'https://siem.internal.example/hook',
   secret: 's3cret',
+  previousSecret: '',
   allowInsecureHttp: false,
   allowedTargets: 'siem.internal.example',
   enabledSince: new Date('2026-10-12T08:00:00.000Z'),
@@ -57,6 +58,9 @@ function emptyState(): AuditWebhookState {
   return {
     lockOwner: null,
     lockUntil: null,
+    activeKeyId: null,
+    keyRotatedAt: null,
+    keyRotationsTotal: 0,
     cursor: null,
     pendingSince: null,
     sentTotal: 0,
@@ -127,6 +131,15 @@ function makeSlowStore(visible: AuditWebhookRow[], late: AuditWebhookRow): SlowS
     },
     releaseLease: async (owner) => {
       if (state.lockOwner === owner) state = { ...state, lockOwner: null, lockUntil: null };
+    },
+    recordKeyRotation: async (input) => {
+      if (state.activeKeyId === input.keyId) return;
+      state = {
+        ...state,
+        activeKeyId: input.keyId,
+        keyRotatedAt: input.now,
+        keyRotationsTotal: state.keyRotationsTotal + 1,
+      };
     },
     openTransactions: async () => open,
     newestCursor: async (before) => {

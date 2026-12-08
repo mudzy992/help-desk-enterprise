@@ -472,6 +472,9 @@ export const settingKeys = {
   privateSecurityAuditWebhookEnabled: 'private.security.auditWebhook.enabled',
   privateSecurityAuditWebhookUrl: 'private.security.auditWebhook.url',
   privateSecurityAuditWebhookSecret: 'private.security.auditWebhook.secret',
+  // W3.45 (`BA-security-audit-webhook-07`): the key the export still accepts
+  // during a rotation window; empty outside it.
+  privateSecurityAuditWebhookSecretPrevious: 'private.security.auditWebhook.secretPrevious',
   privateSecurityAuditWebhookAllowedTargets: 'private.security.auditWebhook.allowedTargets',
   privateSecurityAuditWebhookAllowInsecureHttp: 'private.security.auditWebhook.allowInsecureHttp',
   privateSecuritySafeLoggingEnabled: 'private.security.safeLogging.enabled',

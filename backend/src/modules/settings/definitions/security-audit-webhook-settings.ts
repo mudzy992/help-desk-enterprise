@@ -1,3 +1,7 @@
+import {
+  assessAuditWebhookSecret,
+  securityAuditWebhookMinimumSecretLength,
+} from '../../security-audit-webhook/security-audit-webhook.key';
 import { parseAuditWebhookAllowlist } from '../../security-audit-webhook/security-audit-webhook.target-policy';
 import { SettingsError } from '../settings.error';
 import { settingCategoryIds } from '../setting-categories';
@@ -112,5 +116,38 @@ export const securityAuditWebhookSettings: readonly SettingDefinition[] = [
     description: 'HMAC-SHA256 signing secret for the webhook; the receiver uses it to verify each batch',
     isRequired: false,
     requires: [{ key: settingKeys.privateSecurityAuditWebhookUrl, notEmpty: true }],
+    // W3.45 (`BA-security-audit-webhook-07`): the secret is the only thing that
+    // makes a forged batch impossible, so a weak one is refused at write time
+    // instead of being discovered by an attacker. `webhook-secret` in the CLI
+    // prints a value that passes.
+    assertValue: (value) => {
+      if (typeof value !== 'string') throw new SettingsError('Webhook secret must be text');
+      if (value === '') return;
+      const verdict = assessAuditWebhookSecret(value);
+      if (!verdict.ok) throw new SettingsError(verdict.reason);
+    },
+  }),
+  defineSecretSetting({
+    key: settingKeys.privateSecurityAuditWebhookSecretPrevious,
+    categoryId: settingCategoryIds.privateSecurity,
+    valueType: 'string',
+    description:
+      'Previous webhook signing secret, kept only while the receiver is being rotated; the export falls back to it when the endpoint rejects the new key',
+    isRequired: false,
+    // Same strength rule: a grace key is still a signing key.
+    assertValue: (value) => {
+      if (typeof value !== 'string') throw new SettingsError('Previous webhook secret must be text');
+      if (value === '') return;
+      const verdict = assessAuditWebhookSecret(value);
+      if (!verdict.ok) throw new SettingsError(verdict.reason);
+    },
   }),
 ];
+
+/**
+ * The strength floor the export enforces, exported so the runbook and the tests
+ * quote one number.
+ */
+export const securityAuditWebhookSecretPolicy = {
+  minimumLength: securityAuditWebhookMinimumSecretLength,
+} as const;

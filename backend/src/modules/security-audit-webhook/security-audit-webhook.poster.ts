@@ -3,6 +3,7 @@ import * as https from 'node:https';
 import type { ClientRequest, IncomingMessage } from 'node:http';
 import { securityAuditWebhookHeaders, securityAuditWebhookTimeoutMilliseconds } from './security-audit-webhook.constants';
 import { signAuditWebhookBody } from './security-audit-webhook.batch';
+import { auditWebhookKeyId } from './security-audit-webhook.key';
 import {
   isValidAuditWebhookUrl,
   nodeAuditWebhookResolver,
@@ -80,6 +81,9 @@ export function createAuditWebhookPoster(
           'content-type': 'application/json',
           [securityAuditWebhookHeaders.timestamp]: String(timestampSeconds),
           [securityAuditWebhookHeaders.signature]: `sha256=${signAuditWebhookBody(secret, timestampSeconds, body)}`,
+          // W3.45: the receiver picks the key by this id instead of guessing
+          // which secret is current. A fingerprint, not the secret.
+          [securityAuditWebhookHeaders.keyId]: auditWebhookKeyId(secret),
         },
         body,
       });

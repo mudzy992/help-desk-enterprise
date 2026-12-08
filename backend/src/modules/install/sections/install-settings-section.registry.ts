@@ -129,6 +129,9 @@ export const installSettingsSections: readonly InstallSettingsSectionDefinition[
       settingKeys.privateSecurityAuditWebhookEnabled,
       settingKeys.privateSecurityAuditWebhookUrl,
       settingKeys.privateSecurityAuditWebhookSecret,
+      // W3.45: the grace key is a rotation aid, so the same screen that sets the
+      // secret must be able to set it - otherwise a rotation is a blind jump.
+      settingKeys.privateSecurityAuditWebhookSecretPrevious,
     ],
     requires: [],
   },

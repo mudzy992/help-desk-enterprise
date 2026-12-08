@@ -184,6 +184,11 @@ model SecurityAuditWebhookState {
   lockOwner       String?
   /// When the owner's lease expires; a crashed tick lets the next one take over.
   lockUntil       DateTime?
+  /// W3.45 (`BA-security-audit-webhook-07`): the key id the export is signing
+  /// with, plus when it changed and how often. The key itself never lands here.
+  activeKeyId     String?
+  keyRotatedAt    DateTime?
+  keyRotationsTotal Int  @default(0)
   updatedAt       DateTime @updatedAt
 }
 

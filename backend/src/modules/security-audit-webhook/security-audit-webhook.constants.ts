@@ -54,4 +54,11 @@ export const securityAuditWebhookStateId = 'default';
 export const securityAuditWebhookHeaders = {
   timestamp: 'x-helpdesk-timestamp',
   signature: 'x-helpdesk-signature',
+  /**
+   * W3.45 (`BA-security-audit-webhook-07`): which key signed this batch. The
+   * receiver derives the same id from each secret it holds (`sha256(secret)`
+   * truncated) and verifies with the one that matches, so a rotation needs no
+   * coordination beyond both sides having both keys for a while.
+   */
+  keyId: 'x-helpdesk-key-id',
 } as const;

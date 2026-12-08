@@ -130,7 +130,7 @@ Nema direktnog E2E testa sa stvarnim PostgreSQL + Redis/BullMQ + HTTP receiverom
 | BA-security-audit-webhook-04 | P2       | Settle cursor može preskočiti kasno commitovane redove      | zatvoreno (W3.42, [448](../implementation/448-w342-ba-security-audit-webhook-04-commit-safe-settle.md)) |
 | BA-security-audit-webhook-05 | P2       | State nema CAS/lock za paralelne tickove                    | zatvoreno (W3.43, [449](../implementation/449-w343-ba-security-audit-webhook-05-state-lease.md)) |
 | BA-security-audit-webhook-06 | P2       | Processor skriva infrastrukturni kvar od BullMQ/statusa     | zatvoreno (W3.44, [450](../implementation/450-w344-ba-security-audit-webhook-06-visible-tick-failures.md)) |
-| BA-security-audit-webhook-07 | P2       | Secret nema minimalnu entropy/rotation epoch politiku       | otvoreno |
+| BA-security-audit-webhook-07 | P2       | Secret nema minimalnu entropy/rotation epoch politiku       | zatvoreno (W3.45, [451](../implementation/451-w345-ba-security-audit-webhook-07-key-entropy-rotation.md)) |
 | BA-security-audit-webhook-08 | P2       | Batch nema byte/depth budget niti outbound redaction schema | otvoreno |
 | BA-security-audit-webhook-09 | P2       | Nema storage-backed end-to-end/concurrency dokaza           | otvoreno |
 | BA-security-audit-webhook-10 | P3       | Status/counter model je nedovoljan za reconciliation        | otvoreno |
@@ -212,12 +212,15 @@ Tick grešku sada **klasifikuje** (`TICK_SETTINGS_ERROR`, `TICK_STATE_DB_ERROR`,
 
 ### BA-security-audit-webhook-07 — Secret nema minimalnu entropy/rotation epoch politiku
 
-**Severity/status:** P2, otvoreno.  
+**Severity/status:** P2, zatvoreno (W3.45).  
 **Dokaz:** secret definicija zahtijeva samo da je postavljen; delivery payload/header nemaju key ID, state nema key epoch.  
 **Uticaj/root cause:** kratka tajna omogućava offline brute force nad poznatim bodyjem; rotacija može napraviti nedijagnosticiran outage i nema dual-key prijelaza.  
 **Korekcija:** minimalno 32 random bytes ili entropy policy, generated option, `keyId`/epoch, dual-key grace i redacted rotation audit.  
 **Acceptance:** weak secrets se odbijaju, receiver deterministički bira key, rotacija nema gubitak/backlog drop.  
 **Owner/veličina/zavisnosti:** settings + webhook, M.
+
+**Status (W3.45, 2027-01-09): zatvoreno.** [`451`](../implementation/451-w345-ba-security-audit-webhook-07-key-entropy-rotation.md).
+Tajna sada prolazi **mehaničku entropy politiku**: ≥ 32 znaka, nije samo cifre, nema placeholder riječi, ≥ 12 različitih znakova — pravilo živi u definiciji postavke (`assertValue`), pa ga primjenjuju forma, `setSettingValue` i instalacioni wizard, a „generated option“ je `node dist/src/cli/secrets.js webhook-secret` (32 random bajta, base64url; `--check` samo provjeri). Svaki batch nosi `x-helpdesk-key-id = sha256(secret).hex[:16]`, pa prijemnik **deterministički bira ključ** iz onih koje drži, bez konfiguracije. Red stanja pamti epoch (`activeKeyId`, `keyRotatedAt`, `keyRotationsTotal` — aditivna migracija `20280109120000_w345_webhook_key_epoch`); promjena ključa se upisuje u jednoj transakciji sa audit redom `security.audit_webhook.key_rotated` (`{ keyId, previousKeyId, rotatedAt, graceKeyPresent }`, **nikad tajna**), a uslovni `updateMany` čini upis idempotentnim pa dva ticka ne mogu udvostručiti brojač. Nova postavka `private.security.auditWebhook.secretPrevious` daje **dual-key grace**: `401`/`403` se ponavlja **jednom** prethodnim ključem (`security_audit_webhook_key_grace_used`), ostali neuspjesi ne — rotacija više ne pravi streak koji vodi u karantin. Kursor se pri rotaciji ne dira. Dokaz: 9 testova politike/identiteta, 4 CLI, 7 delivery scenarija, 2 sekcijska testa i 3 PostgreSQL integraciona (uključujući dva paralelna ticka sa jednim audit redom); modul **132 prolazi** (144 ukupno) uz 12 preskočenih lokalno.
 
 ### BA-security-audit-webhook-08 — Batch nema byte/depth budget niti outbound redaction schema
 

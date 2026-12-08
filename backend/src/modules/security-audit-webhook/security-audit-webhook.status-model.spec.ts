@@ -75,7 +75,23 @@ describe('buildAuditWebhookStatus', () => {
         replayedTotal: 0,
         expiredTotal: 0,
       },
+      // W3.45: before the first tick records a key, the card says "unknown",
+      // not "no rotation ever happened".
+      key: { id: null, rotatedAt: null, rotations: 0 },
       generatedAt: '2026-10-13T10:00:00.000Z',
+    });
+  });
+
+  it('surfaces which signing key is live and when it changed (W3.45)', () => {
+    const rotatedAt = new Date('2026-10-13T09:30:00.000Z');
+    expect(
+      buildAuditWebhookStatus({
+        enabled: true,
+        now,
+        state: { ...row, activeKeyId: '9f2c1a4b6d8e0f13', keyRotatedAt: rotatedAt, keyRotationsTotal: 2 },
+      }),
+    ).toMatchObject({
+      key: { id: '9f2c1a4b6d8e0f13', rotatedAt: rotatedAt.toISOString(), rotations: 2 },
     });
   });
 

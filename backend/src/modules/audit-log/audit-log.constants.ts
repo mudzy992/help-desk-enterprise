@@ -160,6 +160,8 @@ export const auditLogActions = {
   securityMfaSecretsReencrypted: 'security.mfa_secrets.reencrypted',
   // W3.24: settings secret values re-written under the current encryption key (CLI secrets.js).
   securitySettingsSecretsReencrypted: 'security.settings_secrets.reencrypted',
+  // W3.45: the audit-webhook signing key the export started using (id only, never the secret).
+  securityAuditWebhookKeyRotated: 'security.audit_webhook.key_rotated',
   auditRetentionPurged: 'audit.retention.purged',
   // Paket 2.7: alarms (acknowledge, silence, test, DLQ baseline).
   opsAlertAcknowledged: 'ops.alert.acknowledged',

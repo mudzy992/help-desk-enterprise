@@ -17,6 +17,7 @@ import {
   SecurityAuditWebhookConfigLoader,
   SecurityAuditWebhookDelivery,
   type AuditWebhookConfig,
+  type AuditWebhookKeyRotationInput,
   type AuditWebhookState,
   type AuditWebhookStore,
 } from './security-audit-webhook.delivery';
@@ -28,6 +29,8 @@ import {
 } from './security-audit-webhook.constants';
 import type { AuditWebhookOpenTransactions } from './security-audit-webhook.settle';
 import type { AuditWebhookStateDelta } from './security-audit-webhook.lease';
+import { Logger } from '@nestjs/common';
+import { auditWebhookKeyId, generateAuditWebhookSecret } from './security-audit-webhook.key';
 import { securityAuditWebhookLeaseMilliseconds } from './security-audit-webhook.constants';
 import { resolveAuditWebhookSettledBefore } from './security-audit-webhook.settle';
 import { securityAuditWebhookSettings } from '../settings/definitions/security-audit-webhook-settings';
@@ -83,6 +86,9 @@ function makeStore(
   let state: AuditWebhookState = {
     lockOwner: null,
     lockUntil: null,
+    activeKeyId: null,
+    keyRotatedAt: null,
+    keyRotationsTotal: 0,
     cursor: null,
     pendingSince: null,
     sentTotal: 0,
@@ -96,6 +102,7 @@ function makeStore(
     ...initial,
   };
   const saves: AuditWebhookState[] = [];
+  const rotations: AuditWebhookKeyRotationInput[] = [];
   const applyDelta = (base: AuditWebhookState, delta: AuditWebhookStateDelta): AuditWebhookState => ({
     ...base,
     cursor: delta.cursor === undefined ? base.cursor : delta.cursor,
@@ -148,6 +155,16 @@ function makeStore(
     },
     releaseLease: async (owner) => {
       if (state.lockOwner === owner) state = { ...state, lockOwner: null, lockUntil: null };
+    },
+    recordKeyRotation: async (input) => {
+      if (state.activeKeyId === input.keyId) return;
+      rotations.push(input);
+      state = {
+        ...state,
+        activeKeyId: input.keyId,
+        keyRotatedAt: input.now,
+        keyRotationsTotal: state.keyRotationsTotal + 1,
+      };
     },
     newestCursor: async (before) => {
       const list = rows.filter((r) => isAuditWebhookAction(r.action) && r.createdAt.getTime() <= before.getTime());
@@ -217,6 +234,7 @@ function makeStore(
   return {
     store,
     saves,
+    rotations,
     quarantine,
     rows,
     current: () => state,
@@ -235,6 +253,7 @@ const enabledConfig: AuditWebhookConfig = {
   enabled: true,
   url: 'https://siem.internal.example/hook',
   secret: 's3cret',
+  previousSecret: '',
   allowInsecureHttp: false,
   allowedTargets: 'siem.internal.example',
   // W3.23: a fresh activation timestamp; the anchor tests set their own.
@@ -302,6 +321,9 @@ describe('audit webhook: url and poster', () => {
     expect(calls[0].url.hostname).toBe('siem.example');
     expect(calls[0].headers['x-helpdesk-timestamp']).toBe(String(Math.floor(now.getTime() / 1000)));
     expect(calls[0].headers['x-helpdesk-signature']).toMatch(/^sha256=[0-9a-f]{64}$/);
+    // W3.45: the receiver picks the key by this id; it is the fingerprint of the
+    // secret that signed the body, never the secret.
+    expect(calls[0].headers['x-helpdesk-key-id']).toBe(auditWebhookKeyId('s3cret'));
 
     const statusPoster = (status: number) =>
       createAuditWebhookPoster({ resolve: publicResolve, request: async () => ({ status }) });
@@ -887,5 +909,134 @@ describe('audit webhook: infrastructure failures are not swallowed (W3.44)', () 
 
     await expect(subject.runTick(now)).rejects.toMatchObject({ code: 'TICK_SETTINGS_ERROR' });
     expect(fake.current().lockOwner).toBeNull();
+  });
+});
+
+/*
+  W3.45 (`BA-security-audit-webhook-07`): the key the export signs with is
+  recorded once per change, and a receiver that still trusts the old key does not
+  turn a rotation into a failed streak.
+*/
+describe('audit webhook: key epoch and rotation grace (W3.45)', () => {
+  it('records the key it signs with, once', async () => {
+    const fake = makeStore([row(1)], { cursor: auditWebhookEpochCursor });
+    await makeDelivery(enabledConfig, fake.store, okPost()).runTick(now);
+    expect(fake.rotations).toHaveLength(1);
+    expect(fake.rotations[0]).toMatchObject({
+      keyId: auditWebhookKeyId(enabledConfig.secret),
+      previousKeyId: null,
+      graceKeyPresent: false,
+    });
+    expect(fake.current().activeKeyId).toBe(auditWebhookKeyId(enabledConfig.secret));
+    expect(fake.current().keyRotationsTotal).toBe(1);
+
+    // The next tick sees the same key: nothing is recorded again.
+    await makeDelivery(enabledConfig, fake.store, okPost()).runTick(
+      new Date(now.getTime() + 60_000),
+    );
+    expect(fake.rotations).toHaveLength(1);
+    expect(fake.current().keyRotationsTotal).toBe(1);
+  });
+
+  it('records a rotation when the secret changes, with the id it replaced', async () => {
+    const fake = makeStore([row(1)], { cursor: auditWebhookEpochCursor });
+    await makeDelivery(enabledConfig, fake.store, okPost()).runTick(now);
+    const rotated = { ...enabledConfig, secret: 'rotated-secret-value' };
+    fake.rows.push(row(2));
+    await makeDelivery(rotated, fake.store, okPost()).runTick(new Date(now.getTime() + 60_000));
+
+    expect(fake.rotations).toHaveLength(2);
+    expect(fake.rotations[1]).toMatchObject({
+      keyId: auditWebhookKeyId('rotated-secret-value'),
+      previousKeyId: auditWebhookKeyId(enabledConfig.secret),
+    });
+    expect(fake.current().keyRotationsTotal).toBe(2);
+    expect(fake.current().keyRotatedAt).toEqual(new Date(now.getTime() + 60_000));
+  });
+
+  it('waits for the first signed batch before it claims a new key', async () => {
+    const fake = makeStore([row(1)], { cursor: auditWebhookEpochCursor });
+    await makeDelivery(enabledConfig, fake.store, okPost()).runTick(now);
+
+    const rotated = { ...enabledConfig, secret: 'rotated-secret-value' };
+    const idle = await makeDelivery(rotated, fake.store, okPost()).runTick(
+      new Date(now.getTime() + 60_000),
+    );
+
+    // Nothing was signed, so the state row keeps the last key that actually
+    // signed something; the rotation is recorded by the next tick that sends.
+    expect(idle).toEqual({ status: 'idle' });
+    expect(fake.rotations).toHaveLength(1);
+    expect(fake.current().activeKeyId).toBe(auditWebhookKeyId(enabledConfig.secret));
+  });
+
+  it('does not record a rotation while the export is off', async () => {
+    const fake = makeStore([row(1)], { cursor: auditWebhookEpochCursor });
+    await makeDelivery({ ...enabledConfig, enabled: false }, fake.store, okPost()).runTick(now);
+    expect(fake.rotations).toEqual([]);
+    expect(fake.current().activeKeyId).toBeNull();
+  });
+
+  it('falls back to the previous key when the endpoint rejects the new one', async () => {
+    const grace = { ...enabledConfig, secret: 'new-key-value', previousSecret: 'old-key-value' };
+    const fake = makeStore([row(1), row(2)], { cursor: auditWebhookEpochCursor });
+    const post = jest.fn<PostResult, [PostInput]>(async (input) =>
+      input.secret === 'new-key-value' ? { ok: false as const, code: 'HTTP_401' } : { ok: true as const },
+    );
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const result = await makeDelivery(grace, fake.store, post).runTick(now);
+      expect(result).toEqual({ status: 'sent', events: 2 });
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(post.mock.calls[1][0].secret).toBe('old-key-value');
+      expect(warn.mock.calls.map((call) => String(call[0])).join('\n')).toContain(
+        'security_audit_webhook_key_grace_used',
+      );
+      expect(fake.current().sentTotal).toBe(2);
+      expect(fake.current().failedTotal).toBe(0);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('does not fall back for a failure that is not about the key', async () => {
+    const grace = { ...enabledConfig, secret: 'new-key-value', previousSecret: 'old-key-value' };
+    const fake = makeStore([row(1)], { cursor: auditWebhookEpochCursor });
+    const post = okPost();
+    post.mockResolvedValue({ ok: false, code: 'HTTP_503' } as never);
+
+    const result = await makeDelivery(grace, fake.store, post).runTick(now);
+
+    expect(result).toEqual({ status: 'failed', code: 'HTTP_503', dropped: 0 });
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails without a previous key instead of retrying the same secret', async () => {
+    const fake = makeStore([row(1)], { cursor: auditWebhookEpochCursor });
+    const post = okPost();
+    post.mockResolvedValue({ ok: false, code: 'HTTP_401' } as never);
+
+    const result = await makeDelivery(enabledConfig, fake.store, post).runTick(now);
+
+    expect(result).toEqual({ status: 'failed', code: 'HTTP_401', dropped: 0 });
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the backlog when the key rotates: the cursor does not move', async () => {
+    const fake = makeStore([row(1), row(2)], { cursor: auditWebhookEpochCursor });
+    await makeDelivery(enabledConfig, fake.store, okPost()).runTick(now);
+    const cursorBefore = fake.current().cursor;
+    fake.rows.push(row(3));
+
+    const rotated = { ...enabledConfig, secret: generateAuditWebhookSecret() };
+    const failing = okPost();
+    failing.mockResolvedValue({ ok: false, code: 'TIMEOUT' } as never);
+    const result = await makeDelivery(rotated, fake.store, failing).runTick(
+      new Date(now.getTime() + 60_000),
+    );
+
+    expect(result).toEqual({ status: 'failed', code: 'TIMEOUT', dropped: 0 });
+    expect(fake.current().cursor).toEqual(cursorBefore);
+    expect(fake.current().keyRotationsTotal).toBe(2);
   });
 });
