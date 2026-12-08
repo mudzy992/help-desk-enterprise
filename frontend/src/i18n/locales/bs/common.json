@@ -360,6 +360,7 @@
             "audit_redacted": "Audit dnevnik — redigovan",
             "security_mfa_secrets_reencrypted": "MFA tajne — ponovo šifrovana",
             "security_settings_secrets_reencrypted": "Sistemske tajne — ponovo šifrovane",
+            "security_audit_webhook_key_rotated": "Audit webhook — ključ za potpis rotiran",
             "audit_retention_purged": "Retencija audit dnevnika — očišćeni stari zapisi",
             "ops_alert_acknowledged": "Operativni alarm — potvrđen",
             "ops_alerts_silenced": "Operativni alarmi — utišani",
