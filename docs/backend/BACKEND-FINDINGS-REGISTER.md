@@ -811,7 +811,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 43 | `change-log` | `BA-clog-12` | P2 | Nema retention/legal-hold/partitioning/createdAt index ni storage-growth budžeta | zatvoreno (W3.76) | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-13` | P2 | Before+after+changes višestruko dupliraju velike/confidential vrijednosti | zatvoreno (W3.77) | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-14` | P2 | Nema request/transaction/causation/idempotency ID-a ni total order sequence | zatvoreno (W3.78) | [43-change-log.md](audits/43-change-log.md) |
-| 43 | `change-log` | `BA-clog-15` | P2 | Nema repository-wide entity/action → mutation coverage dokaza | otvoreno | [43-change-log.md](audits/43-change-log.md) |
+| 43 | `change-log` | `BA-clog-15` | P2 | Nema repository-wide entity/action → mutation coverage dokaza | zatvoreno (W3.79, [447](../implementation/447-w379-ba-clog-15-mutation-coverage.md)) | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-16` | P3 | Runtime ne ograničava JSON tip, dubinu, node count, string/serialized bytes ili cikluse | otvoreno | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-17` | P3 | Unicode `localeCompare` nije eksplicitni canonical byte/codepoint comparator | otvoreno | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-18` | P3 | Unknown/system/deleted actor nisu eksplicitno različiti | otvoreno | [43-change-log.md](audits/43-change-log.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **433**
-- Otvoreno: **265** (P1 54 / P2 144 / P3 67)
+- Zatvoreno: **434**
+- Otvoreno: **264** (P1 54 / P2 143 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->
