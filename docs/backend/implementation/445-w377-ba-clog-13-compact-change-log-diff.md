@@ -128,4 +128,7 @@ nema novog mjerila jer bi dva mjerila za istu stvar divergirala.
 - `record-change-log.chain.spec.ts` — zapisani red je `version: 4` sa `{op, path}`, hash se i dalje
   poklapa sa onim što je zapisano;
 - modul `change-log` **283 testa**; ciljane suite (privacy, routing, sla, common/database, cli,
-  config-versioning, knowledge-base, assets) **1143 testa**.
+  config-versioning, knowledge-base, assets) **1143 testa**;
+- specovi koji su čitali **zapisani** red (settings, install, `change-log-invariants` integracioni)
+  sada tvrde oboje: zapis nosi `{ op, path }`, a čitač vraća vrijednosti — regresija u bilo kojoj
+  polovini pada.

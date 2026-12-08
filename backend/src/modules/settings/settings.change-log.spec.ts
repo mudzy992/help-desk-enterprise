@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { changeLogEntityTypes } from '../change-log/change-log.constants';
+import { parsePersistedChangeLogDiff } from '../change-log/parse-persisted-change-log-diff';
 import { createInMemorySettingsPrisma } from './create-in-memory-settings-prisma';
 import { applicationSettings } from './definitions/application-settings';
 import { createSettingsRegistry } from './registry/create-settings-registry';
@@ -18,6 +19,15 @@ import {
 jest.mock('../../common/prisma/prisma.service', () => ({
   PrismaService: class PrismaService {},
 }));
+
+/**
+ * W3.77 (`BA-clog-13`): the stored row names the change; the reader puts the
+ * values back. Both halves are asserted, so a regression in either one fails here.
+ */
+function readStoredChanges(entry: { readonly diff: unknown }): unknown {
+  return parsePersistedChangeLogDiff(entry.diff, { entityType: 'setting', entityId: 'setting' })
+    .diff?.changes;
+}
 
 describe('SettingsService change log', () => {
   const createHarness = async () => {
@@ -59,7 +69,16 @@ describe('SettingsService change log', () => {
       value: 'entra_ad',
     });
 
+    /*
+      W3.77 (`BA-clog-13`): the row stores where the value is, not a second copy of
+      it; the reader resolves it back from the snapshots above.
+    */
     expect(created.diff.changes).toEqual([
+      { op: 'add', path: '/key' },
+      { op: 'add', path: '/value' },
+      { op: 'add', path: '/visibility' },
+    ]);
+    expect(readStoredChanges(created)).toEqual([
       { op: 'add', path: '/key', after: settingKeys.privateAuthMode },
       { op: 'add', path: '/value', after: 'entra_ad' },
       { op: 'add', path: '/visibility', after: 'private' },
@@ -81,7 +100,8 @@ describe('SettingsService change log', () => {
       visibility: 'private',
       value: 'local',
     });
-    expect(entry.diff.changes).toEqual([
+    expect(entry.diff.changes).toEqual([{ op: 'replace', path: '/value' }]);
+    expect(readStoredChanges(entry)).toEqual([
       { op: 'replace', path: '/value', before: 'entra_ad', after: 'local' },
     ]);
     expect(JSON.stringify(entry.diff)).toBe(
@@ -124,6 +144,11 @@ describe('SettingsService change log', () => {
     expect(entry.diff.action).toBe('create');
     expect(entry.diff.before).toEqual({});
     expect(entry.diff.changes).toEqual([
+      { op: 'add', path: '/key' },
+      { op: 'add', path: '/value' },
+      { op: 'add', path: '/visibility' },
+    ]);
+    expect(readStoredChanges(entry)).toEqual([
       { op: 'add', path: '/key', after: settingKeys.privateAuthJwtSigningSecret },
       { op: 'add', path: '/value', after: redactedSecretPlaceholder },
       { op: 'add', path: '/visibility', after: 'secret' },
