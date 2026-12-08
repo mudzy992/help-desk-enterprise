@@ -50,6 +50,10 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     allowedTargets: '',
     enabledSince: null,
   };
+  // W3.45: these tests are about ranges, settle and leases - not about the key
+  // epoch. The state row therefore starts with the key already recorded, so a
+  // tick never writes a `key_rotated` audit row into the stream it is exporting.
+  const rotationKeyId = auditWebhookKeyId(config.secret);
 
   beforeAll(() => {
     prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url! }) });
@@ -61,6 +65,9 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     await prisma.securityAuditWebhookDeadLetter.deleteMany();
     await prisma.securityAuditWebhookState.deleteMany({ where: { id: securityAuditWebhookStateId } });
     await prisma.auditLog.deleteMany({ where: { entityId: { startsWith: marker } } });
+    await prisma.auditLog.deleteMany({
+      where: { action: auditLogActions.securityAuditWebhookKeyRotated },
+    });
     await prisma.appSetting.deleteMany({
       where: { key: settingKeys.privateSecurityAuditWebhookEnabled },
     });
@@ -149,6 +156,8 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     await prisma.securityAuditWebhookState.create({
       data: {
         id: securityAuditWebhookStateId,
+        activeKeyId: rotationKeyId,
+        keyRotationsTotal: 1,
         cursorCreatedAt: new Date(now.getTime() - 150_000),
         cursorId: 'w322-before-rows',
         pendingSince: new Date(now.getTime() - 25 * 60 * 60 * 1000),
@@ -184,6 +193,8 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     await prisma.securityAuditWebhookState.create({
       data: {
         id: securityAuditWebhookStateId,
+        activeKeyId: rotationKeyId,
+        keyRotationsTotal: 1,
         cursorCreatedAt: new Date(now.getTime() - 120_000),
         cursorId: 'w322-before-replay-rows',
         pendingSince: new Date(now.getTime() - 25 * 60 * 60 * 1000),
@@ -224,6 +235,8 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     await prisma.securityAuditWebhookState.create({
       data: {
         id: securityAuditWebhookStateId,
+        activeKeyId: rotationKeyId,
+        keyRotationsTotal: 1,
         cursorCreatedAt: new Date(now.getTime() - 90_000),
         cursorId: 'w322-before-still-down',
         pendingSince: new Date(now.getTime() - 25 * 60 * 60 * 1000),
@@ -286,7 +299,9 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
   */
   it('lets exactly one of two parallel ticks send (W3.43)', async () => {
     const ids = await seedRows(3, 90);
-    await prisma.securityAuditWebhookState.create({ data: { id: securityAuditWebhookStateId } });
+    await prisma.securityAuditWebhookState.create({
+      data: { id: securityAuditWebhookStateId, activeKeyId: rotationKeyId, keyRotationsTotal: 1 },
+    });
 
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
@@ -433,7 +448,9 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
   */
   it('records an infrastructure failure durably and releases the lease (W3.44)', async () => {
     await seedRows(2, 90);
-    await prisma.securityAuditWebhookState.create({ data: { id: securityAuditWebhookStateId } });
+    await prisma.securityAuditWebhookState.create({
+      data: { id: securityAuditWebhookStateId, activeKeyId: rotationKeyId, keyRotationsTotal: 1 },
+    });
 
     const flaky = new SecurityAuditWebhookPrismaStore(prisma as unknown as PrismaService);
     flaky.openTransactions = async () => {
@@ -477,7 +494,14 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
         where: { action: auditLogActions.securityAuditWebhookKeyRotated },
       });
 
-    beforeEach(cleanRotations);
+    beforeEach(async () => {
+      await cleanRotations();
+      // These tests are about the rotation itself: start from "no key recorded".
+      await prisma.securityAuditWebhookState.updateMany({
+        where: { id: securityAuditWebhookStateId },
+        data: { activeKeyId: null, keyRotatedAt: null, keyRotationsTotal: 0 },
+      });
+    });
     afterAll(cleanRotations);
 
     const okPoster = () =>
@@ -490,13 +514,22 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
         where: { id: securityAuditWebhookStateId },
       });
 
+    // W3.23: the activation watermark is older than the seeded rows, so the first
+    // export starts before them instead of at "now minus settle".
+    const exportConfig = (secret: string, previousSecret = ''): AuditWebhookConfig => ({
+      ...config,
+      secret,
+      previousSecret,
+      enabledSince: new Date(now.getTime() - 3_600_000),
+    });
+
     it('writes the active key, its time and the counter, and audits it without the secret', async () => {
       const secret = generateAuditWebhookSecret();
       const keyId = auditWebhookKeyId(secret);
       await seedRows(1, 200);
-      const rotatedConfig = { ...config, secret };
-
-      const result = await deliveryWith(rotatedConfig, okPoster()).runTick(now);
+      // W3.23: an activation watermark older than the rows, so the first export
+      // starts before them instead of at "now minus settle".
+      const result = await deliveryWith(exportConfig(secret), okPoster()).runTick(now);
       expect(result).toMatchObject({ status: 'sent', events: 1 });
 
       const state = await readState();
@@ -515,19 +548,19 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     it('records a rotation once, and keeps the cursor so nothing is replayed', async () => {
       const first = generateAuditWebhookSecret();
       await seedRows(1, 200);
-      await deliveryWith({ ...config, secret: first }, okPoster()).runTick(now);
+      await deliveryWith(exportConfig(first), okPoster()).runTick(now);
       const firstState = await readState();
       const cursorAfterFirst = { at: firstState.cursorCreatedAt, id: firstState.cursorId };
 
       // Same key again: no second rotation row.
       await seedRows(1, 150);
-      await deliveryWith({ ...config, secret: first }, okPoster()).runTick(now);
+      await deliveryWith(exportConfig(first), okPoster()).runTick(now);
       expect((await readState()).keyRotationsTotal).toBe(1);
 
       // New key: one more row, previous id kept, cursor untouched.
       const second = generateAuditWebhookSecret();
       await seedRows(1, 100);
-      await deliveryWith({ ...config, secret: second, previousSecret: first }, okPoster()).runTick(now);
+      await deliveryWith(exportConfig(second, first), okPoster()).runTick(now);
 
       const state = await readState();
       expect(state.keyRotationsTotal).toBe(2);
@@ -554,7 +587,10 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     it('accepts two ticks racing on the same key without a duplicate rotation', async () => {
       const secret = generateAuditWebhookSecret();
       await seedRows(2, 200);
-      const rotatedConfig = { ...config, secret };
+      // The row itself is created once, before the race: `upsert` on a missing
+      // primary key is an insert race the test is not about.
+      await store.loadState();
+      const rotatedConfig = exportConfig(secret);
       await Promise.all([
         deliveryWith(rotatedConfig, okPoster()).runTick(now),
         deliveryWith(rotatedConfig, okPoster()).runTick(now),
