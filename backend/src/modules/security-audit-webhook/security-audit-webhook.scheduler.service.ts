@@ -23,9 +23,13 @@ export class SecurityAuditWebhookSchedulerService implements OnModuleInit {
       jobName: securityAuditWebhookJobName,
       label: 'security_audit_webhook',
       schedule: { kind: 'every', milliseconds: securityAuditWebhookIntervalMs },
-      // A missed tick is replaced by the next one; the cursor makes the retry safe.
-      attempts: 1,
-      backoffMilliseconds: 1_000,
+      // W3.44 (`BA-security-audit-webhook-06`): a tick that throws is retried
+      // twice before it lands in the failed set. The cursor and the lease make a
+      // retry safe - a tick that already committed is not repeated - so the only
+      // job of this schedule is to bridge a short database hiccup without
+      // waiting for the next minute.
+      attempts: 3,
+      backoffMilliseconds: 5_000,
       completedJobsToKeep: 5,
       failedJobsToKeep: 20,
       logger: this.logger,

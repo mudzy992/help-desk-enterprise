@@ -31,6 +31,11 @@ import {
   resolveAuditWebhookSettledBefore,
   type AuditWebhookOpenTransactions,
 } from './security-audit-webhook.settle';
+import {
+  asSecurityAuditWebhookTickError,
+  securityAuditWebhookTickErrorCodes,
+  SecurityAuditWebhookTickError,
+} from './security-audit-webhook.tick-error';
 
 export const securityAuditWebhookStoreToken = 'SECURITY_AUDIT_WEBHOOK_STORE';
 export const securityAuditWebhookPosterToken = 'SECURITY_AUDIT_WEBHOOK_POSTER';
@@ -211,18 +216,54 @@ export class SecurityAuditWebhookDelivery {
     // W3.43 (`BA-security-audit-webhook-05`): the tick owns the state row before
     // it reads it. `loadState` creates the row when it is missing, which is why
     // it runs first - `acquireLease` is an UPDATE and cannot create.
-    const initial = await this.store.loadState();
-    if (
-      !(await this.store.acquireLease(owner, now, securityAuditWebhookLeaseMilliseconds))
-    ) {
-      // Another tick is working. Doing nothing is the correct behaviour: it will
-      // commit its own cursor and counters, and this one would only double-count.
-      return { status: 'busy' };
+    let initial: AuditWebhookState;
+    try {
+      initial = await this.store.loadState();
+      if (!(await this.store.acquireLease(owner, now, securityAuditWebhookLeaseMilliseconds))) {
+        // Another tick is working. Doing nothing is the correct behaviour: it will
+        // commit its own cursor and counters, and this one would only double-count.
+        return { status: 'busy' };
+      }
+    } catch (error) {
+      // W3.44 (`BA-security-audit-webhook-06`): nothing durable can be written
+      // when the state row itself is unreachable - the failed job and the
+      // database probe carry this one.
+      throw asSecurityAuditWebhookTickError(error);
     }
     try {
       return await this.runOwnedTick(owner, initial, now);
+    } catch (error) {
+      // W3.44: the tick failed, and we still own the row, so the failure becomes
+      // durable - `pendingSince`/`failedTotal`/`lastErrorCode` are exactly what
+      // the status card and the stalled alarm read. Then the error goes on to
+      // BullMQ, which is what makes the retry and the failed set real.
+      await this.recordTickFailure(owner, initial, error, now);
+      throw asSecurityAuditWebhookTickError(error);
     } finally {
       await this.store.releaseLease(owner);
+    }
+  }
+
+  /** Best effort by design: a failure to record a failure must not mask it. */
+  private async recordTickFailure(
+    owner: string,
+    initial: AuditWebhookState,
+    error: unknown,
+    now: Date,
+  ): Promise<void> {
+    const code = asSecurityAuditWebhookTickError(error).code;
+    try {
+      await this.store.commitState(owner, {
+        pendingSince: initial.pendingSince ?? now,
+        failed: 1,
+        lastErrorCode: code,
+      });
+    } catch (recordError) {
+      this.logger.error(
+        `security_audit_webhook_tick_failure_not_recorded code=${code} cause=${
+          recordError instanceof Error ? recordError.name : 'unknown'
+        }`,
+      );
     }
   }
 
@@ -236,7 +277,15 @@ export class SecurityAuditWebhookDelivery {
     initial: AuditWebhookState,
     now: Date,
   ): Promise<AuditWebhookRoundResult> {
-    const config = await this.configLoader.load();
+    // W3.44: a settings read is its own failure class - the endpoint and the
+    // secret are configuration, not database health, and the operator fixes them
+    // in a different place.
+    let config: AuditWebhookConfig;
+    try {
+      config = await this.configLoader.load();
+    } catch (error) {
+      throw new SecurityAuditWebhookTickError(securityAuditWebhookTickErrorCodes.settings, error);
+    }
     // W3.42: `now - settle` stays the floor, but a transaction that is still
     // open can commit a row older than that floor (`createdAt` is the
     // transaction start). Its `xact_start` is the real horizon, so the cursor

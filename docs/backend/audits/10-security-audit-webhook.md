@@ -129,7 +129,7 @@ Nema direktnog E2E testa sa stvarnim PostgreSQL + Redis/BullMQ + HTTP receiverom
 | BA-security-audit-webhook-03 | P1       | Proizvoljan HTTP(S) cilj omogućava SSRF i plaintext izvoz   | zatvoreno (W3.21, [418](../implementation/418-w321-ba-security-audit-webhook-03-egress-policy.md)) |
 | BA-security-audit-webhook-04 | P2       | Settle cursor može preskočiti kasno commitovane redove      | zatvoreno (W3.42, [448](../implementation/448-w342-ba-security-audit-webhook-04-commit-safe-settle.md)) |
 | BA-security-audit-webhook-05 | P2       | State nema CAS/lock za paralelne tickove                    | zatvoreno (W3.43, [449](../implementation/449-w343-ba-security-audit-webhook-05-state-lease.md)) |
-| BA-security-audit-webhook-06 | P2       | Processor skriva infrastrukturni kvar od BullMQ/statusa     | otvoreno |
+| BA-security-audit-webhook-06 | P2       | Processor skriva infrastrukturni kvar od BullMQ/statusa     | zatvoreno (W3.44, [450](../implementation/450-w344-ba-security-audit-webhook-06-visible-tick-failures.md)) |
 | BA-security-audit-webhook-07 | P2       | Secret nema minimalnu entropy/rotation epoch politiku       | otvoreno |
 | BA-security-audit-webhook-08 | P2       | Batch nema byte/depth budget niti outbound redaction schema | otvoreno |
 | BA-security-audit-webhook-09 | P2       | Nema storage-backed end-to-end/concurrency dokaza           | otvoreno |
@@ -200,12 +200,15 @@ State red nosi `lockOwner`/`lockUntil`; preuzimanje je **jedan** uslovni `UPDATE
 
 ### BA-security-audit-webhook-06 — Processor skriva infrastrukturni kvar od BullMQ/statusa
 
-**Severity/status:** P2, otvoreno.  
-**Dokaz:** `SecurityAuditWebhookProcessor.process` catch samo loguje i resolvea; job nije failed, a delivery state se ne mijenja ako config/store baci prije savea.  
+**Severity/status:** P2, zatvoreno (W3.44, 2027-01-08).  
+**Dokaz:** `SecurityAuditWebhookProcessor.process` catch je samo logovao i resolveao; job nije bio failed, a delivery state se nije mijenjao ako bi config/store bacio prije savea.  
 **Uticaj/root cause:** BullMQ attempts/backoff/failed retention su efektivno zaobiđeni, status/alarm može ostati `ok`, a operator vidi samo log.  
 **Korekcija:** klasifikovati exception, durable evidentirati tick failure kada je DB dostupan i rethrow za queue retry/failed job; zaseban health signal za state DB outage.  
 **Acceptance:** injected settings/DB exception označava job failed, aktivira retry i vidljiv alarm bez worker crasha.  
 **Owner/veličina/zavisnosti:** webhook + ops-health, S/M.
+
+**Status (W3.44, 2027-01-08): zatvoreno.** [`450`](../implementation/450-w344-ba-security-audit-webhook-06-visible-tick-failures.md).
+Tick grešku sada **klasifikuje** (`TICK_SETTINGS_ERROR`, `TICK_STATE_DB_ERROR`, `TICK_UNEXPECTED`), **durable upisuje** dok još drži lease (W3.43): `pendingSince ?? now`, `failedTotal + 1`, `lastErrorCode = kod` — ta polja čitaju status kartica i postojeći `auditWebhookStalled` alarm, pa infrastrukturni kvar ulazi u isti streak kao neuspješna dostava, ali sa svojim kodom. Zatim grešku **baca dalje**: BullMQ job je failed, retry radi (`attempts: 3`, backoff 5 s), failed retention i operatorov DLQ pregled su stvarni, a worker ne pada. Ako red stanja nije čitljiv, upisa nema — tada kvar nose failed job i ops-health database probe (signal iz druge konekcije). Dokaz: 5 testova klasifikacije, 2 procesora, 4 delivery scenarija (uključujući „upis kvara nije uspio, original preživi") i PostgreSQL integracioni test sa `openTransactions` koja baca.
 
 ### BA-security-audit-webhook-07 — Secret nema minimalnu entropy/rotation epoch politiku
 

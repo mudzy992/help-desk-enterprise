@@ -31,7 +31,10 @@ export type SecurityAuditWebhookStatus = {
    * Error code of the last failed delivery, `null` after a success. W3.21 added
    * the egress-policy codes (`INSECURE_HTTP`, `BLOCKED_TARGET`, `DNS_FAILED`,
    * `REDIRECT_REFUSED`) next to `HTTP_<status>`, `TIMEOUT`, `NETWORK` and
-   * `INVALID_URL`; the address itself is never part of it.
+   * `INVALID_URL`; the address itself is never part of it. W3.44 added the
+   * infrastructure codes `TICK_SETTINGS_ERROR`, `TICK_STATE_DB_ERROR` and
+   * `TICK_UNEXPECTED`: a tick that never got as far as a POST is a failure the
+   * card must show, not a log line.
    */
   readonly lastErrorCode: string | null;
   /**
