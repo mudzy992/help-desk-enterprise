@@ -806,3 +806,86 @@ describe('audit webhook: one owning tick (W3.43)', () => {
     expect(fake.current().cursor).toEqual(state.cursor);
   });
 });
+
+/*
+  W3.44 (`BA-security-audit-webhook-06`): a tick that cannot do its work must say
+  so durably and leave through the processor as a failed job. These tests pin the
+  durable half; the processor spec pins the re-throw.
+*/
+describe('audit webhook: infrastructure failures are not swallowed (W3.44)', () => {
+  const failingLoader = (error: unknown) =>
+    ({ load: async () => Promise.reject(error) }) as never;
+
+  it('records a settings failure and still fails the tick', async () => {
+    const fake = makeStore([row(1)], { cursor: auditWebhookEpochCursor });
+    const subject = new SecurityAuditWebhookDelivery(
+      fake.store,
+      failingLoader(new Error('settings table is gone')),
+      okPost() as never,
+    );
+
+    await expect(subject.runTick(now)).rejects.toMatchObject({ code: 'TICK_SETTINGS_ERROR' });
+
+    expect(fake.current()).toMatchObject({
+      failedTotal: 1,
+      pendingSince: now,
+      lastErrorCode: 'TICK_SETTINGS_ERROR',
+      sentTotal: 0,
+    });
+    expect(fake.current().cursor).toEqual(auditWebhookEpochCursor);
+    expect(fake.current().lockOwner).toBeNull();
+  });
+
+  it('records a state-database failure that happens after the lease', async () => {
+    const unreachable = Object.assign(new Error('connection reset'), {
+      name: 'PrismaClientKnownRequestError',
+      code: 'P1001',
+    });
+    const fake = makeStore([row(1)], { cursor: auditWebhookEpochCursor }, {
+      openTransactions: () => {
+        throw unreachable;
+      },
+    });
+    const subject = new SecurityAuditWebhookDelivery(
+      fake.store,
+      { load: async () => enabledConfig } as never,
+      okPost() as never,
+    );
+
+    await expect(subject.runTick(now)).rejects.toMatchObject({ code: 'TICK_STATE_DB_ERROR' });
+    expect(fake.current()).toMatchObject({
+      failedTotal: 1,
+      lastErrorCode: 'TICK_STATE_DB_ERROR',
+    });
+    expect(fake.current().lockOwner).toBeNull();
+  });
+
+  it('fails without writing anything when the state row cannot be read at all', async () => {
+    const unreachable = Object.assign(new Error('cannot reach database'), {
+      name: 'PrismaClientInitializationError',
+    });
+    const fake = makeStore([], {});
+    fake.store.loadState = async () => Promise.reject(unreachable);
+    const subject = new SecurityAuditWebhookDelivery(
+      fake.store,
+      { load: async () => enabledConfig } as never,
+      okPost() as never,
+    );
+
+    await expect(subject.runTick(now)).rejects.toMatchObject({ code: 'TICK_STATE_DB_ERROR' });
+    expect(fake.saves).toEqual([]);
+  });
+
+  it('does not lose the original failure when the state write also fails', async () => {
+    const fake = makeStore([row(1)], { cursor: auditWebhookEpochCursor });
+    const subject = new SecurityAuditWebhookDelivery(
+      fake.store,
+      failingLoader(new Error('settings down')),
+      okPost() as never,
+    );
+    fake.store.commitState = async () => Promise.reject(new Error('state write failed'));
+
+    await expect(subject.runTick(now)).rejects.toMatchObject({ code: 'TICK_SETTINGS_ERROR' });
+    expect(fake.current().lockOwner).toBeNull();
+  });
+});

@@ -421,4 +421,45 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     );
     expect(afterCommit.map((candidate) => candidate.id)).toEqual([slowId, fastRow.id]);
   });
+
+  /*
+    W3.44 (`BA-security-audit-webhook-06`): the state half of "job failed + visible
+    alarm". The tick fails after it owns the row, so the failure has to land in
+    the row the status card and the stalled alarm read - and the lease has to be
+    given back, otherwise the next tick would sit out its whole TTL.
+  */
+  it('records an infrastructure failure durably and releases the lease (W3.44)', async () => {
+    await seedRows(2, 90);
+    await prisma.securityAuditWebhookState.create({ data: { id: securityAuditWebhookStateId } });
+
+    const flaky = new SecurityAuditWebhookPrismaStore(prisma as unknown as PrismaService);
+    flaky.openTransactions = async () => {
+      throw Object.assign(new Error('connection reset'), {
+        name: 'PrismaClientInitializationError',
+      });
+    };
+    const post = jest.fn<ReturnType<AuditWebhookPoster>, Parameters<AuditWebhookPoster>>(async () => ({
+      ok: true as const,
+    }));
+    const subject = new SecurityAuditWebhookDelivery(
+      flaky,
+      {
+        load: async () => ({ ...config, enabledSince: new Date(now.getTime() - 600_000) }),
+      } as never,
+      post,
+    );
+
+    await expect(subject.runTick(now)).rejects.toMatchObject({ code: 'TICK_STATE_DB_ERROR' });
+
+    const state = await prisma.securityAuditWebhookState.findUnique({
+      where: { id: securityAuditWebhookStateId },
+    });
+    expect(state?.lastErrorCode).toBe('TICK_STATE_DB_ERROR');
+    expect(state?.failedTotal).toBe(1);
+    expect(state?.pendingSince).not.toBeNull();
+    expect(state?.sentTotal).toBe(0);
+    expect(state?.lockOwner).toBeNull();
+    expect(state?.lockUntil).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
 });
