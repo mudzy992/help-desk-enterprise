@@ -7,6 +7,7 @@ import {
   type AuditWebhookRow,
 } from './security-audit-webhook.batch';
 import { securityAuditWebhookActionPrefixes, securityAuditWebhookStateId } from './security-audit-webhook.constants';
+import type { AuditWebhookOpenTransactions } from './security-audit-webhook.settle';
 import type {
   AuditWebhookQuarantineCounts,
   AuditWebhookQuarantineInput,
@@ -64,6 +65,35 @@ export class SecurityAuditWebhookPrismaStore implements AuditWebhookStore {
       create: { id: stateId, ...data },
       update: data,
     });
+  }
+
+  /**
+   * W3.42 (`BA-security-audit-webhook-04`): the commit-safe settle bound.
+   *
+   * `AuditLog.createdAt` is `now()`, which in Postgres is the moment the writing
+   * transaction **started**. A transaction still open here can therefore only
+   * ever produce rows at or after its own `xact_start`, so `min(xact_start)` is
+   * the newest instant that is safe to export past. Reading it from
+   * `pg_stat_activity` costs one query per tick and needs no schema change and
+   * no new column to keep in sync with the audit chain.
+   *
+   * Sessions whose `xact_start` the role cannot read (`pg_read_all_stats` is
+   * not granted) are reported instead of ignored, so the delivery can say that
+   * the bound is incomplete rather than claim a horizon it cannot see.
+   */
+  async openTransactions(): Promise<AuditWebhookOpenTransactions> {
+    const rows = await this.prisma.$queryRaw<
+      { oldest: Date | null; unreadable: bigint }[]
+    >`SELECT min(xact_start) AS oldest,
+             count(*) FILTER (WHERE xact_start IS NULL AND state <> 'idle') AS unreadable
+        FROM pg_stat_activity
+       WHERE datname = current_database()
+         AND pid <> pg_backend_pid()`;
+    const row = rows[0];
+    return {
+      oldest: row?.oldest ?? null,
+      unreadable: Number(row?.unreadable ?? 0),
+    };
   }
 
   async newestCursor(settledBefore: Date): Promise<AuditWebhookCursor | null> {
