@@ -1,4 +1,5 @@
 import { changeLogGenesisHash } from './change-log.constants';
+import { changeLogDiffVersions } from './change-log-diff-version';
 import { computeChangeLogDiffDigest, computeChangeLogHash } from './compute-change-log-hash';
 import { redactChangeLogDiff } from './change-log-redaction';
 import { asChangeLogTransaction } from './change-log-transaction';
@@ -129,10 +130,13 @@ describe('recordChangeLog writes a chain link (W3.72)', () => {
       purpose — the digest the chain commits to covers it, so rewriting a row's
       version breaks the same hash as rewriting its content.
     */
+    /* W3.77 (`BA-clog-13`): the stored entries name the change, they do not repeat
+       it — the values are in the snapshots the same row stores. */
     expect(JSON.stringify(storedDiff)).toBe(
       JSON.stringify({
-        version: 2,
+        version: changeLogDiffVersions.compact,
         ...redactChangeLogDiff(input).diff,
+        changes: [{ op: 'replace', path: '/password' }],
       }),
     );
     expect(stored.hash).toBe(

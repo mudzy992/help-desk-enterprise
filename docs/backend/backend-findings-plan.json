@@ -908,7 +908,7 @@
     {
       "id": "BA-clog-13",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.77, [445](../implementation/445-w377-ba-clog-13-compact-change-log-diff.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3

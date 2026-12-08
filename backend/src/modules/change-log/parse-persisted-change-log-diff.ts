@@ -1,10 +1,14 @@
 import { changeLogActions } from './change-log.constants';
 import {
   changeLogDiffVersions,
+  compactChangeLogDiffVersions,
   maximumSupportedChangeLogDiffVersion,
 } from './change-log-diff-version';
-import type { ChangeLogDiffPayload, ChangeLogAction } from './change-log.types';
-import { readChangeLogDiffEntries } from './read-change-log-diff-entry';
+import type { ChangeLogDiffPayload, ChangeLogAction, JsonValue } from './change-log.types';
+import {
+  readChangeLogDiffEntries,
+  readCompactChangeLogDiffEntries,
+} from './read-change-log-diff-entry';
 import { readJsonValue } from './read-json-value';
 import {
   readLegacySealedMarker,
@@ -143,7 +147,11 @@ export function parsePersistedChangeLogDiff(
   if (record.after !== undefined && !after.ok) {
     return unreadable('invalid', version.value, `after: ${after.reason}`);
   }
-  const changes = readChanges(record.changes, strict);
+  const changes = readChanges(record.changes, strict, {
+    compact: compactChangeLogDiffVersions.includes(version.value ?? -1),
+    before: before.ok ? before.value : null,
+    after: after.ok ? after.value : null,
+  });
   if (changes === null) {
     return unreadable('invalid', version.value, 'changes is not an array');
   }
@@ -220,6 +228,11 @@ function readVersion(record: { readonly [key: string]: unknown }): VersionRead {
     };
   }
   if (raw === changeLogDiffVersions.v2) {
+    /* W3.77: rows this build wrote before `compact` are still its own rows — they
+       carry their values, so they are read strictly, not tolerantly. */
+    return { kind: 'current', value: raw };
+  }
+  if (raw === changeLogDiffVersions.compact) {
     return { kind: 'current', value: raw };
   }
   if (raw === changeLogDiffVersions.legacy) {
@@ -266,13 +279,21 @@ function readAction(
 function readChanges(
   raw: unknown,
   strict: boolean,
+  shape: {
+    readonly compact: boolean;
+    readonly before: JsonValue | null;
+    readonly after: JsonValue | null;
+  },
 ): { readonly entries: ChangeLogDiffPayload['changes']; readonly dropped: number } | null {
   if (!Array.isArray(raw)) {
     /* A legacy row may predate `changes` altogether; an empty list is the only
        honest reading of "there is no list", and the status still says `legacy`. */
     return strict ? null : { entries: [], dropped: 0 };
   }
-  const entries = readChangeLogDiffEntries(raw);
+  /* W3.77 (`BA-clog-13`): a compact row says *where* to look, not what is there. */
+  const entries = shape.compact
+    ? readCompactChangeLogDiffEntries(raw, { before: shape.before, after: shape.after })
+    : readChangeLogDiffEntries(raw);
   return { entries, dropped: raw.length - entries.length };
 }
 

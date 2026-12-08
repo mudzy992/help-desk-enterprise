@@ -1,4 +1,8 @@
-import type { ChangeLogDiffPayload } from './change-log.types';
+import type {
+  ChangeLogCompactDiffEntry,
+  ChangeLogDiffEntry,
+  ChangeLogDiffPayload,
+} from './change-log.types';
 
 /**
  * W3.75 (`BA-clog-11`): which shape the JSON in `ChangeLog.diff` has.
@@ -45,13 +49,34 @@ export const changeLogDiffVersions = {
    * there nothing here?
    */
   sealed: 3,
+  /**
+   * W3.77 (`BA-clog-13`): the content is stored **once**.
+   *
+   * A `v2` row carried the same value up to three times: in `before`, in `after`
+   * and again in the `before`/`after` of the `changes` entry that described it.
+   * For a ticket with a long description the third copy is the whole description
+   * — on every update, in the table that is never deleted.
+   *
+   * The value in a `changes` entry is not information, it is a **lookup**: the
+   * same value sits at that path in the snapshots the row already stores. So the
+   * persisted entry keeps `{ op, path }` and the reader resolves the two sides
+   * from `before`/`after` (the snapshots stay whole: retention scrubbers,
+   * anonymisation and the read API all walk them, and a delta snapshot would make
+   * every one of them reconstruct state before it could read it).
+   *
+   * The saving is exact rather than approximated: a value that appears in
+   * `changes` appears at the same path in a snapshot, so removing it cannot lose
+   * anything — it can only fail to resolve, and the reader counts that instead of
+   * showing a value it does not have.
+   */
+  compact: 4,
 } as const;
 
 export type ChangeLogDiffVersion =
   (typeof changeLogDiffVersions)[keyof typeof changeLogDiffVersions];
 
 /** The version this build writes for an ordinary change. */
-export const currentChangeLogDiffVersion = changeLogDiffVersions.v2;
+export const currentChangeLogDiffVersion = changeLogDiffVersions.compact;
 
 /**
  * W3.76 (`BA-clog-12`): the highest version this build can **read**. Sealed rows
@@ -59,13 +84,36 @@ export const currentChangeLogDiffVersion = changeLogDiffVersions.v2;
  * so a reader that did not know version 3 would report every redacted row as
  * "from a newer build".
  */
-export const maximumSupportedChangeLogDiffVersion = changeLogDiffVersions.sealed;
+export const maximumSupportedChangeLogDiffVersion = changeLogDiffVersions.compact;
+
+/**
+ * W3.77 (`BA-clog-13`): versions whose `changes` entries carry no values, so the
+ * reader has to resolve them from the snapshots. Listed as a set rather than
+ * "the current one" because the next writer will have its own version and the
+ * question for this one is only "does this row spell its entries compactly".
+ */
+export const compactChangeLogDiffVersions: readonly number[] = [changeLogDiffVersions.compact];
 
 /**
  * What is actually stored: the payload plus the version it was written under.
  * Kept as its own type so the writer cannot forget the field — `Record`-typed
  * casts are how the version went missing in the first place.
  */
-export type PersistedChangeLogDiff = ChangeLogDiffPayload & {
+export type PersistedChangeLogDiff = Omit<ChangeLogDiffPayload, 'changes'> & {
   readonly version: ChangeLogDiffVersion;
+  /**
+   * W3.77 (`BA-clog-13`): either spellings the column can legitimately hold —
+   * entries that carry their values (v2 and older) or entries that name them
+   * (v4). A type that promised only the first would force the writer to lie.
+   */
+  readonly changes: readonly (ChangeLogDiffEntry | ChangeLogCompactDiffEntry)[];
+};
+
+/**
+ * W3.77 (`BA-clog-13`): what a compact row stores in `changes` — the operation
+ * and the path, and nothing that the snapshots already say.
+ */
+export type PersistedCompactChangeLogDiff = Omit<ChangeLogDiffPayload, 'changes'> & {
+  readonly version: typeof changeLogDiffVersions.compact;
+  readonly changes: readonly ChangeLogCompactDiffEntry[];
 };

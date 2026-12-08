@@ -1,7 +1,12 @@
 import { changeLogDiffOperations } from './change-log.constants';
 import { isValidChangeLogPath } from './change-log-path';
-import type { ChangeLogDiffEntry, JsonValue } from './change-log.types';
+import type { ChangeLogCompactDiffEntry, ChangeLogDiffEntry, JsonValue } from './change-log.types';
 import { readJsonValue } from './read-json-value';
+import {
+  resolveChangeLogPathValue,
+  unresolvedChangeLogPath,
+  type ChangeLogPathResolution,
+} from './resolve-change-log-path';
 
 /**
  * W3.17 (`BA-clog-01`): reads persisted diff entries back into the op model.
@@ -99,3 +104,72 @@ function readBothSides(
 function has(record: { readonly [key: string]: unknown }, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(record, key);
 }
+
+/**
+ * W3.77 (`BA-clog-13`): a compact entry stores `{ op, path }`, and the reader
+ * puts the two sides back from the row's own snapshots.
+ *
+ * The entry is refused when the path does not resolve on the side the operation
+ * needs: a `remove` whose value is not in `before`, an `add` whose value is not in
+ * `after`, a `replace` missing either side. An entry without a value would render
+ * as "the field changed to undefined" — a change nobody made.
+ */
+export type ChangeLogSnapshots = {
+  readonly before: JsonValue | null;
+  readonly after: JsonValue | null;
+};
+
+export function readCompactChangeLogDiffEntry(
+  raw: unknown,
+  snapshots: ChangeLogSnapshots,
+): ChangeLogDiffEntry | null {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const record = raw as { readonly [key: string]: unknown };
+  const path = record.path;
+  if (typeof path !== 'string' || !isValidChangeLogPath(path)) {
+    return null;
+  }
+  const op = record.op;
+  if (op === changeLogDiffOperations.add) {
+    const after = readSide(snapshots.after, path);
+    return after.ok ? { op: 'add', path, after: after.value } : null;
+  }
+  if (op === changeLogDiffOperations.remove) {
+    const before = readSide(snapshots.before, path);
+    return before.ok ? { op: 'remove', path, before: before.value } : null;
+  }
+  if (op !== changeLogDiffOperations.replace) {
+    return null;
+  }
+  const before = readSide(snapshots.before, path);
+  const after = readSide(snapshots.after, path);
+  return before.ok && after.ok
+    ? { op: 'replace', path, before: before.value, after: after.value }
+    : null;
+}
+
+export function readCompactChangeLogDiffEntries(
+  changes: unknown,
+  snapshots: ChangeLogSnapshots,
+): readonly ChangeLogDiffEntry[] {
+  if (!Array.isArray(changes)) {
+    return [];
+  }
+  return changes.flatMap((raw) => {
+    const entry = readCompactChangeLogDiffEntry(raw, snapshots);
+    return entry === null ? [] : [entry];
+  });
+}
+
+function readSide(
+  snapshot: JsonValue | null,
+  path: string,
+): ChangeLogPathResolution {
+  return snapshot === null
+    ? unresolvedChangeLogPath
+    : resolveChangeLogPathValue(snapshot, path);
+}
+
+export type { ChangeLogCompactDiffEntry };

@@ -36,9 +36,14 @@ function withoutVersion(
   return row;
 }
 
+/**
+ * W3.77 (`BA-clog-13`): a row in the spelling this build wrote **before** compact
+ * entries — its `changes` still carry their values. Kept as the ordinary fixture
+ * because the strict reading of such a row is what must keep working.
+ */
 function persisted(overrides: Partial<PersistedChangeLogDiff> = {}): PersistedChangeLogDiff {
   return {
-    version: currentChangeLogDiffVersion,
+    version: changeLogDiffVersions.v2,
     action: changeLogActions.update,
     resourceType: 'ticket',
     resourceId: 'ticket-1',
@@ -52,12 +57,11 @@ function persisted(overrides: Partial<PersistedChangeLogDiff> = {}): PersistedCh
 }
 
 describe('parsePersistedChangeLogDiff (W3.75)', () => {
-  it('reads a row this build wrote under the strict rules', () => {
+  it('reads a version 2 row under the strict rules, values and all', () => {
     const { version: _version, ...payload } = persisted();
     const parsed = parsePersistedChangeLogDiff(persisted(), subject);
     expect(parsed.status).toBe('current');
     expect(parsed.version).toBe(changeLogDiffVersions.v2);
-    expect(parsed.version).toBe(currentChangeLogDiffVersion);
     expect(parsed.reason).toBeNull();
     expect(parsed.droppedEntries).toBe(0);
     // The version is read *out* of the payload: it describes the row, it is not
@@ -98,11 +102,29 @@ describe('parsePersistedChangeLogDiff (W3.75)', () => {
   });
 
   it('does not interpret a row written by a newer build', () => {
-    const parsed = parsePersistedChangeLogDiff({ ...persisted(), version: 4 }, subject);
+    const parsed = parsePersistedChangeLogDiff({ ...persisted(), version: 5 }, subject);
     expect(parsed.status).toBe('unsupported');
-    expect(parsed.version).toBe(4);
+    expect(parsed.version).toBe(5);
     expect(parsed.diff).toBeNull();
-    expect(parsed.reason).toContain('version 4');
+    expect(parsed.reason).toContain('version 5');
+  });
+
+  it('reads the version this build writes now as current, and resolves its entries', () => {
+    const parsed = parsePersistedChangeLogDiff(
+      {
+        version: currentChangeLogDiffVersion,
+        action: changeLogActions.update,
+        resourceType: 'ticket',
+        resourceId: 'ticket-1',
+        before: { status: 'new' },
+        after: { status: 'open' },
+        changes: [{ op: changeLogDiffOperations.replace, path: '/status' }],
+      },
+      subject,
+    );
+    expect(parsed.status).toBe('current');
+    expect(parsed.version).toBe(currentChangeLogDiffVersion);
+    expect(parsed.diff?.changes).toEqual([{ op: 'replace', path: '/status', before: 'new', after: 'open' }]);
   });
 
   it('reads a sealed row as sealed, and says why', () => {
