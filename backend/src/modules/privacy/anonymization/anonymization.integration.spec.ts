@@ -24,6 +24,27 @@ import {
 
 const url = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = url ? describe : describe.skip;
+
+/**
+ * W3.78 (`BA-clog-14`): a change log row carries a `BigInt` sequence, which
+ * `JSON.stringify` refuses. What these assertions care about is the content a
+ * person could be named in, so the helper serialises exactly that.
+ */
+function serializeChangeLogContent(row: {
+  readonly reason?: unknown;
+  readonly diff?: unknown;
+  readonly actorLabel?: unknown;
+  readonly actorSubject?: unknown;
+  readonly actorType?: unknown;
+}): string {
+  return JSON.stringify({
+    reason: row.reason,
+    diff: row.diff,
+    actorLabel: row.actorLabel,
+    actorSubject: row.actorSubject,
+    actorType: row.actorType,
+  });
+}
 const day = 86_400_000;
 
 describeIfDatabase('anonymization (integration)', () => {
@@ -415,12 +436,17 @@ describeIfDatabase('anonymization (integration)', () => {
     const kbCopy = await prisma.notification.findUniqueOrThrow({ where: { id: ids.kbNotification } });
     expect(JSON.stringify({ title: kbCopy.title, body: kbCopy.body, payload: kbCopy.payload })).not.toMatch(/Amra|Hodžić/i);
     const kbHistory = await prisma.changeLog.findUniqueOrThrow({ where: { id: ids.kbLog } });
-    expect(JSON.stringify(kbHistory)).not.toMatch(/Amra|Hodžić/i);
+    /*
+      W3.78 (`BA-clog-14`): the row now carries `sequence` as a `BigInt`, which
+      `JSON.stringify` refuses. The assertion is about the content anyway — the
+      fields below are the ones a person could be named in.
+    */
+    expect(serializeChangeLogContent(kbHistory)).not.toMatch(/Amra|Hodžić/i);
     const actedHistory = await prisma.changeLog.findUniqueOrThrow({ where: { id: ids.actedLog } });
     // The name is gone, the actor is not: the subject still identifies the same row author.
     expect(actedHistory.actorLabel).toBe('[erased]');
     expect(actedHistory.actorSubject).toBe(ids.subject);
-    expect(JSON.stringify(actedHistory)).not.toMatch(/Amra|Hodžić/i);
+    expect(serializeChangeLogContent(actedHistory)).not.toMatch(/Amra|Hodžić/i);
     expect(await prisma.knowledgeInterceptResolution.count({ where: { userId: ids.subject } })).toBe(0);
 
     const erasure = await prisma.privacyErasure.findUniqueOrThrow({ where: { id: ids.erasure } });
