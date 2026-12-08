@@ -1,6 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../generated/prisma/client';
 import { buildChangeLogDiff } from './build-change-log-diff';
+import { parsePersistedChangeLogDiff } from './parse-persisted-change-log-diff';
 import {
   changeLogActions,
   changeLogEntityTypes,
@@ -129,8 +130,14 @@ describeIfDatabase('change log row invariants (W3.19)', () => {
     });
     const row = await prisma.changeLog.findFirstOrThrow({ where: { entityId: marker } });
     expect(row.reason).toBe('Switch provider');
-    expect(row.diff).toMatchObject({
-      changes: [{ op: 'replace', path: '/value', before: 'local', after: 'entra_ad' }],
-    });
+    // W3.77 (`BA-clog-13`): the row stores the path; a reader resolves the values
+    // out of the snapshots the same row keeps.
+    expect(row.diff).toMatchObject({ changes: [{ op: 'replace', path: '/value' }] });
+    expect(
+      parsePersistedChangeLogDiff(row.diff, {
+        entityType: changeLogEntityTypes.setting,
+        entityId: marker,
+      }).diff?.changes,
+    ).toEqual([{ op: 'replace', path: '/value', before: 'local', after: 'entra_ad' }]);
   });
 });

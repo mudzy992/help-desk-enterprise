@@ -3,11 +3,21 @@ import { createInMemorySettingsPrisma } from '../settings/create-in-memory-setti
 import { createSettingsRegistry } from '../settings/registry/create-settings-registry';
 import { settingKeys } from '../settings/setting-keys';
 import { changeLogEntityTypes } from '../change-log/change-log.constants';
+import { parsePersistedChangeLogDiff } from '../change-log/parse-persisted-change-log-diff';
 import { redactedSecretPlaceholder } from '../settings/settings.redaction';
 import { authenticationConstants } from '../authentication/authentication.constants';
 import { installCompleteConstants } from './install-complete.constants';
 import type { InstallCompletionPrisma } from './install-complete.types';
 import { persistInstallCompletion } from './persist-install-completion';
+
+/**
+ * W3.77 (`BA-clog-13`): what a reader sees for a stored row — the values are
+ * resolved from the row's own snapshots, not from a copy inside `changes`.
+ */
+function readStoredChanges(entry: { readonly diff: unknown } | undefined): unknown {
+  return parsePersistedChangeLogDiff(entry?.diff, { entityType: 'setting', entityId: 'setting' })
+    .diff?.changes;
+}
 
 const firstCompletedAt = '2026-09-11T10:00:00.000Z';
 const secondCompletedAt = '2026-09-11T11:00:00.000Z';
@@ -61,7 +71,16 @@ describe('persistInstallCompletion', () => {
       visibility: 'private',
       value: firstCompletedAt,
     });
+    /*
+      W3.77 (`BA-clog-13`): the row stores the path; the values live once, in the
+      snapshots above, and the reader resolves them from there.
+    */
     expect(completedAtLog?.diff.changes).toEqual([
+      { op: 'add', path: '/key' },
+      { op: 'add', path: '/value' },
+      { op: 'add', path: '/visibility' },
+    ]);
+    expect(readStoredChanges(completedAtLog)).toEqual([
       { op: 'add', path: '/key', after: settingKeys.privateInstallCompletedAt },
       { op: 'add', path: '/value', after: firstCompletedAt },
       { op: 'add', path: '/visibility', after: 'private' },

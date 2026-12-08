@@ -47,6 +47,16 @@ export type ChangeLogDiffEntry =
   | ChangeLogDiffRemoval
   | ChangeLogDiffReplacement;
 
+/**
+ * W3.77 (`BA-clog-13`): a persisted `changes` entry keeps the path and the
+ * operation; the two sides are resolved from the row's own snapshots. Stored
+ * once, read as often as needed.
+ */
+export type ChangeLogCompactDiffEntry = {
+  readonly op: ChangeLogDiffOperation;
+  readonly path: string;
+};
+
 export type ChangeLogDiffPayload = {
   readonly action: ChangeLogAction;
   readonly resourceType: string;
