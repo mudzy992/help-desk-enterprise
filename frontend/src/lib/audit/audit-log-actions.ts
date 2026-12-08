@@ -101,6 +101,8 @@ export const knownAuditActions = [
   "security.mfa_secrets.reencrypted",
   // W3.24: settings secrets re-written under the current envelope key.
   "security.settings_secrets.reencrypted",
+  // W3.45 (BA-security-audit-webhook-07): the export signed with a new key.
+  "security.audit_webhook.key_rotated",
   "audit.retention.purged",
   "ops.alert.acknowledged",
   "ops.alerts.silenced",
