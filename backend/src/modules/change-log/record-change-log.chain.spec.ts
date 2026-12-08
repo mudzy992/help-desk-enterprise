@@ -1,4 +1,5 @@
-import { changeLogGenesisHash } from './change-log.constants';
+import { changeLogErrorCodes, changeLogGenesisHash } from './change-log.constants';
+import { runWithRequestId } from '../../common/request-context/request-context.storage';
 import { changeLogDiffVersions } from './change-log-diff-version';
 import { computeChangeLogDiffDigest, computeChangeLogHash } from './compute-change-log-hash';
 import { redactChangeLogDiff } from './change-log-redaction';
@@ -70,7 +71,7 @@ describe('recordChangeLog writes a chain link (W3.72)', () => {
     expect(created[0].data).toMatchObject({
       chainPartition: 'setting',
       previousHash: changeLogGenesisHash,
-      hashVersion: 2,
+      hashVersion: 3,
     });
     expect(created[0].data.hash).toMatch(/^[0-9a-f]{64}$/u);
     expect(created[0].data.id).toEqual(expect.any(String));
@@ -235,5 +236,101 @@ describe('recordChangeLog writes a chain link (W3.72)', () => {
     ).rejects.toThrow();
 
     expect(created).toHaveLength(0);
+  });
+});
+
+/*
+  W3.78 (`BA-clog-14`): the row names its request, its cause and (when the caller
+  supplies one) its idempotency key — and those fields are inside the hash, so a
+  rewritten correlation stops verifying.
+*/
+describe('recordChangeLog correlation (W3.78)', () => {
+  const input = {
+    entityType: 'setting',
+    entityId: 'private.auth.mode',
+    reason: 'mode changed',
+    actorUserId: 'user-1',
+  };
+
+  it('writes the ambient request id and the cause the caller named', async () => {
+    const { created, transaction } = chainedClient();
+    await runWithRequestId('req-42', () =>
+      recordChangeLog(transaction, {
+        ...input,
+        diff: diffFor('entra_ad'),
+        causationId: 'config-version-7',
+        idempotencyKey: 'op-1',
+      }),
+    );
+
+    const stored = created[0]?.data;
+    expect(stored).toMatchObject({
+      requestId: 'req-42',
+      causationId: 'config-version-7',
+      idempotencyKey: 'op-1',
+      hashVersion: 3,
+    });
+    // The hash the verifier would compute includes them, so they are evidence too.
+    expect(stored?.hash).toBe(
+      computeChangeLogHash({
+        previousHash: changeLogGenesisHash,
+        id: stored?.id as string,
+        createdAt: stored?.createdAt as Date,
+        chainPartition: 'setting',
+        entityType: input.entityType,
+        entityId: input.entityId,
+        reason: input.reason,
+        actorUserId: input.actorUserId,
+        actorType: 'user',
+        actorSubject: 'user-1',
+        actorLabel: 'Amra Hodžić',
+        requestId: 'req-42',
+        causationId: 'config-version-7',
+        idempotencyKey: 'op-1',
+        diffDigest: computeChangeLogDiffDigest(stored?.diff as never),
+      }),
+    );
+  });
+
+  it('writes null, not an invented id, outside a request', async () => {
+    const { created, transaction } = chainedClient();
+    await recordChangeLog(transaction, { ...input, diff: diffFor('local') });
+
+    expect(created[0]?.data).toMatchObject({
+      requestId: null,
+      causationId: null,
+      idempotencyKey: null,
+    });
+  });
+
+  it('names a replay instead of passing the driver conflict on', async () => {
+    const { transaction } = chainedClient();
+    // The unique index on (entityType, idempotencyKey) rejects the second row.
+    const replaying = {
+      ...transaction,
+    } as typeof transaction;
+    (replaying as unknown as { changeLog: { create: () => Promise<never> } }).changeLog.create =
+      async () => {
+        throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
+      };
+
+    await expect(
+      recordChangeLog(replaying, { ...input, diff: diffFor('entra_ad'), idempotencyKey: 'op-1' }),
+    ).rejects.toMatchObject({ code: changeLogErrorCodes.idempotencyReplay });
+  });
+
+  it('does not translate a conflict that is not about the idempotency key', async () => {
+    const { transaction } = chainedClient();
+    const failing = { ...transaction } as typeof transaction;
+    (failing as unknown as { changeLog: { create: () => Promise<never> } }).changeLog.create =
+      async () => {
+        throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
+      };
+
+    // No key supplied: the conflict is about something else, and hiding it would
+    // report a cause this function does not know.
+    await expect(
+      recordChangeLog(failing, { ...input, diff: diffFor('entra_ad') }),
+    ).rejects.toThrow('Unique constraint failed');
   });
 });

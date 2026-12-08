@@ -10,6 +10,7 @@ import {
 } from './compute-change-log-hash';
 import type { ChangeLogActorSnapshot } from './change-log-actor';
 import { changeLogActorSnapshot as actorSnapshotOf } from './change-log-actor';
+import { emptyChangeLogCorrelation, type ChangeLogCorrelation } from './change-log-correlation';
 import type { ChangeLogPrismaClient, JsonValue } from './change-log.types';
 
 /*
@@ -27,7 +28,7 @@ import type { ChangeLogPrismaClient, JsonValue } from './change-log.types';
 export type ChangeLogChainFields = {
   readonly id: string;
   readonly createdAt: Date;
-  readonly hashVersion: (typeof changeLogHashVersions)['v2'];
+  readonly hashVersion: (typeof changeLogHashVersions)['v3'];
   readonly chainPartition: string;
   readonly previousHash: string;
   readonly hash: string;
@@ -46,6 +47,11 @@ export type ChangeLogChainInput = {
    */
   readonly actor?: ChangeLogActorSnapshot;
   readonly now?: Date;
+  /**
+   * W3.78: the correlation the row commits to. Omitted by callers that only build
+   * a link (tests, replays) — then the row says `null`, it does not say "unknown".
+   */
+  readonly correlation?: ChangeLogCorrelation;
 };
 
 /**
@@ -91,24 +97,31 @@ export async function appendChangeLogChainEntry(
   const id = randomUUID();
   const diffDigest = computeChangeLogDiffDigest(input.diff);
   const actor = input.actor ?? actorSnapshotOf(input.actorUserId, null);
-  const hash = computeChangeLogHash({
-    previousHash,
-    id,
-    createdAt,
-    chainPartition,
-    entityType: input.entityType,
-    entityId: input.entityId,
-    reason: input.reason,
-    actorUserId: input.actorUserId,
-    actorType: actor.actorType,
-    actorSubject: actor.actorSubject,
-    actorLabel: actor.actorLabel,
-    diffDigest,
-  });
+  const correlation = input.correlation ?? emptyChangeLogCorrelation;
+  const hash = computeChangeLogHash(
+    {
+      previousHash,
+      id,
+      createdAt,
+      chainPartition,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      reason: input.reason,
+      actorUserId: input.actorUserId,
+      actorType: actor.actorType,
+      actorSubject: actor.actorSubject,
+      actorLabel: actor.actorLabel,
+      diffDigest,
+      requestId: correlation.requestId,
+      causationId: correlation.causationId,
+      idempotencyKey: correlation.idempotencyKey,
+    },
+    changeLogHashVersions.v3,
+  );
   return {
     id,
     createdAt,
-    hashVersion: changeLogHashVersions.v2,
+    hashVersion: changeLogHashVersions.v3,
     chainPartition,
     previousHash,
     hash,

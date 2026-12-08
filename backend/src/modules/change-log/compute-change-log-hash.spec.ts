@@ -27,6 +27,25 @@ const baseInput = (overrides: Partial<ChangeLogHashInput> = {}): ChangeLogHashIn
 });
 
 describe('computeChangeLogHash (W3.72)', () => {
+  it('commits to the correlation ids in v3 (W3.78)', () => {
+    const correlated: Partial<ChangeLogHashInput> = {
+      requestId: 'req-1',
+      causationId: 'change-7',
+      idempotencyKey: 'op-9',
+    };
+    expect(computeChangeLogHash(baseInput(correlated))).not.toBe(computeChangeLogHash(baseInput()));
+    // Each one on its own changes the hash: they are separate claims, not a blob.
+    for (const key of ['requestId', 'causationId', 'idempotencyKey'] as const) {
+      expect(computeChangeLogHash(baseInput({ [key]: 'x-1' }))).not.toBe(
+        computeChangeLogHash(baseInput()),
+      );
+    }
+    // The same values hash the same, whatever order a caller names them in.
+    expect(
+      computeChangeLogHash(baseInput({ requestId: 'req-1', causationId: 'change-7' })),
+    ).toBe(computeChangeLogHash(baseInput({ causationId: 'change-7', requestId: 'req-1' })));
+  });
+
   it('is stable for the same row', () => {
     expect(computeChangeLogHash(baseInput())).toBe(computeChangeLogHash(baseInput()));
     expect(computeChangeLogHash(baseInput())).toMatch(/^[0-9a-f]{64}$/u);
@@ -113,8 +132,36 @@ describe('computeChangeLogHash (W3.72)', () => {
       );
     });
 
+    it('commits to the correlation ids in v3 (W3.78)', () => {
+      const correlated = { ...snapshot, requestId: 'req-1', causationId: 'change-7', idempotencyKey: 'op-9' };
+      expect(computeChangeLogHash(baseInput(correlated))).not.toBe(
+        computeChangeLogHash(baseInput(snapshot)),
+      );
+      // Each one on its own changes the hash: they are separate claims, not a blob.
+      for (const key of ['requestId', 'causationId', 'idempotencyKey'] as const) {
+        expect(computeChangeLogHash(baseInput({ ...snapshot, [key]: 'x-1' }))).not.toBe(
+          computeChangeLogHash(baseInput(snapshot)),
+        );
+      }
+      // The same values hash the same, whatever order a caller names them in.
+      expect(
+        computeChangeLogHash(
+          baseInput({ ...snapshot, requestId: 'req-1', causationId: 'change-7' }),
+        ),
+      ).toBe(
+        computeChangeLogHash(
+          baseInput({ ...snapshot, causationId: 'change-7', requestId: 'req-1' }),
+        ),
+      );
+    });
+
     it('is the default envelope for new rows', () => {
+      /* W3.78 (`BA-clog-14`): the default is what the writer writes now — v3, which
+         adds the correlation ids. v1 and v2 remain checkable, not default. */
       expect(computeChangeLogHash(baseInput(snapshot))).toBe(
+        computeChangeLogHash(baseInput(snapshot), changeLogHashVersions.v3),
+      );
+      expect(computeChangeLogHash(baseInput(snapshot))).not.toBe(
         computeChangeLogHash(baseInput(snapshot), changeLogHashVersions.v2),
       );
       expect(computeChangeLogHash(baseInput(snapshot))).not.toBe(

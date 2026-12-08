@@ -40,6 +40,12 @@ export type ChangeLogChainRecord = {
   readonly hash: string | null;
   /** W3.72: rewritten by a named maintenance session; content is not re-checkable. */
   readonly sealedAt?: Date | null;
+  /** W3.78 (`BA-clog-14`): the total order; `null` for rows written before it. */
+  readonly sequence?: bigint | null;
+  /** W3.78: part of the v3 envelope; ignored when re-hashing a v1/v2 row. */
+  readonly requestId?: string | null;
+  readonly causationId?: string | null;
+  readonly idempotencyKey?: string | null;
 };
 
 export type ChangeLogChainStart = {
@@ -54,7 +60,13 @@ export type ChangeLogChainFailureReason =
   /** The row's own content no longer produces the hash it stores. */
   | 'HASH_MISMATCH'
   /** A pre-chain row appears after hashed rows: ordering itself was edited. */
-  | 'LEGACY_AFTER_CHAIN';
+  | 'LEGACY_AFTER_CHAIN'
+  /**
+   * W3.78 (`BA-clog-14`): the total order disagrees with the chain order inside a
+   * partition. The chain says which row came first; a sequence that says otherwise
+   * means one of the two was rewritten.
+   */
+  | 'SEQUENCE_OUT_OF_ORDER';
 
 export type ChangeLogChainVerification =
   | {
@@ -103,6 +115,7 @@ export function verifyChangeLogChain(input: {
   const ordered = [...input.records].sort(chainOrder);
   const heads: Record<string, string> = { ...(input.start?.partitionHeads ?? {}) };
   const started = new Set<string>();
+  const lastSequence = new Map<string, bigint>();
   let checked = 0;
   let legacy = 0;
   let sealed = 0;
@@ -129,6 +142,27 @@ export function verifyChangeLogChain(input: {
       continue;
     }
     started.add(partition);
+    /* W3.78: order is checked where the database can prove it — the sequence must
+       increase along the chain. Rows written before it existed have none and are
+       not asked for one. */
+    if (record.sequence !== null && record.sequence !== undefined) {
+      const previousSequence = lastSequence.get(partition);
+      if (previousSequence !== undefined && record.sequence <= previousSequence) {
+        return {
+          ok: false,
+          checked,
+          legacy,
+          sealed,
+          partitions: startSize(heads, ordered),
+          heads,
+          reason: 'SEQUENCE_OUT_OF_ORDER',
+          recordId: record.id,
+          partition,
+          position,
+        };
+      }
+      lastSequence.set(partition, record.sequence);
+    }
     const expectedPrevious = heads[partition] ?? changeLogGenesisHash;
     const hash = record.hash as string;
     if (record.previousHash !== expectedPrevious) {
@@ -197,6 +231,9 @@ export function verifyChangeLogChain(input: {
         actorSubject: record.actorSubject ?? null,
         actorLabel: record.actorLabel ?? null,
         diffDigest: computeChangeLogDiffDigest(record.diff),
+        requestId: record.requestId ?? null,
+        causationId: record.causationId ?? null,
+        idempotencyKey: record.idempotencyKey ?? null,
       },
       hashedVersion,
     );
@@ -233,6 +270,7 @@ export function verifyChangeLogChain(input: {
 function hashedVersionOf(record: ChangeLogChainRecord): ChangeLogHashedVersion | null {
   if (record.hashVersion === changeLogHashVersions.v1) return changeLogHashVersions.v1;
   if (record.hashVersion === changeLogHashVersions.v2) return changeLogHashVersions.v2;
+  if (record.hashVersion === changeLogHashVersions.v3) return changeLogHashVersions.v3;
   return null;
 }
 

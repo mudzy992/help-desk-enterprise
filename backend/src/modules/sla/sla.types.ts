@@ -233,6 +233,14 @@ export type SlaChangeLogResponse = {
   readonly diffSealedReason: string | null;
   readonly diffVersion: number | null;
   readonly diffDroppedEntries: number;
+  /**
+   * W3.78 (`BA-clog-14`): the row's place in the total order (decimal string —
+   * `BIGINT` would lose precision as a JSON number), the request that wrote it and
+   * the cause it names. `null` means the writer had none, not "unknown later".
+   */
+  readonly sequence: string | null;
+  readonly requestId: string | null;
+  readonly causationId: string | null;
 };
 
 export type SlaPage<T> = {

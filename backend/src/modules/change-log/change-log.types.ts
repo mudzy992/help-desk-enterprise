@@ -80,6 +80,14 @@ export type RecordChangeLogInput = {
   readonly actorUserId: string | null;
   readonly scopeOriginUnitId?: string;
   readonly scopeServiceId?: string;
+  /**
+   * W3.78 (`BA-clog-14`): the correlation the row commits to. `requestId` defaults
+   * to the ambient one (`getRequestId()`); `causationId` and `idempotencyKey` are
+   * named by the caller that knows them — a cascade or a retry.
+   */
+  readonly requestId?: string | null;
+  readonly causationId?: string | null;
+  readonly idempotencyKey?: string | null;
 };
 
 /**
@@ -111,4 +119,13 @@ export type ChangeLogPrismaClient = {
     strings: TemplateStringsArray,
     ...values: readonly unknown[]
   ) => Promise<number>;
+  /**
+   * W3.78 (`BA-clog-14`): the sequence is taken from the database, so the reader
+   * must be able to ask it. Optional for the same reason as `user`: a double only
+   * models what it exercises, and a link built without a sequence is still a link.
+   */
+  readonly $queryRaw?: (
+    strings: TemplateStringsArray,
+    ...values: readonly unknown[]
+  ) => Promise<readonly unknown[]>;
 };

@@ -76,6 +76,10 @@ export const changeLogErrorCodes = {
   retentionTakeInvalid: 'CHANGE_LOG_RETENTION_TAKE_INVALID',
   /** W3.76: a purge without a checkpoint covering the rows would look like tampering. */
   purgeCheckpointRequired: 'CHANGE_LOG_PURGE_CHECKPOINT_REQUIRED',
+  /** W3.78 (`BA-clog-14`): the same idempotent operation tried to write a second row. */
+  idempotencyReplay: 'CHANGE_LOG_IDEMPOTENCY_REPLAY',
+  /** W3.78: a correlation id that is not an id (too long, not a string). */
+  correlationInvalid: 'CHANGE_LOG_CORRELATION_INVALID',
 } as const;
 
 export const maximumChangeReasonLength = 512;
@@ -89,6 +93,16 @@ export const maximumChangeReasonLength = 512;
  * everyone else. `maximumTake` is the largest page the helper will answer, and
  * `defaultTake` is the page a caller gets when it does not ask for one.
  */
+/**
+ * W3.78 (`BA-clog-14`): correlation ids come from headers and callers, so they are
+ * bounded like every other attacker-influenced string that reaches a column. 200
+ * characters fits a UUID, a ULID, a W3C trace id (`00-<32>-<16>-01`) and an
+ * operator's ticket reference, and refuses a value that is really a payload.
+ */
+export const changeLogCorrelationLimits = {
+  maximumLength: 200,
+} as const;
+
 export const changeLogListLimits = {
   defaultTake: 50,
   maximumTake: 200,

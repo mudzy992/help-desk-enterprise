@@ -28,7 +28,11 @@ import {
   partition, which is what lets a later verification continue after retention has
   legitimately removed old rows.
 
-  Exit codes: 0 intact, 2 a break was found, 1 the command could not run.
+  W3.78 (`BA-clog-14`): `trace` reads the log by the correlation the rows carry —
+  everything one request did, or everything one cause produced — in sequence order.
+  A correlation id with no rows is not an error: it says the log has nothing for it.
+
+  Exit codes: 0 intact (or traced), 2 a break was found, 1 the command could not run.
 */
 
 export type ChangeLogIntegrityRow = ChangeLogChainRecord & {
@@ -50,6 +54,17 @@ export type ChangeLogVerifyReport = {
   readonly checkpointId: string | null;
   readonly heads: Readonly<Record<string, string>>;
   readonly failure?: Extract<ChangeLogChainVerification, { ok: false }>;
+};
+
+export type ChangeLogTraceRow = {
+  readonly id: string;
+  readonly sequence: bigint | null;
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly reason: string;
+  readonly createdAt: Date;
+  readonly requestId: string | null;
+  readonly causationId: string | null;
 };
 
 type IntegrityClient = {
@@ -268,6 +283,54 @@ export async function writeChangeLogCheckpoint(
   return { id, rowCount, heads: checkpoint.partitionHeads as Record<string, ChangeLogCheckpointHead>, headsDigest: checkpoint.headsDigest };
 }
 
+/**
+ * W3.78 (`BA-clog-14`): "everything this request did", in the order it happened.
+ *
+ * The rows are read by the correlation column the writer filled in, so the answer
+ * comes from the log rather than from a join with the access log — the access log
+ * is rotated and redacted, the change log is the durable one.
+ */
+export async function traceChangeLog(
+  client: IntegrityClient,
+  input: { readonly requestId?: string; readonly causationId?: string; readonly limit?: number },
+): Promise<readonly ChangeLogTraceRow[]> {
+  const filter =
+    input.requestId !== undefined
+      ? { requestId: input.requestId }
+      : { causationId: input.causationId };
+  const rows = await (
+    client.changeLog as unknown as {
+      findMany: (args: Record<string, unknown>) => Promise<readonly ChangeLogTraceRow[]>;
+    }
+  ).findMany({
+    where: filter,
+    orderBy: [{ sequence: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    take: Math.min(Math.max(input.limit ?? 200, 1), 1000),
+    select: {
+      id: true,
+      sequence: true,
+      entityType: true,
+      entityId: true,
+      reason: true,
+      createdAt: true,
+      requestId: true,
+      causationId: true,
+    },
+  });
+  return rows;
+}
+
+export function formatTraceReport(rows: readonly ChangeLogTraceRow[]): readonly string[] {
+  if (rows.length === 0) {
+    return ['change log: nema redova za taj korelacijski id'];
+  }
+  return rows.map(
+    (row) =>
+      `${row.sequence === null ? '—' : row.sequence.toString()} ${row.createdAt.toISOString()} ` +
+      `${row.entityType}/${row.entityId} ${row.reason}`,
+  );
+}
+
 export function formatVerifyReport(report: ChangeLogVerifyReport): readonly string[] {
   if (!report.ok) {
     const failure = report.failure;
@@ -306,7 +369,7 @@ function parseOptions(argv: readonly string[]): {
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
   const { command, flags } = parseOptions(argv);
-  if (command !== 'verify' && command !== 'checkpoint') {
+  if (!['verify', 'checkpoint', 'trace'].includes(command)) {
     console.error(
       'upotreba: change-log-integrity.js verify [--partition=<p>] [--checkpoint=<id>|latest] [--json]\n' +
         '         change-log-integrity.js checkpoint [--note="..."] [--json]',
@@ -318,6 +381,24 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   }) as unknown as IntegrityClient;
 
   try {
+    if (command === 'trace') {
+      const requestId = typeof flags.get('request') === 'string' ? (flags.get('request') as string) : undefined;
+      const causationId =
+        typeof flags.get('causation') === 'string' ? (flags.get('causation') as string) : undefined;
+      if (requestId === undefined && causationId === undefined) {
+        console.error('--request=<id> ili --causation=<id> je obavezan.');
+        return 2;
+      }
+      const rows = await traceChangeLog(client, {
+        ...(requestId === undefined ? {} : { requestId }),
+        ...(causationId === undefined ? {} : { causationId }),
+        ...(typeof flags.get('limit') === 'string' ? { limit: Number(flags.get('limit')) } : {}),
+      });
+      if (flags.get('json') === true) console.log(JSON.stringify(rows, null, 2));
+      else for (const line of formatTraceReport(rows)) console.log(line);
+      return 0;
+    }
+
     if (command === 'verify') {
       const report = await verifyChangeLog(client, {
         ...(typeof flags.get('partition') === 'string'

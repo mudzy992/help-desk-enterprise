@@ -56,7 +56,7 @@ describe('appendChangeLogChainEntry (W3.72)', () => {
     expect(fields).toMatchObject({
       previousHash: changeLogGenesisHash,
       chainPartition: 'setting',
-      hashVersion: 2,
+      hashVersion: 3,
       createdAt: new Date('2026-12-21T09:00:00.000Z'),
     });
     expect(fields.hash).toBe(
@@ -95,7 +95,7 @@ describe('appendChangeLogChainEntry (W3.72)', () => {
       now: new Date('2026-12-21T09:31:00.000Z'),
     });
 
-    expect(withLabel.hashVersion).toBe(2);
+    expect(withLabel.hashVersion).toBe(3);
     expect(
       computeChangeLogHash({
         previousHash: changeLogGenesisHash,

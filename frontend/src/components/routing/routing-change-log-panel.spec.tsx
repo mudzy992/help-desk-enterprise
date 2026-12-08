@@ -42,6 +42,9 @@ function entry(overrides: Partial<RoutingChangeLogEntry> = {}): RoutingChangeLog
     diffSealedReason: null,
     diffVersion: 2,
     diffDroppedEntries: 0,
+    sequence: "42",
+    requestId: "req-1",
+    causationId: null,
     ...overrides,
   };
 }

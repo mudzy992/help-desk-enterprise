@@ -153,6 +153,14 @@ export type RoutingChangeLogEntry = {
   readonly diffStatus: "current" | "legacy" | "sealed" | "unsupported" | "invalid";
   /** Why the content was removed, for a `sealed` row. */
   readonly diffSealedReason: string | null;
+  /**
+   * W3.78 (`BA-clog-14`): the row's place in the total order (a decimal string,
+   * because a `BIGINT` would lose precision as a JSON number), the request that
+   * wrote it and the cause it names. `null` means the writer had none.
+   */
+  readonly sequence: string | null;
+  readonly requestId: string | null;
+  readonly causationId: string | null;
   readonly diffVersion: number | null;
   /** Entries the server refused to read; the panel says so instead of hiding them. */
   readonly diffDroppedEntries: number;

@@ -175,6 +175,21 @@ model ChangeLog {
   /// W3.72: content rewritten by a named maintenance session (anonymization,
   /// retention). The chain link to this row stays checkable; the content does not.
   sealedAt     DateTime?
+  /// W3.78 (`BA-clog-14`): the total order. The chain orders rows *within* a
+  /// partition; `createdAt` cannot order them across partitions, and two rows may
+  /// share a millisecond. `sequence` comes from one database sequence, so it is
+  /// unique and increasing for every row this build writes, independent of clock
+  /// and partition. Rows written before this column existed leave it null — the
+  /// reader says so instead of inventing an order for them.
+  sequence     BigInt?  @unique @default(dbgenerated("nextval('\"ChangeLog_sequence_seq\"'::regclass)"))
+  /// W3.78: the request that caused the change (`x-request-id`, sanitized). This is
+  /// what connects a change to the access log line that authorized it.
+  requestId    String?
+  /// W3.78: the row or event that caused this one (a cascade, a retry, a job run).
+  causationId  String?
+  /// W3.78: the key a retrying caller sent. The unique index below makes a replay
+  /// impossible instead of merely unlikely: the second insert cannot land.
+  idempotencyKey String?
 
   @@index([entityType, entityId])
   /// W3.76 (`BA-clog-12`): a retention run asks "rows of these entity classes
@@ -185,6 +200,11 @@ model ChangeLog {
   @@index([actorUserId])
   @@index([actorSubject])
   @@index([chainPartition, createdAt, id], map: "ChangeLog_chain_partition_idx")
+  /// W3.78: one idempotent operation, one row. NULL keys are not compared by the
+  /// database, so rows that never claimed a key are unaffected.
+  @@unique([entityType, idempotencyKey], map: "ChangeLog_entity_idempotency_idx")
+  /// W3.78: "everything this request did", in sequence order.
+  @@index([requestId, sequence], map: "ChangeLog_request_idx")
 }
 
 /// W3.72 (`BA-clog-08`): the change log is append-only, but redaction

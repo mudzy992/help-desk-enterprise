@@ -5,7 +5,9 @@ import {
 } from '../modules/change-log/change-log-checkpoint';
 import { computeChangeLogDiffDigest, computeChangeLogHash } from '../modules/change-log/compute-change-log-hash';
 import {
+  formatTraceReport,
   formatVerifyReport,
+  traceChangeLog,
   verifyChangeLog,
   writeChangeLogCheckpoint,
   type ChangeLogIntegrityRow,
@@ -58,7 +60,7 @@ function chain(rows: readonly { id: string; value: string; partition?: string; a
       actorLabel: 'Amra Hodžić',
       diff: recordDiff,
       createdAt,
-      hashVersion: 2,
+      hashVersion: 3,
       chainPartition: partition,
       previousHash,
       hash,
@@ -242,5 +244,82 @@ describe('change-log integrity CLI (W3.72)', () => {
     expect(lines[0]).toContain('PREKINUTA');
     expect(lines[0]).toContain('LINK_MISMATCH');
     expect(lines[1]).toContain('b');
+  });
+});
+
+/*
+  W3.78 (`BA-clog-14`): "what did this request do" is answered from the log, in
+  order, without loading the table. The CLI must name an empty answer as empty —
+  a blank screen reads as a broken command.
+*/
+describe('change-log integrity CLI trace (W3.78)', () => {
+  function traceClient(rows: readonly Record<string, unknown>[]) {
+    const calls: Record<string, unknown>[] = [];
+    return {
+      calls,
+      client: {
+        changeLog: {
+          findMany: async (args: Record<string, unknown>) => {
+            calls.push(args);
+            return rows;
+          },
+        },
+        changeLogCheckpoint: { findFirst: async () => null },
+        $queryRaw: async () => [],
+      } as never,
+    };
+  }
+
+  it('reads by the request id, in sequence order, bounded', async () => {
+    const { calls, client } = traceClient([]);
+    await traceChangeLog(client, { requestId: 'req-1', limit: 5000 });
+
+    expect(calls[0]).toMatchObject({
+      where: { requestId: 'req-1' },
+      orderBy: [{ sequence: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      // A trace that could ask for everything would be an unbounded scan.
+      take: 1000,
+    });
+  });
+
+  it('reads by the cause when the request is not what is known', async () => {
+    const { calls, client } = traceClient([]);
+    await traceChangeLog(client, { causationId: 'change-7' });
+    expect(calls[0]).toMatchObject({ where: { causationId: 'change-7' } });
+  });
+
+  it('prints the rows in order, and says so when there are none', () => {
+    expect(formatTraceReport([])).toEqual(['change log: nema redova za taj korelacijski id']);
+    const lines = formatTraceReport([
+      {
+        id: 'row-1',
+        sequence: 42n,
+        entityType: 'setting',
+        entityId: 'private.auth.mode',
+        reason: 'mode changed',
+        createdAt: new Date('2026-12-30T09:00:00.000Z'),
+        requestId: 'req-1',
+        causationId: null,
+      },
+    ]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('42');
+    expect(lines[0]).toContain('private.auth.mode');
+  });
+
+  it('shows a dash for a row written before the sequence existed', () => {
+    const [line] = formatTraceReport([
+      {
+        id: 'old',
+        sequence: null,
+        entityType: 'setting',
+        entityId: 'private.auth.mode',
+        reason: 'mode changed',
+        createdAt: new Date('2026-12-30T09:00:00.000Z'),
+        requestId: null,
+        causationId: null,
+      },
+    ]);
+    expect(line?.startsWith('—')).toBe(true);
   });
 });

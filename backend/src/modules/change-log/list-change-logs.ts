@@ -48,6 +48,19 @@ export type ChangeLogListEntry = {
   /** The version recorded in the row; `null` for rows written before it existed. */
   readonly diffVersion: number | null;
   readonly diffDroppedEntries: number;
+  /**
+   * W3.78 (`BA-clog-14`): the row's place in the total order, as a decimal string —
+   * a `BIGINT` above 2^53 would lose precision as a JSON number. `null` for rows
+   * written before the sequence existed: they are not given an invented one.
+   */
+  readonly sequence: string | null;
+  /**
+   * W3.78: the request that wrote this row, so a change can be matched to the
+   * access log line that authorized it, and the cause it names. Both are `null`
+   * when the writer had none — which is a fact, not a gap to fill in.
+   */
+  readonly requestId: string | null;
+  readonly causationId: string | null;
 };
 
 export type ChangeLogPage = {
@@ -214,6 +227,9 @@ function toChangeLogListEntry(entry: {
   readonly actor: { readonly displayName: string } | null;
   readonly createdAt: Date;
   readonly diff: unknown;
+  readonly sequence?: bigint | null;
+  readonly requestId?: string | null;
+  readonly causationId?: string | null;
 }): ChangeLogListEntry {
   /*
     W3.73 (`BA-clog-09`): the snapshot wins. The join is still here for rows
@@ -248,5 +264,8 @@ function toChangeLogListEntry(entry: {
     diffSealedReason: diff.sealedReason,
     diffVersion: diff.version,
     diffDroppedEntries: diff.droppedEntries,
+    sequence: entry.sequence === null || entry.sequence === undefined ? null : entry.sequence.toString(),
+    requestId: entry.requestId ?? null,
+    causationId: entry.causationId ?? null,
   };
 }

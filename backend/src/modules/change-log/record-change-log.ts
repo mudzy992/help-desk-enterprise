@@ -1,4 +1,7 @@
 import { buildPersistedChangeLogDiff } from './build-persisted-change-log-diff';
+import { resolveChangeLogCorrelation } from './change-log-correlation';
+import { ChangeLogError } from './change-log.error';
+import { changeLogErrorCodes } from './change-log.constants';
 import type { JsonValue, RecordChangeLogInput } from './change-log.types';
 import { appendChangeLogChainEntry } from './append-change-log-chain-entry';
 import { readChangeLogActorSnapshot } from './change-log-actor';
@@ -47,6 +50,16 @@ export async function recordChangeLog(
     the subject and records that no label was available.
   */
   const actor = await readChangeLogActorSnapshot(prisma, command.actorUserId);
+  /*
+    W3.78 (`BA-clog-14`): which request wrote this, what caused it, and (when the
+    caller named one) which idempotent operation it is. Read before the link is
+    built because the hash commits to it.
+  */
+  const correlation = resolveChangeLogCorrelation({
+    requestId: command.requestId,
+    causationId: command.causationId,
+    idempotencyKey: command.idempotencyKey,
+  });
   const chain = await appendChangeLogChainEntry(prisma, {
     entityType: command.entityType,
     entityId: command.entityId,
@@ -54,21 +67,45 @@ export async function recordChangeLog(
     diff: diff as unknown as JsonValue,
     actorUserId: command.actorUserId,
     actor,
+    correlation,
   });
-  await prisma.changeLog.create({
-    data: {
-      ...chain,
-      entityType: command.entityType,
-      entityId: command.entityId,
-      reason: command.reason,
-      diff,
-      actorUserId: command.actorUserId,
-      actorType: actor.actorType,
-      actorSubject: actor.actorSubject,
-      actorLabel: actor.actorLabel,
-      scopeOriginUnitId: command.scopeOriginUnitId,
-      scopeServiceId: command.scopeServiceId,
-    } as Record<string, unknown>,
-  });
+  try {
+    await prisma.changeLog.create({
+      data: {
+        ...chain,
+        entityType: command.entityType,
+        entityId: command.entityId,
+        reason: command.reason,
+        diff,
+        actorUserId: command.actorUserId,
+        actorType: actor.actorType,
+        actorSubject: actor.actorSubject,
+        actorLabel: actor.actorLabel,
+        scopeOriginUnitId: command.scopeOriginUnitId,
+        scopeServiceId: command.scopeServiceId,
+        ...correlation,
+      } as Record<string, unknown>,
+    });
+  } catch (error) {
+    /*
+      W3.78: a second row for the same (entityType, idempotencyKey) is refused by
+      the database, not by this function — the check is the index. Translating it
+      here keeps the cause named ("this operation was already recorded") instead of
+      surfacing a driver-specific conflict to the caller.
+    */
+    if (correlation.idempotencyKey !== null && isIdempotencyConflict(error)) {
+      throw new ChangeLogError(
+        changeLogErrorCodes.idempotencyReplay,
+        `the change log already recorded the idempotent operation ${correlation.idempotencyKey} for ${command.entityType}`,
+      );
+    }
+    throw error;
+  }
+}
+
+/** Prisma reports a unique violation as `P2002`; the driver, as `23505`. */
+function isIdempotencyConflict(error: unknown): boolean {
+  const code = (error as { readonly code?: unknown } | null)?.code;
+  return code === 'P2002' || code === '23505';
 }
 

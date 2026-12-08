@@ -31,6 +31,22 @@ export const changeLogHashVersions = {
    * re-attributed while still verifying.
    */
   v2: 2,
+  /**
+   * W3.78 (`BA-clog-14`): v3 adds the correlation ids — `requestId`,
+   * `causationId`, `idempotencyKey`.
+   *
+   * They are in the envelope because they are part of what the row claims: a
+   * rewritten request id would point the trail at the wrong request while the
+   * content stayed intact, and a rewritten idempotency key would let a replay look
+   * like a different operation.
+   *
+   * `sequence` is deliberately **not** here: the database assigns it at insert, so
+   * it does not exist when the hash is computed. Order is still evidence, just
+   * checked where it can be — the verifier requires the sequence to increase within
+   * a partition (`SEQUENCE_OUT_OF_ORDER`), and the append-only trigger makes
+   * renumbering a row an operation somebody has to name.
+   */
+  v3: 3,
 } as const;
 
 export type ChangeLogHashVersion =
@@ -50,12 +66,16 @@ export type ChangeLogHashInput = {
   readonly actorSubject?: string | null;
   readonly actorLabel?: string | null;
   readonly diffDigest: string;
+  readonly requestId?: string | null;
+  readonly causationId?: string | null;
+  readonly idempotencyKey?: string | null;
 };
 
 /** Only the two real envelopes; a row cannot be hashed as "legacy". */
 export type ChangeLogHashedVersion =
   | (typeof changeLogHashVersions)['v1']
-  | (typeof changeLogHashVersions)['v2'];
+  | (typeof changeLogHashVersions)['v2']
+  | (typeof changeLogHashVersions)['v3'];
 
 /**
  * SHA-256 of the canonical diff. `canonicalizeJson` sorts keys, so the same
@@ -98,17 +118,30 @@ export function buildChangeLogHashPayload(
   if (version === changeLogHashVersions.v1) {
     return JSON.stringify(base);
   }
-  return JSON.stringify({
+  const withActor = {
     ...base,
     actorType: input.actorType ?? null,
     actorSubject: input.actorSubject ?? null,
     actorLabel: input.actorLabel ?? null,
+  };
+  if (version === changeLogHashVersions.v2) {
+    return JSON.stringify(withActor);
+  }
+  return JSON.stringify({
+    ...withActor,
+    requestId: input.requestId ?? null,
+    causationId: input.causationId ?? null,
+    idempotencyKey: input.idempotencyKey ?? null,
   });
 }
 
+/**
+ * The default is the version the writer writes now. A caller that re-hashes a
+ * stored row must pass the row's own `hashVersion` instead — the verifier does.
+ */
 export function computeChangeLogHash(
   input: ChangeLogHashInput,
-  version: ChangeLogHashedVersion = changeLogHashVersions.v2,
+  version: ChangeLogHashedVersion = changeLogHashVersions.v3,
 ): string {
   return createHash('sha256')
     .update(buildChangeLogHashPayload(version, input), 'utf8')
