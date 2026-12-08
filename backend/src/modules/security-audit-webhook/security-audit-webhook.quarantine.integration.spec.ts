@@ -299,7 +299,11 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
       async () => ({ ok: true as const }),
     );
 
-    const first = deliveryWith(config, heldPost).runTick(now);
+    // The activation watermark has to sit before the seeded rows, otherwise the
+    // first tick starts its cursor at the newest settled row and there is nothing
+    // to send - which would make this test pass for the wrong reason.
+    const anchored: AuditWebhookConfig = { ...config, enabledSince: new Date(now.getTime() - 600_000) };
+    const first = deliveryWith(anchored, heldPost).runTick(now);
     // Wait until the first tick owns the row: the store is the only thing that
     // can tell us, and polling it is exactly what a second worker would see.
     const deadline = Date.now() + 5_000;
@@ -309,7 +313,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
 
-    const second = await deliveryWith(config, secondPost).runTick(now);
+    const second = await deliveryWith(anchored, secondPost).runTick(now);
     expect(second).toEqual({ status: 'busy' });
     expect(secondPost).not.toHaveBeenCalled();
 
