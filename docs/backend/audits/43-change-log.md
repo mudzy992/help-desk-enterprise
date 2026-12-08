@@ -256,7 +256,7 @@ Nisu dokazani: missing/null, empty object/array, array insert/reorder, dotted/nu
 | BA-clog-12  | P2       | Nema retention/legal-hold/partitioning/createdAt index ni storage-growth budžeta                   | zatvoreno (W3.76, [444](../implementation/444-w376-ba-clog-12-change-log-retention.md)) |
 | BA-clog-13  | P2       | Before+after+changes višestruko dupliraju velike/confidential vrijednosti                          | zatvoreno (W3.77, [445](../implementation/445-w377-ba-clog-13-compact-change-log-diff.md)) |
 | BA-clog-14  | P2       | Nema request/transaction/causation/idempotency ID-a ni total order sequence                       | zatvoreno (W3.78, [446](../implementation/446-w378-ba-clog-14-change-log-correlation.md)) |
-| BA-clog-15  | P2       | Nema repository-wide entity/action → mutation coverage dokaza                                     | otvoreno |
+| BA-clog-15  | P2       | Nema repository-wide entity/action → mutation coverage dokaza                                     | zatvoreno (W3.79, [447](../implementation/447-w379-ba-clog-15-mutation-coverage.md)) |
 | BA-clog-16  | P3       | Runtime ne ograničava JSON tip, dubinu, node count, string/serialized bytes ili cikluse            | otvoreno |
 | BA-clog-17  | P3       | Unicode `localeCompare` nije eksplicitni canonical byte/codepoint comparator                       | otvoreno |
 | BA-clog-18  | P3       | Unknown/system/deleted actor nisu eksplicitno različiti                                           | otvoreno |

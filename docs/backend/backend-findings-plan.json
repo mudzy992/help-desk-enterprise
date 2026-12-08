@@ -924,7 +924,7 @@
     {
       "id": "BA-clog-15",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.79, [447](../implementation/447-w379-ba-clog-15-mutation-coverage.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3
