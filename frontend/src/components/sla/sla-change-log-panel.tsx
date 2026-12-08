@@ -54,9 +54,13 @@ export function SlaChangeLogPanel({ entries }: SlaChangeLogPanelProperties) {
                 {/* W3.75 (`BA-clog-11`): `null` is "cannot read", not "no changes". */}
                 {entry.diff === null
                   ? t(
-                      entry.diffStatus === "unsupported"
-                        ? "ui.changeLog.newerVersion"
-                        : "ui.changeLog.unreadable",
+                      entry.diffStatus === "sealed"
+                        ? entry.diffSealedReason === "erasure"
+                          ? "ui.changeLog.sealedErasure"
+                          : "ui.changeLog.sealedRetention"
+                        : entry.diffStatus === "unsupported"
+                          ? "ui.changeLog.newerVersion"
+                          : "ui.changeLog.unreadable",
                     )
                   : entry.diff.changes.length === 0
                     ? entry.diff.action

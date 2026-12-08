@@ -39,6 +39,12 @@ export type ChangeLogListEntry = {
   readonly diff: ChangeLogDiffPayload | null;
   /** Which rules the row was read under, and what had to be dropped. */
   readonly diffStatus: ChangeLogDiffReadStatus;
+  /**
+   * W3.76 (`BA-clog-12`): why the content was removed, for a `sealed` row. The
+   * reader can then say "removed by retention" instead of "cannot be read" — two
+   * different facts that used to look identical.
+   */
+  readonly diffSealedReason: string | null;
   /** The version recorded in the row; `null` for rows written before it existed. */
   readonly diffVersion: number | null;
   readonly diffDroppedEntries: number;
@@ -239,6 +245,7 @@ function toChangeLogListEntry(entry: {
     createdAt: entry.createdAt.toISOString(),
     diff: diff.diff,
     diffStatus: diff.status,
+    diffSealedReason: diff.sealedReason,
     diffVersion: diff.version,
     diffDroppedEntries: diff.droppedEntries,
   };

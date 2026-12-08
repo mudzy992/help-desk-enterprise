@@ -26,9 +26,19 @@ export function RoutingChangeLogPanel({ entries }: RoutingChangeLogPanelProperti
         {entries.map((entry) => (
           <li key={entry.id} className="px-4 py-4">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={entry.diff === null ? "danger" : "neutral"} dot={false} className="tnum">
+              <Badge
+                tone={
+                  entry.diffStatus === "sealed"
+                    ? "neutral"
+                    : entry.diff === null
+                      ? "danger"
+                      : "neutral"
+                }
+                dot={false}
+                className="tnum"
+              >
                 {entry.diff === null
-                  ? `${t(unreadableKey(entry.diffStatus))} · ${entry.entityType}`
+                  ? `${t(noteFor(entry))} · ${entry.entityType}`
                   : `${entry.diff.action} · ${entry.entityType}`}
               </Badge>
               <span className="text-[11.5px] text-muted-foreground">
@@ -61,7 +71,7 @@ export function RoutingChangeLogPanel({ entries }: RoutingChangeLogPanelProperti
                         colSpan={3}
                         data-testid="routing-change-unreadable"
                       >
-                        {t(unreadableKey(entry.diffStatus))}
+                        {t(noteFor(entry))}
                       </td>
                     </tr>
                   ) : entry.diff.changes.length === 0 ? (
@@ -130,10 +140,26 @@ export function RoutingChangeLogPanel({ entries }: RoutingChangeLogPanelProperti
  * build, the other is damaged. The panel repeats the server's distinction instead
  * of collapsing both into "error".
  */
-function unreadableKey(
-  status: RoutingChangeLogEntry["diffStatus"],
-): "ui.changeLog.newerVersion" | "ui.changeLog.unreadable" {
-  return status === "unsupported" ? "ui.changeLog.newerVersion" : "ui.changeLog.unreadable";
+type ChangeLogNoteKey =
+  | "ui.changeLog.newerVersion"
+  | "ui.changeLog.unreadable"
+  | "ui.changeLog.sealedRetention"
+  | "ui.changeLog.sealedErasure";
+
+/**
+ * W3.76 (`BA-clog-12`): a sealed row is readable — it says *why* there is nothing
+ * to show. "Removed by retention" and "I cannot read this row" are different
+ * facts, and the panel used to render them identically.
+ */
+function noteFor(entry: RoutingChangeLogEntry): ChangeLogNoteKey {
+  if (entry.diffStatus === "sealed") {
+    return entry.diffSealedReason === "erasure"
+      ? "ui.changeLog.sealedErasure"
+      : "ui.changeLog.sealedRetention";
+  }
+  return entry.diffStatus === "unsupported"
+    ? "ui.changeLog.newerVersion"
+    : "ui.changeLog.unreadable";
 }
 
 function stringifyChange(value: unknown): string {

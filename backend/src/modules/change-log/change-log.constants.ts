@@ -70,6 +70,12 @@ export const changeLogErrorCodes = {
   listTakeInvalid: 'CHANGE_LOG_LIST_TAKE_INVALID',
   /** W3.74: the date window ends before it starts. */
   listRangeInvalid: 'CHANGE_LOG_LIST_RANGE_INVALID',
+  /** W3.76 (`BA-clog-12`): a retention run that names no entity class is "everything". */
+  retentionScopeRequired: 'CHANGE_LOG_RETENTION_SCOPE_REQUIRED',
+  /** W3.76: the batch size is missing, not an integer, or above the maximum. */
+  retentionTakeInvalid: 'CHANGE_LOG_RETENTION_TAKE_INVALID',
+  /** W3.76: a purge without a checkpoint covering the rows would look like tampering. */
+  purgeCheckpointRequired: 'CHANGE_LOG_PURGE_CHECKPOINT_REQUIRED',
 } as const;
 
 export const maximumChangeReasonLength = 512;
@@ -86,6 +92,19 @@ export const maximumChangeReasonLength = 512;
 export const changeLogListLimits = {
   defaultTake: 50,
   maximumTake: 200,
+} as const;
+
+/**
+ * W3.76 (`BA-clog-12`): how much a retention run touches at once.
+ *
+ * `maximumBatch` is small on purpose: sealing rewrites rows and the database
+ * records every statement, so a run that is too large is a long transaction on the
+ * same table the product writes to. `legalHoldLookup` bounds the exclusion list an
+ * operator's answer can grow to.
+ */
+export const changeLogRetentionLimits = {
+  maximumBatch: 500,
+  legalHoldLookup: 5000,
 } as const;
 
 /**

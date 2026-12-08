@@ -152,7 +152,9 @@
       "unreadable": "zapis nije moguće pročitati",
       "droppedEntries_one": "{{count}} izmjena u ovom zapisu nije prikazana",
       "droppedEntries_few": "{{count}} izmjene u ovom zapisu nisu prikazane",
-      "droppedEntries_other": "{{count}} izmjena u ovom zapisu nije prikazano"
+      "droppedEntries_other": "{{count}} izmjena u ovom zapisu nije prikazano",
+      "sealedRetention": "sadržaj je uklonjen retention politikom",
+      "sealedErasure": "sadržaj je uklonjen na zahtjev za brisanje"
     }
   },
   "notifications": {

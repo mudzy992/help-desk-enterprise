@@ -57,6 +57,8 @@ export type RoutingChangeLogResponse = {
    */
   readonly diff: ChangeLogDiffPayload | null;
   readonly diffStatus: ChangeLogDiffReadStatus;
+  /** Why the content was removed, for a `sealed` row (`BA-clog-12`). */
+  readonly diffSealedReason: string | null;
   readonly diffVersion: number | null;
   readonly diffDroppedEntries: number;
 };

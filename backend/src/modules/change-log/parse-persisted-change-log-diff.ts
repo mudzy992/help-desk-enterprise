@@ -1,11 +1,15 @@
 import { changeLogActions } from './change-log.constants';
 import {
   changeLogDiffVersions,
-  currentChangeLogDiffVersion,
+  maximumSupportedChangeLogDiffVersion,
 } from './change-log-diff-version';
 import type { ChangeLogDiffPayload, ChangeLogAction } from './change-log.types';
 import { readChangeLogDiffEntries } from './read-change-log-diff-entry';
 import { readJsonValue } from './read-json-value';
+import {
+  readLegacySealedMarker,
+  type SealedChangeLogDiff,
+} from './sealed-change-log-diff';
 
 /**
  * W3.75 (`BA-clog-11`): the persisted diff is interpreted, not cast.
@@ -33,7 +37,17 @@ import { readJsonValue } from './read-json-value';
  *   not JSON). `diff` is `null`, because an empty diff is a claim — "nothing
  *   changed" — and this row does not make that claim.
  */
-export type ChangeLogDiffReadStatus = 'current' | 'legacy' | 'unsupported' | 'invalid';
+export type ChangeLogDiffReadStatus =
+  | 'current'
+  | 'legacy'
+  /**
+   * W3.76 (`BA-clog-12`): the content was removed by retention or erasure. The
+   * row is readable — it says *why* there is nothing to show — and `diff` is
+   * still `null`, because there is no change here to report.
+   */
+  | 'sealed'
+  | 'unsupported'
+  | 'invalid';
 
 export type ChangeLogDiffRead = {
   readonly status: ChangeLogDiffReadStatus;
@@ -41,8 +55,10 @@ export type ChangeLogDiffRead = {
   readonly version: number | null;
   /** Number of `changes` entries the reader refused. */
   readonly droppedEntries: number;
-  /** Why the row could not be read. Present only for `unsupported` and `invalid`. */
+  /** Why the row could not be read. Present for `unsupported` and `invalid`. */
   readonly reason: string | null;
+  /** Why the content was removed. Present only for `sealed`. */
+  readonly sealedReason: string | null;
 };
 
 export type ParsedChangeLogDiff = ChangeLogDiffRead & {
@@ -66,6 +82,23 @@ export function parsePersistedChangeLogDiff(
   if (record === null) {
     return unreadable('invalid', null, 'the persisted diff is not an object');
   }
+  /*
+    A sealed row is checked before anything else: it has no action and no changes
+    by design, so every rule below would report it as damage. Two spellings exist —
+    the versioned payload this build writes, and the bare `{ redacted }` marker the
+    retention executors wrote before the version existed.
+  */
+  const sealedReason = readSealedReason(record);
+  if (sealedReason !== null) {
+    return {
+      status: 'sealed',
+      version: typeof record.version === 'number' ? record.version : null,
+      droppedEntries: 0,
+      reason: null,
+      sealedReason,
+      diff: null,
+    };
+  }
   const version = readVersion(record);
   if (version.kind === 'invalid') {
     return unreadable('invalid', version.value, version.reason);
@@ -74,7 +107,7 @@ export function parsePersistedChangeLogDiff(
     return unreadable(
       'unsupported',
       version.value,
-      `the diff was written by version ${String(version.value)}; this build reads up to ${currentChangeLogDiffVersion}`,
+      `the diff was written by version ${String(version.value)}; this build reads up to ${maximumSupportedChangeLogDiffVersion}`,
     );
   }
   /*
@@ -82,6 +115,19 @@ export function parsePersistedChangeLogDiff(
     only writer this build can account for, and the tolerant reader accepts both
     entry spellings it produced (with and without `op`).
   */
+  /*
+    A row without a version is read tolerantly — but it must still look like a
+    change. Without this, `{ someKey: 1 }` would read as "update, nothing changed",
+    which is the same quiet fabrication the cast used to make, only spelled
+    differently.
+  */
+  if (version.kind === 'legacy' && !hasAnyChangeField(record)) {
+    return unreadable(
+      'invalid',
+      null,
+      'the diff has none of the fields a change is made of',
+    );
+  }
   const status: 'current' | 'legacy' = version.kind === 'current' ? 'current' : 'legacy';
   const strict = status === 'current';
 
@@ -107,6 +153,7 @@ export function parsePersistedChangeLogDiff(
     version: version.value,
     droppedEntries: changes.dropped,
     reason: null,
+    sealedReason: null,
     diff: {
       action,
       resourceType: readResource(record.resourceType, subject.entityType),
@@ -119,12 +166,39 @@ export function parsePersistedChangeLogDiff(
   };
 }
 
+function hasAnyChangeField(record: { readonly [key: string]: unknown }): boolean {
+  return ['action', 'changes', 'before', 'after'].some((key) =>
+    Object.prototype.hasOwnProperty.call(record, key),
+  );
+}
+
 function unreadable(
   status: 'unsupported' | 'invalid',
   version: number | null,
   reason: string,
 ): ParsedChangeLogDiff {
-  return { status, version, droppedEntries: 0, reason, diff: null };
+  return { status, version, droppedEntries: 0, reason, sealedReason: null, diff: null };
+}
+
+/**
+ * The versioned sealed payload (`{ version: 3, sealed: { reason } }`) and the
+ * pre-version `{ redacted }` marker both answer "why is there nothing here". A
+ * `version: 3` row that does not carry a reason is not sealed — it is a row this
+ * build does not understand, and it falls through to `invalid` below.
+ */
+function readSealedReason(record: { readonly [key: string]: unknown }): string | null {
+  if (record.version === changeLogDiffVersions.sealed) {
+    const sealed = record.sealed;
+    if (sealed === null || typeof sealed !== 'object' || Array.isArray(sealed)) {
+      return null;
+    }
+    const reason = (sealed as SealedChangeLogDiff['sealed']).reason;
+    return typeof reason === 'string' && reason.trim().length > 0 ? reason.trim() : null;
+  }
+  if (Object.prototype.hasOwnProperty.call(record, 'version')) {
+    return null;
+  }
+  return readLegacySealedMarker(record);
 }
 
 type VersionRead =
@@ -151,7 +225,16 @@ function readVersion(record: { readonly [key: string]: unknown }): VersionRead {
   if (raw === changeLogDiffVersions.legacy) {
     return { kind: 'legacy', value: null };
   }
-  if (raw > currentChangeLogDiffVersion) {
+  if (raw === changeLogDiffVersions.sealed) {
+    /* Only reached when the sealed payload carried no reason: the version is
+       known, so the row is damaged rather than newer. */
+    return {
+      kind: 'invalid',
+      value: raw,
+      reason: 'a sealed diff does not say why it was sealed',
+    };
+  }
+  if (raw > maximumSupportedChangeLogDiffVersion) {
     return { kind: 'unsupported', value: raw };
   }
   return { kind: 'invalid', value: raw, reason: `version ${raw} is not a diff version` };

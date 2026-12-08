@@ -5,6 +5,10 @@ import {
   type PersistedChangeLogDiff,
 } from './change-log-diff-version';
 import { parsePersistedChangeLogDiff } from './parse-persisted-change-log-diff';
+import {
+  buildSealedChangeLogDiff,
+  sealedChangeLogReasons,
+} from './sealed-change-log-diff';
 import { readJsonValue } from './read-json-value';
 
 /*
@@ -94,11 +98,51 @@ describe('parsePersistedChangeLogDiff (W3.75)', () => {
   });
 
   it('does not interpret a row written by a newer build', () => {
-    const parsed = parsePersistedChangeLogDiff({ ...persisted(), version: 3 }, subject);
+    const parsed = parsePersistedChangeLogDiff({ ...persisted(), version: 4 }, subject);
     expect(parsed.status).toBe('unsupported');
-    expect(parsed.version).toBe(3);
+    expect(parsed.version).toBe(4);
     expect(parsed.diff).toBeNull();
-    expect(parsed.reason).toContain('version 3');
+    expect(parsed.reason).toContain('version 4');
+  });
+
+  it('reads a sealed row as sealed, and says why', () => {
+    const parsed = parsePersistedChangeLogDiff(
+      buildSealedChangeLogDiff(sealedChangeLogReasons.retention),
+      subject,
+    );
+    expect(parsed.status).toBe('sealed');
+    expect(parsed.sealedReason).toBe('retention');
+    expect(parsed.version).toBe(changeLogDiffVersions.sealed);
+    // Nothing to show is not the same as nothing changed.
+    expect(parsed.diff).toBeNull();
+    expect(parsed.reason).toBeNull();
+  });
+
+  it('reads the pre-version `{ redacted }` marker as sealed too', () => {
+    const parsed = parsePersistedChangeLogDiff({ redacted: '[redacted]' }, subject);
+    expect(parsed.status).toBe('sealed');
+    expect(parsed.sealedReason).toBe('[redacted]');
+    expect(parsed.version).toBeNull();
+    expect(parsed.diff).toBeNull();
+  });
+
+  it('does not treat an arbitrary `redacted` field as a sealed marker', () => {
+    /* Shape, not vocabulary: a v2 row that happens to carry `redacted` is still a
+       v2 row, and a bare object with that key plus anything else is unreadable. */
+    expect(
+      parsePersistedChangeLogDiff({ ...persisted(), redacted: '[redacted]' }, subject).status,
+    ).toBe('current');
+    expect(parsePersistedChangeLogDiff({ redacted: '[redacted]', extra: 1 }, subject).status).toBe(
+      'invalid',
+    );
+    expect(parsePersistedChangeLogDiff({ redacted: '' }, subject).status).toBe('invalid');
+  });
+
+  it('treats a version 3 row without a reason as damaged, not as newer', () => {
+    const parsed = parsePersistedChangeLogDiff({ version: 3, sealed: {} }, subject);
+    expect(parsed.status).toBe('invalid');
+    expect(parsed.version).toBe(3);
+    expect(parsed.reason).toContain('does not say why');
   });
 
   it('refuses a row whose shape cannot be read, instead of inventing values', () => {

@@ -37,15 +37,24 @@ export async function deleteChangeLogRows(
   client: ChangeLogDeleteClient,
   args: { readonly where: Record<string, unknown> },
   reason = 'test cleanup',
-): Promise<void> {
+): Promise<number> {
+  /* W3.76 (`BA-clog-12`): the count is returned so a caller that reports what it
+     did (retention does) can state the number the database actually removed
+     instead of the number it selected. */
   if (isRootChangeLogClient(client) && typeof client.$transaction === 'function') {
+    let deleted = 0;
     await client.$transaction(async (transaction) => {
       const scoped = transaction as ChangeLogDeleteClient;
       await enterChangeLogMaintenance(scoped, reason);
-      await scoped.changeLog.deleteMany(args);
+      deleted = await countOf(await scoped.changeLog.deleteMany(args));
     });
-    return;
+    return deleted;
   }
   await enterChangeLogMaintenance(client, reason);
-  await client.changeLog.deleteMany(args);
+  return countOf(await client.changeLog.deleteMany(args));
+}
+
+function countOf(result: unknown): number {
+  const count = (result as { readonly count?: unknown } | null)?.count;
+  return typeof count === 'number' ? count : 0;
 }

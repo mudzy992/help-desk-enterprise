@@ -808,7 +808,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 43 | `change-log` | `BA-clog-09` | P2 | Actor SetNull i live displayName gube/stvaraju retroaktivnu attribution semantiku | zatvoreno (W3.73) | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-10` | P2 | List helper nema pagination/limit/date/scope/authorization i može učitati cijelu historiju | zatvoreno (W3.74) | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-11` | P2 | Persisted JSON se castuje bez version/schema validacije | zatvoreno (W3.75) | [43-change-log.md](audits/43-change-log.md) |
-| 43 | `change-log` | `BA-clog-12` | P2 | Nema retention/legal-hold/partitioning/createdAt index ni storage-growth budžeta | otvoreno | [43-change-log.md](audits/43-change-log.md) |
+| 43 | `change-log` | `BA-clog-12` | P2 | Nema retention/legal-hold/partitioning/createdAt index ni storage-growth budžeta | zatvoreno (W3.76) | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-13` | P2 | Before+after+changes višestruko dupliraju velike/confidential vrijednosti | otvoreno | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-14` | P2 | Nema request/transaction/causation/idempotency ID-a ni total order sequence | otvoreno | [43-change-log.md](audits/43-change-log.md) |
 | 43 | `change-log` | `BA-clog-15` | P2 | Nema repository-wide entity/action → mutation coverage dokaza | otvoreno | [43-change-log.md](audits/43-change-log.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **430**
-- Otvoreno: **268** (P1 54 / P2 147 / P3 67)
+- Zatvoreno: **431**
+- Otvoreno: **267** (P1 54 / P2 146 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

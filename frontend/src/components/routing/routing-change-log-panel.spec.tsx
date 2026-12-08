@@ -39,6 +39,7 @@ function entry(overrides: Partial<RoutingChangeLogEntry> = {}): RoutingChangeLog
       changes: [{ path: "/targetGroupId", before: null, after: "group-it" }],
     },
     diffStatus: "current",
+    diffSealedReason: null,
     diffVersion: 2,
     diffDroppedEntries: 0,
     ...overrides,
@@ -74,6 +75,39 @@ describe("RoutingChangeLogPanel diff readability (W3.75)", () => {
 
     expect(screen.getByTestId("routing-change-unreadable").textContent).toBe(
       "ui.changeLog.unreadable",
+    );
+  });
+
+  it("says a retention policy removed the content, not that the row is broken", () => {
+    render(
+      <RoutingChangeLogPanel
+        entries={[
+          entry({
+            diff: null,
+            diffStatus: "sealed",
+            diffSealedReason: "retention",
+            diffVersion: 3,
+          }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByTestId("routing-change-unreadable").textContent).toBe(
+      "ui.changeLog.sealedRetention",
+    );
+  });
+
+  it("distinguishes an erasure from a retention policy", () => {
+    render(
+      <RoutingChangeLogPanel
+        entries={[
+          entry({ diff: null, diffStatus: "sealed", diffSealedReason: "erasure", diffVersion: 3 }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByTestId("routing-change-unreadable").textContent).toBe(
+      "ui.changeLog.sealedErasure",
     );
   });
 

@@ -61,7 +61,9 @@ export type SlaChangeLogEntry = {
     readonly action: string;
     readonly changes: readonly ChangeLogDiffChange[];
   } | null;
-  readonly diffStatus: "current" | "legacy" | "unsupported" | "invalid";
+  readonly diffStatus: "current" | "legacy" | "sealed" | "unsupported" | "invalid";
+  /** Why the content was removed, for a `sealed` row. */
+  readonly diffSealedReason: string | null;
   readonly diffVersion: number | null;
   readonly diffDroppedEntries: number;
 };

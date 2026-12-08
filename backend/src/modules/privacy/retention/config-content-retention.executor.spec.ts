@@ -1,6 +1,7 @@
 import { createConfigContentRetentionExecutor } from './config-content-retention.executor';
 import { computeConfigSnapshotIntegrity } from '../../config-versioning/config-snapshot-integrity';
 import { parseConfigSnapshot } from '../../config-versioning/parse-config-snapshot';
+import { buildSealedChangeLogDiff, sealedChangeLogReasons } from '../../change-log/sealed-change-log-diff';
 
 /*
   W3.68 (BA-config-versioning-16): a `ConfigVersion` row kept the whole estate forever -
@@ -197,7 +198,10 @@ describe('configContent retention executor', () => {
         entityId: { in: ['v-4', 'v-5'] },
         reason: { not: '[redacted]' },
       },
-      data: { reason: '[redacted]', diff: { redacted: '[redacted]' } },
+      data: {
+          reason: '[redacted]',
+          diff: buildSealedChangeLogDiff(sealedChangeLogReasons.retention),
+        },
     });
   });
 
