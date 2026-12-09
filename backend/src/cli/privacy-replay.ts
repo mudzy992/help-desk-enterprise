@@ -5,7 +5,6 @@ import type { PrismaService } from '../common/prisma/prisma.service';
 import { PrincipalContextInvalidator } from '../common/principal-context/principal-context-invalidator.service';
 import { createRedisClient } from '../common/redis/create-redis-client';
 import { loadRedisConfiguration } from '../common/redis/load-redis-configuration';
-import { InboundRawStore } from '../modules/inbound-email/inbound-raw-store';
 import { AnonymizationService } from '../modules/privacy/anonymization/anonymization.service';
 import { ErasureLedger, type ErasureLedgerEntry } from '../modules/privacy/anonymization/erasure-ledger';
 import { readTombstoneKey } from '../modules/privacy/anonymization/tombstones';
@@ -109,7 +108,6 @@ export async function runPrivacyReplay(
       prisma as unknown as PrismaService,
       { load: async () => ({}) } as never,
       new DiskTicketAttachmentStorage(resolveUploadRoot()),
-      new InboundRawStore(),
       undefined,
       options.principalContextInvalidator,
     );

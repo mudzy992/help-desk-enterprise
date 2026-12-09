@@ -253,7 +253,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 | 11 | `privacy` | `BA-privacy-02` | P1 | Anonimizacija je trajno parcijalna pri mid-flight kvaru | zatvoreno (W3.13) | [11-privacy.md](audits/11-privacy.md) |
 | 11 | `privacy` | `BA-privacy-03` | P1 | Retention Redis lock može isteći i obrisati tuđi lease | zatvoreno (W3.14) | [11-privacy.md](audits/11-privacy.md) |
 | 11 | `privacy` | `BA-privacy-04` | P1 | Audit redaction nije atomska niti chain-safe | zatvoreno (W3.15) | [11-privacy.md](audits/11-privacy.md) |
-| 11 | `privacy` | `BA-privacy-05` | P2 | Blob/filesystem i DB lifecycle nisu durable koordinirani | otvoreno | [11-privacy.md](audits/11-privacy.md) |
+| 11 | `privacy` | `BA-privacy-05` | P2 | Blob/filesystem i DB lifecycle nisu durable koordinirani | zatvoreno (W3.48, [454](../implementation/454-w348-ba-privacy-05-deletion-manifest.md)) | [11-privacy.md](audits/11-privacy.md) |
 | 11 | `privacy` | `BA-privacy-06` | P2 | Export download se auditira prije uspješne isporuke | otvoreno | [11-privacy.md](audits/11-privacy.md) |
 | 11 | `privacy` | `BA-privacy-07` | P2 | Fresh-session fallback ne dokazuje SSO MFA | otvoreno | [11-privacy.md](audits/11-privacy.md) |
 | 11 | `privacy` | `BA-privacy-08` | P2 | Export build nema ukupni row/byte/memory budget | otvoreno | [11-privacy.md](audits/11-privacy.md) |
@@ -974,7 +974,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **440**
-- Otvoreno: **258** (P1 54 / P2 137 / P3 67)
+- Zatvoreno: **441**
+- Otvoreno: **257** (P1 54 / P2 136 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->

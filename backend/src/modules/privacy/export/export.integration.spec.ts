@@ -10,6 +10,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../../generated/prisma/client';
 import { DiskTicketAttachmentStorage } from '../../tickets/attachments/disk-ticket-attachment-storage';
 import { PrivacyExportService } from './export.service';
+import { PrivacyDeletionReconciler } from '../deletion/privacy-deletion-reconciler.service';
 
 const url = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = url ? describe : describe.skip;
@@ -170,12 +171,32 @@ describeIfDatabase('privacy export (integration)', () => {
     expect(Object.keys(zip.files).some((name) => name.startsWith('attachments/'))).toBe(false);
   });
 
-  it('expires the link and deletes the file', async () => {
+  // W3.48 (`BA-privacy-05`): expiring is scheduled, not asserted. The link is dead
+  // immediately (expiresAt), the file and the EXPIRED status follow the manifest -
+  // so the old assertion "maintain() deleted it" is now the proof that it did not.
+  it('expires the link, keeps the row READY until the file is gone, then marks it EXPIRED', async () => {
+    const file = path.join(exportRoot, `${ids.export}.hdx`);
     await prisma.privacyExport.update({ where: { id: ids.export }, data: { expiresAt: new Date(Date.now() - 1000) } });
     await expect(service.openDownload(ids.export, actor(ids.dpo))).rejects.toMatchObject({ code: 'EXPORT_EXPIRED' });
     await service.maintain();
-    expect(existsSync(path.join(exportRoot, `${ids.export}.hdx`))).toBe(false);
+    expect(existsSync(file)).toBe(true);
+    const queued = await prisma.storageWriteIntent.findUniqueOrThrow({
+      where: { namespace_key: { namespace: 'privacy.export.delete', key: ids.export } },
+    });
+    expect(queued.status).toBe('PENDING_PROMOTION');
+    expect((await prisma.privacyExport.findUniqueOrThrow({ where: { id: ids.export } })).status).toBe('READY');
+
+    const reconciler = new PrivacyDeletionReconciler(prisma as never, exportRoot, { remove: async () => undefined } as never);
+    while (await reconciler.reconcileOne()) {
+      // one row per pass; stops as soon as the manifest is empty
+    }
+    expect(existsSync(file)).toBe(false);
     expect((await prisma.privacyExport.findUniqueOrThrow({ where: { id: ids.export } })).status).toBe('EXPIRED');
+    expect(
+      await prisma.storageWriteIntent.findUniqueOrThrow({
+        where: { namespace_key: { namespace: 'privacy.export.delete', key: ids.export } },
+      }),
+    ).toMatchObject({ status: 'READY', lastError: null });
   });
 
   // §5.2: opt-in (PRIVACY_IT_PERF=1) — 5000 tickets, 4 messages each, under 60 s.

@@ -133,7 +133,7 @@ Nedostaju stvarni fault/race dokazi: mid-erasure crash na svakoj fazi, retention
 | BA-privacy-02 | P1       | Anonimizacija je trajno parcijalna pri mid-flight kvaru   | zatvoreno (W3.13, [410](../implementation/410-w313-ba-privacy-02-erasure-step-manifest.md)) |
 | BA-privacy-03 | P1       | Retention Redis lock može isteći i obrisati tuđi lease    | zatvoreno (W3.14, [411](../implementation/411-w314-ba-privacy-03-retention-lease.md)) |
 | BA-privacy-04 | P1       | Audit redaction nije atomska niti chain-safe              | zatvoreno (W3.15, [412](../implementation/412-w315-ba-privacy-04-audit-redaction-epoch.md)) |
-| BA-privacy-05 | P2       | Blob/filesystem i DB lifecycle nisu durable koordinirani  | otvoreno |
+| BA-privacy-05 | P2       | Blob/filesystem i DB lifecycle nisu durable koordinirani  | zatvoreno (W3.48, [454](../implementation/454-w348-ba-privacy-05-deletion-manifest.md)) |
 | BA-privacy-06 | P2       | Export download se auditira prije uspješne isporuke       | otvoreno |
 | BA-privacy-07 | P2       | Fresh-session fallback ne dokazuje SSO MFA                | otvoreno |
 | BA-privacy-08 | P2       | Export build nema ukupni row/byte/memory budget           | otvoreno |
@@ -219,6 +219,20 @@ lockom (append ga uzima shared i čeka), pa pad ostavlja ili sve ili ništa. Anc
 ### BA-privacy-05 — Blob/filesystem i DB lifecycle nisu durable koordinirani
 
 Attachment retention briše blob prije DB reda; export expiry ignoriše unlink failure i označava EXPIRED; erasure radi slične cross-store side effecte. Potreban je deletion manifest/outbox, retry/quarantine i reconciliation. Acceptance: svaki DB/storage failure konvergira, bez javno dostupnog orphana ili lažnog „obrisano“. **P2, L, privacy/storage.**
+
+**Status (W3.48, 2027-01-12):** zatvoreno. [`454`](../implementation/454-w348-ba-privacy-05-deletion-manifest.md).
+Brisanje kroz store i bazu ima **jedan** redoslijed: u jednoj transakciji se upiše `StorageWriteIntent`
+(`namespace + key`, idempotentno) i promijeni red, a fajl nestaje poslije, iz `PrivacyDeletionReconciler`-a pod
+lease-om, sa backoff-om i terminalnom karantinom (`FAILED` + `lastError`). Export više ne radi
+`unlink(...).catch(() => undefined)` pa `EXPIRED`: `maintain()` **zakazuje** brisanje, red ostaje `READY` (i nedostupan,
+jer je `expiresAt` prošao, a `canDownload` sada to poštuje), a `EXPIRED` + `storageKey: null` piše transakcija koja je
+intent pretvorila u `READY` — dakle poslije stvarnog `unlink`-a; `ENOENT` je uspjeh, `EACCES`/`EISDIR` je ponovni
+pokušaj. Retention attachments i erasure priloga/sirovog `.eml` idu kroz isti obrazac (erasure executor više ni ne
+dobija store u konstruktor: `AnonymizationExecutor(prisma)`), a neuspjeli `.part` izvoza dobija svoj intent umjesto
+nevidljivog ostatka. Dokaz: `privacy-deletion.spec.ts` **13** (idempotencija, putanja izvan roota, transakcijski
+retention, `maintain()` bez unlink-a, uspjeh/`EISDIR`/`ENOENT`/karantina reconciler-a) i
+`privacy-deletion.integration.spec.ts` **5** nad stvarnim PostgreSQL-om i FS-om (uključujući dva reconciler-a na istom
+redu i konvergenciju poslije uklonjene prepreke).
 
 ### BA-privacy-06 — Export download se auditira prije uspješne isporuke
 

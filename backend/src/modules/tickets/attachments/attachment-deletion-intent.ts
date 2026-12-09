@@ -1,31 +1,27 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import type { TicketAttachmentStorage } from './attachments.types';
+import {
+  describeStorageDeletionFailure,
+  enqueueStorageDeletion,
+  storageDeletionNamespaces,
+} from '../../../common/storage-write/storage-deletion';
 
-export const attachmentDeletionNamespace = 'ticket.attachment.delete';
-const emptyHash = '0'.repeat(64);
+export const attachmentDeletionNamespace = storageDeletionNamespaces.attachment;
 
 export async function createAttachmentDeletionIntent(
   prisma: PrismaService,
   input: { attachmentId: string; storagePath: string; sizeBytes: number },
 ): Promise<string> {
-  const id = randomUUID();
-  const row = await prisma.storageWriteIntent.upsert({
-    where: { namespace_key: { namespace: attachmentDeletionNamespace, key: input.attachmentId } },
-    create: {
-      id,
-      namespace: attachmentDeletionNamespace,
-      key: input.attachmentId,
-      stagingKey: input.storagePath,
-      finalKey: `.deleted/${id}`,
-      contentHash: emptyHash,
-      sizeBytes: input.sizeBytes,
-      status: 'PENDING_PROMOTION',
-    },
-    update: {},
-    select: { id: true },
+  // W3.48: the intent writer is shared now (privacy uses the same manifest), so
+  // there is one definition of "delete a file after the row is gone".
+  return enqueueStorageDeletion(prisma, {
+    id: randomUUID(),
+    namespace: attachmentDeletionNamespace,
+    key: input.attachmentId,
+    storageKey: input.storagePath,
+    sizeBytes: input.sizeBytes,
   });
-  return row.id;
 }
 
 export async function promoteAttachmentDeletion(input: {
@@ -44,12 +40,8 @@ export async function promoteAttachmentDeletion(input: {
   } catch (error) {
     await input.prisma.storageWriteIntent.updateMany({
       where: { id: intent.id, status: 'PENDING_PROMOTION' },
-      data: { lastError: describe(error), nextAttemptAt: new Date() },
+      data: { lastError: describeStorageDeletionFailure(error), nextAttemptAt: new Date() },
     });
     return false;
   }
-}
-
-function describe(error: unknown): string {
-  return (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 1000);
 }

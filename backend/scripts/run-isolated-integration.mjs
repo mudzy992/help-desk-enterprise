@@ -127,6 +127,10 @@ export const integrationSpecs = Object.freeze([
   "src/modules/privacy/retention/retention.integration.spec.ts",
   "src/modules/privacy/anonymization/anonymization.integration.spec.ts",
   "src/modules/privacy/export/export.integration.spec.ts",
+  // W3.48 (BA-privacy-05): the deletion manifest against the real database - the
+  // intent and the row commit together, an export says EXPIRED only after the
+  // unlink, one lease has one owner, and a give-up stays visible as FAILED.
+  "src/modules/privacy/deletion/privacy-deletion.integration.spec.ts",
   "src/modules/status-page/status-page.integration.spec.ts",
   "src/modules/assets/asset-scope-display.integration.spec.ts",
   "src/modules/assets/asset-hard-delete.integration.spec.ts",

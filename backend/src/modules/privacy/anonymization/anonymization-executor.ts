@@ -1,9 +1,9 @@
 import { DbNull } from '@prisma/client/runtime/client';
+import { randomUUID } from 'node:crypto';
 import type { PrismaService } from '../../../common/prisma/prisma.service';
+import { enqueueStorageDeletion, storageDeletionNamespaces } from '../../../common/storage-write/storage-deletion';
 import { changeLogActorErasedLabel } from '../../change-log/change-log.constants';
 import { enterChangeLogMaintenance } from '../../change-log/enter-change-log-maintenance';
-import type { InboundRawStore } from '../../inbound-email/inbound-raw-store';
-import type { TicketAttachmentStorage } from '../../tickets/attachments/attachments.types';
 import {
   hasSuperAdminRole,
   lockActiveSuperAdminInvariant,
@@ -56,11 +56,13 @@ const messageChunk = 500;
  * `User` row itself is changed last, by the service, in one transaction.
  */
 export class AnonymizationExecutor {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly attachmentStorage: TicketAttachmentStorage,
-    private readonly inboundRawStore: InboundRawStore,
-  ) {}
+  // W3.48 (`BA-privacy-05`): the executor no longer talks to a store at all.
+  // Every file it used to delete inline becomes a manifest row inside the same
+  // transaction as the row change, and the reconciler deletes the file. Before,
+  // a crash between `remove` and the row update left a blob no row referenced
+  // (an orphan that was impossible to find) - and the reverse order was no
+  // better, it left a download pointing at a missing file.
+  constructor(private readonly prisma: PrismaService) {}
 
   /** Tickets the person appears on (requester, participant, author, mentioned, uploader, approver, time log). */
   async ticketScope(userId: string): Promise<{ readonly scrub: string[]; readonly held: string[] }> {
@@ -332,13 +334,21 @@ export class AnonymizationExecutor {
     const held = new Set(scope.held);
     const attachments = await this.prisma.ticketAttachment.findMany({
       where: { uploadedByUserId: u },
-      select: { id: true, ticketId: true, originalName: true, storagePath: true },
+      select: { id: true, ticketId: true, originalName: true, storagePath: true, sizeBytes: true },
     });
     for (const attachment of attachments) {
       if (held.has(attachment.ticketId)) continue;
       if (subject.deleteOwnAttachments) {
-        await this.attachmentStorage.remove(attachment.storagePath);
-        await this.prisma.ticketAttachment.delete({ where: { id: attachment.id } });
+        await this.prisma.$transaction(async (tx) => {
+          await enqueueStorageDeletion(tx, {
+            id: randomUUID(),
+            namespace: storageDeletionNamespaces.attachment,
+            key: attachment.id,
+            storageKey: attachment.storagePath,
+            sizeBytes: attachment.sizeBytes ?? 0,
+          });
+          await tx.ticketAttachment.delete({ where: { id: attachment.id } });
+        });
         add('attachmentsDeleted', 1);
         continue;
       }
@@ -463,10 +473,23 @@ export class AnonymizationExecutor {
       select: { id: true, subject: true, rawStorageKey: true },
     });
     for (const row of inbound) {
-      if (row.rawStorageKey !== null) await this.inboundRawStore.remove(row.rawStorageKey);
-      await this.prisma.inboundEmail.update({
-        where: { id: row.id },
-        data: { fromAddress: null, rawStorageKey: null, subject: scrubber.scrub(row.subject).text.slice(0, 200) },
+      const subjectText = scrubber.scrub(row.subject).text.slice(0, 200);
+      // The raw .eml and the pointer to it go in one transaction: the row loses
+      // `rawStorageKey` only together with the intent that deletes the file, so
+      // the file can never become unreachable-but-present (or referenced-but-gone).
+      await this.prisma.$transaction(async (tx) => {
+        if (row.rawStorageKey !== null) {
+          await enqueueStorageDeletion(tx, {
+            id: randomUUID(),
+            namespace: storageDeletionNamespaces.inboundRaw,
+            key: row.id,
+            storageKey: row.rawStorageKey,
+          });
+        }
+        await tx.inboundEmail.update({
+          where: { id: row.id },
+          data: { fromAddress: null, rawStorageKey: null, subject: subjectText },
+        });
       });
       add('inboundEmails', 1);
     }
