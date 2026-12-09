@@ -17,6 +17,7 @@ import {
   securityAuditWebhookLeaseMilliseconds,
   securityAuditWebhookMaxBatchesPerTick,
   securityAuditWebhookMaxReplayRangesPerTick,
+  securityAuditWebhookPayloadQuarantineReason,
   securityAuditWebhookQuarantineReason,
   securityAuditWebhookQuarantineRetentionMilliseconds,
   securityAuditWebhookSettleMilliseconds,
@@ -32,6 +33,10 @@ import {
   type AuditWebhookOpenTransactions,
 } from './security-audit-webhook.settle';
 import { auditWebhookKeyId } from './security-audit-webhook.key';
+import {
+  prepareAuditWebhookBatch,
+  type AuditWebhookOutboundEvent,
+} from './security-audit-webhook.payload';
 import {
   asSecurityAuditWebhookTickError,
   securityAuditWebhookTickErrorCodes,
@@ -379,19 +384,64 @@ export class SecurityAuditWebhookDelivery {
           this.logger.log(`security_audit_webhook_key_rotated key_id=${rotatedKeyId}`);
         }
       }
-      const result = await this.postBatch(config, config.secret, rows, now);
+      // W3.46 (`BA-security-audit-webhook-08`): the batch is what passed the
+      // outbound contract - schema allowlist, redaction and byte budget - and it
+      // is always a prefix of `rows`. A row that cannot leave is quarantined on
+      // its own (same table as W3.22, one row) before the cursor moves past it,
+      // so a bad payload costs that event and nothing else.
+      const prepared = prepareAuditWebhookBatch(rows);
+      if (prepared.redactedKeys > 0 || prepared.droppedKeys > 0) {
+        this.logger.warn(
+          `security_audit_webhook_payload_redacted keys=${prepared.redactedKeys} dropped=${prepared.droppedKeys}`,
+        );
+      }
+      if (prepared.events.length === 0) {
+        const rejected = prepared.rejected;
+        if (rejected === null) break;
+        await this.store.quarantineRange({
+          from: cursorOfRow(rejected.row),
+          to: cursorOfRow(rejected.row),
+          eventCount: 1,
+          firstEventId: rejected.row.id,
+          lastEventId: rejected.row.id,
+          reason: securityAuditWebhookPayloadQuarantineReason,
+          lastErrorCode: rejected.code,
+          expiresAt: new Date(now.getTime() + securityAuditWebhookQuarantineRetentionMilliseconds),
+        });
+        this.logger.warn(
+          `security_audit_webhook_payload_rejected id=${rejected.row.id} code=${rejected.code}`,
+        );
+        state = {
+          ...state,
+          cursor: cursorOfRow(rejected.row),
+          failedTotal: state.failedTotal,
+          droppedTotal: state.droppedTotal + 1,
+          quarantinedTotal: state.quarantinedTotal + 1,
+        };
+        continue;
+      }
+
+      const result = await this.postBatch(config, config.secret, prepared.events, now);
       if (result.ok) {
-        const last = rows[rows.length - 1];
-        sentEvents += rows.length;
+        const last = prepared.rows[prepared.rows.length - 1];
+        sentEvents += prepared.events.length;
         state = {
           ...state,
           cursor: cursorOfRow(last),
           pendingSince: null,
-          sentTotal: state.sentTotal + rows.length,
+          sentTotal: state.sentTotal + prepared.events.length,
           lastSuccessAt: now,
           lastErrorCode: null,
         };
-        if (rows.length < securityAuditWebhookBatchSize) break;
+        // A body budget or a rejected row behind the prefix leaves work for the
+        // next iteration even when the page was short; a full page does too.
+        if (
+          rows.length < securityAuditWebhookBatchSize &&
+          prepared.rejected === null &&
+          !prepared.closedByBytes
+        ) {
+          break;
+        }
         continue;
       }
 
@@ -526,7 +576,7 @@ export class SecurityAuditWebhookDelivery {
   private async postBatch(
     config: AuditWebhookConfig,
     secret: string,
-    rows: readonly AuditWebhookRow[],
+    events: readonly AuditWebhookOutboundEvent[],
     now: Date,
   ): Promise<
     | { readonly ok: true; readonly usedGraceKey: boolean }
@@ -539,7 +589,7 @@ export class SecurityAuditWebhookDelivery {
     const first = await this.post({
       url: config.url,
       secret,
-      body: buildAuditWebhookBatch(rows, now),
+      body: buildAuditWebhookBatch(events, now),
       now,
       targetPolicy,
     });
@@ -552,7 +602,7 @@ export class SecurityAuditWebhookDelivery {
     const retry = await this.post({
       url: config.url,
       secret: config.previousSecret,
-      body: buildAuditWebhookBatch(rows, now),
+      body: buildAuditWebhookBatch(events, now),
       now,
       targetPolicy,
     });
@@ -588,25 +638,40 @@ export class SecurityAuditWebhookDelivery {
       let sent = 0;
       let exhausted = false;
       let failed = false;
+      let blockedByPayload = false;
       for (let page = 0; page < securityAuditWebhookMaxBatchesPerTick; page += 1) {
         const rows = await this.store.findQuarantineBatch(range, after, securityAuditWebhookBatchSize);
         if (rows.length === 0) {
           exhausted = true;
           break;
         }
-        const result = await this.postBatch(config, config.secret, rows, now);
+        // W3.46: a replayed range passes the same outbound contract as a fresh
+        // one. A range that the contract refuses is *not* marked replayed - it
+        // stays pending with an attempt, and the next range still gets its turn,
+        // so one poisoned range cannot block the replay queue behind it.
+        const prepared = prepareAuditWebhookBatch(rows);
+        if (prepared.events.length === 0) {
+          await this.store.markQuarantineAttempt(range.id);
+          this.logger.warn(
+            `security_audit_webhook_payload_rejected id=${prepared.rejected?.row.id ?? rows[0].id} code=${prepared.rejected?.code ?? 'UNKNOWN'}`,
+          );
+          blockedByPayload = true;
+          break;
+        }
+        const result = await this.postBatch(config, config.secret, prepared.events, now);
         if (!result.ok) {
           await this.store.markQuarantineAttempt(range.id);
           failed = true;
           break;
         }
-        sent += rows.length;
-        after = cursorOfRow(rows[rows.length - 1]);
-        if (rows.length < securityAuditWebhookBatchSize) {
+        sent += prepared.events.length;
+        after = cursorOfRow(prepared.rows[prepared.rows.length - 1]);
+        if (rows.length < securityAuditWebhookBatchSize && prepared.rejected === null && !prepared.closedByBytes) {
           exhausted = true;
           break;
         }
       }
+      if (blockedByPayload) continue;
       if (failed) break;
       if (sent >= range.eventCount) {
         await this.store.markQuarantineReplayed(range.id, sent, now);

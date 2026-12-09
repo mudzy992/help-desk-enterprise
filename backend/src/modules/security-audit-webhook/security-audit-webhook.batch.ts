@@ -3,6 +3,7 @@ import {
   securityAuditWebhookActionPrefixes,
   securityAuditWebhookSchemaVersion,
 } from './security-audit-webhook.constants';
+import type { AuditWebhookOutboundEvent } from './security-audit-webhook.payload';
 
 export type AuditWebhookCursor = {
   readonly createdAt: Date;
@@ -42,22 +43,21 @@ export function sameCursor(a: AuditWebhookCursor | null, b: AuditWebhookCursor |
 /**
  * The body is the JSON that is signed, byte for byte. Every event carries its
  * audit row id, so the receiver can drop duplicates after a retry.
+ *
+ * W3.46 (`BA-security-audit-webhook-08`): the events are already prepared - the
+ * schema allowlist, the redaction and the byte/depth budget live in
+ * `security-audit-webhook.payload.ts`. This function only assembles the envelope,
+ * so nothing can reach the body that did not pass that contract.
  */
-export function buildAuditWebhookBatch(rows: readonly AuditWebhookRow[], sentAt: Date): string {
+export function buildAuditWebhookBatch(
+  events: readonly AuditWebhookOutboundEvent[],
+  sentAt: Date,
+): string {
   return JSON.stringify({
     schemaVersion: securityAuditWebhookSchemaVersion,
     source: 'help-desk-enterprise',
     sentAt: sentAt.toISOString(),
-    events: rows.map((row) => ({
-      id: row.id,
-      occurredAt: row.createdAt.toISOString(),
-      action: row.action,
-      entityType: row.entityType,
-      entityId: row.entityId,
-      actorUserId: row.actorUserId,
-      requestId: row.requestId,
-      metadata: row.metadata ?? null,
-    })),
+    events,
   });
 }
 

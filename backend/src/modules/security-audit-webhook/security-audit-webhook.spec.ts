@@ -31,6 +31,11 @@ import type { AuditWebhookOpenTransactions } from './security-audit-webhook.sett
 import type { AuditWebhookStateDelta } from './security-audit-webhook.lease';
 import { Logger } from '@nestjs/common';
 import { auditWebhookKeyId, generateAuditWebhookSecret } from './security-audit-webhook.key';
+import {
+  prepareAuditWebhookEvent,
+  securityAuditWebhookPayloadLimits,
+} from './security-audit-webhook.payload';
+import { securityAuditWebhookPayloadQuarantineReason } from './security-audit-webhook.constants';
 import { securityAuditWebhookLeaseMilliseconds } from './security-audit-webhook.constants';
 import { resolveAuditWebhookSettledBefore } from './security-audit-webhook.settle';
 import { securityAuditWebhookSettings } from '../settings/definitions/security-audit-webhook-settings';
@@ -65,6 +70,8 @@ type FakeQuarantineRow = {
   to: { createdAt: Date; id: string };
   eventCount: number;
   expiresAt: Date;
+  reason: string;
+  lastErrorCode: string;
   state: 'PENDING' | 'REPLAYED' | 'EXPIRED';
   replayAttempts: number;
   replayedEvents: number | null;
@@ -186,6 +193,8 @@ function makeStore(
         to: input.to,
         eventCount: input.eventCount,
         expiresAt: input.expiresAt,
+        reason: input.reason,
+        lastErrorCode: input.lastErrorCode,
         state: 'PENDING',
         replayAttempts: 0,
         replayedEvents: null,
@@ -270,7 +279,9 @@ describe('audit webhook: kind filter and batch body', () => {
   });
 
   it('builds a stable JSON body with the audit row id per event', () => {
-    const body = buildAuditWebhookBatch([row(1)], now);
+    const prepared = prepareAuditWebhookEvent(row(1));
+    if (!prepared.ok) throw new Error(`row 1 must be exportable: ${prepared.code}`);
+    const body = buildAuditWebhookBatch([prepared.event], now);
     const parsed = JSON.parse(body);
     expect(parsed.schemaVersion).toBe(1);
     expect(parsed.sentAt).toBe(now.toISOString());
@@ -1038,5 +1049,97 @@ describe('audit webhook: key epoch and rotation grace (W3.45)', () => {
     expect(result).toEqual({ status: 'failed', code: 'TIMEOUT', dropped: 0 });
     expect(fake.current().cursor).toEqual(cursorBefore);
     expect(fake.current().keyRotationsTotal).toBe(2);
+  });
+});
+
+/*
+  W3.46 (`BA-security-audit-webhook-08`): the outbound contract inside a real
+  tick - what leaves, what is redacted, and what is quarantined instead of
+  skipped.
+*/
+describe('audit webhook: outbound payload contract (W3.46)', () => {
+  it('quarantines a row the contract refuses and keeps exporting around it', async () => {
+    const fake = makeStore(
+      [
+        row(1),
+        { ...row(2), action: 'auth.w346_unknown' },
+        row(3),
+      ],
+      { cursor: auditWebhookEpochCursor },
+    );
+    const post = okPost();
+
+    const result = await makeDelivery(enabledConfig, fake.store, post).runTick(now);
+
+    expect(result).toEqual({ status: 'sent', events: 2 });
+    expect(post).toHaveBeenCalledTimes(2);
+    // The bad row is a durable, named range - not a silent skip and not a retry
+    // that would block the stream forever.
+    expect(fake.quarantine).toHaveLength(1);
+    expect(fake.quarantine[0]).toMatchObject({
+      key: 'row0002..row0002',
+      eventCount: 1,
+      reason: securityAuditWebhookPayloadQuarantineReason,
+      lastErrorCode: 'PAYLOAD_SCHEMA_UNKNOWN',
+    });
+    expect(fake.current().droppedTotal).toBe(1);
+    expect(fake.current().quarantinedTotal).toBe(1);
+    // The cursor moved past it: only the exported rows are behind.
+    expect(fake.current().cursor).toMatchObject({ id: 'row0003' });
+  });
+
+  it('redacts a secret-looking value and still sends the event', async () => {
+    const calls: PostInput[] = [];
+    const post = jest.fn<PostResult, [PostInput]>(async (input) => {
+      calls.push(input);
+      return { ok: true as const };
+    });
+    const fake = makeStore(
+      [
+        {
+          ...row(1),
+          // `provider` is inside the action's schema; the token inside it is not
+          // allowed to leave, which is exactly the case the redaction exists for.
+          metadata: { reason: 'x', provider: { token: 'secret-token' } },
+        },
+      ],
+      { cursor: auditWebhookEpochCursor },
+    );
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const result = await makeDelivery(enabledConfig, fake.store, post).runTick(now);
+      expect(result).toEqual({ status: 'sent', events: 1 });
+      expect(calls[0].body).toContain('[REDACTED]');
+      expect(calls[0].body).not.toContain('secret-token');
+      expect(warn.mock.calls.map((call) => String(call[0])).join('\n')).toContain(
+        'security_audit_webhook_payload_redacted',
+      );
+      // A redacted event is still delivered, so the cursor moved.
+      expect(fake.current().cursor).toMatchObject({ id: 'row0001' });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('splits the body before the byte budget instead of posting one huge batch', async () => {
+    const big = { reason: 'x'.repeat(7_400) };
+    const rows = Array.from({ length: 90 }, (_unused, index) => ({
+      ...row(index + 1),
+      metadata: big,
+    }));
+    const fake = makeStore(rows, { cursor: auditWebhookEpochCursor });
+    const sizes: number[] = [];
+    const post = jest.fn<PostResult, [PostInput]>(async (input) => {
+      sizes.push(Buffer.byteLength(input.body, 'utf8'));
+      return { ok: true as const };
+    });
+
+    const result = await makeDelivery(enabledConfig, fake.store, post).runTick(now);
+
+    expect(result.status).toBe('sent');
+    expect(sizes.length).toBeGreaterThan(1);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(securityAuditWebhookPayloadLimits.maxBatchBytes);
+    // Every row still left, across the batches.
+    expect(fake.current().sentTotal).toBe(rows.length);
   });
 });

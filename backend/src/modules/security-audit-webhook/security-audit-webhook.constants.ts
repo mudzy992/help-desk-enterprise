@@ -44,8 +44,16 @@ export const securityAuditWebhookMaxReplayRangesPerTick = 2;
  * which is exactly when the next tick must be allowed to take over.
  */
 export const securityAuditWebhookLeaseMilliseconds = 10 * 60_000;
-/** The only reason a range is quarantined today: the give-up window. */
+/** A failure streak that lasted past the give-up window (W3.22). */
 export const securityAuditWebhookQuarantineReason = 'GIVE_UP';
+/**
+ * W3.46 (`BA-security-audit-webhook-08`): a single event that may not leave the
+ * system (too large, too deep, not serializable, or an action without a
+ * registered schema). It is quarantined as a one-row range, so the reason and the
+ * event id are visible and the range itself is replayable once the cause is
+ * fixed.
+ */
+export const securityAuditWebhookPayloadQuarantineReason = 'PAYLOAD_REJECTED';
 export const securityAuditWebhookTimeoutMilliseconds = 5_000;
 export const securityAuditWebhookSchemaVersion = 1;
 /** The one state row the export keeps (`SecurityAuditWebhookState.id`). */

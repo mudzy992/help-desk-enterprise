@@ -55,6 +55,15 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
   // tick never writes a `key_rotated` audit row into the stream it is exporting.
   const rotationKeyId = auditWebhookKeyId(config.secret);
 
+  // W3.23: the activation watermark is older than the seeded rows, so the first
+  // export starts before them instead of at "now minus settle".
+  const exportConfig = (secret: string, previousSecret = ''): AuditWebhookConfig => ({
+    ...config,
+    secret,
+    previousSecret,
+    enabledSince: new Date(now.getTime() - 3_600_000),
+  });
+
   beforeAll(() => {
     prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url! }) });
     store = new SecurityAuditWebhookPrismaStore(prisma as unknown as PrismaService);
@@ -514,15 +523,6 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
         where: { id: securityAuditWebhookStateId },
       });
 
-    // W3.23: the activation watermark is older than the seeded rows, so the first
-    // export starts before them instead of at "now minus settle".
-    const exportConfig = (secret: string, previousSecret = ''): AuditWebhookConfig => ({
-      ...config,
-      secret,
-      previousSecret,
-      enabledSince: new Date(now.getTime() - 3_600_000),
-    });
-
     it('writes the active key, its time and the counter, and audits it without the secret', async () => {
       const secret = generateAuditWebhookSecret();
       const keyId = auditWebhookKeyId(secret);
@@ -608,4 +608,96 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
       expect((await readState()).keyRotationsTotal).toBe(1);
     });
   });
+  /*
+    W3.46 (`BA-security-audit-webhook-08`) against the real table: a row the
+    outbound contract refuses becomes one durable quarantine row naming that
+    exact event, the stream keeps moving, and a secret written into the audit
+    chain by mistake never reaches the receiver.
+  */
+  describe('outbound payload contract (W3.46)', () => {
+    const poison = () =>
+      prisma.auditLog.create({
+        data: {
+          action: 'auth.w346_unknown',
+          entityType: 'user',
+          entityId: `${marker}-poison`,
+          metadata: { token: 'never-leaves' },
+          requestId: `req-${marker}-poison`,
+          hash: `${marker}-poison-hash`,
+          hashVersion: 6,
+          chainPartition: 'global',
+          createdAt: new Date(now.getTime() - 200_000),
+        },
+      });
+
+    const secretRow = () =>
+      prisma.auditLog.create({
+        data: {
+          action: 'auth.login_failed',
+          entityType: 'user',
+          entityId: `${marker}-secret`,
+          // `provider` is inside the schema, the token inside it is not allowed
+          // to leave the system.
+          metadata: { reason: 'bad-password', provider: { token: 'never-leaves' } },
+          requestId: `req-${marker}-secret`,
+          hash: `${marker}-secret-hash`,
+          hashVersion: 6,
+          chainPartition: 'global',
+          createdAt: new Date(now.getTime() - 190_000),
+        },
+      });
+
+    it('quarantines the refused row by id, and exports the rows around it', async () => {
+      const rejected = await poison();
+      const healthy = await seedRows(1, 180);
+      const sent: string[][] = [];
+      const post = jest.fn<ReturnType<AuditWebhookPoster>, Parameters<AuditWebhookPoster>>(
+        async ({ body }) => {
+          sent.push((JSON.parse(body) as { events: { id: string }[] }).events.map((e) => e.id));
+          return { ok: true as const };
+        },
+      );
+
+      const result = await deliveryWith(exportConfig('s3cret'), post).runTick(now);
+
+      expect(result).toEqual({ status: 'sent', events: 1 });
+      const quarantined = await prisma.securityAuditWebhookDeadLetter.findFirstOrThrow({
+        where: { firstEventId: rejected.id },
+      });
+      expect(quarantined).toMatchObject({
+        reason: 'PAYLOAD_REJECTED',
+        lastErrorCode: 'PAYLOAD_SCHEMA_UNKNOWN',
+        eventCount: 1,
+        state: 'PENDING',
+      });
+      expect(quarantined.fromId).toBe(rejected.id);
+      expect(quarantined.toId).toBe(rejected.id);
+      expect(sent.flat()).toEqual([...healthy]);
+      // Nothing named the payload in the body.
+      expect(JSON.stringify(sent)).not.toContain(rejected.id);
+    });
+
+    it('redacts a secret before it leaves, and still delivers the event', async () => {
+      const row = await secretRow();
+      const bodies: string[] = [];
+      const post = jest.fn<ReturnType<AuditWebhookPoster>, Parameters<AuditWebhookPoster>>(
+        async ({ body }) => {
+          bodies.push(body);
+          return { ok: true as const };
+        },
+      );
+
+      const result = await deliveryWith(exportConfig('s3cret'), post).runTick(now);
+
+      expect(result).toEqual({ status: 'sent', events: 1 });
+      const body = bodies.join('\n');
+      expect(body).toContain(row.id);
+      expect(body).toContain('[REDACTED]');
+      expect(body).not.toContain('never-leaves');
+      // The row itself is untouched in the audit chain - only the export redacts.
+      const stored = await prisma.auditLog.findUniqueOrThrow({ where: { id: row.id } });
+      expect(JSON.stringify(stored.metadata)).toContain('never-leaves');
+    });
+  });
+
 });

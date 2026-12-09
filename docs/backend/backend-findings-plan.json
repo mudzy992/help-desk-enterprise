@@ -3964,7 +3964,7 @@
     {
       "id": "BA-security-audit-webhook-08",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.46, [452](../implementation/452-w346-ba-security-audit-webhook-08-payload-budget-redaction.md))",
       "source": "10-security-audit-webhook.md",
       "owner": "WS-C",
       "wave": 3
