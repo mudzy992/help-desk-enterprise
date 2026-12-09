@@ -132,7 +132,7 @@ Nema direktnog E2E testa sa stvarnim PostgreSQL + Redis/BullMQ + HTTP receiverom
 | BA-security-audit-webhook-06 | P2       | Processor skriva infrastrukturni kvar od BullMQ/statusa     | zatvoreno (W3.44, [450](../implementation/450-w344-ba-security-audit-webhook-06-visible-tick-failures.md)) |
 | BA-security-audit-webhook-07 | P2       | Secret nema minimalnu entropy/rotation epoch politiku       | zatvoreno (W3.45, [451](../implementation/451-w345-ba-security-audit-webhook-07-key-entropy-rotation.md)) |
 | BA-security-audit-webhook-08 | P2       | Batch nema byte/depth budget niti outbound redaction schema | zatvoreno (W3.46, [452](../implementation/452-w346-ba-security-audit-webhook-08-payload-budget-redaction.md)) |
-| BA-security-audit-webhook-09 | P2       | Nema storage-backed end-to-end/concurrency dokaza           | otvoreno |
+| BA-security-audit-webhook-09 | P2       | Nema storage-backed end-to-end/concurrency dokaza           | zatvoreno (W3.47, [453](../implementation/453-w347-ba-security-audit-webhook-09-exchange-matrix.md)) |
 | BA-security-audit-webhook-10 | P3       | Status/counter model je nedovoljan za reconciliation        | otvoreno |
 | BA-security-audit-webhook-11 | P3       | `INTEGER` kumulativni brojači mogu overflowati              | otvoreno |
 
@@ -236,12 +236,15 @@ Izvoz sada ima **ugovor na izlazu** (`security-audit-webhook.payload.ts`, čist 
 
 ### BA-security-audit-webhook-09 — Nema storage-backed end-to-end/concurrency dokaza
 
-**Severity/status:** P2, otvoreno.  
+**Severity/status:** P2, zatvoreno (W3.47).  
 **Dokaz:** dva mock/pure speca; jedan lokalno compile-blocked. Nema stvarnog Postgres/Redis/BullMQ/HTTP receiver testa.  
 **Uticaj/root cause:** najvažnije delivery garancije, restart i race ponašanje nisu izvršno dokazane.  
 **Korekcija:** hermetički integration stack, controllable receiver i fault injection za crash, timeout, DNS, late commit, parallel worker i state failure.  
 **Acceptance:** cijela matrica prolazi u CI-u na finalnom SHA-u.  
 **Owner/veličina/zavisnosti:** QA/platform, L.
+
+**Status (W3.47, 2027-01-11): zatvoreno.** [`453`](../implementation/453-w347-ba-security-audit-webhook-09-exchange-matrix.md).
+`security-audit-webhook.matrix.integration.spec.ts` pokreće **stvarni** store, **stvarnu** delivery i **stvarni** poster transport nad Postgresom (zamijenjen je samo primalac), u svojoj izolovanoj bazi. Matrica: end-to-end isporuka sa kursorom iza poslanih redova i statusom iz istog reda; dva paralelna ticka → jedan `sent`/jedan `busy` i **jedan** POST; preuzimanje lease-a mrtvog workera; `TIMEOUT`/`DNS_FAILED` ne pomjeraju kursor i oporavak ga pomjera; give-up raspon `GIVE_UP`/`PENDING` → `REPLAYED` sa `missingEvents 0`; odbijeni payload (`PAYLOAD_SCHEMA_UNKNOWN`, `PAYLOAD_TOO_LARGE`) → dva jednoredna raspona uz `failedTotal 0`; primalac **verifikuje** `x-helpdesk-signature` ključem iz `x-helpdesk-key-id`; rotacija pada na prethodni ključ tačno jednom (`activeKeyId`, `keyRotationsTotal`, audit `key_rotated` sa `previousKeyId`/`graceKeyPresent`); pad između „prihvaćeno“ i „kursor upisan“ plaća se **duplikatom, nikad gubitkom**. Dokaz: 8 integracionih testova u CI-ju, modul **150 prolazi / 172** (22 preskočena lokalno), `run-isolated-integration` **25/25**.
 
 ### BA-security-audit-webhook-10 — Status/counter model je nedovoljan za reconciliation
 

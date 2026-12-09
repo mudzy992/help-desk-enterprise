@@ -31,6 +31,11 @@ export const integrationSpecs = Object.freeze([
   // W3.22 (BA-security-audit-webhook-01): a skipped range is a durable row and a
   // replay after recovery sends the original events and marks it REPLAYED.
   "src/modules/security-audit-webhook/security-audit-webhook.quarantine.integration.spec.ts",
+  // W3.47 (BA-security-audit-webhook-09): the exchange matrix against the real
+  // store and the real poster transport - parallel ticks, dead lease, timeout,
+  // give-up and replay, refused payloads, a rotation the receiver verifies, and
+  // the crash window between "accepted" and "cursor written".
+  "src/modules/security-audit-webhook/security-audit-webhook.matrix.integration.spec.ts",
   // W3.24 (BA-settings-01): raw SQL sees only ciphertext, and the rotation path
   // converts a legacy plaintext row without losing the value.
   "src/modules/settings/settings-secret-storage.integration.spec.ts",
