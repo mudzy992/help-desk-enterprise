@@ -131,7 +131,7 @@ Nema direktnog E2E testa sa stvarnim PostgreSQL + Redis/BullMQ + HTTP receiverom
 | BA-security-audit-webhook-05 | P2       | State nema CAS/lock za paralelne tickove                    | zatvoreno (W3.43, [449](../implementation/449-w343-ba-security-audit-webhook-05-state-lease.md)) |
 | BA-security-audit-webhook-06 | P2       | Processor skriva infrastrukturni kvar od BullMQ/statusa     | zatvoreno (W3.44, [450](../implementation/450-w344-ba-security-audit-webhook-06-visible-tick-failures.md)) |
 | BA-security-audit-webhook-07 | P2       | Secret nema minimalnu entropy/rotation epoch politiku       | zatvoreno (W3.45, [451](../implementation/451-w345-ba-security-audit-webhook-07-key-entropy-rotation.md)) |
-| BA-security-audit-webhook-08 | P2       | Batch nema byte/depth budget niti outbound redaction schema | otvoreno |
+| BA-security-audit-webhook-08 | P2       | Batch nema byte/depth budget niti outbound redaction schema | zatvoreno (W3.46, [452](../implementation/452-w346-ba-security-audit-webhook-08-payload-budget-redaction.md)) |
 | BA-security-audit-webhook-09 | P2       | Nema storage-backed end-to-end/concurrency dokaza           | otvoreno |
 | BA-security-audit-webhook-10 | P3       | Status/counter model je nedovoljan za reconciliation        | otvoreno |
 | BA-security-audit-webhook-11 | P3       | `INTEGER` kumulativni brojači mogu overflowati              | otvoreno |
@@ -224,12 +224,15 @@ Tajna sada prolazi **mehaničku entropy politiku**: ≥ 32 znaka, nije samo cifr
 
 ### BA-security-audit-webhook-08 — Batch nema byte/depth budget niti outbound redaction schema
 
-**Severity/status:** P2, otvoreno.  
+**Severity/status:** P2, zatvoreno (W3.46).  
 **Dokaz:** limit je 100 redova, ali `metadata: unknown` se direktno JSON serializuje; nema byte/depth/action schema provjere.  
 **Uticaj/root cause:** veliki ili osjetljivi metadata payload povećava memoriju/egress/retry load i može izvesti PII/tajnu koju je producer pogrešno zapisao.  
 **Korekcija:** action schema registry, sensitivity/redaction policy i maksimalni event/batch byte/depth budget sa quarantineom, nikad silent dropom.  
 **Acceptance:** oversized/cikličan/neodobren metadata ne ruši tick i završava u vidljivom quarantine toku; tajne ne napuštaju sistem.  
 **Owner/veličina/zavisnosti:** webhook + audit-log, M/L; BA-audit-log-07/11.
+
+**Status (W3.46, 2027-01-10): zatvoreno.** [`452`](../implementation/452-w346-ba-security-audit-webhook-08-payload-budget-redaction.md).
+Izvoz sada ima **ugovor na izlazu** (`security-audit-webhook.payload.ts`, čist i testiran pravilom po pravilu): akcija bez registrovanog schema se odbija (`PAYLOAD_SCHEMA_UNKNOWN`), top-level `metadata` ključ van akcijinog allowlista se odbacuje i broji, a vrijednost pod ključem koji liči na tajnu (`password`, `secret`, `token`, `apiKey`, `authorization`, `cookie`, `credential`, `privateKey`, `otp`, `sessionId`, `csrf`) postaje `[REDACTED]` na svakoj dubini. Budžet: event > **8 KiB** (`PAYLOAD_TOO_LARGE`), dubina > **4** (`PAYLOAD_TOO_DEEP`), ciklus/ne-JSON (`PAYLOAD_UNSERIALIZABLE`) — odbijeni; batch se zatvara prije **512 KiB** umjesto da raste. Batch je **prefiks** redova: odbijeni red se upisuje kao karantina od **jednog reda** (`reason = PAYLOAD_REJECTED`, `firstEventId = lastEventId`) prije nego kursor prođe, tok ide dalje, `failedTotal` se ne dira (loš payload nije kvar dostave), a replay ponavlja isti ugovor i ne blokira rasponе iza sebe. U audit lancu red ostaje netaknut — redakcija je izvozna, ne upisna. Nema migracije (koristi postojeću dead-letter tabelu). Dokaz: 15 testova ugovora, 3 delivery scenarija (uključujući da tick ne replaya raspon koji je sam napisao), 2 PostgreSQL integraciona; modul **150 prolazi** (164 ukupno) uz 14 preskočenih lokalno.
 
 ### BA-security-audit-webhook-09 — Nema storage-backed end-to-end/concurrency dokaza
 
