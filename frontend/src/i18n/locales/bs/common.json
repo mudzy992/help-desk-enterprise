@@ -7843,7 +7843,9 @@
     },
     "identity": {
       "body": "Radnja otkriva ili trajno mijenja lične podatke. Potvrdite identitet MFA kodom.",
-      "confirm": "Potvrdi"
+      "confirm": "Potvrdi",
+      "enrollmentRequired": "Potvrda identiteta traži drugi faktor. Uključite MFA (ili registrujte passkey) u podešavanjima naloga pa pokušajte ponovo.",
+      "ssoRequired": "Sesija ne dokazuje drugi faktor ili je starija od 15 minuta. Prijavite se ponovo putem SSO-a, uz MFA, ili potvrdite identitet passkey-jem."
     },
     "picker": {
       "placeholder": "Pretraži po imenu ili e-mailu…",

@@ -135,7 +135,7 @@ Nedostaju stvarni fault/race dokazi: mid-erasure crash na svakoj fazi, retention
 | BA-privacy-04 | P1       | Audit redaction nije atomska niti chain-safe              | zatvoreno (W3.15, [412](../implementation/412-w315-ba-privacy-04-audit-redaction-epoch.md)) |
 | BA-privacy-05 | P2       | Blob/filesystem i DB lifecycle nisu durable koordinirani  | zatvoreno (W3.48, [454](../implementation/454-w348-ba-privacy-05-deletion-manifest.md)) |
 | BA-privacy-06 | P2       | Export download se auditira prije uspješne isporuke       | zatvoreno (W3.49, [455](../implementation/455-w349-ba-privacy-06-export-download-delivery.md)) |
-| BA-privacy-07 | P2       | Fresh-session fallback ne dokazuje SSO MFA                | otvoreno |
+| BA-privacy-07 | P2       | Fresh-session fallback ne dokazuje SSO MFA                | zatvoreno (W3.50, [456](../implementation/456-w350-ba-privacy-07-federated-mfa-fallback.md)) |
 | BA-privacy-08 | P2       | Export build nema ukupni row/byte/memory budget           | otvoreno |
 | BA-privacy-09 | P2       | Queue write nema transactional outbox                     | otvoreno |
 | BA-privacy-10 | P2       | Erasure ledger nije autentičan ni crash/concurrency-safe  | otvoreno |
@@ -255,6 +255,22 @@ isporuke, odsječen ciphertext, `destroy()` prije čitanja, obrisan fajl).
 
 `PrivacyIdentityConfirmer` svaku sesiju korisnika bez lokalnog TOTP-a prihvata do 15 min, bez auth method/acr/amr claim provjere; to uključuje lokalni no-MFA račun. Vezati fallback isključivo za verificirani federated MFA assurance i zahtijevati faktor za local account. **P2, M, privacy/authentication.**
 
+**Status (W3.50, 2027-01-14):** zatvoreno. [`456`](../implementation/456-w350-ba-privacy-07-federated-mfa-fallback.md).
+Mlada sesija više nije dovoljna: `readFederatedMfaAssurance` čita `amr`/`acr` iz **verificiranog** ID-tokena
+(`mfa`/`multipleauthn`/`…:mfa`), provider to nosi na principal, a `SessionRegistryService` upisuje u novu kolonu
+`UserSession.federatedAssurance` (migracija **151**; `NULL` = lokalna sesija, stari red, ili nikakva tvrdnja — i ne
+prolazi). Fallback priznaje **samo** `provider = 'entra'` + `federatedAssurance = 'mfa'` unutar 15 min; SSO sesija bez
+tvrdnje dobija `method: 'federated_mfa'`, lokalni račun bez faktora `method: 'enrollment_required'` (a lokalni račun sa
+passkey-jem `method: 'mfa'`, jer dijalog drži jedini put do step-up-a), dok stara/opozvana sesija dobija
+`method: 'fresh_session'`. `mapPrivacyError` sada šalje `details: { method }`, pa frontend otvara dijalog za kod
+samo kad kod zaista može uspjeti, a inače kaže „uključi MFA“ / „prijavi se ponovo putem SSO-a“. Dokaz:
+`entra-mfa-assurance.spec.ts` **5**, `privacy-identity-confirmer.spec.ts` **16** (matrica svih grana),
+`entra-authentication.provider.spec.ts` i `authentication.service.spec.ts` (+1: prijava upisuje ono što je token rekao),
+`microsoft-entra-id-token.verifier.spec.ts` +1 nad potpisanim tokenom, `privacy-identity-confirmer.integration.spec.ts`
+**6** nad pravim PostgreSQL-om (round trip kolone, `NULL` red iz vremena prije deploya, lokalni račun sa passkey-jem,
+16 min, opozvana sesija) i
+`privacy-view.spec.ts` +2 (metoda → dijalog).
+
 ### BA-privacy-08 — Export build nema ukupni row/byte/memory budget
 
 Builder učitava više kompletnih kolekcija, audit akumulira u array, a ZIP JSON se često gradi kao string; samo attachment bytes imaju cap. Uvesti snapshot/stream paginaciju, ukupni byte/row/time budget i manifest truncation. Load test velikog subjekta mora ostati u memory/SLO granici. **P2, L, privacy/data.**
@@ -351,7 +367,7 @@ Globalni acceptance:
 | BA-privacy-04 | `audit-redaction.ts`              | 0–1/3   |
 | BA-privacy-05 | retention/export/storage calls    | 0–3/4   |
 | BA-privacy-06 | `openDownload`                    | 0–2     |
-| BA-privacy-07 | identity confirmer fresh session  | 0–2     |
+| BA-privacy-07 | `entra-mfa-assurance.ts` + session column | 0–2 |
 | BA-privacy-08 | export builder/service            | 0–3/5   |
 | BA-privacy-09 | request→queue boundaries          | 0–3/4   |
 | BA-privacy-10 | `erasure-ledger.ts`               | 0–3/4   |

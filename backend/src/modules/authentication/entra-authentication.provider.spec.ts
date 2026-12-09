@@ -116,6 +116,7 @@ describe('EntraAuthenticationProvider', () => {
       email: 'token-email@example.com',
       displayName: 'Token Display Name',
       tenantId: '11111111-1111-1111-1111-111111111111',
+      mfaAssurance: 'mfa',
     });
     const principal = await provider.authenticate({
       kind: 'entra_id_token',
@@ -126,6 +127,8 @@ describe('EntraAuthenticationProvider', () => {
       email: 'agent@example.com',
       displayName: 'Directory Agent',
       isLocalOnly: false,
+      // W3.50 (`BA-privacy-07`): carried to the session, not re-derived there.
+      federatedMfaAssurance: 'mfa',
     });
     expect(principal).not.toHaveProperty('provider');
     expect(JSON.stringify(principal)).not.toContain(idToken);

@@ -90,7 +90,11 @@ export const privacyLimits = {
   runRetentionDays: 400,
   /** Four-eyes approval window. */
   approvalWindowDays: 7,
-  /** Session freshness that replaces a TOTP code for users without MFA. */
+  /**
+   * Session freshness that replaces a TOTP code — but only for a federated
+   * session that proves a second factor (W3.50, `BA-privacy-07`). Age alone is
+   * never a confirmation; see `PrivacyIdentityConfirmer`.
+   */
   freshSessionMs: 15 * 60 * 1000,
   /** Examples of free-text replacements shown in the anonymization preview. */
   previewExamples: 3,

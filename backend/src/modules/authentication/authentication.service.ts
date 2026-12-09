@@ -392,7 +392,17 @@ export class AuthenticationService {
       }
       if (credentials.kind !== 'password') {
         // Entra: MFA and password rules belong to Microsoft (Conditional Access).
-        return await this.issueSession(user, 'entra', null, context);
+        // W3.50 (`BA-privacy-07`): what the verified token *proved* is recorded
+        // with the session; the privacy fallback reads it instead of assuming
+        // every SSO session went through a second factor.
+        return await this.issueSession(
+          user,
+          'entra',
+          null,
+          context,
+          false,
+          principal.federatedMfaAssurance ?? 'none',
+        );
       }
       if (!user.mustChangePassword) {
         const policy = await this.policyLoader.load();
@@ -540,6 +550,8 @@ export class AuthenticationService {
     mfaMethod: 'totp' | 'recovery' | 'passkey' | null,
     context: SignInContext,
     rememberMe = false,
+    // W3.50 (`BA-privacy-07`): federated second-factor assurance from the token.
+    federatedAssurance: 'mfa' | 'none' | null = null,
   ): Promise<AuthenticationSessionResponse> {
     // Break-glass SUPER_ADMIN sessions always remain short-lived, even when a
     // client sends rememberMe=true directly instead of using our login form.
@@ -554,6 +566,7 @@ export class AuthenticationService {
       userId: user.id,
       provider,
       mfaMethod,
+      federatedAssurance,
       context,
       policy,
       isAdmin: user.roleKeys.some(

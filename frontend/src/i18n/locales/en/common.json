@@ -7805,7 +7805,9 @@
     },
     "identity": {
       "body": "This action reveals or permanently changes personal data. Confirm your identity with an MFA code.",
-      "confirm": "Confirm"
+      "confirm": "Confirm",
+      "enrollmentRequired": "Confirming identity needs a second factor. Turn on MFA (or register a passkey) in your account settings and try again.",
+      "ssoRequired": "This session does not prove a second factor, or is older than 15 minutes. Sign in through SSO again with MFA, or confirm with a passkey."
     },
     "picker": {
       "placeholder": "Search by name or e-mail…",

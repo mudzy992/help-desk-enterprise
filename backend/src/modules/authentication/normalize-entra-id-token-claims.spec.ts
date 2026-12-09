@@ -20,6 +20,7 @@ describe('normalizeEntraIdTokenClaims', () => {
       email: 'agent@example.com',
       displayName: 'Directory Agent',
       tenantId,
+      mfaAssurance: 'none',
     });
   });
 
@@ -39,7 +40,30 @@ describe('normalizeEntraIdTokenClaims', () => {
       email: 'agent@example.com',
       displayName: 'Agent',
       tenantId,
+      mfaAssurance: 'none',
     });
+  });
+
+  it('records the second factor the token proves and nothing more', () => {
+    const payload = {
+      oid: objectId,
+      tid: tenantId,
+      email: 'agent@example.com',
+      name: 'Agent',
+    };
+    // W3.50 (`BA-privacy-07`): `amr` names the methods performed for this token.
+    expect(
+      normalizeEntraIdTokenClaims({ tenantId, payload: { ...payload, amr: ['pwd', 'mfa'] } })
+        .mfaAssurance,
+    ).toBe('mfa');
+    expect(
+      normalizeEntraIdTokenClaims({ tenantId, payload: { ...payload, amr: 'mfa' } }).mfaAssurance,
+    ).toBe('mfa');
+    // A password-only token is not a second factor, however the tenant is configured.
+    expect(
+      normalizeEntraIdTokenClaims({ tenantId, payload: { ...payload, amr: ['pwd'] } }).mfaAssurance,
+    ).toBe('none');
+    expect(normalizeEntraIdTokenClaims({ tenantId, payload }).mfaAssurance).toBe('none');
   });
 
   it('fails closed for incomplete or mismatched identity data', () => {

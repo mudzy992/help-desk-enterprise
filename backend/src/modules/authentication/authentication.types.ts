@@ -24,6 +24,12 @@ export type AuthenticatedPrincipal = {
   readonly email: string;
   readonly displayName: string;
   readonly isLocalOnly: boolean;
+  /**
+   * W3.50 (`BA-privacy-07`): only a federated sign-in can state this, and only
+   * from the verified token's `amr`/`acr`. Local sign-ins leave it undefined —
+   * their second factor is proven per request, not at session creation.
+   */
+  readonly federatedMfaAssurance?: 'mfa' | 'none';
 };
 
 export type AuthorizationPrincipal = {

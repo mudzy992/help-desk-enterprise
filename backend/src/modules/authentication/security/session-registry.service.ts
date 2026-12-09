@@ -66,6 +66,11 @@ export class SessionRegistryService {
     readonly userId: string;
     readonly provider: 'local' | 'entra' | 'legacy';
     readonly mfaMethod: 'totp' | 'recovery' | 'passkey' | null;
+    /**
+     * W3.50 (`BA-privacy-07`): what a federated sign-in proved about a second
+     * factor. Local sessions pass nothing — their factor lives in `mfaMethod`.
+     */
+    readonly federatedAssurance?: 'mfa' | 'none' | null;
     readonly context: SignInContext;
     readonly policy: AccountSecurityPolicy;
     readonly isAdmin: boolean;
@@ -83,6 +88,7 @@ export class SessionRegistryService {
         userId: input.userId,
         provider: input.provider,
         mfaMethod: input.mfaMethod,
+        federatedAssurance: input.federatedAssurance ?? null,
         ipAddress,
         userAgent,
         rememberMe: input.rememberMe,

@@ -7,6 +7,7 @@ import {
   isPseudonym,
   localizePersonName,
   matchesPersonQuery,
+  identityConfirmationMethod,
   needsIdentityCode,
   privacyNoticeState,
   privacyNoticeStateTone,
@@ -16,7 +17,8 @@ import {
   visiblePrivacyTabs,
 } from "./privacy-view";
 
-const apiError = (code: string) => new ApiError(403, code, "x");
+const apiError = (code: string, details: Record<string, unknown> | null = null) =>
+  new ApiError(403, code, "x", null, details);
 
 describe("privacy tabs", () => {
   it("hides anonymization, exports and the notice editor without the matching permission", () => {
@@ -83,6 +85,36 @@ describe("error codes", () => {
   it("asks for an MFA code only on IDENTITY_CONFIRMATION_REQUIRED", () => {
     expect(needsIdentityCode(apiError("IDENTITY_CONFIRMATION_REQUIRED"))).toBe(true);
     expect(needsIdentityCode(apiError("IDENTITY_CONFIRMATION_FAILED"))).toBe(false);
+  });
+
+  // W3.50 (`BA-privacy-07`): the server now says why it refused, and only one of
+  // the reasons is answered by typing a code.
+  it("opens the code dialog only when a code is what the server wants", () => {
+    expect(needsIdentityCode(apiError("IDENTITY_CONFIRMATION_REQUIRED", { method: "mfa" }))).toBe(
+      true,
+    );
+    expect(
+      needsIdentityCode(apiError("IDENTITY_CONFIRMATION_REQUIRED", { method: "enrollment_required" })),
+    ).toBe(false);
+    expect(
+      needsIdentityCode(apiError("IDENTITY_CONFIRMATION_REQUIRED", { method: "federated_mfa" })),
+    ).toBe(false);
+    expect(
+      needsIdentityCode(apiError("IDENTITY_CONFIRMATION_REQUIRED", { method: "fresh_session" })),
+    ).toBe(false);
+  });
+
+  it("reads the refusal reason, defaulting to a code for servers that send none", () => {
+    expect(identityConfirmationMethod(apiError("IDENTITY_CONFIRMATION_REQUIRED"))).toBe("mfa");
+    expect(
+      identityConfirmationMethod(apiError("IDENTITY_CONFIRMATION_REQUIRED", { method: "weird" })),
+    ).toBe("mfa");
+    expect(
+      identityConfirmationMethod(
+        apiError("IDENTITY_CONFIRMATION_REQUIRED", { method: "enrollment_required" }),
+      ),
+    ).toBe("enrollment_required");
+    expect(identityConfirmationMethod(apiError("FORBIDDEN"))).toBeNull();
   });
 });
 

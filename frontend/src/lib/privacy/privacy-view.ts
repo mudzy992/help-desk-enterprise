@@ -99,9 +99,42 @@ export function readPrivacyErrorCode(error: unknown): PrivacyErrorCode | null {
     : null;
 }
 
-/** The action needs an MFA code (or a fresher session) — ask and retry. */
+/**
+ * W3.50 (`BA-privacy-07`): why the server refused the confirmation. A fresh
+ * session no longer passes on its own, so the three answers are now distinct:
+ * `mfa` (type a code), `federated_mfa` (sign in through SSO again, with MFA) and
+ * `enrollment_required` (this account has no factor to confirm with). Older
+ * servers send no method at all, which keeps the code dialog as the default.
+ */
+export type IdentityConfirmationMethod =
+  | "mfa"
+  | "federated_mfa"
+  | "enrollment_required"
+  | "fresh_session";
+
+export function identityConfirmationMethod(
+  error: unknown,
+): IdentityConfirmationMethod | null {
+  if (readPrivacyErrorCode(error) !== "IDENTITY_CONFIRMATION_REQUIRED") return null;
+  if (!(error instanceof ApiError)) return null;
+  const method = error.details?.method;
+  if (
+    method === "mfa" ||
+    method === "federated_mfa" ||
+    method === "enrollment_required" ||
+    method === "fresh_session"
+  ) {
+    return method;
+  }
+  return "mfa";
+}
+
+/** The action needs an MFA code — ask and retry. */
 export function needsIdentityCode(error: unknown): boolean {
-  return readPrivacyErrorCode(error) === "IDENTITY_CONFIRMATION_REQUIRED";
+  if (readPrivacyErrorCode(error) !== "IDENTITY_CONFIRMATION_REQUIRED") return false;
+  const method = identityConfirmationMethod(error);
+  // `null` means the server predates W3.50: the dialog is still the best guess.
+  return method === null || method === "mfa";
 }
 
 export function formatBytes(bytes: number | null, language: string): string {

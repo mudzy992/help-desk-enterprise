@@ -14,7 +14,17 @@ export function mapPrivacyError(error: unknown): HttpException {
   if (!(error instanceof PrivacyError)) {
     throw error;
   }
-  const body = { code: error.code, message: privacyErrorMessages[error.code], ...(error.details ?? {}) };
+  // W3.50 (`BA-privacy-07`): the details stay at the top level (clients and
+  // existing tests read `method` there) *and* travel inside `details`, the only
+  // place the standard error envelope keeps them — without this the browser
+  // never learns whether a refused confirmation wants a code, a fresh SSO
+  // sign-in or an enrolment, and opens the code dialog for all three.
+  const body = {
+    code: error.code,
+    message: privacyErrorMessages[error.code],
+    ...(error.details ?? {}),
+    ...(error.details === undefined ? {} : { details: error.details }),
+  };
   switch (error.code) {
     case privacyErrorCodes.forbidden:
     case privacyErrorCodes.identityConfirmationFailed:

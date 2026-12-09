@@ -76,7 +76,12 @@ export class EntraAuthenticationProvider implements AuthenticationProvider {
     if (!user.isActive || !canBindExternalIdentity(user)) {
       throw createInvalidCredentialsError();
     }
-    return materializeAuthenticatedPrincipal(user);
+    return {
+      ...materializeAuthenticatedPrincipal(user),
+      // W3.50 (`BA-privacy-07`): the session records what the verified token
+      // proved, so the privacy fallback never has to guess from the provider.
+      federatedMfaAssurance: identity.mfaAssurance,
+    };
   }
 }
 

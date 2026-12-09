@@ -160,6 +160,23 @@ describe('AuthenticationService', () => {
     expect(createSession).toHaveBeenCalledWith(expect.objectContaining({ provider: 'entra' }));
   });
 
+  // W3.50 (`BA-privacy-07`): the session records what the verified token proved,
+  // so the privacy fallback never has to assume that SSO means MFA.
+  it('records the federated MFA assurance the token stated', async () => {
+    authenticate.mockResolvedValue({ ...principal, federatedMfaAssurance: 'mfa' });
+    issue.mockResolvedValue('signed.jwt.token');
+    await service.loginWithEntraIdToken('signed.entra.id-token');
+    expect(createSession).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'entra', federatedAssurance: 'mfa' }),
+    );
+    createSession.mockClear();
+    authenticate.mockResolvedValue({ ...principal, federatedMfaAssurance: 'none' });
+    await service.loginWithEntraIdToken('signed.entra.id-token');
+    expect(createSession).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'entra', federatedAssurance: 'none' }),
+    );
+  });
+
   it('issues a session token for a normalized principal', async () => {
     authenticate.mockResolvedValue(principal);
     issue.mockResolvedValue('signed.jwt.token');

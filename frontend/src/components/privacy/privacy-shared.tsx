@@ -6,6 +6,7 @@ import { useToast } from "@/components/ui/toast";
 import { mapApiError } from "@/lib/map-api-error";
 import { identityStepUpPurpose } from "@/services/security-api";
 import {
+  identityConfirmationMethod,
   localizePersonName,
   matchesPersonQuery,
   needsIdentityCode,
@@ -20,15 +21,34 @@ export function privacyErrorKey(code: PrivacyErrorCode) {
   return `privacy.errors.${code}` as "privacy.errors.PRIVACY_DISABLED";
 }
 
+/**
+ * W3.50 (`BA-privacy-07`): a refused identity confirmation is no longer one
+ * message. A frozen session wants a fresh SSO sign-in and an account without a
+ * factor wants an enrolment — telling either of them to "type the MFA code"
+ * sends them to a dialog that cannot succeed.
+ */
+export function privacyFailureKey(caught: unknown) {
+  const code = readPrivacyErrorCode(caught);
+  if (code !== "IDENTITY_CONFIRMATION_REQUIRED") {
+    return code === null ? null : privacyErrorKey(code);
+  }
+  const method = identityConfirmationMethod(caught);
+  if (method === "enrollment_required") return "privacy.identity.enrollmentRequired" as const;
+  if (method === "federated_mfa" || method === "fresh_session") {
+    return "privacy.identity.ssoRequired" as const;
+  }
+  return privacyErrorKey(code);
+}
+
 /** One toast for any failure: the domain message when known, the generic one otherwise. */
 export function usePrivacyFailure() {
   const { t } = useTranslation();
   const { toast } = useToast();
   return useCallback(
     (caught: unknown) => {
-      const code = readPrivacyErrorCode(caught);
+      const key = privacyFailureKey(caught);
       toast({
-        title: code === null ? t(mapApiError(caught)) : t(privacyErrorKey(code)),
+        title: key === null ? t(mapApiError(caught)) : t(key),
         tone: "danger",
         error: caught,
       });

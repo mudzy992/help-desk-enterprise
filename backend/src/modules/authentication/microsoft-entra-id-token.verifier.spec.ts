@@ -82,12 +82,24 @@ describe('MicrosoftEntraIdTokenVerifier', () => {
       email: 'agent@example.com',
       displayName: 'Agent',
       tenantId,
+      // W3.50 (`BA-privacy-07`): a token without an MFA claim proves no factor.
+      mfaAssurance: 'none',
     });
     expect(fetchImplementation).toHaveBeenCalledWith(
       configuration.jwksUrl,
       expect.objectContaining({ method: 'GET' }),
     );
     expect(JSON.stringify(fetchImplementation.mock.calls)).not.toContain(idToken);
+  });
+
+  it('reads the MFA assurance from a signed token that carries it', async () => {
+    const { publicKey, privateKey } = createKeyPair();
+    const verifier = new MicrosoftEntraIdTokenVerifier(createFetch(createJwks(publicKey)));
+    const verified = await verifier.verify({
+      idToken: createIdToken(privateKey, { amr: ['pwd', 'mfa'] }),
+      configuration,
+    });
+    expect(verified.mfaAssurance).toBe('mfa');
   });
 
   it('fails closed for invalid issuer, audience, tenant, or signature', async () => {

@@ -14,8 +14,22 @@ import { PrivacyError } from './privacy.error';
  * - an account with a fresh passkey step-up (Paket 5.4.0-a) confirms without
  *   typing a code — the marker is single-use and at most 2 minutes old;
  * - an account with MFA enabled types a current TOTP (or recovery) code;
- * - an account without local MFA (SSO — Entra enforces its own MFA) must have
- *   signed in within the last 15 minutes.
+ * - an account without local MFA confirms through a session young enough
+ *   (≤ 15 min) **and** one that *proves* a second factor.
+ *
+ * W3.50 (`BA-privacy-07`): that last branch used to accept any session of the
+ * user younger than 15 minutes, so a password-only local sign-in was treated as
+ * a second factor — the thing the whole confirmation exists to rule out. The
+ * age is now a necessary condition, never a sufficient one:
+ * - only a federated sign-in whose verified token carried an MFA assurance
+ *   (`amr`/`acr`, recorded as `UserSession.federatedAssurance = 'mfa'`) may use
+ *   the fallback; every other fresh session is refused;
+ * - an SSO session without that evidence is told to sign in again
+ *   (`method: 'federated_mfa'`);
+ * - a local account has no federated assurance to offer at all: if it holds a
+ *   passkey the dialog is still the way in (`method: 'mfa'` — the dialog offers
+ *   the passkey step-up), and only an account with no factor whatsoever is told
+ *   to enroll one (`method: 'enrollment_required'`) instead of silently passing.
  */
 @Injectable()
 export class PrivacyIdentityConfirmer {
@@ -29,7 +43,7 @@ export class PrivacyIdentityConfirmer {
     actor: PrivacyActor,
     code: string | undefined,
     now: Date = new Date(),
-  ): Promise<'passkey' | 'mfa' | 'fresh_session'> {
+  ): Promise<'passkey' | 'mfa' | 'federated_mfa'> {
     const userId = actor.principal.subjectId;
     // Paket 5.4.0-a: a fresh passkey step-up marker is a proof of identity.
     // Consumed even if the caller's action fails afterwards — a marker is
@@ -90,7 +104,13 @@ export class PrivacyIdentityConfirmer {
         ? null
         : await this.prisma.userSession.findUnique({
             where: { id: actor.sessionId },
-            select: { userId: true, createdAt: true, revokedAt: true },
+            select: {
+              userId: true,
+              createdAt: true,
+              revokedAt: true,
+              provider: true,
+              federatedAssurance: true,
+            },
           });
     if (
       session === null ||
@@ -98,8 +118,43 @@ export class PrivacyIdentityConfirmer {
       session.revokedAt !== null ||
       now.getTime() - session.createdAt.getTime() > privacyLimits.freshSessionMs
     ) {
-      throw new PrivacyError(privacyErrorCodes.identityConfirmationRequired, { method: 'fresh_session' });
+      // The session is gone, belongs to someone else, was revoked, or is simply
+      // too old: signing in again is the answer, whichever branch would follow.
+      throw new PrivacyError(privacyErrorCodes.identityConfirmationRequired, {
+        method: 'fresh_session',
+      });
     }
-    return 'fresh_session';
+    if (session.provider === 'entra' && session.federatedAssurance === 'mfa') {
+      return 'federated_mfa';
+    }
+    if (session.provider === 'entra') {
+      // A fresh SSO session that never proved a second factor. The user can fix
+      // this by signing in again (with MFA, which the ID token then reports) or
+      // by stepping up with a passkey — but not by waiting.
+      throw new PrivacyError(privacyErrorCodes.identityConfirmationRequired, {
+        method: 'federated_mfa',
+      });
+    }
+    // A local (or legacy) session: no federated assurance exists and no TOTP is
+    // enrolled. Saying "fresh session" would be the old lie. If a passkey is
+    // registered the confirmation dialog is still a working route (it performs
+    // the step-up); an account with no factor at all can only be told to add one.
+    throw new PrivacyError(privacyErrorCodes.identityConfirmationRequired, {
+      method: (await this.hasPasskeyCredential(userId)) ? 'mfa' : 'enrollment_required',
+    });
+  }
+
+  /**
+   * W3.50: does the account hold a passkey? Only asked on the refusal path of a
+   * local account, so a successful confirmation never pays for it. A failed
+   * read is treated as "yes": the dialog is the only surface that can perform a
+   * step-up, and claiming the account has no factor would close that door.
+   */
+  private async hasPasskeyCredential(userId: string): Promise<boolean> {
+    try {
+      return (await this.prisma.userPasskeyCredential.count({ where: { userId } })) > 0;
+    } catch {
+      return true;
+    }
   }
 }

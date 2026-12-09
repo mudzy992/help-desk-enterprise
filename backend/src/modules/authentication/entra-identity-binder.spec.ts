@@ -39,6 +39,7 @@ const identity: NormalizedEntraIdentity = {
   email: 'agent@example.com',
   displayName: 'Directory Agent',
   tenantId: '11111111-1111-1111-1111-111111111111',
+  mfaAssurance: 'none',
 };
 
 describe('EntraIdentityBinder', () => {

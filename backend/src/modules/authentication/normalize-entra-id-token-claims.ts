@@ -1,5 +1,6 @@
 import { createInvalidCredentialsError } from './authentication.error';
 import { isEntraDirectoryObjectIdentifier } from './entra-authentication.constants';
+import { readFederatedMfaAssurance } from './entra-mfa-assurance';
 import type { NormalizedEntraIdentity } from './entra-id-token.verifier';
 import { normalizeEmailAddress } from './normalize-email-address';
 
@@ -17,6 +18,8 @@ export function normalizeEntraIdTokenClaims(input: {
     email: readEmailClaim(input.payload),
     displayName,
     tenantId,
+    // W3.50 (`BA-privacy-07`): the token's own statement about a second factor.
+    mfaAssurance: readFederatedMfaAssurance(input.payload),
   };
 }
 
