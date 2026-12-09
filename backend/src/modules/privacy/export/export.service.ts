@@ -224,6 +224,8 @@ export class PrivacyExportService {
     const decrypt = createExportDecryptStream(readExportDecryptionKeys());
     const source = createReadStream(file);
     source.on('error', (error) => decrypt.destroy(error));
+    // The file feeds the cipher; the tracker only watches what comes out of it.
+    source.pipe(decrypt);
     const delivery = trackExportDelivery({
       stream: decrypt,
       startedAt,

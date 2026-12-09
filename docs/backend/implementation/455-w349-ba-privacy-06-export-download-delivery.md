@@ -42,6 +42,18 @@ Settlement nikad ne baca u stream: ako audit upis padne, preuzimanje se dovršav
 
 ## 3. Dokaz
 
+**Unit** — `export-download.spec.ts` **5** (bez baze: pravi šifrovani `.hdx`, pravi cipher, pravi tracker, lažni prisma koji samo bilježi upise):
+
+| test | garancija |
+|---|---|
+| isporuka | pokušaj zapisan **prije** prvog bajta, bajti stižu do potrošača, `download_attempted` → `downloaded` sa `bytes`, oba brojača 1 |
+| fajl nedostaje | `EXPORT_EXPIRED` + `download_failed` (`file_missing`), `downloadCount 0` |
+| prekinuto | `client_aborted`, `downloadCount 0` |
+| odsječen ciphertext | `decrypt_failed`, `downloadCount 0` |
+| tuđi zahtjev | `FORBIDDEN` **prije** ijednog audita i ijednog brojača |
+
+Ovaj spec postoji zbog stvarnog kvara u ovom paketu: prva verzija `openDownload`-a je zaboravila `source.pipe(decrypt)`, pa stream nikad nije dobio nijedan bajt — a to je uhvatio tek integracioni job u CI-ju (tri testa po 120 s timeout) jer se integracioni specifikaciji lokalno preskaču. Sada isti kvar padne u `npm test` za milisekunde.
+
 **Unit** — `export-delivery.spec.ts` **7**:
 
 | test | garancija |
@@ -61,7 +73,7 @@ Settlement nikad ne baca u stream: ako audit upis padne, preuzimanje se dovršav
 3. `stream.destroy()` prije čitanja → `client_aborted`, `downloadCount 0`;
 4. obrisan fajl → `EXPORT_EXPIRED`, `download_failed` sa `file_missing`, `bytes 0`, `downloadCount 0`.
 
-**Ostalo.** Frontend `tsc -b` čist, `vitest run` **2004** testa prošla (`admin-ops-i18n-coverage` uključuje nove labele), backend `jest src/modules/privacy src/modules/audit-log` **306/351**, `nest build` 0 grešaka, ESLint čist na izmijenjenim putanjama, `check-backend-findings`, `check-docs-content`, `check-backend-wiring` zeleni.
+**Ostalo.** Frontend `tsc -b` čist, `vitest run` **2004** testa prošla (`admin-ops-i18n-coverage` uključuje nove labele), backend `jest src/modules/privacy src/modules/audit-log` **311/356**, `nest build` 0 grešaka, ESLint čist na izmijenjenim putanjama, `check-backend-findings`, `check-docs-content`, `check-backend-wiring` zeleni.
 
 ## 4. Šta ovaj paket ne tvrdi
 
