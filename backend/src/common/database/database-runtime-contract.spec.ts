@@ -53,8 +53,10 @@ describe('database runtime contract', () => {
     expect(query.values).toEqual([expectedSchemaMigration]);
     expect(query.text).toContain('finished_at IS NULL');
     // Deliberately literal: a new migration must be a conscious edit here, not something the test infers.
+    // W3.49: the sentinel follows the latest migration; this literal is the second
+    // half of the conscious edit, so the pin cannot drift silently.
     expect(expectedSchemaMigration).toBe(
-      '20280109120000_w345_webhook_key_epoch',
+      '20280112120000_w349_export_download_delivery',
     );
   });
 });
