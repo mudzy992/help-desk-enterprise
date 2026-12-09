@@ -148,7 +148,11 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
   [auditLogActions.privacyRequestExtended]: schema(['extendedDueAt'], 'restricted'),
   [auditLogActions.privacyRequestClosed]: schema(['onTime', 'outcome'], 'restricted'),
   [auditLogActions.privacyExportRequested]: schema(['includeAttachments', 'includeInternalNotes', 'internalNotesReason', 'requestId', 'subjectUserId'], 'restricted'),
-  [auditLogActions.privacyExportDownloaded]: schema(['download', 'subjectUserId'], 'restricted'),
+  [auditLogActions.privacyExportDownloadAttempted]: schema(['download', 'subjectUserId'], 'restricted'),
+  // W3.49 (`BA-privacy-06`): the delivered event names what actually reached the
+  // client (bytes, milliseconds); the failed one names why it did not.
+  [auditLogActions.privacyExportDownloaded]: schema(['bytes', 'download', 'durationMs', 'subjectUserId'], 'restricted'),
+  [auditLogActions.privacyExportDownloadFailed]: schema(['bytes', 'download', 'reason', 'subjectUserId'], 'restricted'),
   [auditLogActions.privacyErasureRequested]: schema(['deleteOwnAttachments', 'identity', 'needsApproval', 'requestId', 'userId'], 'restricted'),
   [auditLogActions.privacyErasureApproved]: schema(['identity', 'userId'], 'restricted'),
   [auditLogActions.privacyErasureCancelled]: schema(['userId'], 'restricted'),

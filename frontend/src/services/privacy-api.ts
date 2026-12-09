@@ -235,7 +235,11 @@ export type PrivacyExport = {
   readonly includeAttachments: boolean;
   readonly includeInternalNotes: boolean;
   readonly sizeBytes: number | null;
+  /** Deliveries that reached the end of the stream (W3.49). */
   readonly downloadCount: number;
+  /** Deliveries that were started, including failed and aborted ones. */
+  readonly downloadAttempts: number;
+  readonly lastDeliveredAt: string | null;
   readonly error: string | null;
   readonly requestedByUserId: string | null;
   readonly canDownload: boolean;

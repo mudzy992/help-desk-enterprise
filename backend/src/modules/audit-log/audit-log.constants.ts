@@ -147,7 +147,11 @@ export const auditLogActions = {
   privacyRequestExtended: 'privacy.request.extended',
   privacyRequestClosed: 'privacy.request.closed',
   privacyExportRequested: 'privacy.export.requested',
+  // W3.49 (`BA-privacy-06`): an attempt and a delivery are different events, and a
+  // failed delivery is neither of them pretending to be the other.
+  privacyExportDownloadAttempted: 'privacy.export.download_attempted',
   privacyExportDownloaded: 'privacy.export.downloaded',
+  privacyExportDownloadFailed: 'privacy.export.download_failed',
   privacyErasureRequested: 'privacy.erasure.requested',
   privacyErasureApproved: 'privacy.erasure.approved',
   privacyErasureCancelled: 'privacy.erasure.cancelled',

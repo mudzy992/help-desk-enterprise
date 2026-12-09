@@ -272,7 +272,18 @@ export function PrivacyExportsPanel({
                       {format.dateTime(item.createdAt)}
                     </td>
                     <td className="px-3 text-muted-foreground">{format.date(item.expiresAt)}</td>
-                    <td className="tnum px-3 text-right">{item.downloadCount}</td>
+                    <td className="tnum px-3 text-right">
+                      {item.downloadCount}
+                      {item.downloadAttempts > item.downloadCount ? (
+                        // W3.49: started deliveries that never reached the client are
+                        // visible here instead of hiding inside the delivered count.
+                        <p className={`${hintClassName} mt-1 text-[11.5px]`}>
+                          {t("privacy.exports.attemptsHint", {
+                            count: item.downloadAttempts - item.downloadCount,
+                          })}
+                        </p>
+                      ) : null}
+                    </td>
                     <td className="px-2 text-right">
                       {item.status === "READY" ? (
                         item.canDownload ? (

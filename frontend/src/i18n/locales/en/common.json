@@ -347,7 +347,9 @@
             "privacy_request_extended": "Privacy request — deadline extended",
             "privacy_request_closed": "Privacy request — closed",
             "privacy_export_requested": "Personal-data export — requested",
+            "privacy_export_download_attempted": "Personal-data export — download started",
             "privacy_export_downloaded": "Personal-data export — downloaded",
+            "privacy_export_download_failed": "Personal-data export — download did not finish",
             "privacy_erasure_requested": "Personal-data erasure — requested",
             "privacy_erasure_approved": "Personal-data erasure — approved",
             "privacy_erasure_cancelled": "Personal-data erasure — cancelled",
@@ -769,7 +771,11 @@
           "reason": {
             "admin_reset": "Administrator reset the password",
             "fallback_reassigned": "Group moved to a replacement",
-            "DIRECTORY_ACCOUNT_NOT_LOCAL": "Directory account (not local)"
+            "DIRECTORY_ACCOUNT_NOT_LOCAL": "Directory account (not local)",
+            "client_aborted": "The client aborted the download",
+            "decrypt_failed": "Decryption failed",
+            "read_failed": "Reading the file failed",
+            "file_missing": "The export file is missing"
           },
           "source": {
             "manual_directory_catalog": "Manual directory catalogue"
@@ -7992,6 +7998,7 @@
         "expires": "Expires",
         "downloads": "Downloads"
       },
+      "attemptsHint": "{{count}} attempts without delivery",
       "status": {
         "QUEUED": "Queued",
         "RUNNING": "Preparing",

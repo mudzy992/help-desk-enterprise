@@ -11,7 +11,8 @@ export const knownAuditMetadataValues: Readonly<Record<string, readonly string[]
   // Incident statuses travel in `from` / `to` of `status.incident.*` events.
   from: ["INVESTIGATING", "IDENTIFIED", "MONITORING", "RESOLVED"],
   to: ["INVESTIGATING", "IDENTIFIED", "MONITORING", "RESOLVED"],
-  reason: ["admin_reset", "fallback_reassigned", "DIRECTORY_ACCOUNT_NOT_LOCAL"],
+  // W3.49: why a personal-data export delivery did not finish.
+  reason: ["admin_reset", "fallback_reassigned", "DIRECTORY_ACCOUNT_NOT_LOCAL", "client_aborted", "decrypt_failed", "read_failed", "file_missing"],
   source: ["manual_directory_catalog"],
   via: ["admin", "server", "rekey-asset-licenses", "seed-default-role-permissions"],
   format: ["csv", "json", "xlsx"],

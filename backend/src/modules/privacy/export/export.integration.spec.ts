@@ -2,7 +2,7 @@
  * Paket 2.6 (§14): data-subject export against a real PostgreSQL. Runs only
  * when PRIVACY_IT_DATABASE_URL points at a migrated, disposable database.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -116,9 +116,16 @@ describeIfDatabase('privacy export (integration)', () => {
     expect(readFileSync(file).subarray(0, 4).toString()).toBe('HDX1');
 
     await expect(service.openDownload(ids.export, actor(ids.other))).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    const { stream, filename } = await service.openDownload(ids.export, actor(ids.dpo));
+    const { stream, filename, whenSettled } = await service.openDownload(ids.export, actor(ids.dpo));
     expect(filename).toMatch(/\.zip$/);
+    // W3.49 (`BA-privacy-06`): opening is an attempt - nothing is delivered yet, and
+    // no `downloaded` event exists until the stream ends.
+    const beforeDelivery = await prisma.privacyExport.findUniqueOrThrow({ where: { id: ids.export } });
+    expect(beforeDelivery).toMatchObject({ downloadAttempts: 1, downloadCount: 0 });
+    expect(await prisma.auditLog.count({ where: { action: 'privacy.export.download_attempted', entityId: ids.export } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { action: 'privacy.export.downloaded', entityId: ids.export } })).toBe(0);
     const zip = await JSZip.loadAsync(await collect(stream));
+    await whenSettled();
     const names = Object.keys(zip.files);
     expect(names).toEqual(
       expect.arrayContaining([
@@ -155,8 +162,62 @@ describeIfDatabase('privacy export (integration)', () => {
     expect(sessions[0].ipAddress).toBe('10.1.2.3');
 
     const row = await prisma.privacyExport.findUniqueOrThrow({ where: { id: ids.export } });
-    expect(row.downloadCount).toBe(1);
-    expect(await prisma.auditLog.count({ where: { action: 'privacy.export.downloaded', entityId: ids.export } })).toBe(1);
+    expect(row).toMatchObject({ downloadCount: 1, downloadAttempts: 1 });
+    expect(row.lastDeliveredAt).not.toBeNull();
+    const delivered = await prisma.auditLog.findFirstOrThrow({
+      where: { action: 'privacy.export.downloaded', entityId: ids.export },
+    });
+    expect(delivered.metadata).toMatchObject({ download: 1, subjectUserId: ids.subject });
+  });
+
+  // W3.49 (`BA-privacy-06`): a fresh READY export per failure mode, so the counter
+  // of one case cannot hide behind another.
+  const freshExport = async (): Promise<string> => {
+    const { view } = await service.create({ subjectUserId: ids.subject, includeAttachments: false }, actor(ids.dpo));
+    await service.execute(view.id);
+    return view.id;
+  };
+
+  it('records a corrupt ciphertext as a failed delivery, not as a download', async () => {
+    const id = await freshExport();
+    const file = path.join(exportRoot, `${id}.hdx`);
+    // Drop the trailing tag: the stream authenticates frame by frame, so this is a
+    // real "delivered half a file" scenario, not a synthetic flag.
+    const encrypted = readFileSync(file);
+    writeFileSync(file, encrypted.subarray(0, encrypted.length - 20));
+
+    const { stream, whenSettled } = await service.openDownload(id, actor(ids.dpo));
+    await expect(collect(stream)).rejects.toThrow();
+    await whenSettled();
+
+    const row = await prisma.privacyExport.findUniqueOrThrow({ where: { id } });
+    expect(row).toMatchObject({ downloadAttempts: 1, downloadCount: 0, lastDeliveredAt: null });
+    expect(await prisma.auditLog.count({ where: { action: 'privacy.export.downloaded', entityId: id } })).toBe(0);
+    const failed = await prisma.auditLog.findFirstOrThrow({ where: { action: 'privacy.export.download_failed', entityId: id } });
+    expect(failed.metadata).toMatchObject({ reason: 'decrypt_failed', download: 1, subjectUserId: ids.subject });
+  });
+
+  it('records a client that disconnects before reading as an aborted delivery', async () => {
+    const id = await freshExport();
+    const { stream, whenSettled } = await service.openDownload(id, actor(ids.dpo));
+    stream.destroy();
+    await whenSettled();
+
+    const row = await prisma.privacyExport.findUniqueOrThrow({ where: { id } });
+    expect(row).toMatchObject({ downloadAttempts: 1, downloadCount: 0 });
+    const failed = await prisma.auditLog.findFirstOrThrow({ where: { action: 'privacy.export.download_failed', entityId: id } });
+    expect(failed.metadata).toMatchObject({ reason: 'client_aborted', download: 1 });
+  });
+
+  it('records a missing file as a failed attempt and still refuses the download', async () => {
+    const id = await freshExport();
+    rmSync(path.join(exportRoot, `${id}.hdx`));
+    await expect(service.openDownload(id, actor(ids.dpo))).rejects.toMatchObject({ code: 'EXPORT_EXPIRED' });
+
+    const row = await prisma.privacyExport.findUniqueOrThrow({ where: { id } });
+    expect(row).toMatchObject({ downloadAttempts: 1, downloadCount: 0 });
+    const failed = await prisma.auditLog.findFirstOrThrow({ where: { action: 'privacy.export.download_failed', entityId: id } });
+    expect(failed.metadata).toMatchObject({ reason: 'file_missing', bytes: 0 });
   });
 
   it('includes internal notes only when requested with a reason', async () => {

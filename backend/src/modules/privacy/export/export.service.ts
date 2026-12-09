@@ -18,6 +18,7 @@ import { privacyErrorCodes, privacyLimits, type ExportStatus } from '../privacy.
 import { PrivacyError } from '../privacy.error';
 import { ExportBuilder, type ExportSummary } from './export-builder';
 import { createExportDecryptStream, createExportEncryptStream, readExportDecryptionKeys, readExportMasterKey } from './export-cipher';
+import { trackExportDelivery, type ExportDeliveryReason } from './export-delivery';
 
 export const PRIVACY_EXPORT_ROOT = Symbol('PRIVACY_EXPORT_ROOT');
 export const defaultPrivacyExportRoot = () => path.join(resolveUploadRoot(), 'privacy-exports');
@@ -47,7 +48,11 @@ export type ExportView = {
   readonly includeAttachments: boolean;
   readonly includeInternalNotes: boolean;
   readonly sizeBytes: number | null;
+  /** Deliveries that reached the end of the stream (W3.49). */
   readonly downloadCount: number;
+  /** Deliveries that were started, including the ones that failed or were aborted. */
+  readonly downloadAttempts: number;
+  readonly lastDeliveredAt: string | null;
   readonly error: string | null;
   readonly requestedByUserId: string | null;
   /** Only the person who started the export may download it (§5.1). */
@@ -66,6 +71,8 @@ const exportSelect = {
   includeInternalNotes: true,
   sizeBytes: true,
   downloadCount: true,
+  downloadAttempts: true,
+  lastDeliveredAt: true,
   error: true,
   requestedByUserId: true,
   expiresAt: true,
@@ -82,6 +89,8 @@ type ExportRow = {
   includeInternalNotes: boolean;
   sizeBytes: number | null;
   downloadCount: number;
+  downloadAttempts: number;
+  lastDeliveredAt: Date | null;
   error: string | null;
   requestedByUserId: string | null;
   expiresAt: Date | null;
@@ -186,31 +195,124 @@ export class PrivacyExportService {
   /**
    * Download (the identity check is done by the caller). Decrypts on the fly;
    * every segment is authenticated before it is sent.
+   *
+   * W3.49 (`BA-privacy-06`): opening the stream is an **attempt**, not a
+   * delivery. The attempt is written before the first byte is read, and the
+   * delivery (`downloadCount` + `privacy.export.downloaded`) is written by
+   * `trackExportDelivery` when the consumer really reached the end. A missing
+   * file, a corrupt ciphertext or a client that disconnects is recorded as
+   * `privacy.export.download_failed` with its reason - never as a download.
    */
-  async openDownload(id: string, actor: PrivacyActor, now: Date = new Date()): Promise<{ stream: Readable; filename: string }> {
+  async openDownload(
+    id: string,
+    actor: PrivacyActor,
+    now: Date = new Date(),
+  ): Promise<{ stream: Readable; filename: string; whenSettled: () => Promise<void> }> {
     const actorId = actor.principal.subjectId;
     const row = await this.assertDownloadable(id, actorId, now);
     const key = readExportMasterKey();
     if (key === null) throw new PrivacyError(privacyErrorCodes.exportNotReady);
     const file = this.filePath(row.id);
-    await stat(file).catch(() => {
+    const attempt = await this.recordDownloadAttempt(row.id, row.subjectUserId, actorId, actor.requestId);
+    try {
+      await stat(file);
+    } catch {
+      await this.recordDeliveryFailure(row.id, row.subjectUserId, actorId, actor.requestId, attempt, 0, 'file_missing');
       throw new PrivacyError(privacyErrorCodes.exportExpired);
+    }
+    const startedAt = Date.now();
+    const decrypt = createExportDecryptStream(readExportDecryptionKeys());
+    const source = createReadStream(file);
+    source.on('error', (error) => decrypt.destroy(error));
+    const delivery = trackExportDelivery({
+      stream: decrypt,
+      startedAt,
+      logger: this.logger,
+      sink: {
+        settle: (result) =>
+          result.delivered
+            ? this.recordDelivery(row.id, row.subjectUserId, actorId, actor.requestId, result.bytes, result.durationMs)
+            : this.recordDeliveryFailure(
+                row.id,
+                row.subjectUserId,
+                actorId,
+                actor.requestId,
+                attempt,
+                result.bytes,
+                result.reason ?? 'read_failed',
+              ),
+      },
     });
+    return { stream: delivery.stream, filename: `izvoz-licnih-podataka-${row.id}.zip`, whenSettled: delivery.whenSettled };
+  }
+
+  /** The attempt is durable before the first byte: a crash mid-stream is still visible. */
+  private async recordDownloadAttempt(
+    id: string,
+    subjectUserId: string,
+    actorUserId: string,
+    requestId: string | null,
+  ): Promise<number> {
+    return this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.privacyExport.update({
+        where: { id },
+        data: { downloadAttempts: { increment: 1 }, lastDownloadAt: new Date() },
+        select: { downloadAttempts: true },
+      });
+      await recordAuditEntry(transaction as never, {
+        action: auditLogActions.privacyExportDownloadAttempted,
+        entityType: auditLogEntityTypes.privacyExport,
+        entityId: id,
+        metadata: { subjectUserId, download: updated.downloadAttempts },
+        actorUserId,
+        requestId,
+      });
+      return updated.downloadAttempts;
+    });
+  }
+
+  private async recordDelivery(
+    id: string,
+    subjectUserId: string,
+    actorUserId: string,
+    requestId: string | null,
+    bytes: number,
+    durationMs: number,
+  ): Promise<void> {
     await this.prisma.$transaction(async (transaction) => {
-      await transaction.privacyExport.update({ where: { id }, data: { downloadCount: { increment: 1 } } });
+      const updated = await transaction.privacyExport.update({
+        where: { id },
+        data: { downloadCount: { increment: 1 }, lastDeliveredAt: new Date() },
+        select: { downloadCount: true },
+      });
       await recordAuditEntry(transaction as never, {
         action: auditLogActions.privacyExportDownloaded,
         entityType: auditLogEntityTypes.privacyExport,
         entityId: id,
-        metadata: { subjectUserId: row.subjectUserId, download: row.downloadCount + 1 },
-        actorUserId: actorId,
-        requestId: actor.requestId,
+        metadata: { subjectUserId, download: updated.downloadCount, bytes, durationMs },
+        actorUserId,
+        requestId,
       });
     });
-    const decrypt = createExportDecryptStream(readExportDecryptionKeys());
-    const source = createReadStream(file);
-    source.on('error', (error) => decrypt.destroy(error));
-    return { stream: source.pipe(decrypt), filename: `izvoz-licnih-podataka-${row.id}.zip` };
+  }
+
+  private async recordDeliveryFailure(
+    id: string,
+    subjectUserId: string,
+    actorUserId: string,
+    requestId: string | null,
+    attempt: number,
+    bytes: number,
+    reason: ExportDeliveryReason,
+  ): Promise<void> {
+    await recordAuditEntry(this.prisma as never, {
+      action: auditLogActions.privacyExportDownloadFailed,
+      entityType: auditLogEntityTypes.privacyExport,
+      entityId: id,
+      metadata: { subjectUserId, download: attempt, bytes, reason },
+      actorUserId,
+      requestId,
+    });
   }
 
   /** Checks before asking for MFA, so a wrong request fails fast. */
@@ -383,6 +485,8 @@ export class PrivacyExportService {
       includeInternalNotes: row.includeInternalNotes,
       sizeBytes: row.sizeBytes,
       downloadCount: row.downloadCount,
+      downloadAttempts: row.downloadAttempts,
+      lastDeliveredAt: row.lastDeliveredAt?.toISOString() ?? null,
       error: row.error,
       requestedByUserId: row.requestedByUserId,
       canDownload:

@@ -100,7 +100,13 @@ model PrivacyExport {
   internalNotesReason  String? @db.VarChar(1000)
   storageKey        String?   @db.VarChar(300)
   sizeBytes         Int?
+  /// W3.49 (`BA-privacy-06`): `downloadAttempts` counts started deliveries,
+  /// `downloadCount` only deliveries that reached the end of the stream.
+  downloadAttempts  Int       @default(0)
   downloadCount     Int       @default(0)
+  /// Last attempt (successful or not) and last completed delivery.
+  lastDownloadAt    DateTime?
+  lastDeliveredAt   DateTime?
   error             String?   @db.VarChar(1000)
   requestedByUserId String?
   expiresAt         DateTime?

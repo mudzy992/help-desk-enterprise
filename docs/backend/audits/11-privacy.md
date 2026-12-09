@@ -134,7 +134,7 @@ Nedostaju stvarni fault/race dokazi: mid-erasure crash na svakoj fazi, retention
 | BA-privacy-03 | P1       | Retention Redis lock može isteći i obrisati tuđi lease    | zatvoreno (W3.14, [411](../implementation/411-w314-ba-privacy-03-retention-lease.md)) |
 | BA-privacy-04 | P1       | Audit redaction nije atomska niti chain-safe              | zatvoreno (W3.15, [412](../implementation/412-w315-ba-privacy-04-audit-redaction-epoch.md)) |
 | BA-privacy-05 | P2       | Blob/filesystem i DB lifecycle nisu durable koordinirani  | zatvoreno (W3.48, [454](../implementation/454-w348-ba-privacy-05-deletion-manifest.md)) |
-| BA-privacy-06 | P2       | Export download se auditira prije uspješne isporuke       | otvoreno |
+| BA-privacy-06 | P2       | Export download se auditira prije uspješne isporuke       | zatvoreno (W3.49, [455](../implementation/455-w349-ba-privacy-06-export-download-delivery.md)) |
 | BA-privacy-07 | P2       | Fresh-session fallback ne dokazuje SSO MFA                | otvoreno |
 | BA-privacy-08 | P2       | Export build nema ukupni row/byte/memory budget           | otvoreno |
 | BA-privacy-09 | P2       | Queue write nema transactional outbox                     | otvoreno |
@@ -237,6 +237,19 @@ redu i konvergenciju poslije uklonjene prepreke).
 ### BA-privacy-06 — Export download se auditira prije uspješne isporuke
 
 `openDownload` incrementira count/audit prije createReadStream/decrypt i prije klijentske isporuke. Corrupt/missing/aborted stream izgleda kao uspješan download. Uvesti attempt + completed semantics ili signed delivery token/stream completion signal; testirati corrupt/abort. **P2, M, privacy/API.**
+
+**Status (W3.49, 2027-01-13):** zatvoreno. [`455`](../implementation/455-w349-ba-privacy-06-export-download-delivery.md).
+Preuzimanje je sada **pokušaj** pa **isporuka**: `openDownload` prije prvog bajta upiše `downloadAttempts + 1`,
+`lastDownloadAt` i `privacy.export.download_attempted` (u jednoj transakciji), a `downloadCount`, `lastDeliveredAt` i
+`privacy.export.downloaded` piše `trackExportDelivery` tek kad potrošač stigne do `end` — sa brojem plaintext bajtova i
+trajanjem. `error` na izvoru ili cipheru je `privacy.export.download_failed` sa `decrypt_failed`/`read_failed`, `close`
+bez `end` je `client_aborted`, a nedostajući fajl `file_missing` (uz `EXPORT_EXPIRED`). Settlement je tačno jedan,
+nikad ne baca u stream (pad audita se loguje, preuzimanje se dovršava) i ima `whenSettled()` za dokazivo čekanje.
+Migracija **150** dodaje `downloadAttempts`, `lastDownloadAt`, `lastDeliveredAt`; `downloadCount` od sada broji samo
+isporuke, a tabela izvoza prikazuje „{{count}} pokušaja bez isporuke“ kad se brojevi raziđu. Dokaz:
+`export-delivery.spec.ts` **7** (uključujući `client_aborted`, cipher grešku, tačno jedan settlement i pad audita) i
+`export.integration.spec.ts` **+4** nad pravim PostgreSQL-om i pravim šifrovanim fajlom (pokušaj vidljiv **prije**
+isporuke, odsječen ciphertext, `destroy()` prije čitanja, obrisan fajl).
 
 ### BA-privacy-07 — Fresh-session fallback ne dokazuje SSO MFA
 

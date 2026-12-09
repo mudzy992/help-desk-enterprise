@@ -349,7 +349,9 @@
             "privacy_request_extended": "Zahtjev za privatnost — produžen rok",
             "privacy_request_closed": "Zahtjev za privatnost — zatvoren",
             "privacy_export_requested": "Izvoz ličnih podataka — zatražen",
+            "privacy_export_download_attempted": "Izvoz ličnih podataka — preuzimanje započeto",
             "privacy_export_downloaded": "Izvoz ličnih podataka — preuzet",
+            "privacy_export_download_failed": "Izvoz ličnih podataka — preuzimanje nije završeno",
             "privacy_erasure_requested": "Brisanje ličnih podataka — zatražen",
             "privacy_erasure_approved": "Brisanje ličnih podataka — odobren",
             "privacy_erasure_cancelled": "Brisanje ličnih podataka — otkazan",
@@ -771,7 +773,11 @@
           "reason": {
             "admin_reset": "Administrator resetovao lozinku",
             "fallback_reassigned": "Grupa preusmjerena na zamjensku",
-            "DIRECTORY_ACCOUNT_NOT_LOCAL": "Nalog iz imenika (nije lokalni)"
+            "DIRECTORY_ACCOUNT_NOT_LOCAL": "Nalog iz imenika (nije lokalni)",
+            "client_aborted": "Klijent je prekinuo preuzimanje",
+            "decrypt_failed": "Dešifrovanje nije uspjelo",
+            "read_failed": "Čitanje fajla nije uspjelo",
+            "file_missing": "Fajl izvoza nedostaje"
           },
           "source": {
             "manual_directory_catalog": "Ručni katalog imenika"
@@ -8032,6 +8038,7 @@
         "expires": "Ističe",
         "downloads": "Preuzimanja"
       },
+      "attemptsHint": "{{count}} pokušaja bez isporuke",
       "status": {
         "QUEUED": "U redu",
         "RUNNING": "U pripremi",

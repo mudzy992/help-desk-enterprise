@@ -89,7 +89,10 @@ export const knownAuditActions = [
   "privacy.request.extended",
   "privacy.request.closed",
   "privacy.export.requested",
+  // W3.49: opening a download and finishing one are separate facts.
+  "privacy.export.download_attempted",
   "privacy.export.downloaded",
+  "privacy.export.download_failed",
   "privacy.erasure.requested",
   "privacy.erasure.approved",
   "privacy.erasure.cancelled",
