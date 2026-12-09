@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import type { PrismaService } from '../../../common/prisma/prisma.service';
+import { enqueueStorageDeletion, storageDeletionNamespaces } from '../../../common/storage-write/storage-deletion';
 // Runtime sentinel for SQL NULL in Json columns (the generated client re-exports the same value).
 import { DbNull } from '@prisma/client/runtime/client';
 import { auditLogActions, auditLogMaintenanceLockKey, auditLogEntityTypes } from '../../audit-log/audit-log.constants';
@@ -207,25 +209,36 @@ export function createRetentionExecutors(
         const closed: Date[] = [];
         const now = new Date();
         for (const ticket of tickets) {
-          const removed: string[] = [];
-          for (const attachment of ticket.attachments) {
-            try {
-              await storage.remove(attachment.storagePath);
-              removed.push(attachment.id);
-              bytes += BigInt(attachment.sizeBytes);
-            } catch {
-              failures += 1;
-            }
-          }
-          if (removed.length > 0) {
-            await prisma.ticketAttachment.deleteMany({ where: { id: { in: removed } } });
-            items += removed.length;
-          }
-          // A ticket whose files could not all be removed is retried next run.
-          if (removed.length === ticket.attachments.length) {
-            await prisma.ticket.update({ where: { id: ticket.id }, data: { attachmentsPurgedAt: now } });
+          try {
+            // W3.48 (`BA-privacy-05`): the files are no longer deleted inline.
+            // The intent rows and the row deletion commit in one transaction, so
+            // a crash either leaves everything (retry next run) or nothing to
+            // undo; the reconciler deletes the blobs afterwards. A failed blob
+            // delete used to keep the row and retry, which read as "not deleted"
+            // forever - now it is a leased, backoff-managed manifest entry.
+            await prisma.$transaction(async (tx) => {
+              for (const attachment of ticket.attachments) {
+                await enqueueStorageDeletion(tx, {
+                  id: randomUUID(),
+                  namespace: storageDeletionNamespaces.attachment,
+                  key: attachment.id,
+                  storageKey: attachment.storagePath,
+                  sizeBytes: attachment.sizeBytes,
+                });
+              }
+              await tx.ticketAttachment.deleteMany({
+                where: { id: { in: ticket.attachments.map((attachment) => attachment.id) } },
+              });
+              await tx.ticket.update({ where: { id: ticket.id }, data: { attachmentsPurgedAt: now } });
+            });
+            items += ticket.attachments.length;
+            for (const attachment of ticket.attachments) bytes += BigInt(attachment.sizeBytes);
             refs.push(ticket.ticketNumber);
             if (ticket.closedAt !== null) closed.push(ticket.closedAt);
+          } catch {
+            // The whole ticket is retried next run; a partial ticket never
+            // reports as purged.
+            failures += 1;
           }
         }
         return {
@@ -233,7 +246,6 @@ export function createRetentionExecutors(
           bytes,
           refs,
           ...range(closed),
-          // Stop when a batch made no progress (every file failed) to avoid a hot loop.
           done: tickets.length < ticketBatch || items === 0,
           failures,
         };

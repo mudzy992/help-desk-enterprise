@@ -8,7 +8,6 @@ import {
   hasSuperAdminRole,
   lockActiveSuperAdminInvariant,
 } from '../../users/super-admin-invariant';
-import { InboundRawStore } from '../../inbound-email/inbound-raw-store';
 import { TICKET_ATTACHMENT_STORAGE } from '../../tickets/attachments/attachment-storage.token';
 import type { TicketAttachmentStorage } from '../../tickets/attachments/attachments.types';
 import { PrivacyConfigurationLoader } from '../privacy-configuration.loader';
@@ -146,7 +145,6 @@ export class AnonymizationService {
     private readonly prisma: PrismaService,
     private readonly configurationLoader: PrivacyConfigurationLoader,
     @Inject(TICKET_ATTACHMENT_STORAGE) private readonly attachmentStorage: TicketAttachmentStorage,
-    @Inject(INBOUND_RAW_STORE) inboundRawStore: InboundRawStore,
     @Optional() @Inject(PRIVACY_ERASURE_LEDGER) private readonly ledger?: ErasureLedger,
     @Optional()
     @Inject(PrincipalContextInvalidator)
@@ -155,7 +153,7 @@ export class AnonymizationService {
       'notifyUserChanged'
     >,
   ) {
-    this.executor = new AnonymizationExecutor(prisma, attachmentStorage, inboundRawStore);
+    this.executor = new AnonymizationExecutor(prisma);
   }
 
   /** Deactivated at least `candidateAfterDays` ago, not anonymized, no legal hold. */

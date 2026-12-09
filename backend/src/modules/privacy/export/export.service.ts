@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, rename, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
@@ -5,6 +6,7 @@ import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../common/prisma/prisma.service';
+import { enqueueStorageDeletion, storageDeletionNamespaces } from '../../../common/storage-write/storage-deletion';
 import { auditLogActions, auditLogEntityTypes } from '../../audit-log/audit-log.constants';
 import { recordAuditEntry } from '../../audit-log/record-audit-entry';
 import { TICKET_ATTACHMENT_STORAGE } from '../../tickets/attachments/attachment-storage.token';
@@ -19,6 +21,22 @@ import { createExportDecryptStream, createExportEncryptStream, readExportDecrypt
 
 export const PRIVACY_EXPORT_ROOT = Symbol('PRIVACY_EXPORT_ROOT');
 export const defaultPrivacyExportRoot = () => path.join(resolveUploadRoot(), 'privacy-exports');
+
+/**
+ * W3.48 (`BA-privacy-05`): one place that turns a manifest `stagingKey` into the
+ * file to unlink. Refuses anything that could escape the export root, because the
+ * key comes from the database and ends up in `unlink`.
+ */
+export function privacyExportFilePath(root: string, storageKey: string): string {
+  const file = path.resolve(root, storageKey);
+  const prefix = path.resolve(root) + path.sep;
+  if (!file.startsWith(prefix)) throw new Error('invalid_export_storage_key');
+  return file;
+}
+
+/** Manifest keys for a temporary `.part` are prefixed so the reconciler never confuses them with the export itself. */
+export const privacyExportPartKeyPrefix = 'part:';
+export const privacyExportPartKey = (id: string) => `${privacyExportPartKeyPrefix}${id}`;
 
 export type ExportView = {
   readonly id: string;
@@ -271,7 +289,23 @@ export class PrivacyExportService {
       });
       return summary;
     } catch (error) {
-      await unlink(temporary).catch(() => undefined);
+      // W3.48: a half-written `.part` is an orphan too. Deleting it best-effort
+      // keeps the common path quiet; when the unlink itself fails, the manifest
+      // remembers the file so the reconciler (or an operator) can still get rid
+      // of it instead of leaving it invisible in the export root.
+      try {
+        await unlink(temporary);
+      } catch (unlinkError) {
+        await enqueueStorageDeletion(this.prisma, {
+          id: randomUUID(),
+          namespace: storageDeletionNamespaces.privacyExport,
+          key: privacyExportPartKey(id),
+          storageKey: `${id}.part`,
+        }).catch(() => undefined);
+        this.logger.warn(
+          `privacy_export_part_delete_failed export=${id} reason=${unlinkError instanceof Error ? unlinkError.message : String(unlinkError)}`,
+        );
+      }
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(`privacy_export_failed export=${id} reason=${message}`);
       await this.prisma.privacyExport.update({ where: { id }, data: { status: 'FAILED', error: message.slice(0, 1000) } });
@@ -279,16 +313,41 @@ export class PrivacyExportService {
     }
   }
 
-  /** Worker: expire links (the file is deleted) and resume forgotten jobs. Returns ids to (re)queue. */
+  /**
+   * Worker: expire links and resume forgotten jobs. Returns ids to (re)queue.
+   *
+   * W3.48 (`BA-privacy-05`): expiring is no longer "unlink, ignore the error,
+   * call it EXPIRED". The file deletion becomes a manifest row in the same
+   * transaction that would have flipped the status, and the reconciler flips it
+   * to EXPIRED only after the unlink actually succeeded. Between the two the row
+   * stays READY but `expiresAt` is in the past, which already blocks the download
+   * (`assertDownloadable`), so nothing is downloadable and nothing claims to be
+   * gone while it is still on disk. A failing unlink is a retried, then
+   * quarantined, intent - never a silent `catch`.
+   */
   async maintain(now: Date = new Date()): Promise<string[]> {
     const expired = await this.prisma.privacyExport.findMany({
       where: { status: 'READY', expiresAt: { lte: now } },
-      select: { id: true },
+      select: { id: true, storageKey: true },
       take: 100,
     });
     for (const row of expired) {
-      await unlink(this.filePath(row.id)).catch(() => undefined);
-      await this.prisma.privacyExport.update({ where: { id: row.id }, data: { status: 'EXPIRED', storageKey: null } });
+      try {
+        // Idempotent on `namespace + key`: the next tick finds the row instead of
+        // enqueuing a second deletion for the same file.
+        await this.prisma.$transaction(async (transaction) => {
+          await enqueueStorageDeletion(transaction, {
+            id: randomUUID(),
+            namespace: storageDeletionNamespaces.privacyExport,
+            key: row.id,
+            storageKey: row.storageKey ?? `${row.id}.hdx`,
+          });
+        });
+      } catch (error) {
+        this.logger.warn(
+          `privacy_export_expiry_intent_failed export=${row.id} reason=${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
     const pending = await this.prisma.privacyExport.findMany({
       where: {
@@ -326,7 +385,10 @@ export class PrivacyExportService {
       downloadCount: row.downloadCount,
       error: row.error,
       requestedByUserId: row.requestedByUserId,
-      canDownload: row.status === 'READY' && row.requestedByUserId === actorUserId,
+      canDownload:
+        row.status === 'READY' &&
+        (row.expiresAt === null || row.expiresAt > new Date()) &&
+        row.requestedByUserId === actorUserId,
       expiresAt: row.expiresAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
       completedAt: row.completedAt?.toISOString() ?? null,

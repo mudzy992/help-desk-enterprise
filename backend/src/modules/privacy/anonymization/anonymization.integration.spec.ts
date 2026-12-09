@@ -12,6 +12,7 @@ import { auditLogActions, auditLogEntityTypes, defaultAuditHashAlgorithm } from 
 import { redactAuditForSubject } from './audit-redaction';
 import { compareAuditLogChainOrder, verifyAuditLogChain } from '../../audit-log/verify-audit-log-chain';
 import { InboundRawStore } from '../../inbound-email/inbound-raw-store';
+import { PrivacyDeletionReconciler } from '../deletion/privacy-deletion-reconciler.service';
 import { DiskTicketAttachmentStorage } from '../../tickets/attachments/disk-ticket-attachment-storage';
 import { AnonymizationService } from './anonymization.service';
 import { loadReturningAnonymizedCheck } from './returning-anonymized';
@@ -69,7 +70,6 @@ describeIfDatabase('anonymization (integration)', () => {
       prisma as never,
       loader as never,
       new DiskTicketAttachmentStorage(uploadRoot),
-      new InboundRawStore(rawRoot),
       (ledger = new ErasureLedger(path.join(uploadRoot, 'privacy-ledger', 'erasures.jsonl'))),
     );
 
@@ -393,7 +393,29 @@ describeIfDatabase('anonymization (integration)', () => {
     const inbound = await prisma.inboundEmail.findFirstOrThrow({ where: { providerMessageId: `p${stamp}` } });
     expect([inbound.fromAddress, inbound.rawStorageKey]).toEqual([null, null]);
     expect(inbound.subject).toBe('Upit od Bivši korisnik #AB12');
+    // W3.48 (`BA-privacy-05`): the row forgot the file and the manifest row that
+    // deletes it committed together. Until the reconciler runs the file is still
+    // there - unreachable through the database, but never invisibly orphaned - and
+    // only the reconciler removes it and marks the intent done.
+    const rawIntentWhere = { namespace_key: { namespace: 'privacy.inbound_raw.delete', key: inbound.id } };
+    expect(await prisma.storageWriteIntent.findUniqueOrThrow({ where: rawIntentWhere })).toMatchObject({
+      status: 'PENDING_PROMOTION',
+      stagingKey: rawKey,
+    });
+    expect(existsSync(path.join(rawRoot, rawKey))).toBe(true);
+    const reconciler = new PrivacyDeletionReconciler(
+      prisma as never,
+      path.join(uploadRoot, 'privacy-exports'),
+      new InboundRawStore(rawRoot),
+    );
+    while (await reconciler.reconcileOne()) {
+      // Drains the manifest of this spec only (one row per pass).
+    }
     expect(existsSync(path.join(rawRoot, rawKey))).toBe(false);
+    expect(await prisma.storageWriteIntent.findUniqueOrThrow({ where: rawIntentWhere })).toMatchObject({
+      status: 'READY',
+      attempts: 1,
+    });
 
     const transfer = await prisma.assetTransfer.findUniqueOrThrow({ where: { id: ids.transfer }, include: { items: true } });
     expect(transfer).toMatchObject({

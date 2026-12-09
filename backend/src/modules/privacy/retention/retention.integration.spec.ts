@@ -19,6 +19,7 @@ import { DiskTicketAttachmentStorage } from '../../tickets/attachments/disk-tick
 import type { PrivacyConfiguration } from '../privacy-configuration.loader';
 import { retentionRedactionMarker } from './retention-markers';
 import { RetentionService } from './retention.service';
+import { AttachmentDeletionReconciler } from '../../tickets/attachments/attachment-deletion-reconciler.service';
 import { LegalHoldService } from '../legal-hold/legal-hold.service';
 import { emailDeliveryStatuses } from '../../notifications/email/email-template.constants';
 import { deleteChangeLogRows } from '../../../modules/change-log/delete-change-log-rows';
@@ -287,6 +288,19 @@ describeIfDatabase('retention (integration)', () => {
     expect(executed.itemCount).toBe(1);
     expect(executed.bytesFreed).toBe(100);
     expect(executed.refsCount).toBe(1);
+    // W3.48 (`BA-privacy-05`): the run deletes the rows and leaves one manifest row
+    // per blob in the same transaction; the blob itself is the reconciler's job, so
+    // a failed unlink can no longer hide as "purged".
+    expect(existsSync(path.join(uploadRoot, 'tickets', ids.due, 'f.txt'))).toBe(true);
+    expect(existsSync(path.join(uploadRoot, 'tickets', ids.held, 'f.txt'))).toBe(true);
+    const queued = await prisma.storageWriteIntent.count({
+      where: { namespace: 'ticket.attachment.delete', stagingKey: `tickets/${ids.due}/f.txt` },
+    });
+    expect(queued).toBe(1);
+    const reconciler = new AttachmentDeletionReconciler(prisma as never, new DiskTicketAttachmentStorage(uploadRoot));
+    while (await reconciler.reconcileOne()) {
+      // drains the attachment manifest
+    }
     expect(existsSync(path.join(uploadRoot, 'tickets', ids.due, 'f.txt'))).toBe(false);
     expect(existsSync(path.join(uploadRoot, 'tickets', ids.held, 'f.txt'))).toBe(true);
     expect(await prisma.ticketAttachment.count({ where: { ticketId: ids.due } })).toBe(0);

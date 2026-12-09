@@ -13,7 +13,7 @@ describe('AnonymizationExecutor SuperAdmin guard (M3 B5)', () => {
       $transaction: jest.fn(async (callback: (client: unknown) => Promise<void>) => callback(transaction)),
       $queryRaw: jest.fn(),
     };
-    const executor = new AnonymizationExecutor(prisma as never, {} as never, {} as never);
+    const executor = new AnonymizationExecutor(prisma as never);
 
     await expect(executor.execute({
       userId: 'last-admin',
