@@ -131,6 +131,10 @@ export const integrationSpecs = Object.freeze([
   // intent and the row commit together, an export says EXPIRED only after the
   // unlink, one lease has one owner, and a give-up stays visible as FAILED.
   "src/modules/privacy/deletion/privacy-deletion.integration.spec.ts",
+  // W3.50 (BA-privacy-07): the session records what the verified token proved, the
+  // confirmer reads it back from a real row, and a session written before the
+  // column existed never passes the fallback.
+  "src/modules/privacy/privacy-identity-confirmer.integration.spec.ts",
   "src/modules/status-page/status-page.integration.spec.ts",
   "src/modules/assets/asset-scope-display.integration.spec.ts",
   "src/modules/assets/asset-hard-delete.integration.spec.ts",

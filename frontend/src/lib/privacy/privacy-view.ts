@@ -107,14 +107,9 @@ export function readPrivacyErrorCode(error: unknown): PrivacyErrorCode | null {
  * servers send no method at all, which keeps the code dialog as the default.
  */
 export type IdentityConfirmationMethod =
-  | "mfa"
-  | "federated_mfa"
-  | "enrollment_required"
-  | "fresh_session";
+  "mfa" | "federated_mfa" | "enrollment_required" | "fresh_session";
 
-export function identityConfirmationMethod(
-  error: unknown,
-): IdentityConfirmationMethod | null {
+export function identityConfirmationMethod(error: unknown): IdentityConfirmationMethod | null {
   if (readPrivacyErrorCode(error) !== "IDENTITY_CONFIRMATION_REQUIRED") return null;
   if (!(error instanceof ApiError)) return null;
   const method = error.details?.method;

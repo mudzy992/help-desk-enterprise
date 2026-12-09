@@ -94,7 +94,9 @@ describe("error codes", () => {
       true,
     );
     expect(
-      needsIdentityCode(apiError("IDENTITY_CONFIRMATION_REQUIRED", { method: "enrollment_required" })),
+      needsIdentityCode(
+        apiError("IDENTITY_CONFIRMATION_REQUIRED", { method: "enrollment_required" }),
+      ),
     ).toBe(false);
     expect(
       needsIdentityCode(apiError("IDENTITY_CONFIRMATION_REQUIRED", { method: "federated_mfa" })),
