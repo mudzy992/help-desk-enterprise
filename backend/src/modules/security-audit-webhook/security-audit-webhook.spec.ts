@@ -1072,7 +1072,13 @@ describe('audit webhook: outbound payload contract (W3.46)', () => {
     const result = await makeDelivery(enabledConfig, fake.store, post).runTick(now);
 
     expect(result).toEqual({ status: 'sent', events: 2 });
+    // One post for the row before the refused one, one for the row after it - the
+    // tick that writes the range must not replay it and send those rows again.
     expect(post).toHaveBeenCalledTimes(2);
+    const deliveredIds = post.mock.calls.flatMap((call) =>
+      (JSON.parse(call[0].body) as { events: { id: string }[] }).events.map((event) => event.id),
+    );
+    expect(deliveredIds).toEqual(['row0001', 'row0003']);
     // The bad row is a durable, named range - not a silent skip and not a retry
     // that would block the stream forever.
     expect(fake.quarantine).toHaveLength(1);
@@ -1082,6 +1088,11 @@ describe('audit webhook: outbound payload contract (W3.46)', () => {
       reason: securityAuditWebhookPayloadQuarantineReason,
       lastErrorCode: 'PAYLOAD_SCHEMA_UNKNOWN',
     });
+    // The range the tick just wrote is not replayed by the same tick: it would
+    // find nothing behind the refused row and terminally expire the range it just
+    // created.
+    expect(fake.quarantine[0].state).toBe('PENDING');
+    expect(fake.quarantine[0].missingEvents).toBeNull();
     expect(fake.current().droppedTotal).toBe(1);
     expect(fake.current().quarantinedTotal).toBe(1);
     // The cursor moved past it: only the exported rows are behind.

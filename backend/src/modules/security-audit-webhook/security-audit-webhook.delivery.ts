@@ -366,6 +366,11 @@ export class SecurityAuditWebhookDelivery {
 
     let sentEvents = 0;
     let failure: { code: string; dropped: number } | null = null;
+    // W3.46: a range written by *this* tick must not be replayed by it. The row
+    // is already handled (quarantined) and a replay would send the rows behind it
+    // a second time - a duplicate is recoverable at the receiver, but there is no
+    // reason to produce one.
+    const quarantinedThisTick = new Set<string>();
     for (let batchIndex = 0; batchIndex < securityAuditWebhookMaxBatchesPerTick; batchIndex += 1) {
       const cursor = state.cursor ?? auditWebhookEpochCursor;
       const rows = await this.store.findBatch(cursor, settledBefore, securityAuditWebhookBatchSize);
@@ -408,6 +413,7 @@ export class SecurityAuditWebhookDelivery {
           lastErrorCode: rejected.code,
           expiresAt: new Date(now.getTime() + securityAuditWebhookQuarantineRetentionMilliseconds),
         });
+        quarantinedThisTick.add(rejected.row.id);
         this.logger.warn(
           `security_audit_webhook_payload_rejected id=${rejected.row.id} code=${rejected.code}`,
         );
@@ -490,7 +496,7 @@ export class SecurityAuditWebhookDelivery {
     // endpoint would just move the same failure around.
     let replayedEvents = 0;
     if (failure === null) {
-      const replay = await this.replayQuarantine(config, now);
+      const replay = await this.replayQuarantine(config, now, quarantinedThisTick);
       replayedEvents = replay.events;
       if (replay.ranges > 0 || replay.expired > 0) {
         state = {
@@ -623,12 +629,14 @@ export class SecurityAuditWebhookDelivery {
   private async replayQuarantine(
     config: AuditWebhookConfig,
     now: Date,
+    skipFromIds: ReadonlySet<string> = new Set(),
   ): Promise<{ ranges: number; events: number; expired: number }> {
     const ranges = await this.store.listPendingQuarantine(securityAuditWebhookMaxReplayRangesPerTick);
     let replayedRanges = 0;
     let replayedEvents = 0;
     let expired = 0;
     for (const range of ranges) {
+      if (skipFromIds.has(range.from.id)) continue;
       if (range.expiresAt.getTime() <= now.getTime()) {
         await this.store.markQuarantineExpired(range.id, range.eventCount);
         expired += 1;

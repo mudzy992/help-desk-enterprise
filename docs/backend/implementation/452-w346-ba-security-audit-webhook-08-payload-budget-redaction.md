@@ -36,6 +36,8 @@ Dubina i redakcija su jedan prolaz: objekt dublji od budžeta se odbija **prije*
 2. sljedeća iteracija vidi odbijeni red na čelu → upiše **karantinu od jednog reda** (`reason = PAYLOAD_REJECTED`, `lastErrorCode = PAYLOAD_*`, `firstEventId = lastEventId = id`) i pomjeri kursor preko njega;
 3. tok ide dalje — `droppedTotal + 1`, `quarantinedTotal + 1`, ali **`failedTotal` se ne dira**: loš payload nije kvar dostave, pa ne smije praviti streak koji poslije 24 h vodi u `GIVE_UP` karantinu cijelog raspona.
 
+Raspon koji **ovaj** tick napiše ne replaya isti tick (inače bi iza odbijenog reda našao ništa i terminalno markirao `EXPIRED` raspon koji je upravo napravio).
+
 Karantina je replayabilna: kad se uzrok popravi (npr. akcija se registruje), raspon se ponovo šalje kroz **isti** ugovor. Raspon koji ugovor i dalje odbija **ne** dobija status `REPLAYED` — ostaje `PENDING` sa `replayAttempts`, i replay nastavlja sa sljedećim rasponom, pa jedan zatrovani raspon ne blokira red iza sebe.
 
 ### 2.3 Šta se loguje
@@ -50,7 +52,7 @@ Tijelo, tajna i URL se ne loguju (isto pravilo kao W3.21).
 | test | šta dokazuje |
 |---|---|
 | `security-audit-webhook.payload.spec.ts` **15** | allowlist odbacuje i broji; redakcija na dubini, u nizovima i ugniježđenim objektima; `Date` → ISO; `null` metadata ostaje event; nepoznata akcija / prevelik / predubok / cikličan / ne-JSON sadržaj se odbijaju svojim kodom; batch je prefiks, imenuje prvi odbijeni red, dijeli se prije 512 KiB, zbraja brojače |
-| `quarantines a row the contract refuses and keeps exporting around it` | jedan POST za zdrave redove, karantina `row0002..row0002` sa `PAYLOAD_SCHEMA_UNKNOWN`, `droppedTotal`/`quarantinedTotal` +1, kursor iza poslanih redova |
+| `quarantines a row the contract refuses and keeps exporting around it` | jedan POST za red prije i jedan za red poslije odbijenog, karantina `row0002..row0002` sa `PAYLOAD_SCHEMA_UNKNOWN`, raspon ostaje `PENDING` (tick ga ne replaya), `droppedTotal`/`quarantinedTotal` +1, kursor iza poslanih redova |
 | `redacts a secret-looking value and still sends the event` | `[REDACTED]` u tijelu, tajne nema, log `payload_redacted`, event ipak isporučen |
 | `splits the body before the byte budget instead of posting one huge batch` | 90 velikih evenata → više POST-ova, nijedno tijelo iznad 512 KiB, `sentTotal` = 90 |
 | `quarantines the refused row by id, and exports the rows around it` (PostgreSQL) | red karantina ima `reason`, `code`, `fromId = toId = id`; zdravi red je poslan; odbijeni id nije u tijelu |
