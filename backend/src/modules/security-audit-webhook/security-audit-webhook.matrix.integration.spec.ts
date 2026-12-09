@@ -143,7 +143,9 @@ describeIfDatabase('audit webhook exchange matrix (W3.47)', () => {
     ageSeconds?: number;
   } = {}): Promise<string> {
     sequence += 1;
-    const ageSeconds = options.ageSeconds ?? 600 + sequence;
+    // Insertion order is event order: every row is one millisecond newer than the
+    // previous one, so a test reads the ids in the order the export must send them.
+    const ageSeconds = options.ageSeconds ?? 600;
     const row = await prisma.auditLog.create({
       data: {
         action: options.action ?? 'auth.login_failed',
@@ -154,7 +156,7 @@ describeIfDatabase('audit webhook exchange matrix (W3.47)', () => {
         hash: `${marker}-hash-${sequence}`,
         hashVersion: 6,
         chainPartition: 'global',
-        createdAt: new Date(now.getTime() - ageSeconds * 1000),
+        createdAt: new Date(now.getTime() - ageSeconds * 1000 + sequence),
       },
     });
     return row.id;
