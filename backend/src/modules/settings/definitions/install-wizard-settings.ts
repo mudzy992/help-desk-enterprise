@@ -1,6 +1,7 @@
 import { settingCategoryIds } from '../setting-categories';
 import { installStepSkippedKeys, settingKeys } from '../setting-keys';
 import { definePrivateSetting } from '../registry/define-setting';
+import { workflowOnly } from '../registry/workflow-only';
 import { installSectionStepSettings } from './install-wizard-step-settings';
 import type { SettingDefinition } from '../settings.types';
 
@@ -91,7 +92,7 @@ export const installWizardSettings: readonly SettingDefinition[] = [
     defaultValue: '',
     // IN18: the package is chosen in the wizard; a hand edit here would fight
     // the step registry the wizard derives its flow from.
-    readOnly: true,
+    ...workflowOnly,
   }),
   definePrivateSetting({
     key: settingKeys.privateInstallBlueprint,
@@ -103,7 +104,7 @@ export const installWizardSettings: readonly SettingDefinition[] = [
     defaultValue: '',
     // IN18: the catalog step writes it; a hand edit would only misdescribe the
     // services that already exist.
-    readOnly: true,
+    ...workflowOnly,
   }),
   definePrivateSetting({
     key: settingKeys.privateInstallPolicyPack,
@@ -113,7 +114,7 @@ export const installWizardSettings: readonly SettingDefinition[] = [
       'Policy pack applied by the wizard to the organizational unit (for example itStandard); empty means no pack was applied from the wizard',
     isRequired: false,
     defaultValue: '',
-    readOnly: true,
+    ...workflowOnly,
   }),
   definePrivateSetting({
     key: settingKeys.privateInstallSlaReview,
@@ -124,7 +125,7 @@ export const installWizardSettings: readonly SettingDefinition[] = [
     isRequired: false,
     allowedValues: ['', 'confirmed', 'adjusted'],
     defaultValue: '',
-    readOnly: true,
+    ...workflowOnly,
   }),
   definePrivateSetting({
     key: settingKeys.privateInstallChecklistDismissedAt,
@@ -136,7 +137,7 @@ export const installWizardSettings: readonly SettingDefinition[] = [
     defaultValue: '',
     // IN18: the dashboard writes it; the wizard's bookkeeping is not a value an
     // administrator edits by hand.
-    readOnly: true,
+    ...workflowOnly,
   }),
   ...installSectionStepSettings,
   ...skippedStepSettings.map((entry) =>
@@ -148,7 +149,7 @@ export const installWizardSettings: readonly SettingDefinition[] = [
       isRequired: false,
       defaultValue: false,
       // IN18: only "Podesi kasnije" writes these flags.
-      readOnly: true,
+      ...workflowOnly,
     }),
   ),
 ];

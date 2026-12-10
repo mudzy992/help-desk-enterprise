@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   NotFoundException,
 } from '@nestjs/common';
@@ -33,6 +34,11 @@ export function mapSettingsError(error: unknown): HttpException {
   // re-read and retry, and 400 would tell it that its input was wrong.
   if (error.code === settingsErrorCodes.configStale) {
     return new ConflictException(body);
+  }
+  // W3.55: 403, not 400 — the value may be perfectly valid; this client may just
+  // not write a key the install workflow owns.
+  if (error.code === settingsErrorCodes.readOnly) {
+    return new ForbiddenException(body);
   }
   return new BadRequestException(body);
 }

@@ -26,10 +26,12 @@ import {
   createDependencyUnmetError,
   mapChangeLogErrorToSettingsError,
 } from './settings.error';
+import { assertSettingsWritableBy } from './settings-write-policy';
 import type {
   SettingDefinition,
   SettingsMutationInput,
   SettingsRegistry,
+  SettingsWriteSource,
   SettingValue,
 } from './settings.types';
 import { asChangeLogTransaction } from '../change-log/change-log-transaction';
@@ -49,6 +51,12 @@ export type PersistSettingValuesOptions = {
    * caller's "is this allowed?" and this stays "is my view still current?".
    */
   readonly expectedRevision?: bigint;
+  /**
+   * W3.55 (`BA-settings-04`): who is writing. Defaults to `admin`, which cannot
+   * touch a `workflow`-owned key. The install wizard, the checklist and the
+   * rerun CLI pass their own source, and the change log records it.
+   */
+  readonly source?: SettingsWriteSource;
 };
 
 export type PersistSettingValuesResult = {
@@ -98,6 +106,14 @@ export async function persistSettingValues(
   options: PersistSettingValuesOptions = {},
 ): Promise<PersistSettingValuesResult> {
   const reason = readRequiredReason(mutation.reason);
+  const source: SettingsWriteSource = options.source ?? 'admin';
+  // W3.55: before validation and before the transaction. A read-only key is not
+  // a value problem — refusing it first keeps a batch from writing its editable
+  // half and then failing on the install-owned key.
+  assertSettingsWritableBy(
+    items.map((item) => item.definition),
+    source,
+  );
   const validated = items.map((item) =>
     validateSettingValue(item.definition, item.value),
   );
@@ -149,6 +165,7 @@ export async function persistSettingValues(
     for (const [index, { definition }] of items.entries()) {
       await writeSetting(transaction, definition, validated[index], reason, mutation.actorUserId, {
         resetDependents: resetsByParent.get(definition.key)?.resets,
+        source,
       });
     }
 
@@ -166,6 +183,7 @@ export async function persistSettingValues(
           // The reset is already listed in the entry of the setting that caused
           // it (D7: one logical change with the list of keys).
           skipChangeLog: true,
+          source,
         });
         dirtyKeys.add(reset.key);
         applied.push({ ...reset, causedBy: plan.causedBy });
@@ -229,6 +247,7 @@ async function writeSetting(
   options: {
     readonly resetDependents?: readonly Omit<SettingDependentReset, 'causedBy'>[];
     readonly skipChangeLog?: boolean;
+    readonly source?: SettingsWriteSource;
   } = {},
 ): Promise<void> {
   const persistence = mapVisibilityToPersistence(definition.visibility);
@@ -276,6 +295,10 @@ async function writeSetting(
       beforeValue,
       afterValue: validated,
       resetDependents: options.resetDependents,
+      // W3.55: an install-owned key written by the wizard says so in the log.
+      ...(options.source === undefined || options.source === 'admin'
+        ? {}
+        : { writeSource: options.source }),
     }),
   });
 }

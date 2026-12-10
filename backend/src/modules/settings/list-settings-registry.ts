@@ -5,6 +5,7 @@ import {
 } from './registry/setting-i18n-keys';
 import { requireSettingCategory } from './setting-categories';
 import { redactedSecretPlaceholder } from './settings.redaction';
+import { isWorkflowOwned, resolveSettingWritePolicy } from './settings-write-policy';
 import {
   getSettingDefaultValue,
   validateSettingValue,
@@ -42,7 +43,9 @@ function toRegistryEntry(
     helpKey: resolveSettingHelpKey(definition),
     group: definition.group ?? null,
     requires: definition.requires ? [...definition.requires] : [],
-    readOnly: definition.readOnly === true,
+    // W3.55: the screen's flag and the API rule are the same fact now.
+    writePolicy: resolveSettingWritePolicy(definition),
+    readOnly: isWorkflowOwned(definition),
     ...(definition.inactiveValue === undefined
       ? {}
       : { inactiveValue: definition.inactiveValue }),

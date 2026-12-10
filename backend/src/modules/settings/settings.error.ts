@@ -10,6 +10,12 @@ export const settingsErrorCodes = {
    * caller decided on and the commit. Nothing was written; re-read and retry.
    */
   configStale: 'CONFIG_STALE',
+  /**
+   * W3.55 (`BA-settings-04`): the key is bookkeeping of the install workflow, not
+   * configuration. Stable 403 with the key names, so a client can tell "you may
+   * not edit this" from "you may not edit anything".
+   */
+  readOnly: 'SETTING_READ_ONLY',
 } as const;
 
 export class SettingsError extends Error {
@@ -76,6 +82,18 @@ export function createConfigStaleError(input: {
       actualRevision: actual,
       retryable: input.retryable,
     },
+  );
+}
+
+/**
+ * One code for one refusal: the screen shows a sentence per key, and a direct API
+ * client gets the list it tried to write instead of a generic "forbidden".
+ */
+export function createReadOnlySettingError(keys: readonly string[]): SettingsError {
+  return new SettingsError(
+    `Setting is written by the install workflow and cannot be edited here: ${keys.join(', ')}`,
+    settingsErrorCodes.readOnly,
+    { keys: [...keys], writePolicy: 'workflow', source: 'admin' },
   );
 }
 

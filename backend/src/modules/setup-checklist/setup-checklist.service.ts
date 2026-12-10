@@ -39,6 +39,9 @@ export class SetupChecklistService {
       settingKeys.privateInstallChecklistDismissedAt,
       new Date().toISOString(),
       mutation,
+      // W3.55 (`BA-settings-04`): dismissal is checklist bookkeeping; the
+      // registry API cannot forge it either.
+      { source: 'system' },
     );
     return this.getStatus();
   }

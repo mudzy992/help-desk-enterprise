@@ -27,6 +27,13 @@ export function buildSettingChangeLogDiff(input: {
    * entry of the setting that caused it, not in one entry per reset key.
    */
   readonly resetDependents?: readonly Omit<SettingDependentReset, 'causedBy'>[];
+  /**
+   * W3.55 (`BA-settings-04`): set only when something other than the registry
+   * API wrote the key (`install`/`system`). The entry then says who did it, so
+   * "who set the install profile" is answerable from the log alone. Ordinary
+   * administrator writes stay byte-identical to before — no field, no diff line.
+   */
+  readonly writeSource?: 'install' | 'system';
 }): ChangeLogDiffPayload {
   const created = input.action === 'create';
   const diff = buildChangeLogDiff({
@@ -41,16 +48,19 @@ export function buildSettingChangeLogDiff(input: {
   });
   const after = toLoggedSettingState(input.definition, input.afterValue);
   const resetEntries = toLoggedResetEntries(input.resetDependents ?? []);
+  // W3.55: provenance lives beside the state, never inside the setting value, so
+  // a reader can still tell "what the value is" from "who wrote it".
+  const provenance: Record<string, JsonValue> =
+    input.writeSource === undefined ? {} : { writeSource: input.writeSource };
+  const afterWithMeta: Record<string, JsonValue> = {
+    ...(after as Record<string, JsonValue>),
+    ...(resetEntries.length === 0 ? {} : { resetDependents: resetEntries as JsonValue }),
+    ...provenance,
+  };
   return {
     ...diff,
     before: created ? {} : toLoggedSettingState(input.definition, input.beforeValue),
-    after:
-      resetEntries.length === 0
-        ? after
-        : {
-            ...(after as Record<string, JsonValue>),
-            resetDependents: resetEntries as JsonValue,
-          },
+    after: afterWithMeta,
     changes: [
       ...diff.changes.map((entry) => redactDiffEntry(input.definition, entry)),
       ...(resetEntries.length === 0
@@ -60,6 +70,15 @@ export function buildSettingChangeLogDiff(input: {
               op: 'add' as const,
               path: joinChangeLogPath('', 'resetDependents'),
               after: resetEntries as JsonValue,
+            },
+          ]),
+      ...(input.writeSource === undefined
+        ? []
+        : [
+            {
+              op: 'add' as const,
+              path: joinChangeLogPath('', 'writeSource'),
+              after: input.writeSource as JsonValue,
             },
           ]),
     ],

@@ -7,6 +7,27 @@ export type SettingValueTypeName = 'string' | 'number' | 'boolean';
 export type SettingValue = string | number | boolean;
 
 /**
+ * W3.55 (`BA-settings-04`): who is allowed to write a key.
+ *
+ * `registry` (the default) is the ordinary path: `PUT /settings` with
+ * `settings.write`. `workflow` means the value is bookkeeping of a process the
+ * registry screen only reports — the install wizard, the post-install checklist —
+ * and the registry API must not be able to forge it: an install profile that was
+ * never chosen, a step marked "answered" that nobody answered, a checklist
+ * dismissed by a runbook script. Those keys are written by the owning workflow
+ * with an explicit `source`, and the change log names that source.
+ */
+export type SettingWritePolicy = 'registry' | 'workflow';
+
+/**
+ * Where a write came from. It is not a permission the caller can grant itself:
+ * the registry controller never sets it, so an API request is always `admin`.
+ * The value is recorded in the change-log entry (`writeSource`) for anything
+ * other than `admin`, so "who wrote this install marker" has an answer.
+ */
+export type SettingsWriteSource = 'admin' | 'install' | 'system';
+
+/**
  * Paket 5.3.3 (D6): a condition another setting has to satisfy before this one
  * may be *active*. `equals`/`oneOf` compare the effective value (stored value,
  * otherwise the default), `isSet` asks whether a stored row exists (the only
@@ -49,12 +70,13 @@ interface SettingDefinitionCommon {
   /** Conditions that must hold before this setting may be active. */
   readonly requires?: readonly SettingCondition[];
   /**
-   * IN18: the value belongs to the install wizard, not to the registry screen.
-   * The screen shows such a key read-only (with the reason) instead of offering an
-   * editor whose write the wizard would overwrite on its next run. Enforcement
-   * stays where it was — this is metadata for the UI, not a new API rule.
+   * IN18/W3.55: who owns the value. `workflow` keys are not editable through the
+   * registry API at all — `PUT /settings` and `PUT /settings/batch` refuse them
+   * with `SETTING_READ_ONLY` (403) before anything is written, and the registry
+   * listing still marks them read-only for the screen. The owning workflow writes
+   * them with `source: 'install' | 'system'`.
    */
-  readonly readOnly?: boolean;
+  readonly writePolicy?: SettingWritePolicy;
 }
 
 export interface PublicSettingDefinition extends SettingDefinitionCommon {
@@ -108,6 +130,11 @@ export type SettingRegistryEntry = {
   readonly allowedValues?: readonly string[];
   /** The text value that means "switched off" (see `SettingDefinitionCommon`). */
   readonly inactiveValue?: string;
-  /** IN18: written by the install wizard; the registry screen offers no editor. */
+  /**
+   * IN18/W3.55: `writePolicy === 'workflow'` — the registry screen offers no
+   * editor, and (since W3.55) the API refuses the write too.
+   */
   readonly readOnly: boolean;
+  /** W3.55: the policy itself, so a client need not infer it from `readOnly`. */
+  readonly writePolicy: SettingWritePolicy;
 };

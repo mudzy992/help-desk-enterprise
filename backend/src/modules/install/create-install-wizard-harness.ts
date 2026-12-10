@@ -8,6 +8,7 @@ import { createInMemorySettingsPrisma } from '../settings/create-in-memory-setti
 import { createSettingsRegistry } from '../settings/registry/create-settings-registry';
 import { settingKeys } from '../settings/setting-keys';
 import { SettingsService } from '../settings/settings.service';
+import type { SettingValue } from '../settings/settings.types';
 import { createInMemoryInstallSeedPrisma } from './create-in-memory-install-seed-prisma';
 import { createInstallSuperAdmin } from './create-install-super-admin';
 import { findInstallSuperAdmin } from './find-install-super-admin';
@@ -108,6 +109,20 @@ export async function createInstallWizardHarness(input?: {
       new RoutingConfigurationLoader(settingsService),
       new ServiceFormsConfigurationLoader(settingsService),
     ),
+    /**
+     * W3.55 (`BA-settings-04`): writes an install marker the way the wizard does.
+     * The registry API is refused for these keys now, so a spec that walks a step
+     * has to say it is the wizard — exactly like the production paths, which pass
+     * `source: 'install'` (the markers themselves go through
+     * `persistInstallMarker`, this is the settings-service equivalent).
+     */
+    saveInstallMarker: (key: string, value: SettingValue) =>
+      settingsService.setSettingValue(
+        key,
+        value,
+        { reason: 'install_wizard', actorUserId },
+        { source: 'install' },
+      ),
     /** Runs the real minimum seed, exactly like `POST /install/seed`. */
     seedMinimum: (actor = actorUserId) =>
       seedInstallMinimum(prisma, {

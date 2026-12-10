@@ -4300,7 +4300,7 @@
     {
       "id": "BA-settings-04",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.55, [461](../implementation/461-w355-ba-settings-04-install-owned-write-policy.md))",
       "source": "07-settings.md",
       "owner": "WS-C",
       "wave": 3
