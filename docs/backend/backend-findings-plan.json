@@ -4340,7 +4340,7 @@
     {
       "id": "BA-settings-09",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.59, [465](../implementation/465-w359-ba-settings-09-settings-revision-etag-preview-token.md))",
       "source": "07-settings.md",
       "owner": "WS-C",
       "wave": 3

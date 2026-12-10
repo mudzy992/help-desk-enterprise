@@ -40,5 +40,16 @@ export function mapSettingsError(error: unknown): HttpException {
   if (error.code === settingsErrorCodes.readOnly) {
     return new ForbiddenException(body);
   }
+  // W3.59: the preview no longer describes what would happen. 409, like the
+  // stale revision — the input was fine when it was read, and the answer is
+  // "look again", not "fix your payload".
+  if (error.code === settingsErrorCodes.previewStale) {
+    return new ConflictException(body);
+  }
+  // W3.59: `If-Match` this API does not issue, or a preview token from another
+  // actor/key. The request is wrong, not outdated.
+  if (error.code === settingsErrorCodes.preconditionInvalid) {
+    return new BadRequestException(body);
+  }
   return new BadRequestException(body);
 }

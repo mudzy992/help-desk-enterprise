@@ -33,6 +33,12 @@ import {
   resolveSettingsRequestId,
   toSettingsCorrelationKind,
 } from './settings-mutation-correlation';
+import {
+  assertPreviewTokenCoversKey,
+  assertSettingsPreviewCurrent,
+  createPreviewInvalid,
+  readSettingsPreviewToken,
+} from './settings-preview-token';
 import { assertSettingsWritableBy } from './settings-write-policy';
 import type {
   SettingDefinition,
@@ -77,6 +83,13 @@ export type PersistSettingValuesOptions = {
    * cannot produce children that point at nothing.
    */
   readonly batchId?: string;
+  /**
+   * W3.59 (`BA-settings-09`): the token the confirmation modal was handed by
+   * `GET /settings/dependents`. When present, the reset plan must still be the one
+   * that was previewed (same revision, same keys/actions/values, same actor) or
+   * nothing is written — a stale preview never executes a *different* plan.
+   */
+  readonly previewToken?: string;
 };
 
 export type PersistSettingValuesResult = {
@@ -244,6 +257,27 @@ export async function persistSettingValues(
         })
       : [];
     const resetsByParent = new Map(plans.map((plan) => [plan.causedBy, plan]));
+
+    /*
+      W3.59 (`BA-settings-09`): the preview check lives *here* — after the plan has
+      been recomputed from the locked state, before the first row is written. A
+      caller that confirmed "these four keys will be disabled" gets either exactly
+      that plan or a 409 with nothing changed; it never gets a different plan
+      because another administrator was faster.
+    */
+    if (options.previewToken !== undefined) {
+      const token = readSettingsPreviewToken(options.previewToken);
+      if (options.resetDependents !== true) {
+        throw createPreviewInvalid('reset_not_confirmed');
+      }
+      assertPreviewTokenCoversKey(token, explicitKeys);
+      assertSettingsPreviewCurrent({
+        token,
+        actorSubject: mutation.actorUserId,
+        currentRevision,
+        resets: resetsByParent.get(token.key)?.resets ?? [],
+      });
+    }
 
     /*
       W3.58: the parent entry's id is what its reset children name as their cause.

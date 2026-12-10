@@ -23,7 +23,7 @@ import type {
   SettingDependentReset,
   SettingRegistryEntry,
 } from "@/services/settings-api";
-import { getSettingDependents } from "@/services/settings-api";
+import { getSettingDependentsPreview } from "@/services/settings-api";
 
 interface SettingDetailDialogProperties {
   readonly open: boolean;
@@ -64,6 +64,16 @@ export function SettingDetailDialog({
   const [isChecking, setIsChecking] = useState(false);
   const [isDiscardOpen, setIsDiscardOpen] = useState(false);
   const [dependents, setDependents] = useState<readonly SettingDependentReset[] | null>(null);
+  /**
+   * W3.59 (`BA-settings-09`): what the confirmation dialog above is based on. The
+   * token is the server's own statement of that plan; the save sends it back so a
+   * plan that changed in the meantime is refused instead of executed. Cleared as
+   * soon as it is used (or the dialog closes), because it is good for one plan.
+   */
+  const [preview, setPreview] = useState<{
+    readonly token: string;
+    readonly revision: number;
+  } | null>(null);
 
   const title = resolveRegistryTitle(t, entry);
   const help = resolveRegistryHelp(t, entry);
@@ -90,6 +100,7 @@ export function SettingDetailDialog({
       value: draft,
       reason: reason.trim(),
       ...(resetDependents ? { resetDependents: true } : {}),
+      ...(resetDependents && preview !== null ? { previewToken: preview.token } : {}),
     });
   };
 
@@ -98,12 +109,14 @@ export function SettingDetailDialog({
       return;
     }
     setDependents(null);
+    setPreview(null);
     if (switchOffWouldReset) {
       setIsChecking(true);
       try {
-        const found = await getSettingDependents(entry.key);
-        if (found.length > 0) {
-          setDependents(found);
+        const found = await getSettingDependentsPreview(entry.key);
+        if (found.items.length > 0) {
+          setDependents(found.items);
+          setPreview({ token: found.token, revision: found.revision });
           return;
         }
       } catch (error) {
@@ -126,6 +139,7 @@ export function SettingDetailDialog({
     const count = dependents?.length ?? 0;
     await save(true);
     setDependents(null);
+    setPreview(null);
     toast({
       tone: "warning",
       title: t("settings.dependencies.resetToastTitle", { count }),

@@ -7,9 +7,10 @@ import {
   subscribeSettingsGeneration,
 } from "@/lib/settings/settings-realtime-store";
 import {
-  getSettingsRegistry,
+  getSettingsRegistrySnapshot,
   updateSetting,
   updateSettings,
+  type SettingsRegistrySnapshot,
   type SettingsWriteResponse,
 } from "@/services/settings-api";
 
@@ -18,6 +19,11 @@ export type SettingsSaveInput = {
   readonly value: string | number | boolean;
   readonly reason: string;
   readonly resetDependents?: boolean;
+  /**
+   * W3.59 (`BA-settings-09`): the token the confirmation modal was given. It makes
+   * the save conditional on the plan the administrator actually saw.
+   */
+  readonly previewToken?: string;
 };
 
 export type SettingsSaver = (input: SettingsSaveInput) => Promise<SettingsWriteResponse>;
@@ -29,6 +35,8 @@ export type SettingsSaveManyInput = {
   }[];
   readonly reason: string;
   readonly resetDependents?: boolean;
+  /** W3.59: see `SettingsSaveInput.previewToken`. */
+  readonly previewToken?: string;
 };
 
 export type SettingsSaverMany = (input: SettingsSaveManyInput) => Promise<SettingsWriteResponse>;
@@ -42,8 +50,12 @@ export function useSettingsRegistry() {
   );
   const query = useQuery({
     queryKey: queryKeys.settingsRegistry,
-    queryFn: getSettingsRegistry,
+    queryFn: getSettingsRegistrySnapshot,
   });
+  const snapshot: SettingsRegistrySnapshot | undefined = query.data;
+  const entries = snapshot?.entries ?? [];
+  /** W3.59: the version the loaded entries describe; `null` until they arrive. */
+  const revision = snapshot?.revision ?? null;
   const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(new Set());
   const pendingCounts = useRef(new Map<string, number>());
   const [writeErrorKey, setWriteErrorKey] = useState<ApiErrorKey | null>(null);
@@ -82,7 +94,15 @@ export function useSettingsRegistry() {
       setWriteErrorKey(null);
       setWriteRequestId(null);
       try {
-        const response = await updateSetting(input);
+        /*
+          W3.59 (`BA-settings-09`): every save from this screen states the version it
+          was edited from. A second administrator's change now produces a 409 and a
+          message instead of being overwritten without either of them noticing.
+        */
+        const response = await updateSetting({
+          ...input,
+          ...(revision === null ? {} : { expectedRevision: revision }),
+        });
         await invalidate();
         return response;
       } catch (error) {
@@ -93,7 +113,7 @@ export function useSettingsRegistry() {
         endPending([input.key]);
       }
     },
-    [beginPending, endPending, invalidate],
+    [beginPending, endPending, invalidate, revision],
   );
 
   const saveMany = useCallback(
@@ -103,7 +123,10 @@ export function useSettingsRegistry() {
       setWriteErrorKey(null);
       setWriteRequestId(null);
       try {
-        const response = await updateSettings(input);
+        const response = await updateSettings({
+          ...input,
+          ...(revision === null ? {} : { expectedRevision: revision }),
+        });
         await invalidate();
         return response;
       } catch (error) {
@@ -114,10 +137,9 @@ export function useSettingsRegistry() {
         endPending(keys);
       }
     },
-    [beginPending, endPending, invalidate],
+    [beginPending, endPending, invalidate, revision],
   );
 
-  const entries = query.data ?? [];
   const errorKey = useMemo(
     () => writeErrorKey ?? (query.error === null ? null : mapApiError(query.error)),
     [query.error, writeErrorKey],
@@ -131,6 +153,8 @@ export function useSettingsRegistry() {
 
   return {
     entries,
+    /** W3.59 (`BA-settings-09`): the revision the loaded registry describes. */
+    revision,
     isLoading: query.isLoading,
     isRefreshing: query.isFetching && !query.isLoading,
     pendingKeys,

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingDetailDialog } from "@/components/settings/setting-detail-dialog";
-import type { SettingRegistryEntry } from "@/services/settings-api";
+import { getSettingDependentsPreview, type SettingRegistryEntry } from "@/services/settings-api";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -13,8 +13,10 @@ vi.mock("@/components/ui/toast", () => ({
 }));
 
 vi.mock("@/services/settings-api", () => ({
-  getSettingDependents: vi.fn().mockResolvedValue([]),
+  getSettingDependentsPreview: vi.fn(),
 }));
+
+const preview = vi.mocked(getSettingDependentsPreview);
 
 /*
   IN18: the install wizard's keys are readable but not editable from the registry
@@ -45,7 +47,7 @@ function entry(overrides: Partial<SettingRegistryEntry> = {}): SettingRegistryEn
   };
 }
 
-function renderDialog(target: SettingRegistryEntry) {
+function renderDialog(target: SettingRegistryEntry, onSave = vi.fn()) {
   render(
     <SettingDetailDialog
       open
@@ -54,12 +56,15 @@ function renderDialog(target: SettingRegistryEntry) {
       entries={[target]}
       canWrite
       pending={false}
-      onSave={vi.fn()}
+      onSave={onSave}
     />,
   );
+  return onSave;
 }
 
 beforeEach(() => {
+  preview.mockReset();
+  preview.mockResolvedValue({ items: [], revision: 1, token: "t" });
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -105,5 +110,99 @@ describe("SettingDetailDialog (IN18)", () => {
 
     fireEvent.click(control);
     expect(screen.getByTestId("setting-detail-reason")).toBeTruthy();
+  });
+});
+
+/*
+  W3.59 (`BA-settings-09`): switching a key off resets the settings that depend on
+  it. The administrator confirms that plan; the save then has to prove it is
+  executing *that* plan, not one the server would build a moment later. The token
+  from the preview is what carries the proof, and it must reach `onSave` unchanged
+  — a plan confirmed without its token is exactly the write the backend now refuses.
+*/
+describe("SettingDetailDialog dependents preview token", () => {
+  const parent = {
+    key: "private.smtp.enabled",
+    readOnly: false,
+    visibility: "public" as const,
+    value: true,
+    defaultValue: false,
+    titleKey: "settings.registry.keys.private.smtp.enabled",
+    helpKey: "settings.registry.help.private.smtp.enabled",
+  };
+  const child = {
+    key: "private.smtp.host",
+    readOnly: false,
+    visibility: "public" as const,
+    value: "mail.example",
+    defaultValue: "",
+    requires: [{ key: "private.smtp.enabled", equals: true }],
+    categoryId: "private.smtp",
+    titleKey: "settings.registry.keys.private.smtp.host",
+    helpKey: "settings.registry.help.private.smtp.host",
+  };
+
+  function renderWithDependents() {
+    const target = entry(parent);
+    const dependent = entry(child);
+    const onSave = vi.fn().mockResolvedValue({ updatedKeys: [], resetDependents: [] });
+    render(
+      <SettingDetailDialog
+        open
+        onOpenChange={() => {}}
+        entry={target}
+        entries={[target, dependent]}
+        canWrite
+        pending={false}
+        onSave={onSave}
+      />,
+    );
+    return onSave;
+  }
+
+  it("sends the confirmed plan's token with the save", async () => {
+    preview.mockResolvedValue({
+      items: [
+        {
+          key: "private.smtp.host",
+          action: "reset_to_default",
+          value: "",
+          causedBy: "private.smtp.enabled",
+        },
+      ],
+      revision: 12,
+      token: "preview-token-12",
+    });
+    const onSave = renderWithDependents();
+
+    fireEvent.click(screen.getByRole("switch", { name: "private.smtp.enabled" }));
+    fireEvent.change(screen.getByTestId("setting-detail-reason"), {
+      target: { value: "turn mail off" },
+    });
+    fireEvent.click(screen.getByTestId("setting-detail-save"));
+
+    await waitFor(() => expect(screen.getByTestId("setting-dependents-confirm")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("setting-dependents-confirm"));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({
+      key: "private.smtp.enabled",
+      value: false,
+      resetDependents: true,
+      previewToken: "preview-token-12",
+    });
+  });
+
+  it("saves directly, without a token, when nothing depends on the key", async () => {
+    const onSave = renderWithDependents();
+
+    fireEvent.click(screen.getByRole("switch", { name: "private.smtp.enabled" }));
+    fireEvent.change(screen.getByTestId("setting-detail-reason"), {
+      target: { value: "turn mail off" },
+    });
+    fireEvent.click(screen.getByTestId("setting-detail-save"));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("previewToken");
   });
 });

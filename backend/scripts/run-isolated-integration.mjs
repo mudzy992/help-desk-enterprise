@@ -45,6 +45,10 @@ export const integrationSpecs = Object.freeze([
   // W3.26 (BA-settings-03): two connections, parent-off and dependent-on at the
   // same time, and the invariant still holds afterwards.
   "src/modules/settings/settings-concurrency.integration.spec.ts",
+  // W3.59 (BA-settings-09): two connections holding the same revision - exactly one
+  // commits - and a save that quotes a preview taken before another write is refused
+  // instead of executing the newer reset plan.
+  "src/modules/settings/settings-preview-revision.integration.spec.ts",
   // W3.27 (BA-config-versioning-04): one ACTIVE row at the database, an advisory
   // lock that makes the second activation read the first one's commit, and a
   // compare-and-set that lets exactly one of two writers promote.
@@ -241,52 +245,78 @@ export const integrationSpecs = Object.freeze([
 ]);
 
 export function buildDatabaseName(index, spec) {
-  const slug = path.basename(spec).replace(/[^a-z0-9]+/giu, "_").replace(/^_|_$/gu, "").slice(0, 32);
+  const slug = path
+    .basename(spec)
+    .replace(/[^a-z0-9]+/giu, "_")
+    .replace(/^_|_$/gu, "")
+    .slice(0, 32);
   return `it_${process.pid}_${index}_${slug}`.toLowerCase();
 }
 
 export function withDatabaseName(connectionString, databaseName) {
-  if (!/^[a-z0-9_]+$/u.test(databaseName)) throw new Error("nesigurno ime integration baze");
+  if (!/^[a-z0-9_]+$/u.test(databaseName))
+    throw new Error("nesigurno ime integration baze");
   const url = new URL(connectionString);
   url.pathname = `/${databaseName}`;
   return url.toString();
 }
 
 function quoteIdentifier(value) {
-  if (!/^[a-z0-9_]+$/u.test(value)) throw new Error("nesiguran PostgreSQL identifier");
+  if (!/^[a-z0-9_]+$/u.test(value))
+    throw new Error("nesiguran PostgreSQL identifier");
   return `"${value}"`;
 }
 
 function runJest(spec, databaseUrl) {
   const jest = path.resolve("node_modules/jest/bin/jest.js");
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [jest, "--runInBand", "--runTestsByPath", spec], {
-      stdio: "inherit",
-      env: { ...process.env, PRIVACY_IT_DATABASE_URL: databaseUrl },
-    });
+    const child = spawn(
+      process.execPath,
+      [jest, "--runInBand", "--runTestsByPath", spec],
+      {
+        stdio: "inherit",
+        env: { ...process.env, PRIVACY_IT_DATABASE_URL: databaseUrl },
+      },
+    );
     child.once("error", reject);
     child.once("exit", (code, signal) => {
       if (code === 0) resolve();
-      else reject(new Error(`${spec} nije prošao (exit=${code ?? "null"}, signal=${signal ?? "none"})`));
+      else
+        reject(
+          new Error(
+            `${spec} nije prošao (exit=${code ?? "null"}, signal=${signal ?? "none"})`,
+          ),
+        );
     });
   });
 }
 
-export async function runIsolatedIntegration(connectionString, specs = integrationSpecs) {
+export async function runIsolatedIntegration(
+  connectionString,
+  specs = integrationSpecs,
+) {
   const base = new URL(connectionString);
   const templateName = base.pathname.replace(/^\//u, "");
-  if (!/^[a-zA-Z0-9_]+$/u.test(templateName)) throw new Error("DATABASE_URL mora imati sigurno ime baze");
+  if (!/^[a-zA-Z0-9_]+$/u.test(templateName))
+    throw new Error("DATABASE_URL mora imati sigurno ime baze");
   const adminUrl = new URL(connectionString);
   adminUrl.pathname = "/postgres";
-  const admin = new Client({ connectionString: adminUrl.toString(), connectionTimeoutMillis: 5_000 });
+  const admin = new Client({
+    connectionString: adminUrl.toString(),
+    connectionTimeoutMillis: 5_000,
+  });
   await admin.connect();
   try {
     for (const [index, spec] of specs.entries()) {
       const databaseName = buildDatabaseName(index + 1, spec);
       const identifier = quoteIdentifier(databaseName);
       try {
-        await admin.query(`CREATE DATABASE ${identifier} TEMPLATE ${quoteIdentifier(templateName)}`);
-        console.log(`\n=== isolated integration: ${spec} (${databaseName}) ===`);
+        await admin.query(
+          `CREATE DATABASE ${identifier} TEMPLATE ${quoteIdentifier(templateName)}`,
+        );
+        console.log(
+          `\n=== isolated integration: ${spec} (${databaseName}) ===`,
+        );
         await runJest(spec, withDatabaseName(connectionString, databaseName));
       } finally {
         await admin.query(`DROP DATABASE IF EXISTS ${identifier} WITH (FORCE)`);
@@ -295,7 +325,9 @@ export async function runIsolatedIntegration(connectionString, specs = integrati
   } finally {
     await admin.end();
   }
-  console.log(`✓ isolated PostgreSQL integration: ${specs.length}/${specs.length} suiteova`);
+  console.log(
+    `✓ isolated PostgreSQL integration: ${specs.length}/${specs.length} suiteova`,
+  );
 }
 
 async function main() {
@@ -304,7 +336,10 @@ async function main() {
   await runIsolatedIntegration(connectionString);
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   main().catch((error) => {
     console.error(`Isolated integration: PROBLEM — ${error.message}`);
     process.exit(1);

@@ -62,4 +62,16 @@ export class UpdateSettingsBatchDto {
   @IsInt()
   @Min(0)
   expectedRevision?: number;
+
+  /**
+   * W3.59 (`BA-settings-09`): the token `GET /settings/dependents` handed to the
+   * confirmation modal. Sending it back makes the save conditional on the plan the
+   * administrator actually saw: if another writer changed it in between, the save
+   * is refused with 409 `SETTINGS_PREVIEW_STALE` instead of executing a different
+   * reset plan. Requires `resetDependents: true`.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  previewToken?: string;
 }

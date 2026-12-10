@@ -1,4 +1,4 @@
-import { apiRequest, apiRequestValidated } from "@/services/api";
+import { apiRequest, apiRequestValidatedWithHeaders } from "@/services/api";
 import { parseSettingsRegistry } from "@/services/critical-api-parsers";
 import type { InstallAddonsStatus } from "@/services/install-addons-api";
 
@@ -93,8 +93,40 @@ export function getEmailChannelSettings(): Promise<EmailChannelSettings> {
   return apiRequest("/settings/email-channel");
 }
 
-export function getSettingsRegistry(): Promise<readonly SettingRegistryEntry[]> {
-  return apiRequestValidated("/settings", parseSettingsRegistry);
+/**
+ * W3.59 (`BA-settings-09`): the registry with the **revision** it describes.
+ *
+ * The revision travels in the `ETag` header (the body stays the array the screen
+ * already parses). Holding it is what lets the next save say "I edited the version
+ * I was looking at" — without it, two administrators silently overwrote each other
+ * and the last writer won.
+ */
+export type SettingsRegistrySnapshot = {
+  readonly entries: readonly SettingRegistryEntry[];
+  /** `null` when the server did not send an `ETag`; a save then sends no precondition. */
+  readonly revision: number | null;
+};
+
+const settingsEtagPattern = /^(?:W\/)?"(?:settings-)?([0-9]{1,20})"$/u;
+
+export function readSettingsRevisionFromEtag(etag: string | null): number | null {
+  if (etag === null) return null;
+  const match = settingsEtagPattern.exec(etag.trim());
+  if (match === null) return null;
+  const revision = Number(match[1]);
+  return Number.isSafeInteger(revision) ? revision : null;
+}
+
+export async function getSettingsRegistrySnapshot(): Promise<SettingsRegistrySnapshot> {
+  const response = await apiRequestValidatedWithHeaders("/settings", parseSettingsRegistry);
+  return {
+    entries: response.data,
+    revision: readSettingsRevisionFromEtag(response.headers.get("etag")),
+  };
+}
+
+export async function getSettingsRegistry(): Promise<readonly SettingRegistryEntry[]> {
+  return (await getSettingsRegistrySnapshot()).entries;
 }
 
 export function getPublicSettings(): Promise<
@@ -107,28 +139,60 @@ export function getPublicSettings(): Promise<
  * `resetDependents` is the administrator's confirmation: without it the server
  * refuses a write that would leave an active dependent without its parent.
  */
-export function updateSetting(input: {
-  readonly key: string;
-  readonly value: string | number | boolean;
-  readonly reason: string;
-  readonly resetDependents?: boolean;
-}): Promise<SettingsWriteResponse> {
-  return apiRequest("/settings", {
+export function updateSetting(
+  input: {
+    readonly key: string;
+    readonly value: string | number | boolean;
+    readonly reason: string;
+    readonly resetDependents?: boolean;
+  } & SettingsWriteConditions,
+): Promise<SettingsWriteResponse> {
+  return apiRequest("/settings", settingsWriteInit(input, input));
+}
+
+/**
+ * W3.59: what makes a save conditional. `expectedRevision` is the revision the
+ * screen read; the request sends it **twice** — as `If-Match` (the HTTP mechanism)
+ * and in the body (what older proxies and log tools show) — and the server refuses
+ * the pair if they disagree.
+ *
+ * `previewToken` is the proof that the administrator saw the reset plan this save
+ * would execute; a plan that changed in between is refused instead of applied.
+ */
+export type SettingsWriteConditions = {
+  readonly expectedRevision?: number;
+  readonly previewToken?: string;
+};
+
+function settingsWriteInit(
+  input: SettingsWriteConditions,
+  body: Record<string, unknown>,
+): RequestInit {
+  const { expectedRevision } = input;
+  return {
     method: "PUT",
-    body: JSON.stringify(input),
-  });
+    // The body carries the same revision as the header on purpose: the server
+    // refuses a request where the two disagree, and a body is what an operator
+    // sees when they replay the request by hand.
+    body: JSON.stringify(body),
+    ...(expectedRevision === undefined
+      ? {}
+      : { headers: { "If-Match": `W/"settings-${expectedRevision}"` } }),
+  };
 }
 
 /** Paket 4.1: several keys under one reason, saved all-or-nothing. */
-export function updateSettings(input: {
-  readonly entries: readonly { readonly key: string; readonly value: string | number | boolean }[];
-  readonly reason: string;
-  readonly resetDependents?: boolean;
-}): Promise<SettingsWriteResponse> {
-  return apiRequest("/settings/batch", {
-    method: "PUT",
-    body: JSON.stringify(input),
-  });
+export function updateSettings(
+  input: {
+    readonly entries: readonly {
+      readonly key: string;
+      readonly value: string | number | boolean;
+    }[];
+    readonly reason: string;
+    readonly resetDependents?: boolean;
+  } & SettingsWriteConditions,
+): Promise<SettingsWriteResponse> {
+  return apiRequest("/settings/batch", settingsWriteInit(input, input));
 }
 
 /**
@@ -142,9 +206,25 @@ export function loadSettingsAddons(): Promise<InstallAddonsStatus> {
   return apiRequest("/settings/addons");
 }
 
-/** Paket 5.3.3: exactly what switching this key off would change right now. */
-export function getSettingDependents(key: string): Promise<readonly SettingDependentReset[]> {
+/**
+ * W3.59 (`BA-settings-09`): the preview is an envelope now — the list, the revision
+ * it was read at, and the token that binds that plan to this administrator. The
+ * save sends the token back; a plan that changed in the meantime is refused rather
+ * than executed.
+ */
+export type SettingDependentsPreview = {
+  readonly items: readonly SettingDependentReset[];
+  readonly revision: number;
+  readonly token: string;
+};
+
+export function getSettingDependentsPreview(key: string): Promise<SettingDependentsPreview> {
   return apiRequest(`/settings/dependents?key=${encodeURIComponent(key)}`);
+}
+
+/** Paket 5.3.3: exactly what switching this key off would change right now. */
+export async function getSettingDependents(key: string): Promise<readonly SettingDependentReset[]> {
+  return (await getSettingDependentsPreview(key)).items;
 }
 
 export const emailChannelSettingKeys = {

@@ -35,6 +35,16 @@ export const settingsErrorCodes = {
    * search find nothing while claiming it succeeded.
    */
   requestIdInvalid: 'SETTING_REQUEST_ID_INVALID',
+  /**
+   * W3.59 (`BA-settings-09`): the preview a confirmation was based on is no
+   * longer what would happen — the revision moved, or the plan changed shape.
+   * 409, and nothing is written: retrying means previewing again.
+   */
+  previewStale: 'SETTINGS_PREVIEW_STALE',
+  /** W3.59: the token is malformed, or it belongs to another actor or key. */
+  previewInvalid: 'SETTINGS_PREVIEW_INVALID',
+  /** W3.59: `If-Match` was sent but is not an ETag this API issues. */
+  preconditionInvalid: 'SETTINGS_PRECONDITION_INVALID',
 } as const;
 
 export class SettingsError extends Error {
