@@ -256,6 +256,17 @@ export function PrivacyExportsPanel({
                           {t("privacy.exports.withInternalNotes")}
                         </Badge>
                       ) : null}
+                      {item.truncated ? (
+                        // W3.51 (`BA-privacy-08`): a cut archive is still a delivered
+                        // archive, so the operator must see why it is incomplete.
+                        <Badge
+                          tone="warning"
+                          className="ml-2"
+                          title={t("privacy.exports.truncatedHint")}
+                        >
+                          {t("privacy.exports.truncated")}
+                        </Badge>
+                      ) : null}
                     </td>
                     <td className="px-3">
                       <Badge tone={statusTones[item.status]} dot>

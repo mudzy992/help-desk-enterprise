@@ -241,6 +241,8 @@ export type PrivacyExport = {
   readonly downloadAttempts: number;
   readonly lastDeliveredAt: string | null;
   readonly error: string | null;
+  /** W3.51 (`BA-privacy-08`): the archive hit a budget and is incomplete. */
+  readonly truncated: boolean;
   readonly requestedByUserId: string | null;
   readonly canDownload: boolean;
   readonly expiresAt: string | null;

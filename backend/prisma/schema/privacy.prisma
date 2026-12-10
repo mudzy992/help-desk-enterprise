@@ -108,6 +108,9 @@ model PrivacyExport {
   lastDownloadAt    DateTime?
   lastDeliveredAt   DateTime?
   error             String?   @db.VarChar(1000)
+  /// W3.51 (`BA-privacy-08`): the archive hit a budget (rows/bytes/time) and is
+  /// incomplete. `manifest.json` inside the ZIP names what was cut and why.
+  truncated         Boolean   @default(false)
   requestedByUserId String?
   expiresAt         DateTime?
   createdAt         DateTime  @default(now())
@@ -138,6 +141,9 @@ model RetentionRun {
   refs              String[]  @default([])
   refsTruncated     Boolean   @default(false)
   error             String?   @db.VarChar(1000)
+  /// W3.51 (`BA-privacy-08`): the archive hit a budget (rows/bytes/time) and is
+  /// incomplete. `manifest.json` inside the ZIP names what was cut and why.
+  truncated         Boolean   @default(false)
   triggeredByUserId String?
   /// W3.14 (`BA-privacy-03`): the lease token that owns this run. Only the holder
   /// may write the outcome, so a worker whose lease expired cannot overwrite the

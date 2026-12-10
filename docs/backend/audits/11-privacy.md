@@ -127,21 +127,21 @@ Nedostaju stvarni fault/race dokazi: mid-erasure crash na svakoj fazi, retention
 
 ## 9. Registar nalaza
 
-| ID            | Severity | Nalaz                                                     | Status   |
-| ------------- | -------- | --------------------------------------------------------- | -------- |
-| BA-privacy-01 | P1       | Legal hold write koristi `privacy.view`                   | zatvoreno (W3.12, [409](../implementation/409-w312-ba-privacy-01-legal-hold-manage.md)) |
-| BA-privacy-02 | P1       | Anonimizacija je trajno parcijalna pri mid-flight kvaru   | zatvoreno (W3.13, [410](../implementation/410-w313-ba-privacy-02-erasure-step-manifest.md)) |
-| BA-privacy-03 | P1       | Retention Redis lock može isteći i obrisati tuđi lease    | zatvoreno (W3.14, [411](../implementation/411-w314-ba-privacy-03-retention-lease.md)) |
-| BA-privacy-04 | P1       | Audit redaction nije atomska niti chain-safe              | zatvoreno (W3.15, [412](../implementation/412-w315-ba-privacy-04-audit-redaction-epoch.md)) |
-| BA-privacy-05 | P2       | Blob/filesystem i DB lifecycle nisu durable koordinirani  | zatvoreno (W3.48, [454](../implementation/454-w348-ba-privacy-05-deletion-manifest.md)) |
+| ID            | Severity | Nalaz                                                     | Status                                                                                         |
+| ------------- | -------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| BA-privacy-01 | P1       | Legal hold write koristi `privacy.view`                   | zatvoreno (W3.12, [409](../implementation/409-w312-ba-privacy-01-legal-hold-manage.md))        |
+| BA-privacy-02 | P1       | Anonimizacija je trajno parcijalna pri mid-flight kvaru   | zatvoreno (W3.13, [410](../implementation/410-w313-ba-privacy-02-erasure-step-manifest.md))    |
+| BA-privacy-03 | P1       | Retention Redis lock može isteći i obrisati tuđi lease    | zatvoreno (W3.14, [411](../implementation/411-w314-ba-privacy-03-retention-lease.md))          |
+| BA-privacy-04 | P1       | Audit redaction nije atomska niti chain-safe              | zatvoreno (W3.15, [412](../implementation/412-w315-ba-privacy-04-audit-redaction-epoch.md))    |
+| BA-privacy-05 | P2       | Blob/filesystem i DB lifecycle nisu durable koordinirani  | zatvoreno (W3.48, [454](../implementation/454-w348-ba-privacy-05-deletion-manifest.md))        |
 | BA-privacy-06 | P2       | Export download se auditira prije uspješne isporuke       | zatvoreno (W3.49, [455](../implementation/455-w349-ba-privacy-06-export-download-delivery.md)) |
-| BA-privacy-07 | P2       | Fresh-session fallback ne dokazuje SSO MFA                | zatvoreno (W3.50, [456](../implementation/456-w350-ba-privacy-07-federated-mfa-fallback.md)) |
-| BA-privacy-08 | P2       | Export build nema ukupni row/byte/memory budget           | otvoreno |
-| BA-privacy-09 | P2       | Queue write nema transactional outbox                     | otvoreno |
-| BA-privacy-10 | P2       | Erasure ledger nije autentičan ni crash/concurrency-safe  | otvoreno |
-| BA-privacy-11 | P2       | Registar/listing površine nemaju potpunu paginaciju       | otvoreno |
-| BA-privacy-12 | P3       | Processing record sadrži neattestirane sigurnosne tvrdnje | otvoreno |
-| BA-privacy-13 | P3       | Public notice cache nema eksplicitnu invalidaciju/version | otvoreno |
+| BA-privacy-07 | P2       | Fresh-session fallback ne dokazuje SSO MFA                | zatvoreno (W3.50, [456](../implementation/456-w350-ba-privacy-07-federated-mfa-fallback.md))   |
+| BA-privacy-08 | P2       | Export build nema ukupni row/byte/memory budget           | zatvoreno (W3.51, [457](../implementation/457-w351-ba-privacy-08-export-budget.md))            |
+| BA-privacy-09 | P2       | Queue write nema transactional outbox                     | otvoreno                                                                                       |
+| BA-privacy-10 | P2       | Erasure ledger nije autentičan ni crash/concurrency-safe  | otvoreno                                                                                       |
+| BA-privacy-11 | P2       | Registar/listing površine nemaju potpunu paginaciju       | otvoreno                                                                                       |
+| BA-privacy-12 | P3       | Processing record sadrži neattestirane sigurnosne tvrdnje | otvoreno                                                                                       |
+| BA-privacy-13 | P3       | Public notice cache nema eksplicitnu invalidaciju/version | otvoreno                                                                                       |
 
 ## 10. Detaljni nalazi
 
@@ -275,6 +275,19 @@ samo kad kod zaista može uspjeti, a inače kaže „uključi MFA“ / „prijav
 
 Builder učitava više kompletnih kolekcija, audit akumulira u array, a ZIP JSON se često gradi kao string; samo attachment bytes imaju cap. Uvesti snapshot/stream paginaciju, ukupni byte/row/time budget i manifest truncation. Load test velikog subjekta mora ostati u memory/SLO granici. **P2, L, privacy/data.**
 
+**Status (W3.51, 2027-01-15):** zatvoreno. [`457`](../implementation/457-w351-ba-privacy-08-export-budget.md).
+Jedan `ExportBudget` (redovi/bajti/vrijeme) drži cijelu gradnju; svaka kategorija — uključujući one koje su prije čitane u
+komadu (time logs, spominjanja, sesije, obavještenja, on-call, objave, problemi, promjene, glasovi, radnje, prilozi) —
+ide kroz keyset paginaciju `id > cursor` i pita budžet za **svaki** red prije nego ga doda, a niz se prazni odmah nakon
+što arhiva dobije tekst. Prvi `false` prekida kategoriju, budžet pamti jedan razlog za cijelu gradnju, a `manifest.json`
+(format `helpdesk-privacy-export/2`) imenuje skraćene i neizgrađene kategorije; README nosi `SKRAĆEN`/`TRUNCATED` sa
+razlogom po kategoriji. Izvoz ostaje `READY`, `PrivacyExport.truncated` (migracija **152**) i bedž u UI-ju ga označavaju,
+a worker loguje `privacy_export_truncated`. Limiti su postavke: `maxRows` (50 000), `maxContentMb` (50),
+`maxBuildMinutes` (10); prilozi zadržavaju `maxAttachmentMb`. Dokaz: `export-budget.spec.ts` **6**,
+`export-builder-budget.spec.ts` **5** (200 000 audit redova → pročitan **jedan** page, admitovano ≤ 60; byte i time budžet;
+1500 priloga kroz dvije stranice), `export.integration.spec.ts` **+1** nad pravim PostgreSQL-om (READY + `truncated`,
+manifest i README u preuzetom ZIP-u) i frontend bedž + bs/en postavke.
+
 ### BA-privacy-09 — Queue write nema transactional outbox
 
 Export/erasure request commit prethodi `queue.add`; retention request je samo queue. Maintenance oporavlja dio orphan poslova tek kasnije, ali nema durable intent za sve manual retention zahtjeve. Uvesti outbox/idempotency i operator-visible pending status. **P2, M/L, privacy/platform.**
@@ -359,21 +372,21 @@ Globalni acceptance:
 
 ## 14. Traceability
 
-| Nalaz         | Primarni dokaz                    | Faza    |
-| ------------- | --------------------------------- | ------- |
-| BA-privacy-01 | legal-hold controller decorators  | 0–1     |
-| BA-privacy-02 | executor + finalize boundary      | 0–1/3/4 |
-| BA-privacy-03 | retention Redis SET/DEL           | 0–1/4   |
-| BA-privacy-04 | `audit-redaction.ts`              | 0–1/3   |
-| BA-privacy-05 | retention/export/storage calls    | 0–3/4   |
-| BA-privacy-06 | `openDownload`                    | 0–2     |
-| BA-privacy-07 | `entra-mfa-assurance.ts` + session column | 0–2 |
-| BA-privacy-08 | export builder/service            | 0–3/5   |
-| BA-privacy-09 | request→queue boundaries          | 0–3/4   |
-| BA-privacy-10 | `erasure-ledger.ts`               | 0–3/4   |
-| BA-privacy-11 | list methods/fixed limits         | 0–2     |
-| BA-privacy-12 | processing-record static measures | 0–6     |
-| BA-privacy-13 | public notice cache header        | 0–2     |
+| Nalaz         | Primarni dokaz                            | Faza    |
+| ------------- | ----------------------------------------- | ------- |
+| BA-privacy-01 | legal-hold controller decorators          | 0–1     |
+| BA-privacy-02 | executor + finalize boundary              | 0–1/3/4 |
+| BA-privacy-03 | retention Redis SET/DEL                   | 0–1/4   |
+| BA-privacy-04 | `audit-redaction.ts`                      | 0–1/3   |
+| BA-privacy-05 | retention/export/storage calls            | 0–3/4   |
+| BA-privacy-06 | `openDownload`                            | 0–2     |
+| BA-privacy-07 | `entra-mfa-assurance.ts` + session column | 0–2     |
+| BA-privacy-08 | `export-budget.ts` + manifest             | 0–3/5   |
+| BA-privacy-09 | request→queue boundaries                  | 0–3/4   |
+| BA-privacy-10 | `erasure-ledger.ts`                       | 0–3/4   |
+| BA-privacy-11 | list methods/fixed limits                 | 0–2     |
+| BA-privacy-12 | processing-record static measures         | 0–6     |
+| BA-privacy-13 | public notice cache header                | 0–2     |
 
 ## 15. Konačna presuda i pretpostavke
 

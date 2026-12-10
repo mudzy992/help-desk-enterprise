@@ -4,26 +4,26 @@ import {
   databaseSessionOptions,
   expectedSchemaMigration,
   schemaCompatibilityQuery,
-} from './database-runtime-contract';
+} from "./database-runtime-contract";
 
-describe('database runtime contract', () => {
-  it('requires hostname-verifying TLS in production', () => {
+describe("database runtime contract", () => {
+  it("requires hostname-verifying TLS in production", () => {
     expect(() =>
-      assertDatabaseTransport('postgresql://u:p@db/app', {
-        NODE_ENV: 'production',
+      assertDatabaseTransport("postgresql://u:p@db/app", {
+        NODE_ENV: "production",
       }),
-    ).toThrow('sslmode=verify-full');
+    ).toThrow("sslmode=verify-full");
     expect(() =>
-      assertDatabaseTransport('postgresql://u:p@db/app?sslmode=verify-full', {
-        NODE_ENV: 'production',
+      assertDatabaseTransport("postgresql://u:p@db/app?sslmode=verify-full", {
+        NODE_ENV: "production",
       }),
     ).not.toThrow();
     expect(() =>
-      assertDatabaseTransport('postgresql://u:p@db/app', { NODE_ENV: 'test' }),
+      assertDatabaseTransport("postgresql://u:p@db/app", { NODE_ENV: "test" }),
     ).not.toThrow();
   });
 
-  it('sets statement, lock and idle transaction deadlines', () => {
+  it("sets statement, lock and idle transaction deadlines", () => {
     expect(
       databaseSessionOptions({
         statementTimeoutMs: 5000,
@@ -31,32 +31,32 @@ describe('database runtime contract', () => {
         idleInTransactionTimeoutMs: 10000,
       }),
     ).toBe(
-      '-c statement_timeout=5000 -c lock_timeout=2000 -c idle_in_transaction_session_timeout=10000',
+      "-c statement_timeout=5000 -c lock_timeout=2000 -c idle_in_transaction_session_timeout=10000",
     );
   });
 
-  it('rejects a deployment-wide pool budget above max_connections', () => {
-    expect(() => assertConnectionBudget({ DB_MAX_CONNECTIONS: '100' })).toThrow(
-      'requested=102',
+  it("rejects a deployment-wide pool budget above max_connections", () => {
+    expect(() => assertConnectionBudget({ DB_MAX_CONNECTIONS: "100" })).toThrow(
+      "requested=102",
     );
     expect(() =>
       assertConnectionBudget({
-        DB_MAX_CONNECTIONS: '120',
-        API_REPLICAS: '2',
-        DB_POOL_MAX: '40',
+        DB_MAX_CONNECTIONS: "120",
+        API_REPLICAS: "2",
+        DB_POOL_MAX: "40",
       }),
     ).not.toThrow();
   });
 
-  it('pins readiness to the latest successful migration', () => {
+  it("pins readiness to the latest successful migration", () => {
     const query = schemaCompatibilityQuery();
     expect(query.values).toEqual([expectedSchemaMigration]);
-    expect(query.text).toContain('finished_at IS NULL');
+    expect(query.text).toContain("finished_at IS NULL");
     // Deliberately literal: a new migration must be a conscious edit here, not something the test infers.
     // W3.49: the sentinel follows the latest migration; this literal is the second
     // half of the conscious edit, so the pin cannot drift silently.
     expect(expectedSchemaMigration).toBe(
-      '20280114120000_w350_session_federated_assurance',
+      "20280115120000_w351_export_truncation",
     );
   });
 });

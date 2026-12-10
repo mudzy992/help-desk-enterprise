@@ -3196,7 +3196,7 @@
     {
       "id": "BA-privacy-08",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.51, [457](../implementation/457-w351-ba-privacy-08-export-budget.md))",
       "source": "11-privacy.md",
       "owner": "WS-E",
       "wave": 3

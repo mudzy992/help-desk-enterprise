@@ -1,20 +1,19 @@
-import type { PoolConfig } from 'pg';
+import type { PoolConfig } from "pg";
 
-export const expectedSchemaMigration =
-  '20280114120000_w350_session_federated_assurance';
+export const expectedSchemaMigration = "20280115120000_w351_export_truncation";
 
 export function assertDatabaseTransport(
   connectionString: string,
   environment: NodeJS.Dict<string> = process.env,
 ): void {
   const url = new URL(connectionString);
-  if (url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') {
-    throw new Error('DATABASE_URL must use postgresql://');
+  if (url.protocol !== "postgresql:" && url.protocol !== "postgres:") {
+    throw new Error("DATABASE_URL must use postgresql://");
   }
-  if (environment.NODE_ENV === 'production') {
-    const sslMode = url.searchParams.get('sslmode');
-    if (sslMode !== 'verify-full') {
-      throw new Error('production DATABASE_URL requires sslmode=verify-full');
+  if (environment.NODE_ENV === "production") {
+    const sslMode = url.searchParams.get("sslmode");
+    if (sslMode !== "verify-full") {
+      throw new Error("production DATABASE_URL requires sslmode=verify-full");
     }
   }
 }
@@ -28,7 +27,7 @@ export function databaseSessionOptions(input: {
     `-c statement_timeout=${input.statementTimeoutMs}`,
     `-c lock_timeout=${input.lockTimeoutMs}`,
     `-c idle_in_transaction_session_timeout=${input.idleInTransactionTimeoutMs}`,
-  ].join(' ');
+  ].join(" ");
 }
 
 export function schemaCompatibilityQuery(): {
@@ -50,17 +49,20 @@ export function schemaCompatibilityQuery(): {
 export function assertConnectionBudget(environment: NodeJS.Dict<string>): void {
   const read = (key: string, fallback: number): number => {
     const value = Number(environment[key] ?? fallback);
-    if (!Number.isInteger(value) || value < 0) throw new Error(`${key} must be a non-negative integer`);
+    if (!Number.isInteger(value) || value < 0)
+      throw new Error(`${key} must be a non-negative integer`);
     return value;
   };
-  const api = read('API_REPLICAS', 2) * read('DB_POOL_MAX', 40);
-  const worker = read('WORKER_REPLICAS', 1) * read('WORKER_DB_POOL_MAX', 10);
-  const release = read('MIGRATOR_CONNECTION_BUDGET', 2);
-  const reserve = read('DB_CONNECTION_RESERVE', 10);
-  const maximum = read('DB_MAX_CONNECTIONS', 100);
+  const api = read("API_REPLICAS", 2) * read("DB_POOL_MAX", 40);
+  const worker = read("WORKER_REPLICAS", 1) * read("WORKER_DB_POOL_MAX", 10);
+  const release = read("MIGRATOR_CONNECTION_BUDGET", 2);
+  const reserve = read("DB_CONNECTION_RESERVE", 10);
+  const maximum = read("DB_MAX_CONNECTIONS", 100);
   const requested = api + worker + release + reserve;
   if (requested > maximum) {
-    throw new Error(`database connection budget exceeded: requested=${requested}, max=${maximum}`);
+    throw new Error(
+      `database connection budget exceeded: requested=${requested}, max=${maximum}`,
+    );
   }
 }
 

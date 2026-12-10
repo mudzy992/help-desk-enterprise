@@ -1,13 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable } from "@nestjs/common";
 import {
   privacyDefaults,
   parseReminderDays,
   privacyRetentionMinimumDays,
-} from '../settings/definitions/privacy-settings';
-import { readInstallationTimeZone } from '../settings/read-installation-time-zone';
-import { settingKeys } from '../settings/setting-keys';
-import { SettingsService } from '../settings/settings.service';
-import type { RetentionCategory } from './privacy.constants';
+} from "../settings/definitions/privacy-settings";
+import { readInstallationTimeZone } from "../settings/read-installation-time-zone";
+import { settingKeys } from "../settings/setting-keys";
+import { SettingsService } from "../settings/settings.service";
+import type { RetentionCategory } from "./privacy.constants";
 
 export type PrivacyConfiguration = {
   readonly enabled: boolean;
@@ -21,6 +21,10 @@ export type PrivacyConfiguration = {
   readonly deleteOwnAttachmentsDefault: boolean;
   readonly exportIncludeAttachmentsDefault: boolean;
   readonly exportMaxAttachmentBytes: number;
+  /** W3.51 (`BA-privacy-08`): the budget a single export build runs under. */
+  readonly exportMaxRows: number;
+  readonly exportMaxContentBytes: number;
+  readonly exportMaxBuildMs: number;
   readonly exportLinkValidDays: number;
   readonly reminderDays: readonly number[];
   readonly rejectionNotice: { readonly bs: string; readonly en: string };
@@ -87,9 +91,13 @@ export class PrivacyConfigurationLoader {
 
   async load(): Promise<PrivacyConfiguration> {
     const read = (key: string) =>
-      this.settingsService.getSetting(key as never).catch(() => undefined) as Promise<unknown>;
+      this.settingsService
+        .getSetting(key as never)
+        .catch(() => undefined) as Promise<unknown>;
     const categories = Object.keys(retentionKeys) as RetentionCategory[];
-    const retentionValues = await Promise.all(categories.map((category) => read(retentionKeys[category])));
+    const retentionValues = await Promise.all(
+      categories.map((category) => read(retentionKeys[category])),
+    );
     const [
       enabled,
       runAt,
@@ -99,6 +107,9 @@ export class PrivacyConfigurationLoader {
       deleteAttachments,
       includeAttachments,
       maxAttachmentMb,
+      maxRows,
+      maxContentMb,
+      maxBuildMinutes,
       linkValidDays,
       reminderCsv,
       rejectionBs,
@@ -121,6 +132,9 @@ export class PrivacyConfigurationLoader {
       read(settingKeys.privatePrivacyAnonymizationDeleteOwnAttachmentsDefault),
       read(settingKeys.privatePrivacyExportIncludeAttachmentsDefault),
       read(settingKeys.privatePrivacyExportMaxAttachmentMb),
+      read(settingKeys.privatePrivacyExportMaxRows),
+      read(settingKeys.privatePrivacyExportMaxContentMb),
+      read(settingKeys.privatePrivacyExportMaxBuildMinutes),
       read(settingKeys.privatePrivacyExportLinkValidDays),
       read(settingKeys.privatePrivacyRequestsReminderDaysCsv),
       read(settingKeys.privatePrivacyRequestsRejectionNoticeBs),
@@ -138,23 +152,68 @@ export class PrivacyConfigurationLoader {
     const retentionDays = Object.fromEntries(
       categories.map((category, index) => [
         category,
-        parseRetentionDays(retentionValues[index], retentionDefaults[category], retentionMinimums[category]),
+        parseRetentionDays(
+          retentionValues[index],
+          retentionDefaults[category],
+          retentionMinimums[category],
+        ),
       ]),
     ) as Record<RetentionCategory, number>;
     return {
       enabled: enabled !== false,
       retentionDays,
       runAtLocalTime:
-        typeof runAt === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(runAt) ? runAt : privacyDefaults.runAtLocalTime,
-      maxMinutesPerNight: integerOr(maxMinutes, privacyDefaults.maxMinutesPerNight, 5, 240),
+        typeof runAt === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(runAt)
+          ? runAt
+          : privacyDefaults.runAtLocalTime,
+      maxMinutesPerNight: integerOr(
+        maxMinutes,
+        privacyDefaults.maxMinutesPerNight,
+        5,
+        240,
+      ),
       timeZone,
-      candidateAfterDays: integerOr(candidateAfter, privacyDefaults.candidateAfterDays, 30, 3650),
+      candidateAfterDays: integerOr(
+        candidateAfter,
+        privacyDefaults.candidateAfterDays,
+        30,
+        3650,
+      ),
       requireSecondApprover: secondApprover === true,
       deleteOwnAttachmentsDefault: deleteAttachments === true,
       exportIncludeAttachmentsDefault: includeAttachments !== false,
       exportMaxAttachmentBytes:
-        integerOr(maxAttachmentMb, privacyDefaults.exportMaxAttachmentMb, 10, 2000) * 1024 * 1024,
-      exportLinkValidDays: integerOr(linkValidDays, privacyDefaults.exportLinkValidDays, 1, 30),
+        integerOr(
+          maxAttachmentMb,
+          privacyDefaults.exportMaxAttachmentMb,
+          10,
+          2000,
+        ) *
+        1024 *
+        1024,
+      exportMaxRows: integerOr(
+        maxRows,
+        privacyDefaults.exportMaxRows,
+        1000,
+        2_000_000,
+      ),
+      exportMaxContentBytes:
+        integerOr(maxContentMb, privacyDefaults.exportMaxContentMb, 5, 2000) *
+        1024 *
+        1024,
+      exportMaxBuildMs:
+        integerOr(
+          maxBuildMinutes,
+          privacyDefaults.exportMaxBuildMinutes,
+          1,
+          120,
+        ) * 60_000,
+      exportLinkValidDays: integerOr(
+        linkValidDays,
+        privacyDefaults.exportLinkValidDays,
+        1,
+        30,
+      ),
       reminderDays: safeReminderDays(reminderCsv),
       rejectionNotice: { bs: text(rejectionBs), en: text(rejectionEn) },
       controller: {
@@ -171,23 +230,40 @@ export class PrivacyConfigurationLoader {
 }
 
 /** A value below the minimum (stored before validation existed) disables the category. */
-export function parseRetentionDays(value: unknown, fallback: number, minimum: number): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return fallback;
+export function parseRetentionDays(
+  value: unknown,
+  fallback: number,
+  minimum: number,
+): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0)
+    return fallback;
   if (value === 0) return 0;
   return value < minimum ? 0 : value;
 }
 
-function integerOr(value: unknown, fallback: number, min: number, max: number): number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : fallback;
+function integerOr(
+  value: unknown,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= min &&
+    value <= max
+    ? value
+    : fallback;
 }
 
 function text(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
+  return typeof value === "string" ? value.trim() : "";
 }
 
 function safeReminderDays(value: unknown): readonly number[] {
   try {
-    return parseReminderDays(typeof value === 'string' ? value : privacyDefaults.reminderDaysCsv);
+    return parseReminderDays(
+      typeof value === "string" ? value : privacyDefaults.reminderDaysCsv,
+    );
   } catch {
     return parseReminderDays(privacyDefaults.reminderDaysCsv);
   }

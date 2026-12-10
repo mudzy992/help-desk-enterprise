@@ -20,7 +20,6 @@
 
 **Aktuelni Val 5 presjek (2026-11-05):** BA-routing-02 i BA-templates-01/02/03 ostaju owner-directed zatvoreni; BA-templates-04–10 imaju ranije evidentirane finding-level closeoute. `BA-templates-11–13` zatvoreni su nakon CI [`42032046504`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/42032046504) i Perf [`42032046507`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/42032046507) na SHA [`1fb7c9f`](https://github.com/mudzy992/help-desk-enterprise/commit/1fb7c9f0d61a40e2a0e4fd9f63b8b6a985ea07f2). Val 5 je **74/74 na nivou BA nalaza**. Novi CI [`42036534042`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/42036534042) na `master` SHA `f3cbadf` izvršio je odabrane E2E specs 16/25/32: **6 passed / 0 failed / 0 flaky / 0 skipped**; templates E2E 16 i trijažirani 25/32 sada imaju browser evidence. Run nije puni BA-15 critical-flow suite niti uključuje spec 42, pa full Val-5/BA-15 acceptance ostaje pending. E2E install wizard i read-only inventory bili su `skipped`; vidi [audit 15, sekcija 35](15-service-catalog.md#35-ba-15-targeted-e2e-follow-up-2026-11-05), [audit 16](16-templates.md) i [paket 132](../implementation/132-templates-11-13-closeout-e2e-25-32-triage.md).
 
-
 **Val 5 / prethodni gate status prije W5.48 (presjek 2026-11-04):** CI [`41850862952`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/41850862952) na SHA `c098ad4` prošao je generated Prisma, backend build/full Jest, PostgreSQL+Redis integration, frontend, docs, container/supply-chain i CI gate; Perf [`41850863346`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/41850863346) je također passed. Commit `c098ad4` registrovao je prethodno izostavljeni `management-read-scope.integration.spec.ts` u isolated PostgreSQL runner i dodao harness guard; integration job na ovom SHA-u je zelen. Push E2E critical/install poslovi su `skipped`, ne passed. Scheduled full E2E [`41790672838`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/41790672838) pao je na starijem SHA `8aab8e46` (103 passed, 16 failed, 2 flaky, 2 skipped): 13 testova prijavilo je nedostajući `reason`, dva su imala API connection timeout, a jedan change-scheduling assertion mismatch. `reason` helper je kasnije korigovan commitom `2706ea1a` u trenutnoj historiji; stari run nije rezultat trenutnog SHA-a. Zato `BA-templates-01` i `BA-routing-02` ostaju otvoreni do relevantnog E2E/finalnog acceptancea; Val 5 nalazni zbir ostaje 58/74 (16 otvorenih), bez promjene statusa u registru ili generisanom planu. Detalji su u [Val 5 paketu 122](../implementation/122-templates-01-management-read-scope.md), [paketu 123](../implementation/123-routing-02-activation-onboarding-coverage.md) i [master planu](../BACKEND-IMPLEMENTATION-MASTER-PLAN.md#9-val-5--tickets-routing-sla-service-catalog-i-templates).
 
 **Val 5 / W5.48 checkpoint (2026-11-04):** korisnik je odobrio samo `BA-templates-02`; fail-closed settings, 503, failure metric i zaštićeni Ops-health signal su implementirani na trenutnoj grani. Lokalni loader Jest je 5/5; puni frontend Vitest je 432/432 fajla i 1.676/1.676 testova, a frontend production build je prošao. Ticket-path backend suite je lokalno compile-blocked jer checkout nema generisani Prisma `group` delegate; CI [`41876403874`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/41876403874) na `f1077dc` je success, uključujući generated-Prisma backend suites i PostgreSQL/Redis integration. Push E2E poslovi su `skipped`. Perf nije pokrenut zbog workflow path filtera za service-catalog/perf; prethodni Perf `41850863346` na `c098ad4` nije current-SHA dokaz. Nalaz ostaje otvoren do scheduled full E2E acceptancea. Sljedeći templates P1 je `BA-templates-03`, još nije započet. Detalji: [paket 124](../implementation/124-templates-02-fail-closed-settings.md) i [master plan](../BACKEND-IMPLEMENTATION-MASTER-PLAN.md#9-val-5--tickets-routing-sla-service-catalog-i-templates).
@@ -71,12 +70,14 @@ W7.75 nema razlike između izvornih tabela, generisanog plana, globalnog registr
 [paket 296](../implementation/296-w775-findings-counting.md).
 
 <!-- findings-totals:start -->
+
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **443**
-- Otvoreno: **255** (P1 54 / P2 134 / P3 67)
+- Zatvoreno: **444**
+- Otvoreno: **254** (P1 54 / P2 133 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
+
 <!-- findings-totals:end -->
 
 Statusne ćelije za svih 11 nalaza koji su ranije nosili `završen (W3.x)` sada su normalizovane na `zatvoreno` u izvornoj tabeli, globalnom registru i generisanom planu. W3.x ostaje samo kao historijski kontekst implementacijskih paketa, ne kao status nalaza.
@@ -87,22 +88,22 @@ Po kriteriju „svaki nalaz u scopeu ima status `zatvoreno`“ kompletno je **14
 nakon Vala 6 i ne regeneriše se; aktuelne zbirove daje blok iznad, a stanje po modulu [plan](../backend-findings-plan.json).
 To ne znači automatski da je svaki nezavisni E2E/operativni acceptance gate prošao.
 
-| Scope | Nalazi | Status / napomena |
-| --- | ---: | --- |
-| `08 — audit-log` | 11/11 | Svi su `zatvoreno`; historijski closeout paketi W3.2–W3.11 ostaju navedeni kao dokaz/provenijencija. |
-| `12 — tickets` | 19/19 | Svi `zatvoreno`. |
-| `13 — routing` | 11/11 | Svi `zatvoreno`; BA-routing-02 closeout i SHA caveat su u [paketu 123](../implementation/123-routing-02-activation-onboarding-coverage.md). |
-| `14 — sla` | 16/16 | Svi `zatvoreno`. |
-| `15 — service-catalog` | 15/15 | Svi `zatvoreno` na nivou nalaza; puni critical-flow E2E acceptance još čeka run na `master` — detalji u [auditu 15](15-service-catalog.md#34-ba-15-e2e-critical-flow-follow-up-2026-11-04). |
-| `16 — templates` | 13/13 | Svi BA ID-evi su `zatvoreno`; templates E2E 16 prošao je ciljano u CI `42036534042`; puni BA-15 gate je zasebno pending — vidi [paket 132](../implementation/132-templates-11-13-closeout-e2e-25-32-triage.md). |
-| `17 — notifications` | 15/15 | Svi izvorni nalazi zatvoreni; za posljednjih deset Val 6 nalaza vidi owner-directed [closeout](../implementation/226-val6-owner-directed-closeout.md). |
-| `18 — websocket` | 14/14 | Svi izvorni nalazi zatvoreni; za posljednjih deset Val 6 nalaza vidi owner-directed [closeout](../implementation/226-val6-owner-directed-closeout.md). |
-| `19 — integration-queue` | 15/15 | Svi izvorni nalazi zatvoreni; za posljednjih deset Val 6 nalaza vidi owner-directed [closeout](../implementation/226-val6-owner-directed-closeout.md). |
-| `20 — inbound-email` | 13/13 | Svi izvorni nalazi zatvoreni; za posljednjih deset Val 6 nalaza vidi owner-directed [closeout](../implementation/226-val6-owner-directed-closeout.md). |
-| `21 — on-call` | 15/15 | Svi izvorni nalazi zatvoreni; za posljednjih deset Val 6 nalaza vidi owner-directed [closeout](../implementation/226-val6-owner-directed-closeout.md). |
-| `28 — announcements` | 20/20 | Svi izvorni nalazi zatvoreni; za posljednjih deset Val 6 nalaza vidi owner-directed [closeout](../implementation/226-val6-owner-directed-closeout.md). |
-| `22 — assets` | 19/19 | Svi `zatvoreno` u izvornom auditu. |
-| `29 — status-page` | 19/19 | Svi `zatvoreno` u izvornom auditu, ali tri reda su još `otvoreno` u globalnoj tabeli — vidi neusklađenost ispod. |
+| Scope                    | Nalazi | Status / napomena                                                                                                                                                                                               |
+| ------------------------ | -----: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `08 — audit-log`         |  11/11 | Svi su `zatvoreno`; historijski closeout paketi W3.2–W3.11 ostaju navedeni kao dokaz/provenijencija.                                                                                                            |
+| `12 — tickets`           |  19/19 | Svi `zatvoreno`.                                                                                                                                                                                                |
+| `13 — routing`           |  11/11 | Svi `zatvoreno`; BA-routing-02 closeout i SHA caveat su u [paketu 123](../implementation/123-routing-02-activation-onboarding-coverage.md).                                                                     |
+| `14 — sla`               |  16/16 | Svi `zatvoreno`.                                                                                                                                                                                                |
+| `15 — service-catalog`   |  15/15 | Svi `zatvoreno` na nivou nalaza; puni critical-flow E2E acceptance još čeka run na `master` — detalji u [auditu 15](15-service-catalog.md#34-ba-15-e2e-critical-flow-follow-up-2026-11-04).                     |
+| `16 — templates`         |  13/13 | Svi BA ID-evi su `zatvoreno`; templates E2E 16 prošao je ciljano u CI `42036534042`; puni BA-15 gate je zasebno pending — vidi [paket 132](../implementation/132-templates-11-13-closeout-e2e-25-32-triage.md). |
+| `17 — notifications`     |  15/15 | Svi izvorni nalazi zatvoreni; za posljednjih deset Val 6 nalaza vidi owner-directed [closeout](../implementation/226-val6-owner-directed-closeout.md).                                                          |
+| `18 — websocket`         |  14/14 | Svi izvorni nalazi zatvoreni; za posljednjih deset Val 6 nalaza vidi owner-directed [closeout](../implementation/226-val6-owner-directed-closeout.md).                                                          |
+| `19 — integration-queue` |  15/15 | Svi izvorni nalazi zatvoreni; za posljednjih deset Val 6 nalaza vidi owner-directed [closeout](../implementation/226-val6-owner-directed-closeout.md).                                                          |
+| `20 — inbound-email`     |  13/13 | Svi izvorni nalazi zatvoreni; za posljednjih deset Val 6 nalaza vidi owner-directed [closeout](../implementation/226-val6-owner-directed-closeout.md).                                                          |
+| `21 — on-call`           |  15/15 | Svi izvorni nalazi zatvoreni; za posljednjih deset Val 6 nalaza vidi owner-directed [closeout](../implementation/226-val6-owner-directed-closeout.md).                                                          |
+| `28 — announcements`     |  20/20 | Svi izvorni nalazi zatvoreni; za posljednjih deset Val 6 nalaza vidi owner-directed [closeout](../implementation/226-val6-owner-directed-closeout.md).                                                          |
+| `22 — assets`            |  19/19 | Svi `zatvoreno` u izvornom auditu.                                                                                                                                                                              |
+| `29 — status-page`       |  19/19 | Svi `zatvoreno` u izvornom auditu, ali tri reda su još `otvoreno` u globalnoj tabeli — vidi neusklađenost ispod.                                                                                                |
 
 Globalni registar prikazuje isti presjek: njegova tabela ima isti broj redova kao plan i svaki red nosi istu klasu
 statusa (W7.75).
@@ -118,32 +119,32 @@ statusa (W7.75).
 
 Za BA-15 nema preostalih implementacijskih nalaza, ali puni critical-flow acceptance nije potvrđen. CI [`42032046504`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/42032046504) na `1fb7c9f` passed za backend/full Jest, disposable PostgreSQL/Redis integration, frontend, docs i container/supply-chain; E2E poslovi su tada bili `skipped`. Noviji CI [`42036534042`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/42036534042) na `master` SHA [`f3cbadf`](https://github.com/mudzy992/help-desk-enterprise/commit/f3cbadfddf4ed08a9b0deb8ca5b8a86691d25b2f) prošao je full code CI i izvršio odabrane E2E specs 16/25/32: **6 passed / 0 failed / 0 flaky / 0 skipped**. To zatvara templates E2E 16 i potvrđuje testove 25/32, ali nije puni critical-flow suite i ne uključuje servisni spec 42; BA-15 gate zato ostaje pending. E2E install wizard i read-only inventory su `skipped`. Raniji targeted spec42 `41916949315` bio je na starijem SHA-u i ne nadomješta full suite. Ne dispatchati dodatni full E2E ručno bez nove upute; detalji su u [auditu 15, sekcija 35](15-service-catalog.md#35-ba-15-targeted-e2e-follow-up-2026-11-05) i [paketu 132](../implementation/132-templates-11-13-closeout-e2e-25-32-triage.md).
 
-| Jedinica                                                | Status        | Audit dokument                                                               | Nalazi           | Baseline ocjena |
-| ------------------------------------------------------- | ------------- | ---------------------------------------------------------------------------- | ---------------- | --------------- |
-| 00 — standard i inventar                                | završeno      | [Standard](../BACKEND-AUDIT-STANDARD.md), [inventar](../MODULE-INVENTORY.md) | —                | —               |
-| 01 — authentication                                     | audit završen | [Detaljni audit](01-authentication.md)                                       | 3 P1, 4 P2, 1 P3 | **7,42/10**     |
-| 02 — authorization                                      | audit završen | [Detaljni audit](02-authorization.md)                                        | 4 P2, 4 P3       | **8,48/10**     |
-| 03 — rbac                                               | audit završen | [Detaljni audit](03-rbac.md)                                                 | 5 P2, 3 P3       | **8,03/10**     |
-| 04 — users                                              | audit završen | [Detaljni audit](04-users.md)                                                | 3 P1, 6 P2       | **6,59/10**     |
-| 05 — organizational-units                               | audit završen | [Detaljni audit](05-organizational-units.md)                                 | 2 P1, 5 P2, 2 P3 | **6,71/10**     |
-| 06 — groups                                             | audit završen | [Detaljni audit](06-groups.md)                                               | 3 P1, 5 P2, 2 P3 | **6,73/10**     |
-| 07 — settings                                           | audit završen | [Detaljni audit](07-settings.md)                                             | 3 P1, 6 P2, 2 P3 | **6,35/10**     |
-| 08 — audit-log                                          | audit završen | [Detaljni audit](08-audit-log.md)                                            | 3 P1, 6 P2, 2 P3 | **6,38/10**     |
-| 09 — security                                           | audit završen | [Detaljni audit](09-security.md)                                             | 3 P1, 6 P2, 2 P3 | **6,00/10**     |
-| 10 — security-audit-webhook                             | audit završen | [Detaljni audit](10-security-audit-webhook.md)                               | 3 P1, 6 P2, 2 P3 | **5,92/10**     |
-| 11 — privacy                                            | audit završen | [Detaljni audit](11-privacy.md)                                              | 4 P1, 7 P2, 2 P3 | **5,57/10**     |
-| 12 — tickets                                            | audit završen | [Detaljni audit](12-tickets.md)                                              | 8 P1, 8 P2, 3 P3 | **5,38/10**     |
-| 13 — routing                                            | audit završen | [Detaljni audit](13-routing.md)                                              | 2 P1, 6 P2, 3 P3 | **5,82/10**     |
-| 14 — sla                                                | audit završen | [Detaljni audit](14-sla.md)                                                  | 4 P1, 8 P2, 4 P3 | **5,09/10**     |
-| 15 — service-catalog                                    | audit završen | [Detaljni audit](15-service-catalog.md)                                      | 4 P1, 8 P2, 3 P3 | **5,23/10**     |
-| 16 — templates                                          | audit završen | [Detaljni audit](16-templates.md)                                            | 3 P1, 7 P2, 3 P3 | **5,35/10**     |
-| 17 — notifications                                      | audit završen | [Detaljni audit](17-notifications.md)                                        | 3 P1, 8 P2, 4 P3 | **5,05/10**     |
-| 18 — websocket                                          | audit završen | [Detaljni audit](18-websocket.md)                                            | 4 P1, 7 P2, 3 P3 | **4,88/10**     |
-| 19 — integration-queue                                  | audit završen | [Detaljni audit](19-integration-queue.md)                                    | 4 P1, 8 P2, 3 P3 | **4,41/10**     |
-| 20 — inbound-email                                      | audit završen | [Detaljni audit](20-inbound-email.md)                                        | 3 P1, 7 P2, 3 P3 | **5,06/10**     |
-| 21 — on-call                                            | audit završen | [Detaljni audit](21-on-call.md)                                              | 3 P1, 8 P2, 3 P3 | **4,84/10**     |
+| Jedinica                                                | Status        | Audit dokument                                                               | Nalazi            | Baseline ocjena |
+| ------------------------------------------------------- | ------------- | ---------------------------------------------------------------------------- | ----------------- | --------------- |
+| 00 — standard i inventar                                | završeno      | [Standard](../BACKEND-AUDIT-STANDARD.md), [inventar](../MODULE-INVENTORY.md) | —                 | —               |
+| 01 — authentication                                     | audit završen | [Detaljni audit](01-authentication.md)                                       | 3 P1, 4 P2, 1 P3  | **7,42/10**     |
+| 02 — authorization                                      | audit završen | [Detaljni audit](02-authorization.md)                                        | 4 P2, 4 P3        | **8,48/10**     |
+| 03 — rbac                                               | audit završen | [Detaljni audit](03-rbac.md)                                                 | 5 P2, 3 P3        | **8,03/10**     |
+| 04 — users                                              | audit završen | [Detaljni audit](04-users.md)                                                | 3 P1, 6 P2        | **6,59/10**     |
+| 05 — organizational-units                               | audit završen | [Detaljni audit](05-organizational-units.md)                                 | 2 P1, 5 P2, 2 P3  | **6,71/10**     |
+| 06 — groups                                             | audit završen | [Detaljni audit](06-groups.md)                                               | 3 P1, 5 P2, 2 P3  | **6,73/10**     |
+| 07 — settings                                           | audit završen | [Detaljni audit](07-settings.md)                                             | 3 P1, 6 P2, 2 P3  | **6,35/10**     |
+| 08 — audit-log                                          | audit završen | [Detaljni audit](08-audit-log.md)                                            | 3 P1, 6 P2, 2 P3  | **6,38/10**     |
+| 09 — security                                           | audit završen | [Detaljni audit](09-security.md)                                             | 3 P1, 6 P2, 2 P3  | **6,00/10**     |
+| 10 — security-audit-webhook                             | audit završen | [Detaljni audit](10-security-audit-webhook.md)                               | 3 P1, 6 P2, 2 P3  | **5,92/10**     |
+| 11 — privacy                                            | audit završen | [Detaljni audit](11-privacy.md)                                              | 4 P1, 7 P2, 2 P3  | **5,57/10**     |
+| 12 — tickets                                            | audit završen | [Detaljni audit](12-tickets.md)                                              | 8 P1, 8 P2, 3 P3  | **5,38/10**     |
+| 13 — routing                                            | audit završen | [Detaljni audit](13-routing.md)                                              | 2 P1, 6 P2, 3 P3  | **5,82/10**     |
+| 14 — sla                                                | audit završen | [Detaljni audit](14-sla.md)                                                  | 4 P1, 8 P2, 4 P3  | **5,09/10**     |
+| 15 — service-catalog                                    | audit završen | [Detaljni audit](15-service-catalog.md)                                      | 4 P1, 8 P2, 3 P3  | **5,23/10**     |
+| 16 — templates                                          | audit završen | [Detaljni audit](16-templates.md)                                            | 3 P1, 7 P2, 3 P3  | **5,35/10**     |
+| 17 — notifications                                      | audit završen | [Detaljni audit](17-notifications.md)                                        | 3 P1, 8 P2, 4 P3  | **5,05/10**     |
+| 18 — websocket                                          | audit završen | [Detaljni audit](18-websocket.md)                                            | 4 P1, 7 P2, 3 P3  | **4,88/10**     |
+| 19 — integration-queue                                  | audit završen | [Detaljni audit](19-integration-queue.md)                                    | 4 P1, 8 P2, 3 P3  | **4,41/10**     |
+| 20 — inbound-email                                      | audit završen | [Detaljni audit](20-inbound-email.md)                                        | 3 P1, 7 P2, 3 P3  | **5,06/10**     |
+| 21 — on-call                                            | audit završen | [Detaljni audit](21-on-call.md)                                              | 3 P1, 8 P2, 3 P3  | **4,84/10**     |
 | 22 — assets                                             | audit završen | [Detaljni audit](22-assets.md)                                               | 4 P1, 11 P2, 4 P3 | **4,59/10**     |
-| 23 — problems                                           | audit završen | [Detaljni audit](23-problems.md)                                             | 7 P1, 9 P2, 3 P3 | **4,21/10**     |
+| 23 — problems                                           | audit završen | [Detaljni audit](23-problems.md)                                             | 7 P1, 9 P2, 3 P3  | **4,21/10**     |
 | 24 — changes                                            | audit završen | [Detaljni audit](24-changes.md)                                              | 7 P1, 10 P2, 3 P3 | **4,28/10**     |
 | 25 — knowledge-base                                     | audit završen | [Detaljni audit](25-knowledge-base.md)                                       | 4 P1, 11 P2, 4 P3 | **4,51/10**     |
 | 26 — reports                                            | audit završen | [Detaljni audit](26-reports.md)                                              | 2 P1, 12 P2, 5 P3 | **4,70/10**     |
@@ -151,18 +152,18 @@ Za BA-15 nema preostalih implementacijskih nalaza, ali puni critical-flow accept
 | 28 — announcements                                      | audit završen | [Detaljni audit](28-announcements.md)                                        | 4 P1, 11 P2, 4 P3 | **4,31/10**     |
 | 29 — status-page                                        | audit završen | [Detaljni audit](29-status-page.md)                                          | 5 P1, 10 P2, 4 P3 | **4,11/10**     |
 | 30 — config-versioning                                  | audit završen | [Detaljni audit](30-config-versioning.md)                                    | 7 P1, 10 P2, 3 P3 | **3,55/10**     |
-| 31 — install                                            | audit završen | [Detaljni audit](31-install.md)                                               | 6 P1, 11 P2, 4 P3 | **4,02/10**     |
-| 32 — setup-checklist                                    | audit završen | [Detaljni audit](32-setup-checklist.md)                                      | 7 P2, 4 P3       | **6,08/10**     |
-| 33 — policy-packs                                       | audit završen | [Detaljni audit](33-policy-packs.md)                                         | 7 P1, 9 P2, 3 P3 | **3,68/10**     |
+| 31 — install                                            | audit završen | [Detaljni audit](31-install.md)                                              | 6 P1, 11 P2, 4 P3 | **4,02/10**     |
+| 32 — setup-checklist                                    | audit završen | [Detaljni audit](32-setup-checklist.md)                                      | 7 P2, 4 P3        | **6,08/10**     |
+| 33 — policy-packs                                       | audit završen | [Detaljni audit](33-policy-packs.md)                                         | 7 P1, 9 P2, 3 P3  | **3,68/10**     |
 | 34 — service-onboarding                                 | audit završen | [Detaljni audit](34-service-onboarding.md)                                   | 7 P1, 10 P2, 3 P3 | **4,15/10**     |
 | 35 — directory-sync                                     | audit završen | [Detaljni audit](35-directory-sync.md)                                       | 8 P1, 11 P2, 4 P3 | **3,40/10**     |
 | 36 — teams                                              | audit završen | [Detaljni audit](36-teams.md)                                                | 6 P1, 10 P2, 4 P3 | **4,05/10**     |
 | 37 — edge-extension                                     | audit završen | [Detaljni audit](37-edge-extension.md)                                       | 7 P1, 10 P2, 4 P3 | **2,83/10**     |
-| 38 — branding                                           | audit završen | [Detaljni audit](38-branding.md)                                             | 0 P1, 8 P2, 5 P3 | **6,27/10**      |
-| 39 — health                                             | audit završen | [Detaljni audit](39-health.md)                                               | 1 P1, 9 P2, 4 P3 | **5,64/10**      |
+| 38 — branding                                           | audit završen | [Detaljni audit](38-branding.md)                                             | 0 P1, 8 P2, 5 P3  | **6,27/10**     |
+| 39 — health                                             | audit završen | [Detaljni audit](39-health.md)                                               | 1 P1, 9 P2, 4 P3  | **5,64/10**     |
 | 40 — observability                                      | audit završen | [Detaljni audit](40-observability.md)                                        | 4 P1, 10 P2, 4 P3 | **4,08/10**     |
 | 41 — ops-health                                         | audit završen | [Detaljni audit](41-ops-health.md)                                           | 7 P1, 12 P2, 5 P3 | **3,68/10**     |
-| 42 — docs                                               | audit završen | [Detaljni audit](42-docs.md)                                                 | 2 P1, 8 P2, 5 P3 | **5,50/10**      |
+| 42 — docs                                               | audit završen | [Detaljni audit](42-docs.md)                                                 | 2 P1, 8 P2, 5 P3  | **5,50/10**     |
 | 43 — change-log                                         | audit završen | [Detaljni audit](43-change-log.md)                                           | 5 P1, 10 P2, 5 P3 | **3,57/10**     |
-| 44 — cross-cutting backend infrastruktura               | audit završen | [Detaljni audit](44-cross-cutting-infrastructure.md)                          | 8 P1, 17 P2, 7 P3 | **3,20/10**     |
-| 45 — konsolidovani audit i implementacijski master plan | audit završen | [Detaljni audit](45-consolidated-backend-audit.md)                            | 696 ukupno       | **5,12/10**     |
+| 44 — cross-cutting backend infrastruktura               | audit završen | [Detaljni audit](44-cross-cutting-infrastructure.md)                         | 8 P1, 17 P2, 7 P3 | **3,20/10**     |
+| 45 — konsolidovani audit i implementacijski master plan | audit završen | [Detaljni audit](45-consolidated-backend-audit.md)                           | 696 ukupno        | **5,12/10**     |
