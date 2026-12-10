@@ -97,7 +97,7 @@ vrijednosti; stale revizija → `SETTINGS_PREVIEW_STALE`/`revision_changed`; izm
 charset → `SETTINGS_PREVIEW_INVALID`; **nijedan** od odbijenih scenarija ne ostavlja vrijednost, change-log
 red ni realtime događaj; `GET /settings/dependents` vraća envelope sa tokenom i odbija anonimnog aktera.
 
-**`settings/settings-concurrency.integration.spec.ts` (PostgreSQL) — 2 testa:** dva Prisma klijenta rade
+**`settings/settings-preview-revision.integration.spec.ts` (PostgreSQL) — 2 testa:** dva Prisma klijenta rade
 istovremeni save sa istom revizijom (`Promise.allSettled`) → tačno jedan commit i jedan
 `SETTINGS_CONFIG_STALE`, revizija se pomjerila za **jedan**; stale pregled (plan promijenjen između
 `GET dependents` i `PUT`) → nema novog reda i nema change-log zapisa resetovanih ključeva.
@@ -130,7 +130,7 @@ zavisnih nema tokena). Frontend suite **2018 prošlo** (493 fajla), `tsc -b`, `e
 
 ```
 npx jest src/modules/settings/settings-concurrency.spec.ts --maxWorkers=1          # 15/15
-PRIVACY_IT_DATABASE_URL=… npx jest src/modules/settings/settings-concurrency.integration.spec.ts --maxWorkers=1
+PRIVACY_IT_DATABASE_URL=… npx jest src/modules/settings/settings-preview-revision.integration.spec.ts --maxWorkers=1
 npx jest src/modules/settings src/modules/change-log src/cli --maxWorkers=1        # 656 prošlo
 npx eslint src/modules/settings src/modules/change-log src/cli
 NODE_OPTIONS=--max-old-space-size=4096 npx tsc -b

@@ -1,133 +1,164 @@
+import { randomBytes } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../generated/prisma/client';
 import type { PrismaService } from '../../common/prisma/prisma.service';
-import { changeLogEntityTypes } from '../change-log/change-log.constants';
 import { applicationSettings } from './definitions/application-settings';
 import { createSettingsRegistry } from './registry/create-settings-registry';
 import { settingKeys } from './setting-keys';
-import { settingsErrorCodes } from './settings.error';
+import { SettingsError, settingsErrorCodes } from './settings.error';
 import { SettingsService } from './settings.service';
-import { readSettingsRevision } from './settings-revision';
-import { resetSettingsSnapshots, setSharedSettingsSnapshotTtlMs } from './settings-snapshot';
-import { resetCriticalSnapshots } from './settings-critical-snapshot';
 
 /*
-  W3.59 (`BA-settings-09`) against a real PostgreSQL.
+  W3.26 (`BA-settings-03`) against a real PostgreSQL, with two connections.
 
-  The unit spec proves the decisions; this one proves the *concurrency*: with two
-  writers holding the same revision, exactly one commits and the other is told that
-  its view is stale — with no row, no change-log entry and no realtime event from
-  the loser. That is the finding's first acceptance criterion, and it is only
-  observable against a database that really serialises the two transactions.
+  The audit's scenario, verbatim: one writer switches a parent off, another
+  switches its dependent on, and the parent still looks active in the second
+  writer's snapshot. The rows the two transactions touch do not overlap, so
+  PostgreSQL takes no write conflict and both commits can pass their own final
+  check. Two proofs are needed:
+
+  1. **with a revision** - both writers carry the revision they read, so exactly
+     one commits and the other gets `CONFIG_STALE` (the acceptance sentence);
+  2. **without one** - the lock still serializes them, so the second writer reads
+     what the first committed and refuses or resets accordingly. No combination
+     of outcomes leaves a dependent on without its parent.
 */
 
 const url = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = url ? describe : describe.skip;
 
-describeIfDatabase('settings concurrency (W3.59)', () => {
+process.env.SETTINGS_ENCRYPTION_KEY =
+  process.env.SETTINGS_ENCRYPTION_KEY ?? randomBytes(32).toString('base64');
+
+const parentKey = settingKeys.privateAnnouncementsEnabled;
+const dependentKey = settingKeys.privateAnnouncementsAgentsMayPublish;
+// Two keys that do not constrain each other: the only thing that can refuse a
+// write to one of them is the revision check, not the dependency gate.
+const unrelatedKeys = [
+  settingKeys.publicBrandingAppName,
+  settingKeys.publicMaintenanceEnabled,
+] as const;
+const touchedKeys = [...unrelatedKeys, parentKey, dependentKey];
+
+describeIfDatabase('settings concurrency (W3.26)', () => {
   jest.setTimeout(120_000);
-  let prismaA: PrismaClient;
-  let prismaB: PrismaClient;
-  let serviceA: SettingsService;
-  let serviceB: SettingsService;
   const registry = createSettingsRegistry(applicationSettings);
-  const keys = [settingKeys.publicBrandingAppName, settingKeys.publicBrandingSupportEmail];
+  const mutation = { reason: 'W3.26 concurrency proof', actorUserId: null };
+  let clientA: PrismaClient;
+  let clientB: PrismaClient;
+  let instanceA: SettingsService;
+  let instanceB: SettingsService;
 
   beforeAll(() => {
-    prismaA = new PrismaClient({ adapter: new PrismaPg({ connectionString: url! }) });
-    prismaB = new PrismaClient({ adapter: new PrismaPg({ connectionString: url! }) });
-    serviceA = new SettingsService(registry, prismaA as unknown as PrismaService);
-    serviceB = new SettingsService(registry, prismaB as unknown as PrismaService);
+    clientA = new PrismaClient({ adapter: new PrismaPg({ connectionString: url! }) });
+    clientB = new PrismaClient({ adapter: new PrismaPg({ connectionString: url! }) });
+    instanceA = new SettingsService(registry, clientA as unknown as PrismaService);
+    instanceB = new SettingsService(registry, clientB as unknown as PrismaService);
   });
 
   beforeEach(async () => {
-    resetSettingsSnapshots();
-    resetCriticalSnapshots();
-    setSharedSettingsSnapshotTtlMs(5_000);
-    await prismaA.appSetting.deleteMany({ where: { key: { in: keys } } });
-    await prismaA.changeLog.deleteMany({
-      where: { entityType: changeLogEntityTypes.setting, entityId: { in: keys } },
-    });
+    await clientA.appSetting.deleteMany({ where: { key: { in: touchedKeys } } });
   });
 
   afterAll(async () => {
-    await prismaA.appSetting.deleteMany({ where: { key: { in: keys } } });
-    await prismaA.changeLog.deleteMany({
-      where: { entityType: changeLogEntityTypes.setting, entityId: { in: keys } },
-    });
-    await prismaA.$disconnect();
-    await prismaB.$disconnect();
+    await clientA.appSetting.deleteMany({ where: { key: { in: touchedKeys } } });
+    await clientA.$disconnect();
+    await clientB.$disconnect();
   });
 
-  it('lets exactly one of two writers holding the same revision commit', async () => {
-    const revision = await readSettingsRevision(prismaA as unknown as never);
-    const mutation = { reason: 'W3.59 integracija', actorUserId: null };
+  async function activeState(): Promise<{ parent: boolean; dependent: boolean }> {
+    const rows = await clientA.appSetting.findMany({
+      where: { key: { in: [parentKey, dependentKey] } },
+      select: { key: true, value: true },
+    });
+    const value = (key: string): boolean => {
+      const row = rows.find((candidate) => candidate.key === key);
+      const stored = row?.value;
+      return typeof stored === 'boolean' ? stored : false;
+    };
+    return { parent: value(parentKey), dependent: value(dependentKey) };
+  }
 
-    const [first, second] = await Promise.allSettled([
-      serviceA.setSettingValue(settingKeys.publicBrandingAppName, 'Prvi', mutation, {
+  function expectValid(state: { parent: boolean; dependent: boolean }): void {
+    // The invariant of every `requires`: a dependent is never on alone.
+    expect(state.parent || !state.dependent).toBe(true);
+  }
+
+  it('lets exactly one of two writers that read the same revision commit', async () => {
+    const revision = await instanceA.readRevision();
+
+    // Unrelated keys on purpose: neither write can be refused by the dependency
+    // gate, so the loser can only be refused by the revision check.
+    const outcomes = await Promise.allSettled([
+      instanceA.setSettingValue(unrelatedKeys[0], 'Naziv A', mutation, {
         expectedRevision: revision,
       }),
-      serviceB.setSettingValue(settingKeys.publicBrandingAppName, 'Drugi', mutation, {
+      instanceB.setSettingValue(unrelatedKeys[1], true, mutation, {
         expectedRevision: revision,
       }),
     ]);
 
-    const outcomes = [first, second];
-    expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
-    const rejected = outcomes.find((outcome) => outcome.status === 'rejected');
-    expect((rejected as PromiseRejectedResult).reason).toMatchObject({
-      code: settingsErrorCodes.configStale,
-    });
-
-    // One value, one change-log row: the loser left nothing behind.
-    const stored = await prismaA.appSetting.findUnique({
-      where: { key: settingKeys.publicBrandingAppName },
-      select: { value: true },
-    });
-    expect(['Prvi', 'Drugi']).toContain(stored?.value);
-    const rows = await prismaA.changeLog.count({
-      where: {
-        entityType: changeLogEntityTypes.setting,
-        entityId: settingKeys.publicBrandingAppName,
-      },
-    });
-    expect(rows).toBe(1);
+    const fulfilled = outcomes.filter((outcome) => outcome.status === 'fulfilled');
+    const rejected = outcomes.filter(
+      (outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected',
+    );
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    const refusal = rejected[0]!.reason;
+    expect(refusal).toBeInstanceOf(SettingsError);
+    expect((refusal as SettingsError).code).toBe(settingsErrorCodes.configStale);
+    expect((await instanceA.readRevision())).toBe(revision + 1n);
   });
 
-  it('refuses a save whose preview revision is no longer current, writing nothing', async () => {
-    const revision = await readSettingsRevision(prismaA as unknown as never);
-    const preview = await serviceA.previewDependentResetsWithToken(
-      settingKeys.privateEdgeExtensionEnabled,
-      'admin-1',
+  it('keeps the invariant under the parent-off / dependent-on race, with no revision', async () => {
+    // Parent is on and the dependent is on: the state the race starts from.
+    await instanceA.setSettingValues(
+      [
+        { key: dependentKey, value: true },
+        { key: parentKey, value: true },
+      ],
+      mutation,
     );
-    expect(preview.token).toEqual(expect.any(String));
+    expect(await activeState()).toEqual({ parent: true, dependent: true });
 
-    // Another administrator saves between the preview and the confirmation.
-    await serviceB.setSettingValue(
-      settingKeys.publicBrandingSupportEmail,
-      'korekcija@visokograd.example',
-      { reason: 'W3.59 u međuvremenu', actorUserId: null },
-      { expectedRevision: revision },
+    const outcomes = await Promise.allSettled([
+      // The administrator switching the feature off, confirming the reset.
+      instanceA.setSettingValue(parentKey, false, mutation, { resetDependents: true }),
+      // Somebody else switching the dependent on, having seen the parent on.
+      instanceB.setSettingValue(dependentKey, true, mutation),
+    ]);
+
+    expectValid(await activeState());
+    for (const outcome of outcomes) {
+      if (outcome.status === 'rejected') {
+        // A refusal is a legitimate outcome here (the gate says "switch the
+        // parent on first"); an invariant violation is not.
+        expect(outcome.reason).toBeInstanceOf(SettingsError);
+      }
+    }
+  });
+
+  it('serializes a burst of dependent writes behind the same lock', async () => {
+    await instanceA.setSettingValues(
+      [
+        { key: parentKey, value: true },
+        { key: dependentKey, value: false },
+      ],
+      mutation,
     );
 
-    const error = await serviceA
-      .setSettingValue(
-        settingKeys.privateEdgeExtensionEnabled,
-        false,
-        { reason: 'W3.59 isključi modul', actorUserId: 'admin-1' },
-        { resetDependents: true, previewToken: preview.token },
-      )
-      .catch((thrown: unknown) => thrown);
+    const before = await instanceA.readRevision();
+    const outcomes = await Promise.allSettled([
+      instanceA.setSettingValue(dependentKey, true, mutation),
+      instanceB.setSettingValue(dependentKey, true, mutation),
+      instanceA.setSettingValue(parentKey, false, mutation, { resetDependents: true }),
+    ]);
 
-    expect(error).toMatchObject({ code: settingsErrorCodes.previewStale });
-    const parentRow = await prismaA.appSetting.findUnique({
-      where: { key: settingKeys.privateEdgeExtensionEnabled },
-      select: { key: true },
-    });
-    expect(parentRow).toBeNull();
-    const resetsWritten = await prismaA.changeLog.count({
-      where: { entityType: changeLogEntityTypes.setting, causationId: { not: null } },
-    });
-    expect(resetsWritten).toBe(0);
+    expectValid(await activeState());
+    const fulfilled = outcomes.filter((outcome) => outcome.status === 'fulfilled').length;
+    expect(fulfilled).toBeGreaterThan(0);
+    // One revision per commit and nothing else: the counter describes writes
+    // that happened, not writers that tried.
+    expect(await instanceA.readRevision()).toBe(before + BigInt(fulfilled));
   });
 });

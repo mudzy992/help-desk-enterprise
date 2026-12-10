@@ -353,8 +353,8 @@ sa izvorom u logu, admin put bez polja, 403 na obje HTTP rute, regresija obično
   sortiranog plana. Provjera je u transakciji **nakon** preračunatog plana i **prije** prvog upisa: stale
   revizija/plan → `409 SETTINGS_PREVIEW_STALE` (`revision_changed`/`plan_changed`), neupotrebljiv token →
   `400 SETTINGS_PREVIEW_INVALID`; ništa se ne upisuje (nema vrijednosti, change-log reda ni realtime
-  događaja). Bez migracije. Dokaz: `settings-concurrency.spec` 15, integracioni spec 2 (PostgreSQL),
-  frontend `settings-api.revision.spec` 7 + hook/dialog +5; suite 656 (settings/change-log/cli) i 2018
+  događaja). Bez migracije. Dokaz: `settings-concurrency.spec` 15, integracioni spec 2 (PostgreSQL,
+  `settings-preview-revision.integration.spec`), frontend `settings-api.revision.spec` 7 + hook/dialog +5; suite 656 (settings/change-log/cli) i 2018
   (frontend).
 
 ### BA-settings-10 — Centralni size budget nije potpun
