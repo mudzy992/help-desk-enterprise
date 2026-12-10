@@ -4,13 +4,23 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   Put,
   Query,
   Req,
+  Res,
   UseGuards,
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
+import { formatSettingsEtag, resolveExpectedRevision } from './settings-etag';
+
+/**
+ * W3.59 (`BA-settings-09`): only `setHeader` is used, so that is all the type
+ * promises — the same shape the other controllers use instead of pulling the
+ * whole Express response type into a module that does not need it.
+ */
+type EtagResponse = { setHeader(name: string, value: string): void };
 import { SessionAuthenticationGuard } from '../authentication/session-authentication.guard';
 import type { AuthenticatedHttpRequest } from '../authentication/authenticated-request';
 import { permissionKeys } from '../authorization/authorization.constants';
@@ -43,10 +53,45 @@ import type { SettingRegistryEntry } from './settings.types';
 export class SettingsController {
   constructor(private readonly settingsService: SettingsService) {}
 
+  /**
+   * W3.59 (`BA-settings-09`): the read now says **which version** it describes.
+   *
+   * The body stays the array the screen already parses — the revision travels in
+   * the `ETag`, which is what an HTTP client is supposed to send back as
+   * `If-Match` on the write. Without it a client had nothing to send, so the last
+   * writer silently won; with it, the second administrator's save is refused
+   * (`409 CONFIG_STALE`) instead of overwriting a decision they never saw.
+   */
   @Get()
-  async listSettingsRegistry(): Promise<readonly SettingRegistryEntry[]> {
+  async listSettingsRegistry(
+    @Res({ passthrough: true }) response: EtagResponse,
+  ): Promise<readonly SettingRegistryEntry[]> {
     try {
-      return await this.settingsService.listRegistry();
+      const entries = await this.settingsService.listRegistry();
+      const revision = await this.settingsService.readRevision();
+      response.setHeader('ETag', formatSettingsEtag(revision));
+      // The revision is the cache key: a proxy must not serve an ETag with a body
+      // from another version, and settings are never public.
+      response.setHeader('Cache-Control', 'no-store');
+      return entries;
+    } catch (error) {
+      throw mapSettingsError(error);
+    }
+  }
+
+  /**
+   * W3.59: the same revision for callers that cannot read response headers (the
+   * CLI, a script, a shell pipeline). One small read instead of parsing an ETag
+   * out of `curl -i`.
+   */
+  @Get('revision')
+  async readSettingsRevisionState(): Promise<{
+    readonly revision: number;
+    readonly etag: string;
+  }> {
+    try {
+      const revision = await this.settingsService.readRevision();
+      return { revision: settingsRevisionNumber(revision), etag: formatSettingsEtag(revision) };
     } catch (error) {
       throw mapSettingsError(error);
     }
@@ -83,12 +128,27 @@ export class SettingsController {
    * shows the exact list before the administrator confirms; only dependents that
    * are switched on right now are returned, because only those would change.
    */
+  /**
+   * W3.59 (`BA-settings-09`): the preview is now an **envelope** — the list, the
+   * revision it was read at, and a token that binds that plan to this actor. The
+   * save sends the token back, and a plan that changed in between is refused
+   * instead of applied. The list alone was the gap: it described a plan the server
+   * would never check again.
+   */
   @Get('dependents')
   async listSettingDependents(
     @Query() query: ReadSettingDependentsQueryDto,
-  ): Promise<readonly SettingDependentReset[]> {
+    @Req() request: AuthenticatedHttpRequest,
+  ): Promise<{
+    readonly items: readonly SettingDependentReset[];
+    readonly revision: number;
+    readonly token: string;
+  }> {
     try {
-      return await this.settingsService.previewDependentResets(query.key);
+      return await this.settingsService.previewDependentResetsWithToken(
+        query.key,
+        readSettingsActorUserId(request),
+      );
     } catch (error) {
       throw mapSettingsError(error);
     }
@@ -99,8 +159,15 @@ export class SettingsController {
   async updateSettingsBatch(
     @Body() body: UpdateSettingsBatchDto,
     @Req() request: AuthenticatedHttpRequest,
+    @Headers('if-match') ifMatch?: string,
   ): Promise<UpdateSettingsBatchResponse> {
     try {
+      // W3.59: `If-Match` wins over the body field; both present and disagreeing is
+      // a refused request, not a silent pick.
+      const expectedRevision = resolveExpectedRevision({
+        ifMatch,
+        bodyExpectedRevision: body.expectedRevision,
+      });
       const result = await this.settingsService.applySettingCommands(
         body.entries.map((entry) => ({
           key: entry.key,
@@ -110,9 +177,8 @@ export class SettingsController {
         { reason: body.reason, actorUserId: readSettingsActorUserId(request) },
         {
           resetDependents: body.resetDependents === true,
-          ...(body.expectedRevision === undefined
-            ? {}
-            : { expectedRevision: BigInt(body.expectedRevision) }),
+          ...(expectedRevision === undefined ? {} : { expectedRevision }),
+          ...(body.previewToken === undefined ? {} : { previewToken: body.previewToken }),
         },
       );
       return toBatchResponse(result);
@@ -126,8 +192,13 @@ export class SettingsController {
   async updateSetting(
     @Body() body: UpdateSettingDto,
     @Req() request: AuthenticatedHttpRequest,
+    @Headers('if-match') ifMatch?: string,
   ): Promise<UpdateSettingsBatchResponse> {
     try {
+      const expectedRevision = resolveExpectedRevision({
+        ifMatch,
+        bodyExpectedRevision: body.expectedRevision,
+      });
       const result = await this.settingsService.applySettingCommands(
         [
           {
@@ -139,9 +210,8 @@ export class SettingsController {
         { reason: body.reason, actorUserId: readSettingsActorUserId(request) },
         {
           resetDependents: body.resetDependents === true,
-          ...(body.expectedRevision === undefined
-            ? {}
-            : { expectedRevision: BigInt(body.expectedRevision) }),
+          ...(expectedRevision === undefined ? {} : { expectedRevision }),
+          ...(body.previewToken === undefined ? {} : { previewToken: body.previewToken }),
         },
       );
       return toBatchResponse(result);

@@ -25,6 +25,14 @@ export type ApiErrorKey =
    */
   | "errors.settingValueReserved"
   | "errors.settingWriteCommand"
+  /**
+   * W3.59 (`BA-settings-09`): the reset plan the administrator confirmed is no
+   * longer the plan the server would execute. "Check your input" would be wrong —
+   * the input is fine; the world moved. Saying so is the whole point of the token.
+   */
+  | "errors.settingPreviewStale"
+  | "errors.settingPreviewInvalid"
+  | "errors.settingPreconditionInvalid"
   | "errors.server"
   | "errors.network"
   | "errors.payloadTooLarge"
@@ -64,6 +72,9 @@ const codeKeys: Partial<Record<string, ApiErrorKey>> = {
   // the marker the screen itself showed.
   SETTING_VALUE_RESERVED: "errors.settingValueReserved",
   SETTING_WRITE_COMMAND_INVALID: "errors.settingWriteCommand",
+  SETTINGS_PREVIEW_STALE: "errors.settingPreviewStale",
+  SETTINGS_PREVIEW_INVALID: "errors.settingPreviewInvalid",
+  SETTINGS_PRECONDITION_INVALID: "errors.settingPreconditionInvalid",
   INCIDENT_STATUS_UNAVAILABLE: "errors.server",
 };
 

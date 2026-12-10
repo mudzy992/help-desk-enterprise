@@ -6,13 +6,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/services/api";
 import { createHelpdeskQueryClient } from "@/lib/query/query-client";
 import { useSettingsRegistry } from "@/lib/settings/use-settings-registry";
-import { getSettingsRegistry, updateSetting, updateSettings } from "@/services/settings-api";
+import {
+  getSettingsRegistrySnapshot,
+  updateSetting,
+  updateSettings,
+} from "@/services/settings-api";
 
 vi.mock("@/services/settings-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/services/settings-api")>();
   return {
     ...actual,
-    getSettingsRegistry: vi.fn(),
+    getSettingsRegistrySnapshot: vi.fn(),
     updateSetting: vi.fn(),
     updateSettings: vi.fn(),
   };
@@ -36,19 +40,19 @@ describe("useSettingsRegistry", () => {
 
   beforeEach(() => {
     queryClient = createHelpdeskQueryClient();
-    vi.mocked(getSettingsRegistry).mockReset();
-    vi.mocked(getSettingsRegistry).mockResolvedValue([]);
+    vi.mocked(getSettingsRegistrySnapshot).mockReset();
+    vi.mocked(getSettingsRegistrySnapshot).mockResolvedValue({ entries: [], revision: 5 });
     vi.mocked(updateSetting).mockResolvedValue({ updatedKeys: ["a"], resetDependents: [] });
     vi.mocked(updateSettings).mockResolvedValue({ updatedKeys: ["a", "b"], resetDependents: [] });
   });
 
   it("performs one registry refetch after a save", async () => {
     const { result } = renderHook(() => useSettingsRegistry(), { wrapper });
-    await waitFor(() => expect(getSettingsRegistry).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(getSettingsRegistrySnapshot).toHaveBeenCalledTimes(1));
     await act(async () => {
       await result.current.save({ key: "a", value: true, reason: "test" });
     });
-    await waitFor(() => expect(getSettingsRegistry).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(getSettingsRegistrySnapshot).toHaveBeenCalledTimes(2));
   });
 
   it("marks every batch key pending", async () => {
@@ -137,8 +141,8 @@ describe("useSettingsRegistry", () => {
   });
 
   it("retains registry data and exposes refresh errors with request ids", async () => {
-    vi.mocked(getSettingsRegistry)
-      .mockResolvedValueOnce([{ key: "existing" } as never])
+    vi.mocked(getSettingsRegistrySnapshot)
+      .mockResolvedValueOnce({ entries: [{ key: "existing" } as never], revision: 5 })
       .mockRejectedValue(new ApiError(503, "UNAVAILABLE", "offline", "read-request"));
     const { result } = renderHook(() => useSettingsRegistry(), { wrapper });
     await waitFor(() => expect(result.current.entries).toHaveLength(1));
@@ -149,5 +153,63 @@ describe("useSettingsRegistry", () => {
     expect(result.current.entries).toHaveLength(1);
     expect(result.current.errorKey).not.toBeNull();
     expect(result.current.requestId).toBe("read-request");
+  });
+
+  /*
+    W3.59 (`BA-settings-09`): every save quotes the revision the registry was read
+    at, so the server can refuse a write that would silently drop someone else's
+    change. The revision comes from the `ETag` of the registry read, not from a
+    clock and not from the response of a previous save.
+  */
+  it("quotes the loaded revision on every save", async () => {
+    const { result } = renderHook(() => useSettingsRegistry(), { wrapper });
+    await waitFor(() => expect(result.current.revision).toBe(5));
+
+    await act(async () => {
+      await result.current.save({ key: "a", value: true, reason: "test" });
+    });
+    expect(vi.mocked(updateSetting).mock.calls[0]?.[0]).toMatchObject({
+      key: "a",
+      expectedRevision: 5,
+    });
+
+    await act(async () => {
+      await result.current.saveMany({ entries: [{ key: "b", value: 1 }], reason: "batch" });
+    });
+    expect(vi.mocked(updateSettings).mock.calls[0]?.[0]).toMatchObject({ expectedRevision: 5 });
+  });
+
+  it("forwards the preview token unchanged and sends no precondition without a revision", async () => {
+    vi.mocked(getSettingsRegistrySnapshot).mockResolvedValue({ entries: [], revision: null });
+    const { result } = renderHook(() => useSettingsRegistry(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.save({
+        key: "a",
+        value: false,
+        reason: "cleanup",
+        resetDependents: true,
+        previewToken: "preview-token",
+      });
+    });
+    const written = vi.mocked(updateSetting).mock.calls[0]?.[0];
+    expect(written?.previewToken).toBe("preview-token");
+    expect(written).not.toHaveProperty("expectedRevision");
+  });
+
+  it("maps a stale preview to the message that says nothing was saved", async () => {
+    vi.mocked(updateSetting).mockRejectedValue(
+      new ApiError(409, "SETTINGS_PREVIEW_STALE", "plan moved", null),
+    );
+    const { result } = renderHook(() => useSettingsRegistry(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await expect(
+        result.current.save({ key: "a", value: false, reason: "x", previewToken: "t" }),
+      ).rejects.toBeInstanceOf(ApiError);
+    });
+    expect(result.current.errorKey).toBe("errors.settingPreviewStale");
   });
 });

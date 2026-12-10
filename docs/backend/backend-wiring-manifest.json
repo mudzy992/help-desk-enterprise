@@ -2,15 +2,15 @@
   "schemaVersion": 2,
   "generatedFrom": "backend/src/**/*.controller.ts + explicit guards + backend/route-policy-overrides.json + app.module.ts + worker.module.ts",
   "controllerFiles": 99,
-  "routeCount": 640,
+  "routeCount": 641,
   "classificationCounts": {
     "worker": 1,
-    "authenticated": 620,
+    "authenticated": 621,
     "public": 19,
     "webhook": 1
   },
   "guardBoundaryCounts": {
-    "explicit": 620,
+    "explicit": 621,
     "inherited-or-public": 20
   },
   "routes": [
@@ -7762,6 +7762,22 @@
       "classification": "authenticated",
       "policyOwner": "settings",
       "policyProof": "SessionAuthenticationGuard"
+    },
+    {
+      "source": "backend/src/modules/settings/settings.controller.ts",
+      "controller": "SettingsController",
+      "handler": "readSettingsRevisionState",
+      "method": "GET",
+      "path": "/settings/revision",
+      "classGuards": [
+        "SessionAuthenticationGuard",
+        "RoleGuard"
+      ],
+      "methodGuards": [],
+      "guardBoundary": "explicit",
+      "classification": "authenticated",
+      "policyOwner": "settings",
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
     },
     {
       "source": "backend/src/modules/setup-checklist/setup-checklist.controller.ts",

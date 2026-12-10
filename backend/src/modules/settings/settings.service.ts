@@ -16,7 +16,7 @@ import {
   type PersistSettingValuesOptions,
   type PersistSettingValuesResult,
 } from './persist-setting-value';
-import { SettingsError } from './settings.error';
+import { SettingsError, settingsErrorCodes } from './settings.error';
 import {
   planSettingWrites,
   type SettingWriteCommand,
@@ -27,6 +27,7 @@ import {
   resolveSettingsRequestId,
   toSettingsCorrelationKind,
 } from './settings-mutation-correlation';
+import { createSettingsPreviewToken } from './settings-preview-token';
 import { SETTINGS_REGISTRY } from './settings.registry-token';
 import {
   readSettingWithSnapshot,
@@ -296,6 +297,49 @@ export class SettingsService {
     return plans.flatMap((plan) =>
       plan.resets.map((reset) => ({ ...reset, causedBy: plan.causedBy })),
     );
+  }
+
+  /**
+   * W3.59 (`BA-settings-09`): the same preview, plus what a confirmation needs to
+   * stay honest — the revision it was read at and a token that binds the plan, the
+   * key and the actor. The plain `previewDependentResets` stays for callers that
+   * only display the list.
+   */
+  async previewDependentResetsWithToken(
+    key: string,
+    actorSubject: string | null,
+  ): Promise<{
+    readonly items: readonly SettingDependentReset[];
+    readonly revision: number;
+    readonly token: string;
+  }> {
+    const items = await this.previewDependentResets(key);
+    const revision = await this.readRevision();
+    this.registry.requireDefinition(key);
+    /*
+      W3.59: a preview nobody owns cannot be confirmed by anybody — the token binds
+      the actor precisely so a second administrator cannot accept the first one's
+      plan. Refusing here keeps an anonymous caller from receiving a token that
+      could never be used.
+    */
+    const actor = actorSubject?.trim() ?? '';
+    if (actor.length === 0) {
+      throw new SettingsError(
+        'A settings preview requires an authenticated actor',
+        settingsErrorCodes.previewInvalid,
+        { reason: 'actor_required' },
+      );
+    }
+    return {
+      items,
+      revision: settingsRevisionNumber(revision),
+      token: createSettingsPreviewToken({
+        key,
+        actorSubject: actor,
+        revision,
+        resets: items.map(({ causedBy: _causedBy, ...reset }) => reset),
+      }),
+    };
   }
 
   private async collectByVisibility(

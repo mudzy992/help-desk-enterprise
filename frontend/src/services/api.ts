@@ -163,15 +163,21 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   return (await apiRequestWithHeaders<T>(path, init)).data;
 }
 
-/** Runtime-validated trust boundary for critical API contracts. */
-export async function apiRequestValidated<T>(
+/**
+ * Runtime-validated trust boundary for critical API contracts.
+ *
+ * W3.59 (`BA-settings-09`): the validated variant also hands back the response
+ * headers, because the settings registry carries its revision in `ETag` — the
+ * body alone cannot tell a caller which version it is looking at.
+ */
+export async function apiRequestValidatedWithHeaders<T>(
   path: string,
   parser: ApiParser<T>,
   init: RequestInit = {},
-): Promise<T> {
+): Promise<{ readonly data: T; readonly headers: Headers }> {
   const response = await apiRequestWithHeaders<unknown>(path, init);
   try {
-    return parser(response.data);
+    return { data: parser(response.data), headers: response.headers };
   } catch (error) {
     if (error instanceof ApiError && error.code === "INVALID_API_RESPONSE") {
       throw new ApiError(
@@ -183,6 +189,15 @@ export async function apiRequestValidated<T>(
     }
     throw error;
   }
+}
+
+/** Runtime-validated trust boundary for critical API contracts. */
+export async function apiRequestValidated<T>(
+  path: string,
+  parser: ApiParser<T>,
+  init: RequestInit = {},
+): Promise<T> {
+  return (await apiRequestValidatedWithHeaders(path, parser, init)).data;
 }
 
 export async function apiBlobRequest(path: string, init: RequestInit = {}): Promise<Blob> {

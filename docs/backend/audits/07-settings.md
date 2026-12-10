@@ -217,7 +217,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-settings-06 | P2       | `[REDACTED]` placeholder može biti pohranjen kao stvarni secret                               | zatvoreno (W3.56, [462](../implementation/462-w356-ba-settings-06-redaction-sentinel.md)) | S        |
 | BA-settings-07 | P2       | Change log nema request ID korelaciju za configuration mutation                               | zatvoreno (W3.57, [463](../implementation/463-w357-ba-settings-07-settings-request-correlation.md)) | M        |
 | BA-settings-08 | P2       | Automatski dependent reset nema zaseban per-key change-log zapis                              | zatvoreno (W3.58, [464](../implementation/464-w358-ba-settings-08-dependent-reset-history.md)) | M        |
-| BA-settings-09 | P2       | Last-write-wins nema revision/ETag i može tiho izgubiti administratorsku izmjenu              | otvoreno | M        |
+| BA-settings-09 | P2       | Last-write-wins nema revision/ETag i može tiho izgubiti administratorsku izmjenu              | zatvoreno (W3.59, [465](../implementation/465-w359-ba-settings-09-settings-revision-etag-preview-token.md)) | M        |
 | BA-settings-10 | P3       | Key/string/JSON vrijednosti nemaju jedinstvene centralne size granice                         | otvoreno | M        |
 | BA-settings-11 | P3       | Realtime key allowlist je ručno održavana i ne prati registry metadata                        | otvoreno | S        |
 
@@ -345,6 +345,17 @@ sa izvorom u logu, admin put bez polja, 403 na obje HTTP rute, regresija obično
 - **Korekcija:** global/domain revision i ETag; preview token veže expected revision, keys, values, reset plan i actor; CAS u transakciji.
 - **Acceptance:** drugi write sa starim ETagom pada bez value/log/realtime promjene; stale preview ne izvršava drugi reset plan.
 - **Owner:** settings owner.
+- **Status (W3.59, 2027-02-03):** zatvoreno. [`465`](../implementation/465-w359-ba-settings-09-settings-revision-etag-preview-token.md).
+  `GET /settings` nosi `ETag: W/"settings-<rev>"` (+ `no-store`); `GET /settings/revision` daje
+  `{revision, etag}` za klijente bez zaglavlja; `PUT /settings` i `PUT /settings/batch` primaju `If-Match`
+  (pobjedjuje tijelo, neslaganje → 400) i `previewToken`. `GET /settings/dependents` vraća envelope
+  `{items, revision, token}`; token (base64url `{v,k,a,r,h}`) veže reviziju, ključ, aktera i digest
+  sortiranog plana. Provjera je u transakciji **nakon** preračunatog plana i **prije** prvog upisa: stale
+  revizija/plan → `409 SETTINGS_PREVIEW_STALE` (`revision_changed`/`plan_changed`), neupotrebljiv token →
+  `400 SETTINGS_PREVIEW_INVALID`; ništa se ne upisuje (nema vrijednosti, change-log reda ni realtime
+  događaja). Bez migracije. Dokaz: `settings-concurrency.spec` 15, integracioni spec 2 (PostgreSQL),
+  frontend `settings-api.revision.spec` 7 + hook/dialog +5; suite 656 (settings/change-log/cli) i 2018
+  (frontend).
 
 ### BA-settings-10 — Centralni size budget nije potpun
 
@@ -474,7 +485,7 @@ Secret encryption migracija je najosjetljivija: pogrešan key management može o
 | BA-settings-06 | `settings-write-commands.ts` (sentinel + clear) | registry payload round-trip | 0–1/5 |
 | BA-settings-07 | `settings-mutation-correlation.ts` + payload | request correlation            | 0–5   |
 | BA-settings-08 | reset bez `skipChangeLog` + `causationId`   | child entity history           | 0–5   |
-| BA-settings-09 | registry/write bez revisiona                | stale ETag/preview             | 0–2   |
+| BA-settings-09 | `settings-etag.ts` + `settings-preview-token.ts` | stale ETag/preview       | 0–5   |
 | BA-settings-10 | DTO/value validator/schema                  | size/range boundaries          | 0–5   |
 | BA-settings-11 | realtime prefix allowlist                   | critical metadata startup gate | 0–5   |
 

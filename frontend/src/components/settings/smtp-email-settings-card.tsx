@@ -20,7 +20,7 @@ import { resolveRegistryTitle } from "@/lib/settings/resolve-registry-i18n";
 import type { SettingsSaver } from "@/lib/settings/use-settings-registry";
 import {
   emailChannelSettingKeys,
-  getSettingDependents,
+  getSettingDependentsPreview,
   type SettingDependentReset,
   type SettingRegistryEntry,
 } from "@/services/settings-api";
@@ -49,6 +49,8 @@ export function SmtpEmailSettingsCard({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [pendingReason, setPendingReason] = useState<string | null>(null);
   const [dependents, setDependents] = useState<readonly SettingDependentReset[] | null>(null);
+  /** W3.59 (`BA-settings-09`): the plan the confirmation dialog is showing. */
+  const [previewToken, setPreviewToken] = useState<string | null>(null);
   const effectiveEnabled = draftEnabled ?? smtpEnabled;
   const enabledEntry = entries.find((entry) => entry.key === smtpSettingKeys.enabled) ?? null;
   // SMTP may only be switched on with a host configured. The
@@ -198,10 +200,11 @@ export function SmtpEmailSettingsCard({
               onCancel={() => setDraftEnabled(null)}
               onConfirm={async (reason) => {
                 if (smtpEnabled && draftEnabled === false) {
-                  const found = await getSettingDependents(smtpSettingKeys.enabled);
-                  if (found.length > 0) {
+                  const found = await getSettingDependentsPreview(smtpSettingKeys.enabled);
+                  if (found.items.length > 0) {
                     setPendingReason(reason);
-                    setDependents(found);
+                    setDependents(found.items);
+                    setPreviewToken(found.token);
                     return;
                   }
                 }
@@ -233,6 +236,7 @@ export function SmtpEmailSettingsCard({
           if (!open) {
             setDependents(null);
             setPendingReason(null);
+            setPreviewToken(null);
           }
         }}
         parentKey={smtpSettingKeys.enabled}
@@ -242,6 +246,7 @@ export function SmtpEmailSettingsCard({
         onCancel={() => {
           setDependents(null);
           setPendingReason(null);
+          setPreviewToken(null);
         }}
         onConfirm={() => {
           void (async () => {
@@ -250,9 +255,11 @@ export function SmtpEmailSettingsCard({
               value: false,
               reason: pendingReason ?? "",
               resetDependents: true,
+              ...(previewToken === null ? {} : { previewToken }),
             });
             setDependents(null);
             setPendingReason(null);
+            setPreviewToken(null);
             setDraftEnabled(null);
           })();
         }}

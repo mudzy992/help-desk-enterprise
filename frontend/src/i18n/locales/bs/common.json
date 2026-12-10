@@ -3485,7 +3485,10 @@
     "settingReadOnly": "Ova postavka se mijenja kroz čarobnjak za instalaciju, ne kroz registar postavki.",
     "settingValueReserved": "Ovo je oznaka skrivene vrijednosti, ne stvarni podatak. Upišite novu vrijednost ili ostavite polje prazno da se postojeća zadrži.",
     "settingWriteCommand": "Radnja nad postavkom nije ispravna (zamijeni, obriši ili ostavi). Ništa nije sačuvano.",
-    "configStale": "Postavke je u međuvremenu promijenio drugi administrator. Osvježite ekran i pokušajte ponovo — ništa nije sačuvano."
+    "configStale": "Postavke je u međuvremenu promijenio drugi administrator. Osvježite ekran i pokušajte ponovo — ništa nije sačuvano.",
+    "settingPreviewStale": "Plan resetovanja zavisnih postavki se u međuvremenu promijenio. Osvježite ekran i potvrdite ponovo — ništa nije sačuvano.",
+    "settingPreviewInvalid": "Potvrda plana zavisnih postavki nije važeća ili je istekla. Osvježite ekran i pokušajte ponovo — ništa nije sačuvano.",
+    "settingPreconditionInvalid": "Zahtjev nosi reviziju koja se ne slaže sa zaglavljem. Osvježite ekran i pokušajte ponovo — ništa nije sačuvano."
   },
   "dashboard": {
     "intro": "Operativni pregled tiketa kojima imate pristup.",

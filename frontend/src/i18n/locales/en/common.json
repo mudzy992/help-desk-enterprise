@@ -3473,7 +3473,10 @@
     "settingReadOnly": "This setting is written by the install wizard, not by the settings registry.",
     "settingValueReserved": "This is the marker for a hidden value, not the value itself. Type a new one, or leave the field empty to keep the stored one.",
     "settingWriteCommand": "The setting command is not valid (replace, clear or keep). Nothing was saved.",
-    "configStale": "Another administrator changed the settings in the meantime. Reload the screen and try again — nothing was saved."
+    "configStale": "Another administrator changed the settings in the meantime. Reload the screen and try again — nothing was saved.",
+    "settingPreviewStale": "The reset plan for dependent settings changed in the meantime. Reload the screen and confirm again — nothing was saved.",
+    "settingPreviewInvalid": "The confirmation of the dependent-settings plan is not valid or has expired. Reload the screen and try again — nothing was saved.",
+    "settingPreconditionInvalid": "The request carries a revision that does not match the header. Reload the screen and try again — nothing was saved."
   },
   "dashboard": {
     "intro": "Operational overview of the tickets you can access.",
