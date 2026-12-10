@@ -75,6 +75,12 @@ export type SettingsWriteResponse = {
   /** W3.56: keys the payload named but asked to leave untouched. */
   readonly unchangedKeys?: readonly string[];
   readonly resetDependents: readonly SettingDependentReset[];
+  /**
+   * W3.57 (`BA-settings-07`): the correlation id of this save — the same one the
+   * change-log rows and the realtime event carry. Shown next to the success
+   * message so a support call can name the exact write.
+   */
+  readonly requestId?: string;
 };
 
 export function getEmailChannelSettings(): Promise<EmailChannelSettings> {

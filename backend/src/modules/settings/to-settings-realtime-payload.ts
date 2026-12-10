@@ -9,6 +9,7 @@ const sessionInvalidatingKeys = new Set<string>([
 
 export function toSettingsRealtimePayload(
   definition: SettingDefinition,
+  requestId?: string | null,
 ): SettingsUpdatedRealtimePayload | null {
   if (!shouldBroadcastSetting(definition.key)) {
     return null;
@@ -18,6 +19,8 @@ export function toSettingsRealtimePayload(
     visibility: definition.visibility,
     occurredAt: new Date().toISOString(),
     invalidatesSession: sessionInvalidatingKeys.has(definition.key),
+    // W3.57: the same id the change-log row of this write carries.
+    requestId: requestId ?? null,
   };
 }
 

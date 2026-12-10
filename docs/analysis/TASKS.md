@@ -45,7 +45,7 @@ Ukloni `mobile/` u Fazi 0. Infra: `.cursor/docs/05-infra-coolify.md`. `.cursor/d
 - [x] Service onboarding wizard (servis → forma → routing → SLA → approvals)
 - [x] Routing tabela `(originUnit + service) → group` + parent fallback + unrouted queue + coverage UI
 - [x] Ažuriraj `.cursor/docs/02-routing-logic.md` (auto-assign i unrouted su IN)
-- [x] Change log (reason + diff) za settings i routing
+- [x] Change log (reason + diff) za settings i routing. *W3.57 (`BA-settings-07`, [463](../backend/implementation/463-w357-ba-settings-07-settings-request-correlation.md)):* svaka izmjena postavke ima **jedan** `requestId` kroz API odgovor, change-log red (i `delete`) i realtime događaj; CLI paket nosi jedan id za sve ključeve.
 
 
 

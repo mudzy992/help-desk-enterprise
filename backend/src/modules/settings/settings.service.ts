@@ -22,6 +22,10 @@ import {
   type SettingWriteCommand,
   type SettingWritePlan,
 } from './settings-write-commands';
+import {
+  resolveSettingsRequestId,
+  toSettingsCorrelationKind,
+} from './settings-mutation-correlation';
 import { SETTINGS_REGISTRY } from './settings.registry-token';
 import {
   readSettingWithSnapshot,
@@ -145,6 +149,17 @@ export class SettingsService {
     options: PersistSettingValuesOptions = {},
   ): Promise<PersistSettingValuesResult> {
     const plan = planSettingWrites(this.registry, commands);
+    /*
+      W3.57 (`BA-settings-07`): resolved **once** for the whole operation, before
+      the plan is applied, so every row and every realtime event of this call
+      carries the same id — and so a no-op call still answers with the id the
+      request had. `clear` and dependent resets inherit it, which is what makes
+      "one save" a joinable fact in the change log.
+    */
+    const requestId = resolveSettingsRequestId({
+      requestId: mutation.requestId,
+      kind: toSettingsCorrelationKind(options.source ?? 'admin'),
+    });
     if (plan.writes.length === 0 && plan.clears.length === 0) {
       // Nothing to change is a success, not an error: an echo of the registry
       // with every key marked `unchanged` must not fail the screen's save.
@@ -152,6 +167,7 @@ export class SettingsService {
         updatedKeys: [],
         clearedKeys: [],
         unchangedKeys: [...plan.unchanged],
+        requestId,
         resets: [],
         revision: await this.readRevision(),
       };
@@ -170,7 +186,7 @@ export class SettingsService {
         })),
       ],
       mutation,
-      options,
+      { ...options, requestId },
     );
     await this.rememberAfterWrite(plan, result);
     return { ...result, unchangedKeys: [...plan.unchanged] };
@@ -206,7 +222,9 @@ export class SettingsService {
     const published = new Set<string>();
     const broadcastEntries: SettingsUpdatedRealtimePayload[] = [];
     const publish = (definition: SettingDefinition) => {
-      const realtime = toSettingsRealtimePayload(definition);
+      // W3.57: the socket event names the request that caused it, so a client
+      // (and an incident timeline) can join the invalidation to the save.
+      const realtime = toSettingsRealtimePayload(definition, result.requestId);
       const signature = realtime === null ? null : JSON.stringify(realtime);
       if (realtime !== null && signature !== null && !published.has(signature)) {
         published.add(signature);

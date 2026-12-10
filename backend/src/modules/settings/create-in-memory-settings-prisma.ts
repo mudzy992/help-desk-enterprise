@@ -33,6 +33,8 @@ export function createInMemorySettingsPrisma() {
       changes: readonly { path: string; before: unknown; after: unknown }[];
     };
     actorUserId: string | null;
+    /** W3.57: the correlation id the row commits to (`null` when none). */
+    requestId?: string | null;
   }> = [];
   const prisma = {
     appSetting: {

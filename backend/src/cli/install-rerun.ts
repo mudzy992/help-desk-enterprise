@@ -5,6 +5,7 @@ import type { PrismaService } from '../common/prisma/prisma.service';
 import { applicationSettings } from '../modules/settings/definitions/application-settings';
 import { createSettingsRegistry } from '../modules/settings/registry/create-settings-registry';
 import { persistSettingValues } from '../modules/settings/persist-setting-value';
+import { newSettingsCorrelationId } from '../modules/settings/settings-mutation-correlation';
 import { installRerunEnvironmentKey } from '../modules/install/install-rerun.constants';
 import { readInstallRerunAllowed } from '../modules/install/read-install-rerun-allowed';
 import {
@@ -101,13 +102,19 @@ async function main(): Promise<number> {
       console.log(`${clears.length} key(s) would be cleared; nothing written.`);
       return 0;
     }
+    /*
+      W3.57 (`BA-settings-07`): the rerun is one operation with one correlation
+      id, even though it opens the wizard again for a whole section.
+    */
+    const requestId = newSettingsCorrelationId('install');
     await persistSettingValues(
       prisma as unknown as PrismaService,
       registry,
       clears,
-      { reason: input.reason, actorUserId: null },
-      { source: 'install' },
+      { reason: input.reason, actorUserId: null, requestId },
+      { source: 'install', requestId },
     );
+    console.log(`request id: ${requestId}`);
     console.log(`${clears.length} key(s) cleared; the wizard is open again.`);
     console.log(
       'Open /install and unlock it with INSTALL_TOKEN; the rest of the product answers SETUP_REQUIRED until then.',

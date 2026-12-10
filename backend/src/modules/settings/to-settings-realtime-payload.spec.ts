@@ -30,7 +30,25 @@ describe('settings realtime broadcast filter', () => {
       visibility: 'secret',
       occurredAt: expect.any(String),
       invalidatesSession: true,
+      // W3.57: a write names the request that caused it; a caller that has none
+      // says so, instead of leaving the field out and letting a default imply it.
+      requestId: null,
     });
     expect(JSON.stringify(payload)).not.toContain('value');
+
+    // W3.57 (`BA-settings-07`): the id travels with the event, so a socket client
+    // and the change log name the same operation.
+    const correlated = toSettingsRealtimePayload(
+      {
+        key: settingKeys.privateAuthJwtSigningSecret,
+        categoryId: settingCategoryIds.privateAuth,
+        visibility: 'secret',
+        description: 'JWT signing secret',
+        isRequired: true,
+        valueType: 'string',
+      },
+      'req-5d2',
+    );
+    expect(correlated?.requestId).toBe('req-5d2');
   });
 });
