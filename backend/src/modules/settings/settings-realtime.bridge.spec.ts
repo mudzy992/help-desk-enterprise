@@ -51,6 +51,7 @@ const message: SettingsRealtimeMessage = {
       visibility: 'private',
       occurredAt: '2026-12-05T10:00:00.000Z',
       invalidatesSession: false,
+      requestId: 'req-bridge-1',
     },
   ],
 };
@@ -62,6 +63,26 @@ describe('settings realtime bridge (W3.25, BA-settings-02)', () => {
     expect(parseSettingsRealtimeMessage(JSON.stringify(message))).toEqual(message);
   });
 
+  it('reads a message written before W3.57 as a usable invalidation, without an id', () => {
+    // Rolling deploy: the old instance does not know the field. The event is still
+    // an invalidation — it simply names no request, and the reader says so.
+    const legacy = {
+      ...message,
+      entries: [
+        {
+          key: 'private.readOnlyMode.enabled',
+          visibility: 'private',
+          occurredAt: '2026-12-05T10:00:00.000Z',
+          invalidatesSession: false,
+        },
+      ],
+    };
+    expect(parseSettingsRealtimeMessage(JSON.stringify(legacy))).toEqual({
+      ...legacy,
+      entries: [{ ...legacy.entries[0], requestId: null }],
+    });
+  });
+
   it('rejects anything it does not fully understand', () => {
     const malformed = [
       'not json',
@@ -71,6 +92,11 @@ describe('settings realtime bridge (W3.25, BA-settings-02)', () => {
       JSON.stringify({ ...message, revision: 'seven' }),
       JSON.stringify({ ...message, entries: 'none' }),
       JSON.stringify({ ...message, entries: [{ key: 'x' }] }),
+      // W3.57: a present but non-string correlation id is malformed, not a guess.
+      JSON.stringify({
+        ...message,
+        entries: [{ ...message.entries[0], requestId: 42 }],
+      }),
     ];
     for (const raw of malformed) {
       expect(parseSettingsRealtimeMessage(raw)).toBeNull();

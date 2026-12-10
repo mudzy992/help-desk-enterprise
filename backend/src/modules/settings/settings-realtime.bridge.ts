@@ -107,11 +107,22 @@ export function parseSettingsRealtimeMessage(
     ) {
       return null;
     }
+    /*
+      W3.57 (`BA-settings-07`): the correlation id is carried across instances
+      too. It is read leniently — a message from a build that predates the field
+      is still a usable invalidation, it simply names no request — but a present
+      value that is not a string is a malformed message, not a guess.
+    */
+    const requestId = payload.requestId;
+    if (requestId !== undefined && requestId !== null && typeof requestId !== 'string') {
+      return null;
+    }
     entries.push({
       key: payload.key,
       visibility: payload.visibility,
       occurredAt: payload.occurredAt,
       invalidatesSession: payload.invalidatesSession,
+      requestId: typeof requestId === 'string' && requestId.length > 0 ? requestId : null,
     });
   }
   return {

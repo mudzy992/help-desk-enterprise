@@ -8,6 +8,7 @@ import { createSettingsRegistry } from '../modules/settings/registry/create-sett
 import { isReservedSettingValue } from '../modules/settings/settings.redaction';
 import { validateSettingValue } from '../modules/settings/settings-value';
 import { isWorkflowOwned } from '../modules/settings/settings-write-policy';
+import { newSettingsCorrelationId } from '../modules/settings/settings-mutation-correlation';
 import type { SettingDefinition, SettingValue } from '../modules/settings/settings.types';
 
 /*
@@ -101,11 +102,20 @@ async function main(): Promise<number> {
     return 2;
   }
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  /*
+    W3.57 (`BA-settings-07`): a CLI run has no HTTP request, so before this its
+    rows carried no correlation at all and ten keys looked like ten unrelated
+    changes. One id for the run — printed, so the operator can find the exact
+    change-log rows it wrote.
+  */
+  const requestId = newSettingsCorrelationId('cli');
+  console.log(`request id: ${requestId}`);
   try {
     for (const { definition, value } of plan) {
       await persistSettingValue(prisma as unknown as PrismaService, registry, definition, value, {
         reason,
         actorUserId: null,
+        requestId,
       });
     }
     console.log(`${plan.length} setting(s) written.`);

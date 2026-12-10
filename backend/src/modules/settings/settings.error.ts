@@ -28,6 +28,13 @@ export const settingsErrorCodes = {
    * `clear`/`unchanged` with one, or an unknown action. Nothing is written.
    */
   commandInvalid: 'SETTING_WRITE_COMMAND_INVALID',
+  /**
+   * W3.57 (`BA-settings-07`): a caller named a correlation id the shared policy
+   * (W1.6) cannot accept. Refused instead of replaced: the caller is looking for
+   * *that* id in the change log, and writing a different one would make its
+   * search find nothing while claiming it succeeded.
+   */
+  requestIdInvalid: 'SETTING_REQUEST_ID_INVALID',
 } as const;
 
 export class SettingsError extends Error {
@@ -141,6 +148,27 @@ export function createSettingCommandError(input: {
     `Setting command for ${input.key} ${detail}: ${input.action}`,
     settingsErrorCodes.commandInvalid,
     { key: input.key, action: input.action, reason: input.reason },
+  );
+}
+
+/**
+ * W3.57: the explicit id, quoted as it was sent (truncated), with the rule that
+ * rejected it — 128 characters, `A-Za-z0-9._:-` only, not empty.
+ */
+export function createSettingRequestIdInvalidError(
+  requestId: unknown,
+): SettingsError {
+  const shown =
+    typeof requestId === 'string' && requestId.length > 0
+      ? [...requestId].slice(0, 64).join('')
+      : String(requestId);
+  return new SettingsError(
+    `Settings request id is not a valid correlation id: ${shown}`,
+    settingsErrorCodes.requestIdInvalid,
+    {
+      maxLength: 128,
+      allowed: 'A-Za-z0-9._:-',
+    },
   );
 }
 

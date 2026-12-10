@@ -215,7 +215,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-settings-04 | P2       | `readOnly` je samo UI metadata i API dopušta izmjenu install-owned ključeva                   | zatvoreno (W3.55, [461](../implementation/461-w355-ba-settings-04-install-owned-write-policy.md)) | M        |
 | BA-settings-05 | P2       | Svaki ADMIN može čitati globalni private registry bez settings-read permissiona               | zatvoreno | M        |
 | BA-settings-06 | P2       | `[REDACTED]` placeholder može biti pohranjen kao stvarni secret                               | zatvoreno (W3.56, [462](../implementation/462-w356-ba-settings-06-redaction-sentinel.md)) | S        |
-| BA-settings-07 | P2       | Change log nema request ID korelaciju za configuration mutation                               | otvoreno | M        |
+| BA-settings-07 | P2       | Change log nema request ID korelaciju za configuration mutation                               | zatvoreno (W3.57, [463](../implementation/463-w357-ba-settings-07-settings-request-correlation.md)) | M        |
 | BA-settings-08 | P2       | Automatski dependent reset nema zaseban per-key change-log zapis                              | otvoreno | M        |
 | BA-settings-09 | P2       | Last-write-wins nema revision/ETag i može tiho izgubiti administratorsku izmjenu              | otvoreno | M        |
 | BA-settings-10 | P3       | Key/string/JSON vrijednosti nemaju jedinstvene centralne size granice                         | otvoreno | M        |
@@ -310,6 +310,16 @@ sa izvorom u logu, admin put bez polja, 403 na obje HTTP rute, regresija obično
 - **Korekcija:** mutation context uključuje request ID/correlation ID i source; change-log schema/payload ga čuva ili povezuje s audit eventom u istoj transakciji.
 - **Acceptance:** svaki settings write i reset ima isti request ID kroz API, DB log i realtime/outbox event.
 - **Owner:** settings + change-log/audit owner.
+- **Status (W3.57, 2027-01-27):** zatvoreno. [`463`](../implementation/463-w357-ba-settings-07-settings-request-correlation.md).
+  Novi `settings-mutation-correlation.ts` razrješava **jedan** `requestId` po operaciji: eksplicitni
+  (`SettingsMutationInput.requestId`, job/CLI) → ambijentalni `x-request-id` → generisan
+  `settings-<kind>:<uuid>`; nikad `null`. Id ide kroz **API odgovor** (`requestId`), **svaki** change-log
+  red (`replace`/`create`, `clear` = `delete`, roditeljski red koji nosi dependent reset) i **realtime**
+  payload (`SettingsUpdatedRealtimePayload.requestId`, hub + socket + Redis bridge, tolerantno za starije
+  poruke). `apply-settings` i `install-rerun` generišu jedan id za cijeli paket i ispisuju ga. Neispravan
+  eksplicitan id je **400 `SETTING_REQUEST_ID_INVALID`** prije transakcije. Bez migracije. Dokaz:
+  `settings-request-correlation.spec` 12 + integracioni spec 3 (kolona + `listChangeLogPage`), realtime
+  spec +1/+1; suite `settings`+`cli`+`change-log` 636 prošlo / 38 preskočeno.
 
 ### BA-settings-08 — Dependent reset je samo parent metadata
 
@@ -453,7 +463,7 @@ Secret encryption migracija je najosjetljivija: pogrešan key management može o
 | BA-settings-04 | `settings-write-policy.ts` + registry       | direct PUT/batch read-only 403 | 0–4   |
 | BA-settings-05 | controller read guard + registry response   | scoped ADMIN read denial       | 0–4   |
 | BA-settings-06 | `settings-write-commands.ts` (sentinel + clear) | registry payload round-trip | 0–1/5 |
-| BA-settings-07 | controller mutation context/change log      | request correlation            | 0–5   |
+| BA-settings-07 | `settings-mutation-correlation.ts` + payload | request correlation            | 0–5   |
 | BA-settings-08 | reset `skipChangeLog`/deleteMany            | child entity history           | 0–5   |
 | BA-settings-09 | registry/write bez revisiona                | stale ETag/preview             | 0–2   |
 | BA-settings-10 | DTO/value validator/schema                  | size/range boundaries          | 0–5   |

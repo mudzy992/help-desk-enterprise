@@ -160,6 +160,12 @@ export type UpdateSettingsBatchResponse = {
   /** Dependents returned to their default, or erased when they have none. */
   readonly resetDependents: readonly SettingDependentReset[];
   /**
+   * W3.57 (`BA-settings-07`): the correlation id every change-log row of this
+   * commit carries and every realtime event it emitted names. A client can log it
+   * next to its own trace id; an operator can find the rows by it.
+   */
+  readonly requestId: string;
+  /**
    * W3.26 (`BA-settings-03`): the revision this commit produced, so the same
    * screen can send it back as `expectedRevision` on the next save.
    */
@@ -172,6 +178,7 @@ function toBatchResponse(input: {
   readonly unchangedKeys: readonly string[];
   readonly resets: readonly SettingDependentReset[];
   readonly revision: bigint;
+  readonly requestId: string;
 }): UpdateSettingsBatchResponse {
   return {
     updatedKeys: [...input.updatedKeys],
@@ -179,5 +186,6 @@ function toBatchResponse(input: {
     unchangedKeys: [...input.unchangedKeys],
     resetDependents: input.resets.map((reset) => ({ ...reset })),
     revision: settingsRevisionNumber(input.revision),
+    requestId: input.requestId,
   };
 }

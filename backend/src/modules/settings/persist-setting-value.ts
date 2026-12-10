@@ -28,6 +28,10 @@ import {
   mapChangeLogErrorToSettingsError,
 } from './settings.error';
 import { assertSettingValueWritable } from './settings-write-commands';
+import {
+  resolveSettingsRequestId,
+  toSettingsCorrelationKind,
+} from './settings-mutation-correlation';
 import { assertSettingsWritableBy } from './settings-write-policy';
 import type {
   SettingDefinition,
@@ -59,6 +63,12 @@ export type PersistSettingValuesOptions = {
    * rerun CLI pass their own source, and the change log records it.
    */
   readonly source?: SettingsWriteSource;
+  /**
+   * W3.57 (`BA-settings-07`): the correlation id the caller already resolved, so
+   * every row of one batch shares it. Left out, this function resolves its own —
+   * the ambient request id, or a minted `settings-<kind>:<uuid>`.
+   */
+  readonly requestId?: string;
 };
 
 export type PersistSettingValuesResult = {
@@ -71,6 +81,12 @@ export type PersistSettingValuesResult = {
   readonly clearedKeys: readonly string[];
   /** W3.56: keys accepted with `action: "unchanged"` — nothing was written. */
   readonly unchangedKeys: readonly string[];
+  /**
+   * W3.57 (`BA-settings-07`): the id every change-log row of this commit carries.
+   * Returned to the caller so the API response, the log and the realtime event
+   * can be joined without guessing.
+   */
+  readonly requestId: string;
   readonly resets: readonly SettingDependentReset[];
   /**
    * W3.25 (`BA-settings-02`): the settings revision this commit produced. One
@@ -127,6 +143,14 @@ export async function persistSettingValues(
 ): Promise<PersistSettingValuesResult> {
   const reason = readRequiredReason(mutation.reason);
   const source: SettingsWriteSource = options.source ?? 'admin';
+  // W3.57: one id for the whole operation — resolved from the caller, the ambient
+  // request, or minted — so a ten-key pack is one traceable change, not ten.
+  const requestId =
+    options.requestId ??
+    resolveSettingsRequestId({
+      requestId: mutation.requestId,
+      kind: toSettingsCorrelationKind(source),
+    });
   // W3.55: before validation and before the transaction. A read-only key is not
   // a value problem — refusing it first keeps a batch from writing its editable
   // half and then failing on the install-owned key.
@@ -208,12 +232,14 @@ export async function persistSettingValues(
       await writeSetting(transaction, definition, value, reason, mutation.actorUserId, {
         resetDependents: resetsByParent.get(definition.key)?.resets,
         source,
+        requestId,
       });
     }
     for (const { definition } of clears) {
       if (
         await clearSetting(transaction, definition, reason, mutation.actorUserId, {
           source,
+          requestId,
         })
       ) {
         clearedKeys.push(definition.key);
@@ -235,6 +261,7 @@ export async function persistSettingValues(
           // it (D7: one logical change with the list of keys).
           skipChangeLog: true,
           source,
+          requestId,
         });
         dirtyKeys.add(reset.key);
         applied.push({ ...reset, causedBy: plan.causedBy });
@@ -258,6 +285,7 @@ export async function persistSettingValues(
     updatedKeys: replacements.map((item) => item.definition.key),
     clearedKeys,
     unchangedKeys: [],
+    requestId,
     resets: committed.resets,
     revision: committed.revision,
   };
@@ -301,6 +329,7 @@ async function writeSetting(
     readonly resetDependents?: readonly Omit<SettingDependentReset, 'causedBy'>[];
     readonly skipChangeLog?: boolean;
     readonly source?: SettingsWriteSource;
+    readonly requestId?: string;
   } = {},
 ): Promise<void> {
   const persistence = mapVisibilityToPersistence(definition.visibility);
@@ -342,6 +371,8 @@ async function writeSetting(
     entityId: definition.key,
     reason,
     actorUserId,
+    // W3.57: the row commits to the operation that caused it.
+    requestId: options.requestId,
     diff: buildSettingChangeLogDiff({
       definition,
       action: stored === null ? 'create' : 'update',
@@ -368,7 +399,10 @@ async function clearSetting(
   definition: SettingDefinition,
   reason: string,
   actorUserId: string | null,
-  options: { readonly source?: SettingsWriteSource } = {},
+  options: {
+    readonly source?: SettingsWriteSource;
+    readonly requestId?: string;
+  } = {},
 ): Promise<boolean> {
   const stored = await transaction.appSetting.findUnique({
     where: { key: definition.key },
@@ -390,6 +424,8 @@ async function clearSetting(
     entityId: definition.key,
     reason,
     actorUserId,
+    // W3.57: a `clear` is as traceable as a `replace`.
+    requestId: options.requestId,
     diff: buildSettingChangeLogDiff({
       definition,
       action: 'delete',

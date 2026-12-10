@@ -108,6 +108,13 @@ export interface SettingsRegistry {
 export type SettingsMutationInput = {
   readonly reason: string;
   readonly actorUserId: string | null;
+  /**
+   * W3.57 (`BA-settings-07`): the correlation id of the operation, when the
+   * caller knows one. An HTTP caller leaves it out and the middleware's
+   * `x-request-id` is used; a job, CLI or install workflow names its own so the
+   * rows it writes can be found again. Invalid ids are refused, not replaced.
+   */
+  readonly requestId?: string | null;
 };
 
 export type SettingRegistryEntry = {
