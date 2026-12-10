@@ -4332,7 +4332,7 @@
     {
       "id": "BA-settings-08",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.58, [464](../implementation/464-w358-ba-settings-08-dependent-reset-history.md))",
       "source": "07-settings.md",
       "owner": "WS-C",
       "wave": 3

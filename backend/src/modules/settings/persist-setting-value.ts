@@ -29,6 +29,7 @@ import {
 } from './settings.error';
 import { assertSettingValueWritable } from './settings-write-commands';
 import {
+  newSettingsBatchId,
   resolveSettingsRequestId,
   toSettingsCorrelationKind,
 } from './settings-mutation-correlation';
@@ -69,6 +70,13 @@ export type PersistSettingValuesOptions = {
    * the ambient request id, or a minted `settings-<kind>:<uuid>`.
    */
   readonly requestId?: string;
+  /**
+   * W3.58 (`BA-settings-08`): the logical change every entry of this operation
+   * belongs to, shared by the parent and the dependents it reset. Left out, this
+   * function mints one — so even a caller that only cares about a single key
+   * cannot produce children that point at nothing.
+   */
+  readonly batchId?: string;
 };
 
 export type PersistSettingValuesResult = {
@@ -87,6 +95,11 @@ export type PersistSettingValuesResult = {
    * can be joined without guessing.
    */
   readonly requestId: string;
+  /**
+   * W3.58 (`BA-settings-08`): the batch the change-log rows name. Equal on the
+   * parent entry and on every per-key entry a dependency reset wrote.
+   */
+  readonly batchId: string;
   readonly resets: readonly SettingDependentReset[];
   /**
    * W3.25 (`BA-settings-02`): the settings revision this commit produced. One
@@ -151,6 +164,12 @@ export async function persistSettingValues(
       requestId: mutation.requestId,
       kind: toSettingsCorrelationKind(source),
     });
+  /*
+    W3.58 (`BA-settings-08`): one batch id for the operation. It is what the
+    parent entry and every per-key reset entry say they belong to, so "what else
+    changed when this switch went off?" is a query, not a timestamp comparison.
+  */
+  const batchId = options.batchId ?? newSettingsBatchId();
   // W3.55: before validation and before the transaction. A read-only key is not
   // a value problem — refusing it first keeps a batch from writing its editable
   // half and then failing on the install-owned key.
@@ -226,43 +245,82 @@ export async function persistSettingValues(
       : [];
     const resetsByParent = new Map(plans.map((plan) => [plan.causedBy, plan]));
 
+    /*
+      W3.58: the parent entry's id is what its reset children name as their cause.
+      Collected as the rows are written, because the children are written after.
+    */
+    const parentChangeLogIds = new Map<string, string>();
     for (const { definition } of replacements) {
       const value = validated.get(definition);
       if (value === undefined) continue;
-      await writeSetting(transaction, definition, value, reason, mutation.actorUserId, {
-        resetDependents: resetsByParent.get(definition.key)?.resets,
+      const resets = resetsByParent.get(definition.key)?.resets;
+      const changeLogId = await writeSetting(
+        transaction,
+        definition,
+        value,
+        reason,
+        mutation.actorUserId,
+        {
+          resetDependents: resets,
+          source,
+          requestId,
+          ...(resets === undefined || resets.length === 0 ? {} : { batchId }),
+        },
+      );
+      if (changeLogId !== null) parentChangeLogIds.set(definition.key, changeLogId);
+    }
+    for (const { definition } of clears) {
+      const cleared = await clearSetting(transaction, definition, reason, mutation.actorUserId, {
         source,
         requestId,
       });
-    }
-    for (const { definition } of clears) {
-      if (
-        await clearSetting(transaction, definition, reason, mutation.actorUserId, {
-          source,
-          requestId,
-        })
-      ) {
+      if (cleared.cleared) {
         clearedKeys.push(definition.key);
       }
     }
 
+    /*
+      W3.58 (`BA-settings-08`): a reset is a change to *that key*, so it gets its
+      own entry. Before this it existed only as a line in the parent's
+      `resetDependents` list, which meant the history of the dependent key showed
+      nothing at all: no actor, no reason, no before/after — and "who switched
+      this off?" could only be answered by reading every parent entry and hoping
+      the list still matched.
+
+      The child names its cause three ways, each answering a different question:
+      `causationId` (column) → the parent **row**, so the link survives a rename
+      of anything; `after.causedBy` → the parent **key**, readable without a join;
+      `after.batchId` → the operation, shared by the parent and every sibling.
+      Values stay redacted exactly like the parent's.
+    */
     const applied: SettingDependentReset[] = [];
     for (const plan of plans) {
+      const parentChangeLogId = parentChangeLogIds.get(plan.causedBy);
       for (const reset of plan.resets) {
         const definition = registry.requireDefinition(reset.key);
+        const childOptions = {
+          source,
+          requestId,
+          batchId,
+          causedBy: plan.causedBy,
+          ...(parentChangeLogId === undefined
+            ? {}
+            : { causationId: parentChangeLogId }),
+        };
         if (reset.action === 'delete') {
-          await transaction.appSetting.deleteMany({ where: { key: reset.key } });
+          await clearSetting(transaction, definition, reason, mutation.actorUserId, childOptions);
           dirtyKeys.add(reset.key);
           applied.push({ ...reset, causedBy: plan.causedBy });
           continue;
         }
-        await writeSetting(transaction, definition, reset.value as SettingValue, reason, mutation.actorUserId, {
-          // The reset is already listed in the entry of the setting that caused
-          // it (D7: one logical change with the list of keys).
-          skipChangeLog: true,
-          source,
-          requestId,
-        });
+        await writeSetting(
+          transaction,
+          definition,
+          reset.value as SettingValue,
+          reason,
+          mutation.actorUserId,
+          childOptions,
+        );
         dirtyKeys.add(reset.key);
         applied.push({ ...reset, causedBy: plan.causedBy });
       }
@@ -286,6 +344,7 @@ export async function persistSettingValues(
     clearedKeys,
     unchangedKeys: [],
     requestId,
+    batchId,
     resets: committed.resets,
     revision: committed.revision,
   };
@@ -327,11 +386,16 @@ async function writeSetting(
   actorUserId: string | null,
   options: {
     readonly resetDependents?: readonly Omit<SettingDependentReset, 'causedBy'>[];
-    readonly skipChangeLog?: boolean;
     readonly source?: SettingsWriteSource;
     readonly requestId?: string;
+    /** W3.58: set on the parent entry when it has resets to group. */
+    readonly batchId?: string;
+    /** W3.58: set on a reset child — the key whose switch-off caused it. */
+    readonly causedBy?: string;
+    /** W3.58: the parent change-log row, for a reset child. */
+    readonly causationId?: string;
   } = {},
-): Promise<void> {
+): Promise<string | null> {
   const persistence = mapVisibilityToPersistence(definition.visibility);
   const stored = await transaction.appSetting.findUnique({
     where: { key: definition.key },
@@ -363,16 +427,15 @@ async function writeSetting(
       description: definition.description,
     },
   });
-  if (options.skipChangeLog === true) {
-    return;
-  }
-  await recordChangeLog(asChangeLogTransaction(transaction), {
+  const recorded = await recordChangeLog(asChangeLogTransaction(transaction), {
     entityType: changeLogEntityTypes.setting,
     entityId: definition.key,
     reason,
     actorUserId,
     // W3.57: the row commits to the operation that caused it.
     requestId: options.requestId,
+    // W3.58: a reset child points at the parent row that caused it.
+    ...(options.causationId === undefined ? {} : { causationId: options.causationId }),
     diff: buildSettingChangeLogDiff({
       definition,
       action: stored === null ? 'create' : 'update',
@@ -383,8 +446,11 @@ async function writeSetting(
       ...(options.source === undefined || options.source === 'admin'
         ? {}
         : { writeSource: options.source }),
+      ...(options.causedBy === undefined ? {} : { causedBy: options.causedBy }),
+      ...(options.batchId === undefined ? {} : { batchId: options.batchId }),
     }),
   });
+  return recorded.id;
 }
 
 /**
@@ -402,13 +468,18 @@ async function clearSetting(
   options: {
     readonly source?: SettingsWriteSource;
     readonly requestId?: string;
+    /** W3.58: set on a reset child that erased the key. */
+    readonly batchId?: string;
+    readonly causedBy?: string;
+    readonly causationId?: string;
   } = {},
-): Promise<boolean> {
+): Promise<{ readonly cleared: boolean; readonly changeLogId: string | null }> {
   const stored = await transaction.appSetting.findUnique({
     where: { key: definition.key },
     select: { value: true },
   });
-  if (stored === null) return false;
+  // Clearing a key that has no row is a no-op, and a no-op is not an audit entry.
+  if (stored === null) return { cleared: false, changeLogId: null };
   let beforeValue: SettingValue | undefined;
   try {
     beforeValue = validateSettingValue(
@@ -419,13 +490,15 @@ async function clearSetting(
     beforeValue = undefined;
   }
   await transaction.appSetting.deleteMany({ where: { key: definition.key } });
-  await recordChangeLog(asChangeLogTransaction(transaction), {
+  const recorded = await recordChangeLog(asChangeLogTransaction(transaction), {
     entityType: changeLogEntityTypes.setting,
     entityId: definition.key,
     reason,
     actorUserId,
     // W3.57: a `clear` is as traceable as a `replace`.
     requestId: options.requestId,
+    // W3.58: a reset that erased the key points at the row that caused it.
+    ...(options.causationId === undefined ? {} : { causationId: options.causationId }),
     diff: buildSettingChangeLogDiff({
       definition,
       action: 'delete',
@@ -433,9 +506,11 @@ async function clearSetting(
       ...(options.source === undefined || options.source === 'admin'
         ? {}
         : { writeSource: options.source }),
+      ...(options.causedBy === undefined ? {} : { causedBy: options.causedBy }),
+      ...(options.batchId === undefined ? {} : { batchId: options.batchId }),
     }),
   });
-  return true;
+  return { cleared: true, changeLogId: recorded.id };
 }
 
 function readRequiredReason(reason: string): string {

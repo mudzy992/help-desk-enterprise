@@ -83,3 +83,17 @@ export function toSettingsCorrelationKind(
   if (source === 'system') return settingsCorrelationKinds.system;
   return settingsCorrelationKinds.request;
 }
+
+/**
+ * W3.58 (`BA-settings-08`): the id of one logical configuration change.
+ *
+ * A dependency reset turns one administrator action into several rows — the entry
+ * for the setting that was switched off, and one entry per dependent that was
+ * reset. `requestId` cannot group them reliably (two saves may share a request,
+ * and a job may have none), so the operation names itself: the parent and every
+ * child carry the same `batchId`, and the parent's own row id is what the children
+ * name as their `causationId`.
+ */
+export function newSettingsBatchId(): string {
+  return `settings-batch:${randomUUID()}`;
+}

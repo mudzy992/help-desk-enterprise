@@ -81,6 +81,12 @@ export type SettingsWriteResponse = {
    * message so a support call can name the exact write.
    */
   readonly requestId?: string;
+  /**
+   * W3.58 (`BA-settings-08`): the logical change id. Every change-log entry the
+   * save wrote — including one per dependent it reset — carries it, so a support
+   * report can name the exact operation instead of a timestamp.
+   */
+  readonly batchId?: string;
 };
 
 export function getEmailChannelSettings(): Promise<EmailChannelSettings> {

@@ -216,7 +216,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-settings-05 | P2       | Svaki ADMIN može čitati globalni private registry bez settings-read permissiona               | zatvoreno | M        |
 | BA-settings-06 | P2       | `[REDACTED]` placeholder može biti pohranjen kao stvarni secret                               | zatvoreno (W3.56, [462](../implementation/462-w356-ba-settings-06-redaction-sentinel.md)) | S        |
 | BA-settings-07 | P2       | Change log nema request ID korelaciju za configuration mutation                               | zatvoreno (W3.57, [463](../implementation/463-w357-ba-settings-07-settings-request-correlation.md)) | M        |
-| BA-settings-08 | P2       | Automatski dependent reset nema zaseban per-key change-log zapis                              | otvoreno | M        |
+| BA-settings-08 | P2       | Automatski dependent reset nema zaseban per-key change-log zapis                              | zatvoreno (W3.58, [464](../implementation/464-w358-ba-settings-08-dependent-reset-history.md)) | M        |
 | BA-settings-09 | P2       | Last-write-wins nema revision/ETag i može tiho izgubiti administratorsku izmjenu              | otvoreno | M        |
 | BA-settings-10 | P3       | Key/string/JSON vrijednosti nemaju jedinstvene centralne size granice                         | otvoreno | M        |
 | BA-settings-11 | P3       | Realtime key allowlist je ručno održavana i ne prati registry metadata                        | otvoreno | S        |
@@ -328,6 +328,15 @@ sa izvorom u logu, admin put bez polja, 403 na obje HTTP rute, regresija obično
 - **Korekcija:** jedan logical batch ID i per-key redigovani child change eventi povezani s parent entryjem; secret vrijednost ostaje skrivena.
 - **Acceptance:** query po resetovanom keyu vraća actor/reason/request/batch/causedBy i redigovani before/after.
 - **Owner:** settings + change-log owner.
+- **Status (W3.58, 2027-02-03):** zatvoreno. [`464`](../implementation/464-w358-ba-settings-08-dependent-reset-history.md).
+  Svaki reset piše **svoj** change-log red u istoj transakciji (isti razlog/akter; `delete` sa redigovanim
+  `before` i praznim `after` za secrete i ključeve bez defaulta). Dijete imenuje uzrok trima vezama:
+  `causationId` = **red** roditelja (`recordChangeLog` sada vraća `id`), `after.causedBy` = **ključ**
+  roditelja, `after.batchId` = operacija (samo kad ima šta da se grupiše). `listChangeLogPage` vraća
+  `causedBy` i `batchId` uz **jedan** dodatni upit za stranicu, i ne izmišlja subjekt ako red-uzrok ne
+  postoji. Roditeljski `resetDependents` sažetak ostaje i sada je dvosmjeran. Bez migracije. Dokaz:
+  `settings-dependent-reset-history.spec` 6, `change-log-causation-read.spec` 3, integracioni spec 2;
+  suite 645 (settings/change-log/cli) + 1033 (install/privacy/security/…) prošlo.
 
 ### BA-settings-09 — Last-write-wins bez očekivane verzije
 
@@ -464,7 +473,7 @@ Secret encryption migracija je najosjetljivija: pogrešan key management može o
 | BA-settings-05 | controller read guard + registry response   | scoped ADMIN read denial       | 0–4   |
 | BA-settings-06 | `settings-write-commands.ts` (sentinel + clear) | registry payload round-trip | 0–1/5 |
 | BA-settings-07 | `settings-mutation-correlation.ts` + payload | request correlation            | 0–5   |
-| BA-settings-08 | reset `skipChangeLog`/deleteMany            | child entity history           | 0–5   |
+| BA-settings-08 | reset bez `skipChangeLog` + `causationId`   | child entity history           | 0–5   |
 | BA-settings-09 | registry/write bez revisiona                | stale ETag/preview             | 0–2   |
 | BA-settings-10 | DTO/value validator/schema                  | size/range boundaries          | 0–5   |
 | BA-settings-11 | realtime prefix allowlist                   | critical metadata startup gate | 0–5   |

@@ -40,6 +40,19 @@ export function buildSettingChangeLogDiff(input: {
    * administrator writes stay byte-identical to before — no field, no diff line.
    */
   readonly writeSource?: 'install' | 'system';
+  /**
+   * W3.58 (`BA-settings-08`): set on the **child** entry of a dependency reset —
+   * the key whose switch-off caused this one. The parent entry lists the reset in
+   * `resetDependents`; the child says who caused it without a reader having to
+   * walk that list backwards.
+   */
+  readonly causedBy?: string;
+  /**
+   * W3.58: the logical change this entry belongs to, shared by the parent and
+   * every child it reset. Written only when there is something to group: an
+   * ordinary single-key save is already one row.
+   */
+  readonly batchId?: string;
 }): ChangeLogDiffPayload {
   const created = input.action === 'create';
   const deleted = input.action === 'delete';
@@ -64,8 +77,12 @@ export function buildSettingChangeLogDiff(input: {
   const resetEntries = toLoggedResetEntries(input.resetDependents ?? []);
   // W3.55: provenance lives beside the state, never inside the setting value, so
   // a reader can still tell "what the value is" from "who wrote it".
-  const provenance: Record<string, JsonValue> =
-    input.writeSource === undefined ? {} : { writeSource: input.writeSource };
+  // W3.58: a reset child names its parent and its batch the same way.
+  const provenance: Record<string, JsonValue> = {
+    ...(input.writeSource === undefined ? {} : { writeSource: input.writeSource }),
+    ...(input.causedBy === undefined ? {} : { causedBy: input.causedBy }),
+    ...(input.batchId === undefined ? {} : { batchId: input.batchId }),
+  };
   const afterWithMeta: Record<string, JsonValue> = {
     ...(after as Record<string, JsonValue>),
     ...(resetEntries.length === 0 ? {} : { resetDependents: resetEntries as JsonValue }),
@@ -93,6 +110,24 @@ export function buildSettingChangeLogDiff(input: {
               op: 'add' as const,
               path: joinChangeLogPath('', 'writeSource'),
               after: input.writeSource as JsonValue,
+            },
+          ]),
+      ...(input.causedBy === undefined
+        ? []
+        : [
+            {
+              op: 'add' as const,
+              path: joinChangeLogPath('', 'causedBy'),
+              after: input.causedBy as JsonValue,
+            },
+          ]),
+      ...(input.batchId === undefined
+        ? []
+        : [
+            {
+              op: 'add' as const,
+              path: joinChangeLogPath('', 'batchId'),
+              after: input.batchId as JsonValue,
             },
           ]),
     ],
