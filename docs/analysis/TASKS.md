@@ -17,7 +17,7 @@ Ukloni `mobile/` u Fazi 0. Infra: `.cursor/docs/05-infra-coolify.md`. `.cursor/d
 - [x] NestJS + Prisma 7 + PostgreSQL; prva migracija (enterprise šema, Coolify `DATABASE_URL`)
 - [x] React (Vite) + Tailwind + shadcn; app shell po Constitution + `.cursor/docs/theme.md`
 - [x] i18n infrastruktura (BS default, EN fallback)
-- [x] Settings registry skeleton (public/private + secret handling)
+- [x] Settings registry skeleton (public/private + secret handling). *W3.56 (`BA-settings-06`, [462](../backend/implementation/462-w356-ba-settings-06-redaction-sentinel.md)):* `[REDACTED]` nije vrijednost — marker se odbija na upisu (`SETTING_VALUE_RESERVED`), a upis je komanda `replace`/`clear`/`unchanged` sa `delete` zapisom u change logu.
 - [x] Socket.IO gateway skeleton (auth handshake)
 - [x] Redis/BullMQ klijent + worker entry (`dist/src/worker.js`); compose servis `worker`
 - [x] Root `.env.example` usklađen; bez `.env` u gitu

@@ -101,8 +101,12 @@ export class SettingsController {
     @Req() request: AuthenticatedHttpRequest,
   ): Promise<UpdateSettingsBatchResponse> {
     try {
-      const result = await this.settingsService.setSettingValues(
-        body.entries.map((entry) => ({ key: entry.key, value: entry.value })),
+      const result = await this.settingsService.applySettingCommands(
+        body.entries.map((entry) => ({
+          key: entry.key,
+          ...(entry.action === undefined ? {} : { action: entry.action }),
+          ...(entry.value === undefined ? {} : { value: entry.value }),
+        })),
         { reason: body.reason, actorUserId: readSettingsActorUserId(request) },
         {
           resetDependents: body.resetDependents === true,
@@ -124,9 +128,14 @@ export class SettingsController {
     @Req() request: AuthenticatedHttpRequest,
   ): Promise<UpdateSettingsBatchResponse> {
     try {
-      const result = await this.settingsService.setSettingValue(
-        body.key,
-        body.value,
+      const result = await this.settingsService.applySettingCommands(
+        [
+          {
+            key: body.key,
+            ...(body.action === undefined ? {} : { action: body.action }),
+            ...(body.value === undefined ? {} : { value: body.value }),
+          },
+        ],
         { reason: body.reason, actorUserId: readSettingsActorUserId(request) },
         {
           resetDependents: body.resetDependents === true,
@@ -144,6 +153,10 @@ export class SettingsController {
 
 export type UpdateSettingsBatchResponse = {
   readonly updatedKeys: readonly string[];
+  /** W3.56: rows erased by an explicit `clear` (the key fell back to its default). */
+  readonly clearedKeys: readonly string[];
+  /** W3.56: keys the payload named but asked to leave as they are. */
+  readonly unchangedKeys: readonly string[];
   /** Dependents returned to their default, or erased when they have none. */
   readonly resetDependents: readonly SettingDependentReset[];
   /**
@@ -155,11 +168,15 @@ export type UpdateSettingsBatchResponse = {
 
 function toBatchResponse(input: {
   readonly updatedKeys: readonly string[];
+  readonly clearedKeys: readonly string[];
+  readonly unchangedKeys: readonly string[];
   readonly resets: readonly SettingDependentReset[];
   readonly revision: bigint;
 }): UpdateSettingsBatchResponse {
   return {
     updatedKeys: [...input.updatedKeys],
+    clearedKeys: [...input.clearedKeys],
+    unchangedKeys: [...input.unchangedKeys],
     resetDependents: input.resets.map((reset) => ({ ...reset })),
     revision: settingsRevisionNumber(input.revision),
   };

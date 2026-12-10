@@ -4,7 +4,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
-  IsDefined,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -21,8 +21,13 @@ export class SettingsBatchEntryDto {
   @MinLength(1)
   key!: string;
 
-  @IsDefined()
-  value!: SettingValue;
+  /** W3.56: `replace` (default) / `clear` / `unchanged`, see `UpdateSettingDto`. */
+  @IsOptional()
+  @IsIn(['replace', 'clear', 'unchanged'])
+  action?: 'replace' | 'clear' | 'unchanged';
+
+  @IsOptional()
+  value?: SettingValue;
 }
 
 /** Paket 4.1: several keys under one reason, saved all-or-nothing. */

@@ -1,6 +1,6 @@
 import {
   IsBoolean,
-  IsDefined,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -16,8 +16,17 @@ export class UpdateSettingDto {
   @MinLength(1)
   key!: string;
 
-  @IsDefined()
-  value!: SettingValue;
+  /**
+   * W3.56 (`BA-settings-06`): `replace` (default) needs the value, `clear` and
+   * `unchanged` forbid it. The pairing is checked in the service, because a
+   * cross-field rule read better next to the command that uses it.
+   */
+  @IsOptional()
+  @IsIn(['replace', 'clear', 'unchanged'])
+  action?: 'replace' | 'clear' | 'unchanged';
+
+  @IsOptional()
+  value?: SettingValue;
 
   @IsString()
   @MinLength(1)

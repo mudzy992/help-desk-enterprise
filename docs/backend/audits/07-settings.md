@@ -214,7 +214,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-settings-03 | P1       | Concurrent dependency write skew može commitovati nevažeće globalno stanje                    | zatvoreno (W3.26, [423](../implementation/423-w326-ba-settings-03-serialized-configuration-writes.md)) | L        |
 | BA-settings-04 | P2       | `readOnly` je samo UI metadata i API dopušta izmjenu install-owned ključeva                   | zatvoreno (W3.55, [461](../implementation/461-w355-ba-settings-04-install-owned-write-policy.md)) | M        |
 | BA-settings-05 | P2       | Svaki ADMIN može čitati globalni private registry bez settings-read permissiona               | zatvoreno | M        |
-| BA-settings-06 | P2       | `[REDACTED]` placeholder može biti pohranjen kao stvarni secret                               | otvoreno | S        |
+| BA-settings-06 | P2       | `[REDACTED]` placeholder može biti pohranjen kao stvarni secret                               | zatvoreno (W3.56, [462](../implementation/462-w356-ba-settings-06-redaction-sentinel.md)) | S        |
 | BA-settings-07 | P2       | Change log nema request ID korelaciju za configuration mutation                               | otvoreno | M        |
 | BA-settings-08 | P2       | Automatski dependent reset nema zaseban per-key change-log zapis                              | otvoreno | M        |
 | BA-settings-09 | P2       | Last-write-wins nema revision/ETag i može tiho izgubiti administratorsku izmjenu              | otvoreno | M        |
@@ -293,6 +293,15 @@ sa izvorom u logu, admin put bez polja, 403 na obje HTTP rute, regresija obično
 - **Korekcija:** secret update koristi eksplicitno `unchanged`/`replace`/`clear` command polje; rezervisani placeholder se nikad ne prihvata kao secret.
 - **Acceptance:** round-trip registry payload ne mijenja secret; literal placeholder write pada; replace/clear imaju eksplicitni audit action.
 - **Owner:** settings API/security owner.
+- **Status (W3.56, 2027-01-20):** zatvoreno. [`462`](../implementation/462-w356-ba-settings-06-redaction-sentinel.md).
+  Marker se odbija za **svaki** ključ u `persistSettingValues` (prije transakcije, za API, batch, CLI i
+  čarobnjak) sa **400 `SETTING_VALUE_RESERVED`**; upis je komanda (`replace` default / `clear` /
+  `unchanged`) sa **`SETTING_WRITE_COMMAND_INVALID`** za kontradikciju, a odgovor nosi `clearedKeys` i
+  `unchangedKeys`. `clear` briše red (secret postaje *unset*) i u change log ide kao **`delete`** sa
+  praznim `after`; `clear` bez reda je no-op bez zapisa. `apply-settings` CLI odbija paket sa markerom
+  prije prvog upisa. Bez migracije. Dokaz: `settings-redaction-sentinel.spec` 12 (uključujući
+  bajt-identičan envelope poslije round-tripa i redigovan `before` kod `delete`) i `apply-settings.spec` +1;
+  suite `settings`+`cli`+`install`+`setup-checklist`+`change-log` 911 prošlo / 35 preskočeno.
 
 ### BA-settings-07 — Nema request-linked audit korelacije
 
@@ -443,7 +452,7 @@ Secret encryption migracija je najosjetljivija: pogrešan key management može o
 | BA-settings-03 | persist projected/final state bez revisiona | parallel dependency write      | 0–2   |
 | BA-settings-04 | `settings-write-policy.ts` + registry       | direct PUT/batch read-only 403 | 0–4   |
 | BA-settings-05 | controller read guard + registry response   | scoped ADMIN read denial       | 0–4   |
-| BA-settings-06 | redaction placeholder + validator           | registry payload round-trip    | 0–1/5 |
+| BA-settings-06 | `settings-write-commands.ts` (sentinel + clear) | registry payload round-trip | 0–1/5 |
 | BA-settings-07 | controller mutation context/change log      | request correlation            | 0–5   |
 | BA-settings-08 | reset `skipChangeLog`/deleteMany            | child entity history           | 0–5   |
 | BA-settings-09 | registry/write bez revisiona                | stale ETag/preview             | 0–2   |

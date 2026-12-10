@@ -18,9 +18,15 @@ import type { SettingDefinition, SettingValue } from './settings.types';
 
 export function buildSettingChangeLogDiff(input: {
   readonly definition: SettingDefinition;
-  readonly action: 'create' | 'update';
+  /**
+   * W3.56 (`BA-settings-06`): `delete` is a real action now — an explicit
+   * `clear` erases the row, and "the value is gone" must not be logged as
+   * "updated to null".
+   */
+  readonly action: 'create' | 'update' | 'delete';
   readonly beforeValue: SettingValue | undefined;
-  readonly afterValue: SettingValue;
+  /** Absent for `delete`: there is no value to describe afterwards. */
+  readonly afterValue?: SettingValue;
   /**
    * Paket 5.3.3 (D7): switching a setting off resets everything that depends on
    * it, and that is one logical change — so the list of keys belongs in the
@@ -36,17 +42,25 @@ export function buildSettingChangeLogDiff(input: {
   readonly writeSource?: 'install' | 'system';
 }): ChangeLogDiffPayload {
   const created = input.action === 'create';
+  const deleted = input.action === 'delete';
   const diff = buildChangeLogDiff({
-    action: created ? changeLogActions.create : changeLogActions.update,
+    action: created
+      ? changeLogActions.create
+      : deleted
+        ? changeLogActions.delete
+        : changeLogActions.update,
     resourceType: changeLogEntityTypes.setting,
     resourceId: input.definition.key,
     // W3.19 (`BA-clog-03`): a created setting did not exist before, so its
     // "before" is empty. Passing the state with a `null` value made the row say
     // "created" with `changes: []` whenever the new value was the empty one.
+    // W3.56 mirrors that on the other side: a cleared setting exists no more.
     before: created ? {} : toRawSettingState(input.definition, input.beforeValue),
-    after: toRawSettingState(input.definition, input.afterValue),
+    after: deleted ? {} : toRawSettingState(input.definition, input.afterValue),
   });
-  const after = toLoggedSettingState(input.definition, input.afterValue);
+  const after = deleted
+    ? {}
+    : toLoggedSettingState(input.definition, input.afterValue);
   const resetEntries = toLoggedResetEntries(input.resetDependents ?? []);
   // W3.55: provenance lives beside the state, never inside the setting value, so
   // a reader can still tell "what the value is" from "who wrote it".
@@ -60,7 +74,7 @@ export function buildSettingChangeLogDiff(input: {
   return {
     ...diff,
     before: created ? {} : toLoggedSettingState(input.definition, input.beforeValue),
-    after: afterWithMeta,
+    after: deleted ? {} : afterWithMeta,
     changes: [
       ...diff.changes.map((entry) => redactDiffEntry(input.definition, entry)),
       ...(resetEntries.length === 0

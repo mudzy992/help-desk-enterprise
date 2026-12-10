@@ -3471,6 +3471,8 @@
     "rateLimited": "Too many attempts. Wait a minute and try again.",
     "settingDependency": "The setting cannot be switched on until its conditions are met.",
     "settingReadOnly": "This setting is written by the install wizard, not by the settings registry.",
+    "settingValueReserved": "This is the marker for a hidden value, not the value itself. Type a new one, or leave the field empty to keep the stored one.",
+    "settingWriteCommand": "The setting command is not valid (replace, clear or keep). Nothing was saved.",
     "configStale": "Another administrator changed the settings in the meantime. Reload the screen and try again — nothing was saved."
   },
   "dashboard": {
