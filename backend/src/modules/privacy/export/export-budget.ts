@@ -12,7 +12,7 @@
  * export would grow past a limit or take too long. Whoever runs out first wins;
  * the category that hit it is recorded, and the manifest says so.
  */
-export type ExportBudgetReason = "row_budget" | "byte_budget" | "time_budget";
+export type ExportBudgetReason = 'row_budget' | 'byte_budget' | 'time_budget';
 
 export type ExportBudgetLimits = {
   /** Rows across every category (attachments are counted separately by size). */
@@ -122,15 +122,15 @@ export class ExportBudget {
   private reasonFor(nextBytes: number): ExportBudgetReason | null {
     if (this.hit !== null) return this.hit;
     if (this.rows + 1 > this.limits.maxRows) {
-      this.hit = "row_budget";
+      this.hit = 'row_budget';
       return this.hit;
     }
     if (this.bytes + nextBytes > this.limits.maxBytes) {
-      this.hit = "byte_budget";
+      this.hit = 'byte_budget';
       return this.hit;
     }
     if (this.expired()) {
-      this.hit = "time_budget";
+      this.hit = 'time_budget';
       return this.hit;
     }
     return null;

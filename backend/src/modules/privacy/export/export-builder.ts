@@ -1,24 +1,24 @@
-import JSZip from "jszip";
-import type { PrismaService } from "../../../common/prisma/prisma.service";
-import { formatChangeNumber } from "../../changes/change-rules";
-import { changeDefaults } from "../../settings/definitions/change-settings";
-import { formatProblemNumber } from "../../problems/problem-rules";
-import { problemPrincipalScope } from "../../problems/problem-principal-scope";
-import { problemDefaults } from "../../settings/definitions/problem-settings";
-import { settingKeys } from "../../settings/setting-keys";
-import type { TicketAttachmentStorage } from "../../tickets/attachments/attachments.types";
+import JSZip from 'jszip';
+import type { PrismaService } from '../../../common/prisma/prisma.service';
+import { formatChangeNumber } from '../../changes/change-rules';
+import { changeDefaults } from '../../settings/definitions/change-settings';
+import { formatProblemNumber } from '../../problems/problem-rules';
+import { problemPrincipalScope } from '../../problems/problem-principal-scope';
+import { problemDefaults } from '../../settings/definitions/problem-settings';
+import { settingKeys } from '../../settings/setting-keys';
+import type { TicketAttachmentStorage } from '../../tickets/attachments/attachments.types';
 import {
   ExportBudget,
   type ExportBudgetLimits,
   type ExportBudgetReason,
   type ExportCategoryTruncation,
   type ExportNotBuilt,
-} from "./export-budget";
+} from './export-budget';
 
 const batch = 1000;
 
 /** Version of the archive layout; the manifest carries it for whoever parses the ZIP. */
-export const exportManifestFormat = "helpdesk-privacy-export/2";
+export const exportManifestFormat = 'helpdesk-privacy-export/2';
 
 export type ExportBuildOptions = {
   readonly subjectUserId: string;
@@ -49,10 +49,10 @@ export type ExportSummary = {
 };
 
 const roleLabels: Readonly<Record<string, string>> = {
-  USER_REPLY: "User",
-  AGENT_REPLY: "Agent",
-  SYSTEM_EVENT: "System",
-  INTERNAL_NOTE: "Agent (internal note)",
+  USER_REPLY: 'User',
+  AGENT_REPLY: 'Agent',
+  SYSTEM_EVENT: 'System',
+  INTERNAL_NOTE: 'Agent (internal note)',
 };
 
 /**
@@ -139,7 +139,7 @@ export class ExportBuilder {
       email: user.email,
       displayName: user.displayName,
       active: user.isActive,
-      accountSource: user.isLocalOnly ? "local" : "directory",
+      accountSource: user.isLocalOnly ? 'local' : 'directory',
       preferredLocale: user.preferredLocale,
       keyboardShortcuts: user.keyboardShortcuts,
       company: user.company,
@@ -157,19 +157,19 @@ export class ExportBuilder {
     // The profile is one row, but it is still subject to the budget: an export
     // that cannot hold the person's own profile must be visibly truncated, not
     // silently missing its first file.
-    if (budget.admit("profile", byteLength(profile))) {
-      zip.file("profile.json", json(profile));
+    if (budget.admit('profile', byteLength(profile))) {
+      zip.file('profile.json', json(profile));
       counts.profile = 1;
     }
 
     // Tickets where the person is the requester.
     const ticketNumbers = new Map<string, string>();
     const tickets = await collect(
-      "tickets",
+      'tickets',
       (cursor) =>
         this.prisma.ticket.findMany({
-          where: { requesterId: u, id: { gt: cursor ?? "" } },
-          orderBy: { id: "asc" },
+          where: { requesterId: u, id: { gt: cursor ?? '' } },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -217,20 +217,20 @@ export class ExportBuilder {
       satisfaction: unknown;
     };
     counts.tickets = tickets.length;
-    zip.file("tickets.json", json(tickets));
+    zip.file('tickets.json', json(tickets));
     zip.file(
-      "tickets.csv",
+      'tickets.csv',
       csv(
         [
-          "ticketNumber",
-          "service",
-          "title",
-          "status",
-          "priority",
-          "createdAt",
-          "resolvedAt",
-          "closedAt",
-          "satisfaction",
+          'ticketNumber',
+          'service',
+          'title',
+          'status',
+          'priority',
+          'createdAt',
+          'resolvedAt',
+          'closedAt',
+          'satisfaction',
         ],
         (tickets as TicketRow[]).map((t) => [
           t.ticketNumber,
@@ -241,7 +241,7 @@ export class ExportBuilder {
           t.createdAt,
           t.resolvedAt,
           t.closedAt,
-          (t.satisfaction as { rating: number } | null)?.rating ?? "",
+          (t.satisfaction as { rating: number } | null)?.rating ?? '',
         ]),
       ),
     );
@@ -249,26 +249,26 @@ export class ExportBuilder {
 
     // Messages on those tickets: public ones (+ others' internal notes when requested).
     const messageTypes = [
-      "USER_REPLY",
-      "AGENT_REPLY",
-      "SYSTEM_EVENT",
-      ...(options.includeInternalNotes ? ["INTERNAL_NOTE"] : []),
+      'USER_REPLY',
+      'AGENT_REPLY',
+      'SYSTEM_EVENT',
+      ...(options.includeInternalNotes ? ['INTERNAL_NOTE'] : []),
     ];
     const ticketIds = [...ticketNumbers.keys()];
     const messages: unknown[] = [];
-    if (budget.exhausted) budget.skip("messages");
+    if (budget.exhausted) budget.skip('messages');
     for (let index = 0; index < ticketIds.length; index += batch) {
       const chunk = ticketIds.slice(index, index + batch);
       const collected = await collect(
-        "messages",
+        'messages',
         (cursor) =>
           this.prisma.ticketMessage.findMany({
             where: {
               ticketId: { in: chunk },
               type: { in: messageTypes as never },
-              id: { gt: cursor ?? "" },
+              id: { gt: cursor ?? '' },
             },
-            orderBy: { id: "asc" },
+            orderBy: { id: 'asc' },
             take: batch,
             select: {
               id: true,
@@ -282,10 +282,7 @@ export class ExportBuilder {
         (row) => ({
           ticketNumber: ticketNumbers.get(row.ticketId),
           type: row.type,
-          author:
-            row.authorUserId === u
-              ? user.displayName
-              : (roleLabels[row.type] ?? "Agent"),
+          author: row.authorUserId === u ? user.displayName : (roleLabels[row.type] ?? 'Agent'),
           body: row.body,
           createdAt: row.createdAt,
         }),
@@ -294,16 +291,16 @@ export class ExportBuilder {
       if (budget.exhausted) break;
     }
     counts.messages = messages.length;
-    zip.file("messages.json", json(messages));
+    zip.file('messages.json', json(messages));
     messages.length = 0;
 
     // Everything the person wrote (the agent is a data subject too).
     const authored = await collect(
-      "authored",
+      'authored',
       (cursor) =>
         this.prisma.ticketMessage.findMany({
-          where: { authorUserId: u, id: { gt: cursor ?? "" } },
-          orderBy: { id: "asc" },
+          where: { authorUserId: u, id: { gt: cursor ?? '' } },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -321,16 +318,16 @@ export class ExportBuilder {
       }),
     );
     counts.authored = authored.length;
-    zip.file("authored.json", json(authored));
+    zip.file('authored.json', json(authored));
     authored.length = 0;
 
     // Actions, time logs and mentions.
     const actions = await collect(
-      "actions",
+      'actions',
       (cursor) =>
         this.prisma.ticketActivity.findMany({
-          where: { actorUserId: u, id: { gt: cursor ?? "" } },
-          orderBy: { id: "asc" },
+          where: { actorUserId: u, id: { gt: cursor ?? '' } },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -348,11 +345,11 @@ export class ExportBuilder {
       }),
     );
     const timeLogs = await collect(
-      "timeLogs",
+      'timeLogs',
       (cursor) =>
         this.prisma.ticketTimeLog.findMany({
-          where: { userId: u, id: { gt: cursor ?? "" } },
-          orderBy: { id: "asc" },
+          where: { userId: u, id: { gt: cursor ?? '' } },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -371,11 +368,11 @@ export class ExportBuilder {
       }),
     );
     const mentions = await collect(
-      "mentions",
+      'mentions',
       (cursor) =>
         this.prisma.ticketMessageMention.findMany({
-          where: { userId: u, id: { gt: cursor ?? "" } },
-          orderBy: { id: "asc" },
+          where: { userId: u, id: { gt: cursor ?? '' } },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -391,17 +388,17 @@ export class ExportBuilder {
     counts.actions = actions.length;
     counts.timeLogs = timeLogs.length;
     counts.mentions = mentions.length;
-    zip.file("activity.json", json({ actions, timeLogs, mentions }));
+    zip.file('activity.json', json({ actions, timeLogs, mentions }));
     actions.length = 0;
     timeLogs.length = 0;
     mentions.length = 0;
 
     const sessions = await collect(
-      "sessions",
+      'sessions',
       (cursor) =>
         this.prisma.userSession.findMany({
-          where: { userId: u, id: { gt: cursor ?? "" } },
-          orderBy: { id: "asc" },
+          where: { userId: u, id: { gt: cursor ?? '' } },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -419,15 +416,15 @@ export class ExportBuilder {
       ({ id: _id, ...row }) => row,
     );
     counts.sessions = sessions.length;
-    zip.file("sessions.json", json(sessions));
+    zip.file('sessions.json', json(sessions));
     sessions.length = 0;
 
     const notifications = await collect(
-      "notifications",
+      'notifications',
       (cursor) =>
         this.prisma.notification.findMany({
-          where: { userId: u, id: { gt: cursor ?? "" } },
-          orderBy: { id: "asc" },
+          where: { userId: u, id: { gt: cursor ?? '' } },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -442,16 +439,16 @@ export class ExportBuilder {
       ({ id: _id, ...row }) => row,
     );
     counts.notifications = notifications.length;
-    zip.file("notifications.json", json(notifications));
+    zip.file('notifications.json', json(notifications));
     notifications.length = 0;
 
     // Paket 2.9 (K3): on-call rotations, overrides and swap requests of the person.
     const onCallRotations = await collect(
-      "onCall",
+      'onCall',
       (cursor) =>
         this.prisma.onCallRotationMember.findMany({
-          where: { userId: u, id: { gt: cursor ?? "" } },
-          orderBy: { id: "asc" },
+          where: { userId: u, id: { gt: cursor ?? '' } },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -465,11 +462,11 @@ export class ExportBuilder {
       }),
     );
     const onCallOverrides = await collect(
-      "onCall",
+      'onCall',
       (cursor) =>
         this.prisma.onCallOverride.findMany({
-          where: { userId: u, id: { gt: cursor ?? "" } },
-          orderBy: { id: "asc" },
+          where: { userId: u, id: { gt: cursor ?? '' } },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -483,14 +480,14 @@ export class ExportBuilder {
       ({ schedule, ...row }) => ({ group: schedule.group.name, ...row }),
     );
     const onCallSwaps = await collect(
-      "onCall",
+      'onCall',
       (cursor) =>
         this.prisma.onCallSwapRequest.findMany({
           where: {
             OR: [{ requesterId: u }, { colleagueId: u }],
-            id: { gt: cursor ?? "" },
+            id: { gt: cursor ?? '' },
           },
-          orderBy: { id: "asc" },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -506,14 +503,13 @@ export class ExportBuilder {
         }),
       ({ id: _id, schedule, requesterId, ...row }) => ({
         group: schedule.group.name,
-        role: requesterId === u ? "requester" : "colleague",
+        role: requesterId === u ? 'requester' : 'colleague',
         ...row,
       }),
     );
-    counts.onCall =
-      onCallRotations.length + onCallOverrides.length + onCallSwaps.length;
+    counts.onCall = onCallRotations.length + onCallOverrides.length + onCallSwaps.length;
     zip.file(
-      "on-call.json",
+      'on-call.json',
       json({
         rotations: onCallRotations,
         overrides: onCallOverrides,
@@ -526,11 +522,11 @@ export class ExportBuilder {
 
     // Paket 2.9 (K2): announcements the person acknowledged or closed.
     const announcementAcks = await collect(
-      "announcements",
+      'announcements',
       (cursor) =>
         this.prisma.announcementAcknowledgement.findMany({
-          where: { userId: u, id: { gt: cursor ?? "" } },
-          orderBy: { id: "asc" },
+          where: { userId: u, id: { gt: cursor ?? '' } },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -543,11 +539,11 @@ export class ExportBuilder {
       ({ id: _id, announcement, ...row }) => ({ ...announcement, ...row }),
     );
     const announcementDismissals = await collect(
-      "announcements",
+      'announcements',
       (cursor) =>
         this.prisma.announcementDismissal.findMany({
-          where: { userId: u, id: { gt: cursor ?? "" } },
-          orderBy: { id: "asc" },
+          where: { userId: u, id: { gt: cursor ?? '' } },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -559,10 +555,9 @@ export class ExportBuilder {
         }),
       ({ announcement, ...row }) => ({ ...announcement, ...row }),
     );
-    counts.announcements =
-      announcementAcks.length + announcementDismissals.length;
+    counts.announcements = announcementAcks.length + announcementDismissals.length;
     zip.file(
-      "announcements.json",
+      'announcements.json',
       json({
         acknowledgements: announcementAcks,
         dismissals: announcementDismissals,
@@ -580,23 +575,21 @@ export class ExportBuilder {
         ? Promise.resolve({ id: { in: [] as string[] } })
         : problemPrincipalScope(this.prisma, options.requestedByUserId),
     ]);
-    const scopes = [subjectScope, requesterScope].filter(
-      (scope) => scope !== null,
-    );
+    const scopes = [subjectScope, requesterScope].filter((scope) => scope !== null);
     const problemPrefixRow = await this.prisma.appSetting.findUnique({
       where: { key: settingKeys.privateProblemsNumberPrefix },
       select: { value: true },
     });
     const problems = await collect(
-      "problems",
+      'problems',
       (cursor) =>
         this.prisma.problem.findMany({
           where: {
             OR: [{ createdByUserId: u }, { ownerUserId: u }],
             AND: scopes,
-            id: { gt: cursor ?? "" },
+            id: { gt: cursor ?? '' },
           },
-          orderBy: { id: "asc" },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -618,22 +611,22 @@ export class ExportBuilder {
       ({ id: _id, sequence, createdByUserId, ownerUserId, ...row }) => ({
         number: formatProblemNumber(problemPrefix(problemPrefixRow), sequence),
         roles: [
-          ...(createdByUserId === u ? ["reporter"] : []),
-          ...(ownerUserId === u ? ["owner"] : []),
+          ...(createdByUserId === u ? ['reporter'] : []),
+          ...(ownerUserId === u ? ['owner'] : []),
         ],
         ...row,
       }),
     );
     const problemActions = await collect(
-      "problemActions",
+      'problemActions',
       (cursor) =>
         this.prisma.problemEvent.findMany({
           where: {
             actorUserId: u,
             problem: { is: { AND: scopes } },
-            id: { gt: cursor ?? "" },
+            id: { gt: cursor ?? '' },
           },
-          orderBy: { id: "asc" },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -643,17 +636,14 @@ export class ExportBuilder {
           },
         }),
       (row) => ({
-        problem: formatProblemNumber(
-          problemPrefix(problemPrefixRow),
-          row.problem.sequence,
-        ),
+        problem: formatProblemNumber(problemPrefix(problemPrefixRow), row.problem.sequence),
         action: row.action,
         createdAt: row.createdAt,
       }),
     );
     counts.problems = problems.length;
     counts.problemActions = problemActions.length;
-    zip.file("problems.json", json({ problems, actions: problemActions }));
+    zip.file('problems.json', json({ problems, actions: problemActions }));
     problems.length = 0;
     problemActions.length = 0;
 
@@ -663,14 +653,14 @@ export class ExportBuilder {
       select: { value: true },
     });
     const changes = await collect(
-      "changes",
+      'changes',
       (cursor) =>
         this.prisma.changeRequest.findMany({
           where: {
             OR: [{ requesterUserId: u }, { ownerUserId: u }],
-            id: { gt: cursor ?? "" },
+            id: { gt: cursor ?? '' },
           },
-          orderBy: { id: "asc" },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -695,18 +685,18 @@ export class ExportBuilder {
       ({ id: _id, sequence, requesterUserId, ownerUserId, ...row }) => ({
         number: formatChangeNumber(changePrefix(changePrefixRow), sequence),
         roles: [
-          ...(requesterUserId === u ? ["requester"] : []),
-          ...(ownerUserId === u ? ["owner"] : []),
+          ...(requesterUserId === u ? ['requester'] : []),
+          ...(ownerUserId === u ? ['owner'] : []),
         ],
         ...row,
       }),
     );
     const changeVotes = await collect(
-      "changeVotes",
+      'changeVotes',
       (cursor) =>
         this.prisma.changeApproval.findMany({
-          where: { approverUserId: u, id: { gt: cursor ?? "" } },
-          orderBy: { id: "asc" },
+          where: { approverUserId: u, id: { gt: cursor ?? '' } },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -718,19 +708,16 @@ export class ExportBuilder {
           },
         }),
       ({ id: _id, change, ...row }) => ({
-        change: formatChangeNumber(
-          changePrefix(changePrefixRow),
-          change.sequence,
-        ),
+        change: formatChangeNumber(changePrefix(changePrefixRow), change.sequence),
         ...row,
       }),
     );
     const changeActions = await collect(
-      "changeActions",
+      'changeActions',
       (cursor) =>
         this.prisma.changeEvent.findMany({
-          where: { actorUserId: u, id: { gt: cursor ?? "" } },
-          orderBy: { id: "asc" },
+          where: { actorUserId: u, id: { gt: cursor ?? '' } },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -740,10 +727,7 @@ export class ExportBuilder {
           },
         }),
       (row) => ({
-        change: formatChangeNumber(
-          changePrefix(changePrefixRow),
-          row.change.sequence,
-        ),
+        change: formatChangeNumber(changePrefix(changePrefixRow), row.change.sequence),
         action: row.action,
         createdAt: row.createdAt,
       }),
@@ -751,23 +735,20 @@ export class ExportBuilder {
     counts.changes = changes.length;
     counts.changeVotes = changeVotes.length;
     counts.changeActions = changeActions.length;
-    zip.file(
-      "changes.json",
-      json({ changes, votes: changeVotes, actions: changeActions }),
-    );
+    zip.file('changes.json', json({ changes, votes: changeVotes, actions: changeActions }));
     changes.length = 0;
     changeVotes.length = 0;
     changeActions.length = 0;
 
     const audit = await collect(
-      "audit",
+      'audit',
       (cursor) =>
         this.prisma.auditLog.findMany({
           where: {
             OR: [{ actorUserId: u }, { entityId: u }],
-            id: { gt: cursor ?? "" },
+            id: { gt: cursor ?? '' },
           },
-          orderBy: { id: "asc" },
+          orderBy: { id: 'asc' },
           take: batch,
           select: {
             id: true,
@@ -789,7 +770,7 @@ export class ExportBuilder {
       }),
     );
     counts.audit = audit.length;
-    zip.file("audit.json", json(audit));
+    zip.file('audit.json', json(audit));
     audit.length = 0;
 
     // Attachments the person uploaded (within the size budget).
@@ -800,15 +781,15 @@ export class ExportBuilder {
     if (options.includeAttachments) {
       if (budget.expired() || budget.exhausted) {
         skipped.push({
-          reason: "time_budget",
-          detail: "attachments not started",
+          reason: 'time_budget',
+          detail: 'attachments not started',
         });
       } else {
         let attachmentCursor: string | undefined;
         for (;;) {
           const attachments = await this.prisma.ticketAttachment.findMany({
-            where: { uploadedByUserId: u, id: { gt: attachmentCursor ?? "" } },
-            orderBy: { id: "asc" },
+            where: { uploadedByUserId: u, id: { gt: attachmentCursor ?? '' } },
+            orderBy: { id: 'asc' },
             take: batch,
             select: {
               id: true,
@@ -823,21 +804,18 @@ export class ExportBuilder {
           for (const attachment of attachments) {
             if (budget.expired()) {
               skipped.push({
-                reason: "time_budget",
-                detail: "attachments stopped",
+                reason: 'time_budget',
+                detail: 'attachments stopped',
               });
               stop = true;
               break;
             }
-            if (
-              attachmentBytes + attachment.sizeBytes >
-              options.maxAttachmentBytes
-            ) {
+            if (attachmentBytes + attachment.sizeBytes > options.maxAttachmentBytes) {
               attachmentsSkipped += 1;
               skipped.push({
                 ticketNumber: attachment.ticket.ticketNumber,
                 name: attachment.originalName,
-                reason: "size_limit",
+                reason: 'size_limit',
               });
               continue;
             }
@@ -849,7 +827,7 @@ export class ExportBuilder {
               skipped.push({
                 ticketNumber: attachment.ticket.ticketNumber,
                 name: attachment.originalName,
-                reason: "file_missing",
+                reason: 'file_missing',
               });
               continue;
             }
@@ -864,8 +842,7 @@ export class ExportBuilder {
           attachmentCursor = attachments[attachments.length - 1]!.id;
         }
       }
-      if (skipped.length > 0)
-        zip.file("attachments/skipped.json", json(skipped));
+      if (skipped.length > 0) zip.file('attachments/skipped.json', json(skipped));
     }
 
     const snapshot = budget.snapshot();
@@ -888,7 +865,7 @@ export class ExportBuilder {
     // W3.51: the manifest is the one file that always exists, so a reader can
     // tell a complete export from a cut one without comparing counts by hand.
     zip.file(
-      "manifest.json",
+      'manifest.json',
       json({
         format: exportManifestFormat,
         generatedAt: options.now,
@@ -915,7 +892,7 @@ export class ExportBuilder {
     );
 
     zip.file(
-      "README.txt",
+      'README.txt',
       readme(options, counts, {
         attachmentsIncluded,
         attachmentsSkipped,
@@ -928,70 +905,60 @@ export class ExportBuilder {
 }
 
 function problemPrefix(row: { value: unknown } | null): string {
-  return typeof row?.value === "string"
-    ? row.value
-    : problemDefaults.numberPrefix;
+  return typeof row?.value === 'string' ? row.value : problemDefaults.numberPrefix;
 }
 
 function changePrefix(row: { value: unknown } | null): string {
-  return typeof row?.value === "string"
-    ? row.value
-    : changeDefaults.numberPrefix;
+  return typeof row?.value === 'string' ? row.value : changeDefaults.numberPrefix;
 }
 
 /** JSON size of one row, as it will appear in the archive (bytes, not characters). */
 function byteLength(value: unknown): number {
-  return Buffer.byteLength(
-    JSON.stringify(value, bigintReplacer) ?? "null",
-    "utf8",
-  );
+  return Buffer.byteLength(JSON.stringify(value, bigintReplacer) ?? 'null', 'utf8');
 }
 
 function bigintReplacer(_key: string, item: unknown): unknown {
-  return typeof item === "bigint" ? item.toString() : item;
+  return typeof item === 'bigint' ? item.toString() : item;
 }
 
 function json(value: unknown): string {
   return `${JSON.stringify(value, bigintReplacer, 2)}\n`;
 }
 
-export function csv(
-  header: readonly string[],
-  rows: readonly (readonly unknown[])[],
-): string {
+export function csv(header: readonly string[], rows: readonly (readonly unknown[])[]): string {
   const cell = (value: unknown) => {
     const text =
       value instanceof Date
         ? value.toISOString()
         : value === null || value === undefined
-          ? ""
+          ? ''
           : String(value);
     // Neutralise spreadsheet formulas (CSV injection).
     const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
     return `"${safe.replace(/"/g, '""')}"`;
   };
-  return `\uFEFF${[header, ...rows].map((row) => row.map(cell).join(";")).join("\r\n")}\r\n`;
+  return `\uFEFF${[header, ...rows].map((row) => row.map(cell).join(';')).join('\r\n')}\r\n`;
 }
 
 /** Control characters (U+0000–U+001F) → '_', without a control-character regex (no-control-regex). */
 function stripControlCharacters(value: string): string {
-  let out = "";
-  for (const char of value) out += char.charCodeAt(0) < 0x20 ? "_" : char;
+  let out = '';
+  for (const char of value) out += char.charCodeAt(0) < 0x20 ? '_' : char;
   return out;
 }
 
 export function safeName(value: string): string {
-  const cleaned = stripControlCharacters(value.normalize("NFC"))
-    .replace(/[\\/:*?"<>|]/g, "_")
-    .replace(/^\.+/, "_")
+  const cleaned = stripControlCharacters(value.normalize('NFC'))
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/^\.+/, '_')
     .trim();
-  return (cleaned.length === 0 ? "file" : cleaned).slice(0, 120);
+  return (cleaned.length === 0 ? 'file' : cleaned).slice(0, 120);
 }
 
 const reasonLabels: Readonly<Record<ExportBudgetReason, string>> = {
-  row_budget: "row limit / ograničenje broja zapisa",
-  byte_budget: "size limit / ograničenje veličine",
-  time_budget: "time limit / vremensko ograničenje",
+  row_budget: 'row limit / ograničenje broja zapisa',
+  byte_budget: 'size limit / ograničenje veličine',
+  time_budget: 'time limit / vremensko ograničenje',
 };
 
 function readme(
@@ -1007,74 +974,72 @@ function readme(
   const date = options.now.toISOString();
   const list = Object.entries(counts)
     .map(([key, value]) => `  - ${key}: ${value}`)
-    .join("\n");
+    .join('\n');
   const notes = options.includeInternalNotes
-    ? "uključene / included"
-    : "nisu uključene / not included";
-  const truncated =
-    attachments.truncations.length > 0 || attachments.notBuilt.length > 0;
+    ? 'uključene / included'
+    : 'nisu uključene / not included';
+  const truncated = attachments.truncations.length > 0 || attachments.notBuilt.length > 0;
   const cutLines = [
     ...attachments.truncations.map(
       (item) =>
         `  - ${item.category}: ${item.included} (${reasonLabels[item.reason]}) — ostatak nije uključen / rest not included`,
     ),
     ...attachments.notBuilt.map(
-      (item) =>
-        `  - ${item.category}: 0 (${reasonLabels[item.reason]}) — nije ni čitan / not read`,
+      (item) => `  - ${item.category}: 0 (${reasonLabels[item.reason]}) — nije ni čitan / not read`,
     ),
   ];
   return [
-    "IZVOZ LIČNIH PODATAKA / PERSONAL DATA EXPORT",
-    "",
+    'IZVOZ LIČNIH PODATAKA / PERSONAL DATA EXPORT',
+    '',
     `Datum / Date: ${date}`,
     `Izvezao / Exported by: ${options.exportedByName}`,
     `Format / Format: ${exportManifestFormat}`,
-    "",
-    "BOSANSKI",
-    "Paket sadrži lične podatke koje sistem za podršku (help desk) obrađuje o vama, u mašinski",
-    "čitljivom formatu (JSON; tiketi i u CSV formatu, UTF-8). Fajlovi:",
-    "  profile.json – profil, organizaciona jedinica, uloge, grupe, postavke obavještenja",
-    "  tickets.json / tickets.csv – tiketi koje ste podnijeli",
-    "  messages.json – javne poruke na vašim tiketima (drugi autori su prikazani ulogom)",
-    "  authored.json – poruke i bilješke koje ste vi napisali",
-    "  activity.json – vaše radnje na tiketima, evidencija vremena, spominjanja",
-    "  sessions.json – prijave (vrijeme, IP adresa, preglednik)",
-    "  notifications.json – obavještenja",
-    "  problems.json – problemi koje ste prijavili ili vodite i vaše radnje na njima",
-    "  changes.json – promjene koje ste tražili ili vodite, vaši CAB glasovi i radnje",
-    "  audit.json – zapisi revizije gdje ste akter ili predmet",
-    "  manifest.json – šta je u paketu, koliko čega i da li je nešto izostavljeno",
-    "  attachments/ – prilozi koje ste vi priložili",
-    `Interne bilješke drugih zaposlenih: ${notes.split(" / ")[0]}. One su izostavljene zadano radi zaštite`,
-    "prava drugih lica. Podaci obrisani po politici zadržavanja više ne postoje i nisu u paketu.",
+    '',
+    'BOSANSKI',
+    'Paket sadrži lične podatke koje sistem za podršku (help desk) obrađuje o vama, u mašinski',
+    'čitljivom formatu (JSON; tiketi i u CSV formatu, UTF-8). Fajlovi:',
+    '  profile.json – profil, organizaciona jedinica, uloge, grupe, postavke obavještenja',
+    '  tickets.json / tickets.csv – tiketi koje ste podnijeli',
+    '  messages.json – javne poruke na vašim tiketima (drugi autori su prikazani ulogom)',
+    '  authored.json – poruke i bilješke koje ste vi napisali',
+    '  activity.json – vaše radnje na tiketima, evidencija vremena, spominjanja',
+    '  sessions.json – prijave (vrijeme, IP adresa, preglednik)',
+    '  notifications.json – obavještenja',
+    '  problems.json – problemi koje ste prijavili ili vodite i vaše radnje na njima',
+    '  changes.json – promjene koje ste tražili ili vodite, vaši CAB glasovi i radnje',
+    '  audit.json – zapisi revizije gdje ste akter ili predmet',
+    '  manifest.json – šta je u paketu, koliko čega i da li je nešto izostavljeno',
+    '  attachments/ – prilozi koje ste vi priložili',
+    `Interne bilješke drugih zaposlenih: ${notes.split(' / ')[0]}. One su izostavljene zadano radi zaštite`,
+    'prava drugih lica. Podaci obrisani po politici zadržavanja više ne postoje i nisu u paketu.',
     ...(truncated
       ? [
-          "",
-          "PAŽNJA: ovaj izvoz je SKRAĆEN. Sistem ima ograničenje na ukupan broj zapisa,",
-          "ukupnu veličinu i trajanje izrade izvoza. Sljedeće kategorije nisu potpune:",
+          '',
+          'PAŽNJA: ovaj izvoz je SKRAĆEN. Sistem ima ograničenje na ukupan broj zapisa,',
+          'ukupnu veličinu i trajanje izrade izvoza. Sljedeće kategorije nisu potpune:',
           ...cutLines,
-          "Zatražite izvoz u više dijelova ili kontaktirajte administratora za potpun skup podataka.",
+          'Zatražite izvoz u više dijelova ili kontaktirajte administratora za potpun skup podataka.',
         ]
       : []),
-    "",
-    "ENGLISH",
-    "This package contains the personal data the help desk processes about you, in a",
-    "machine-readable format (JSON; tickets also as CSV, UTF-8). See the file list above.",
-    `Internal notes written by other staff: ${notes.split(" / ")[1]}. They are omitted by default to`,
-    "protect the rights of others. Data deleted under the retention policy no longer exists.",
+    '',
+    'ENGLISH',
+    'This package contains the personal data the help desk processes about you, in a',
+    'machine-readable format (JSON; tickets also as CSV, UTF-8). See the file list above.',
+    `Internal notes written by other staff: ${notes.split(' / ')[1]}. They are omitted by default to`,
+    'protect the rights of others. Data deleted under the retention policy no longer exists.',
     ...(truncated
       ? [
-          "",
-          "NOTICE: this export is TRUNCATED. The system caps the total number of records, the",
-          "total size and the build time. The following categories are incomplete:",
+          '',
+          'NOTICE: this export is TRUNCATED. The system caps the total number of records, the',
+          'total size and the build time. The following categories are incomplete:',
           ...cutLines,
-          "Request the export in parts, or ask an administrator for the complete data set.",
+          'Request the export in parts, or ask an administrator for the complete data set.',
         ]
       : []),
-    "",
-    "Broj zapisa / Record counts:",
+    '',
+    'Broj zapisa / Record counts:',
     list,
     `  - attachments: ${attachments.attachmentsIncluded} (preskočeno / skipped: ${attachments.attachmentsSkipped})`,
-    "",
-  ].join("\n");
+    '',
+  ].join('\n');
 }

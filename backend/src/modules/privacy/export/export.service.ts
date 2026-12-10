@@ -1,66 +1,43 @@
-import { randomUUID } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rename, stat, unlink } from "node:fs/promises";
-import path from "node:path";
-import type { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
-import { Inject, Injectable, Logger } from "@nestjs/common";
-import { PrismaService } from "../../../common/prisma/prisma.service";
-import {
-  enqueueStorageDeletion,
-  storageDeletionNamespaces,
-} from "../../../common/storage-write/storage-deletion";
-import {
-  auditLogActions,
-  auditLogEntityTypes,
-} from "../../audit-log/audit-log.constants";
-import { recordAuditEntry } from "../../audit-log/record-audit-entry";
-import { TICKET_ATTACHMENT_STORAGE } from "../../tickets/attachments/attachment-storage.token";
-import type { TicketAttachmentStorage } from "../../tickets/attachments/attachments.types";
-import { resolveUploadRoot } from "../../tickets/attachments/resolve-upload-root";
-import type { PrivacyActor } from "../privacy-actor";
-import { PrivacyConfigurationLoader } from "../privacy-configuration.loader";
-import {
-  privacyErrorCodes,
-  privacyLimits,
-  type ExportStatus,
-} from "../privacy.constants";
-import { PrivacyError } from "../privacy.error";
-import { ExportBuilder, type ExportSummary } from "./export-builder";
-import {
-  createExportDecryptStream,
-  createExportEncryptStream,
-  readExportDecryptionKeys,
-  readExportMasterKey,
-} from "./export-cipher";
-import {
-  trackExportDelivery,
-  type ExportDeliveryReason,
-} from "./export-delivery";
+import { randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, rename, stat, unlink } from 'node:fs/promises';
+import path from 'node:path';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../../../common/prisma/prisma.service';
+import { enqueueStorageDeletion, storageDeletionNamespaces } from '../../../common/storage-write/storage-deletion';
+import { auditLogActions, auditLogEntityTypes } from '../../audit-log/audit-log.constants';
+import { recordAuditEntry } from '../../audit-log/record-audit-entry';
+import { TICKET_ATTACHMENT_STORAGE } from '../../tickets/attachments/attachment-storage.token';
+import type { TicketAttachmentStorage } from '../../tickets/attachments/attachments.types';
+import { resolveUploadRoot } from '../../tickets/attachments/resolve-upload-root';
+import type { PrivacyActor } from '../privacy-actor';
+import { PrivacyConfigurationLoader } from '../privacy-configuration.loader';
+import { privacyErrorCodes, privacyLimits, type ExportStatus } from '../privacy.constants';
+import { PrivacyError } from '../privacy.error';
+import { ExportBuilder, type ExportSummary } from './export-builder';
+import { createExportDecryptStream, createExportEncryptStream, readExportDecryptionKeys, readExportMasterKey } from './export-cipher';
+import { trackExportDelivery, type ExportDeliveryReason } from './export-delivery';
 
-export const PRIVACY_EXPORT_ROOT = Symbol("PRIVACY_EXPORT_ROOT");
-export const defaultPrivacyExportRoot = () =>
-  path.join(resolveUploadRoot(), "privacy-exports");
+export const PRIVACY_EXPORT_ROOT = Symbol('PRIVACY_EXPORT_ROOT');
+export const defaultPrivacyExportRoot = () => path.join(resolveUploadRoot(), 'privacy-exports');
 
 /**
  * W3.48 (`BA-privacy-05`): one place that turns a manifest `stagingKey` into the
  * file to unlink. Refuses anything that could escape the export root, because the
  * key comes from the database and ends up in `unlink`.
  */
-export function privacyExportFilePath(
-  root: string,
-  storageKey: string,
-): string {
+export function privacyExportFilePath(root: string, storageKey: string): string {
   const file = path.resolve(root, storageKey);
   const prefix = path.resolve(root) + path.sep;
-  if (!file.startsWith(prefix)) throw new Error("invalid_export_storage_key");
+  if (!file.startsWith(prefix)) throw new Error('invalid_export_storage_key');
   return file;
 }
 
 /** Manifest keys for a temporary `.part` are prefixed so the reconciler never confuses them with the export itself. */
-export const privacyExportPartKeyPrefix = "part:";
-export const privacyExportPartKey = (id: string) =>
-  `${privacyExportPartKeyPrefix}${id}`;
+export const privacyExportPartKeyPrefix = 'part:';
+export const privacyExportPartKey = (id: string) => `${privacyExportPartKeyPrefix}${id}`;
 
 export type ExportView = {
   readonly id: string;
@@ -138,8 +115,7 @@ export class PrivacyExportService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly configurationLoader: PrivacyConfigurationLoader,
-    @Inject(TICKET_ATTACHMENT_STORAGE)
-    attachmentStorage: TicketAttachmentStorage,
+    @Inject(TICKET_ATTACHMENT_STORAGE) attachmentStorage: TicketAttachmentStorage,
     @Inject(PRIVACY_EXPORT_ROOT) private readonly root: string,
   ) {
     this.builder = new ExportBuilder(prisma, attachmentStorage);
@@ -155,58 +131,35 @@ export class PrivacyExportService {
     },
     actor: PrivacyActor,
   ): Promise<{ readonly view: ExportView; readonly queued: boolean }> {
-    const subject = await this.prisma.user.findUnique({
-      where: { id: input.subjectUserId },
-      select: { id: true },
-    });
+    const subject = await this.prisma.user.findUnique({ where: { id: input.subjectUserId }, select: { id: true } });
     if (subject === null) throw new PrivacyError(privacyErrorCodes.notFound);
-    const reason = input.internalNotesReason?.trim() ?? "";
+    const reason = input.internalNotesReason?.trim() ?? '';
     if (input.includeInternalNotes === true && reason.length < 10) {
-      throw new PrivacyError(privacyErrorCodes.invalidInput, {
-        field: "internalNotesReason",
-      });
+      throw new PrivacyError(privacyErrorCodes.invalidInput, { field: 'internalNotesReason' });
     }
     if (input.requestId !== undefined) {
-      const linked = await this.prisma.dataSubjectRequest.count({
-        where: { id: input.requestId },
-      });
-      if (linked === 0)
-        throw new PrivacyError(privacyErrorCodes.invalidInput, {
-          field: "requestId",
-        });
+      const linked = await this.prisma.dataSubjectRequest.count({ where: { id: input.requestId } });
+      if (linked === 0) throw new PrivacyError(privacyErrorCodes.invalidInput, { field: 'requestId' });
     }
-    if (readExportMasterKey() === null)
-      throw new PrivacyError(privacyErrorCodes.invalidInput, {
-        reason: "export_key_missing",
-      });
+    if (readExportMasterKey() === null) throw new PrivacyError(privacyErrorCodes.invalidInput, { reason: 'export_key_missing' });
     const configuration = await this.configurationLoader.load();
     const actorId = actor.principal.subjectId;
     const created = await this.prisma.$transaction(async (transaction) => {
       const running = await transaction.privacyExport.count({
-        where: {
-          subjectUserId: input.subjectUserId,
-          status: { in: ["QUEUED", "RUNNING"] },
-        },
+        where: { subjectUserId: input.subjectUserId, status: { in: ['QUEUED', 'RUNNING'] } },
       });
       if (running > 0) throw new PrivacyError(privacyErrorCodes.alreadyRunning);
       const row = await transaction.privacyExport.create({
         data: {
           subjectUserId: input.subjectUserId,
           requestId: input.requestId ?? null,
-          status: "QUEUED",
-          includeAttachments:
-            input.includeAttachments ??
-            configuration.exportIncludeAttachmentsDefault,
+          status: 'QUEUED',
+          includeAttachments: input.includeAttachments ?? configuration.exportIncludeAttachmentsDefault,
           includeInternalNotes: input.includeInternalNotes === true,
-          internalNotesReason:
-            input.includeInternalNotes === true ? reason.slice(0, 1000) : null,
+          internalNotesReason: input.includeInternalNotes === true ? reason.slice(0, 1000) : null,
           requestedByUserId: actorId,
         },
-        select: {
-          id: true,
-          includeAttachments: true,
-          includeInternalNotes: true,
-        },
+        select: { id: true, includeAttachments: true, includeInternalNotes: true },
       });
       await recordAuditEntry(transaction as never, {
         action: auditLogActions.privacyExportRequested,
@@ -217,9 +170,7 @@ export class PrivacyExportService {
           includeAttachments: row.includeAttachments,
           includeInternalNotes: row.includeInternalNotes,
           // The admin's own justification for including others' notes (§5.1).
-          internalNotesReason: row.includeInternalNotes
-            ? reason.slice(0, 500)
-            : null,
+          internalNotesReason: row.includeInternalNotes ? reason.slice(0, 500) : null,
           requestId: input.requestId ?? null,
         },
         actorUserId: actorId,
@@ -232,7 +183,7 @@ export class PrivacyExportService {
 
   async list(actorUserId: string): Promise<ExportView[]> {
     const rows = (await this.prisma.privacyExport.findMany({
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: privacyLimits.requestsListed,
       select: exportSelect,
     })) as ExportRow[];
@@ -240,10 +191,7 @@ export class PrivacyExportService {
   }
 
   async get(id: string, actorUserId: string): Promise<ExportView> {
-    const row = (await this.prisma.privacyExport.findUnique({
-      where: { id },
-      select: exportSelect,
-    })) as ExportRow | null;
+    const row = (await this.prisma.privacyExport.findUnique({ where: { id }, select: exportSelect })) as ExportRow | null;
     if (row === null) throw new PrivacyError(privacyErrorCodes.notFound);
     return (await this.toViews([row], actorUserId))[0];
   }
@@ -263,40 +211,23 @@ export class PrivacyExportService {
     id: string,
     actor: PrivacyActor,
     now: Date = new Date(),
-  ): Promise<{
-    stream: Readable;
-    filename: string;
-    whenSettled: () => Promise<void>;
-  }> {
+  ): Promise<{ stream: Readable; filename: string; whenSettled: () => Promise<void> }> {
     const actorId = actor.principal.subjectId;
     const row = await this.assertDownloadable(id, actorId, now);
     const key = readExportMasterKey();
     if (key === null) throw new PrivacyError(privacyErrorCodes.exportNotReady);
     const file = this.filePath(row.id);
-    const attempt = await this.recordDownloadAttempt(
-      row.id,
-      row.subjectUserId,
-      actorId,
-      actor.requestId,
-    );
+    const attempt = await this.recordDownloadAttempt(row.id, row.subjectUserId, actorId, actor.requestId);
     try {
       await stat(file);
     } catch {
-      await this.recordDeliveryFailure(
-        row.id,
-        row.subjectUserId,
-        actorId,
-        actor.requestId,
-        attempt,
-        0,
-        "file_missing",
-      );
+      await this.recordDeliveryFailure(row.id, row.subjectUserId, actorId, actor.requestId, attempt, 0, 'file_missing');
       throw new PrivacyError(privacyErrorCodes.exportExpired);
     }
     const startedAt = Date.now();
     const decrypt = createExportDecryptStream(readExportDecryptionKeys());
     const source = createReadStream(file);
-    source.on("error", (error) => decrypt.destroy(error));
+    source.on('error', (error) => decrypt.destroy(error));
     // The file feeds the cipher; the tracker only watches what comes out of it.
     source.pipe(decrypt);
     const delivery = trackExportDelivery({
@@ -306,14 +237,7 @@ export class PrivacyExportService {
       sink: {
         settle: (result) =>
           result.delivered
-            ? this.recordDelivery(
-                row.id,
-                row.subjectUserId,
-                actorId,
-                actor.requestId,
-                result.bytes,
-                result.durationMs,
-              )
+            ? this.recordDelivery(row.id, row.subjectUserId, actorId, actor.requestId, result.bytes, result.durationMs)
             : this.recordDeliveryFailure(
                 row.id,
                 row.subjectUserId,
@@ -321,15 +245,11 @@ export class PrivacyExportService {
                 actor.requestId,
                 attempt,
                 result.bytes,
-                result.reason ?? "read_failed",
+                result.reason ?? 'read_failed',
               ),
       },
     });
-    return {
-      stream: delivery.stream,
-      filename: `izvoz-licnih-podataka-${row.id}.zip`,
-      whenSettled: delivery.whenSettled,
-    };
+    return { stream: delivery.stream, filename: `izvoz-licnih-podataka-${row.id}.zip`, whenSettled: delivery.whenSettled };
   }
 
   /** The attempt is durable before the first byte: a crash mid-stream is still visible. */
@@ -342,10 +262,7 @@ export class PrivacyExportService {
     return this.prisma.$transaction(async (transaction) => {
       const updated = await transaction.privacyExport.update({
         where: { id },
-        data: {
-          downloadAttempts: { increment: 1 },
-          lastDownloadAt: new Date(),
-        },
+        data: { downloadAttempts: { increment: 1 }, lastDownloadAt: new Date() },
         select: { downloadAttempts: true },
       });
       await recordAuditEntry(transaction as never, {
@@ -378,12 +295,7 @@ export class PrivacyExportService {
         action: auditLogActions.privacyExportDownloaded,
         entityType: auditLogEntityTypes.privacyExport,
         entityId: id,
-        metadata: {
-          subjectUserId,
-          download: updated.downloadCount,
-          bytes,
-          durationMs,
-        },
+        metadata: { subjectUserId, download: updated.downloadCount, bytes, durationMs },
         actorUserId,
         requestId,
       });
@@ -410,61 +322,37 @@ export class PrivacyExportService {
   }
 
   /** Checks before asking for MFA, so a wrong request fails fast. */
-  async assertDownloadable(
-    id: string,
-    actorUserId: string,
-    now: Date = new Date(),
-  ) {
+  async assertDownloadable(id: string, actorUserId: string, now: Date = new Date()) {
     const row = await this.prisma.privacyExport.findUnique({
       where: { id },
-      select: {
-        id: true,
-        status: true,
-        expiresAt: true,
-        requestedByUserId: true,
-        subjectUserId: true,
-        downloadCount: true,
-      },
+      select: { id: true, status: true, expiresAt: true, requestedByUserId: true, subjectUserId: true, downloadCount: true },
     });
     if (row === null) throw new PrivacyError(privacyErrorCodes.notFound);
-    if (row.requestedByUserId !== actorUserId)
-      throw new PrivacyError(privacyErrorCodes.forbidden);
-    if (
-      row.status === "EXPIRED" ||
-      (row.expiresAt !== null && row.expiresAt <= now)
-    ) {
+    if (row.requestedByUserId !== actorUserId) throw new PrivacyError(privacyErrorCodes.forbidden);
+    if (row.status === 'EXPIRED' || (row.expiresAt !== null && row.expiresAt <= now)) {
       throw new PrivacyError(privacyErrorCodes.exportExpired);
     }
-    if (row.status !== "READY")
-      throw new PrivacyError(privacyErrorCodes.exportNotReady);
+    if (row.status !== 'READY') throw new PrivacyError(privacyErrorCodes.exportNotReady);
     return row;
   }
 
   /** Worker: builds one export. A crashed run (RUNNING > 30 min) is taken over. */
-  async execute(
-    id: string,
-    now: Date = new Date(),
-  ): Promise<ExportSummary | null> {
+  async execute(id: string, now: Date = new Date()): Promise<ExportSummary | null> {
     const claimed = await this.prisma.privacyExport.updateMany({
       where: {
         id,
         OR: [
-          { status: "QUEUED" },
-          {
-            status: "RUNNING",
-            updatedAt: {
-              lt: new Date(now.getTime() - privacyLimits.staleJobMs),
-            },
-          },
+          { status: 'QUEUED' },
+          { status: 'RUNNING', updatedAt: { lt: new Date(now.getTime() - privacyLimits.staleJobMs) } },
         ],
       },
-      data: { status: "RUNNING", error: null },
+      data: { status: 'RUNNING', error: null },
     });
     if (claimed.count === 0) return null;
     const temporary = path.join(this.root, `${id}.part`);
     try {
       const key = readExportMasterKey();
-      if (key === null) throw new Error("export_key_missing");
+      if (key === null) throw new Error('export_key_missing');
       const row = await this.prisma.privacyExport.findUniqueOrThrow({
         where: { id },
         select: {
@@ -477,10 +365,7 @@ export class PrivacyExportService {
       const requester =
         row.requestedByUserId === null
           ? null
-          : await this.prisma.user.findUnique({
-              where: { id: row.requestedByUserId },
-              select: { displayName: true },
-            });
+          : await this.prisma.user.findUnique({ where: { id: row.requestedByUserId }, select: { displayName: true } });
       const configuration = await this.configurationLoader.load();
       const { zip, summary } = await this.builder.build({
         subjectUserId: row.subjectUserId,
@@ -488,34 +373,28 @@ export class PrivacyExportService {
         includeAttachments: row.includeAttachments,
         includeInternalNotes: row.includeInternalNotes,
         maxAttachmentBytes: configuration.exportMaxAttachmentBytes,
-        exportedByName: requester?.displayName ?? "system",
-        now,
-        // W3.51 (`BA-privacy-08`): the budget the archive may consume.
         limits: {
           maxRows: configuration.exportMaxRows,
           maxBytes: configuration.exportMaxContentBytes,
           maxDurationMs: configuration.exportMaxBuildMs,
         },
+        exportedByName: requester?.displayName ?? 'system',
+        now,
       });
       await mkdir(this.root, { recursive: true, mode: 0o700 });
       await pipeline(
-        zip.generateNodeStream({
-          type: "nodebuffer",
-          streamFiles: true,
-          compression: "DEFLATE",
-          compressionOptions: { level: 6 },
-        }),
+        zip.generateNodeStream({ type: 'nodebuffer', streamFiles: true, compression: 'DEFLATE', compressionOptions: { level: 6 } }),
         createExportEncryptStream(key),
         createWriteStream(temporary, { mode: 0o600 }),
       );
       await rename(temporary, this.filePath(id));
       if (summary.truncated) {
-        // W3.51 (`BA-privacy-08`): an incomplete export is a deliberate, bounded
-        // outcome - not a silent one. The row carries the flag, the archive
-        // carries the manifest, and the operator log carries the reason.
+        // W3.51: a truncated export is still delivered; the log is how an
+        // operator learns that the budget, not the data, ended the package.
         this.logger.warn(
           `privacy_export_truncated export=${id} rows=${summary.rows} bytes=${summary.contentBytes} ` +
-            `categories=${[...summary.truncations, ...summary.notBuilt].map((item) => item.category).join(",")}`,
+            `reason=${summary.truncations[0]?.reason ?? 'n/a'} ` +
+            `categories=${[...summary.truncations, ...summary.notBuilt].map((entry) => `${entry.category}:${entry.reason}`).join(',')}`,
         );
       }
       const { size } = await stat(this.filePath(id));
@@ -523,15 +402,12 @@ export class PrivacyExportService {
       await this.prisma.privacyExport.update({
         where: { id },
         data: {
-          status: "READY",
+          status: 'READY',
           storageKey: `${id}.hdx`,
           sizeBytes: Math.min(size, 2_147_483_647),
           truncated: summary.truncated,
           completedAt,
-          expiresAt: new Date(
-            completedAt.getTime() +
-              configuration.exportLinkValidDays * 86_400_000,
-          ),
+          expiresAt: new Date(completedAt.getTime() + configuration.exportLinkValidDays * 86_400_000),
         },
       });
       return summary;
@@ -555,10 +431,7 @@ export class PrivacyExportService {
       }
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(`privacy_export_failed export=${id} reason=${message}`);
-      await this.prisma.privacyExport.update({
-        where: { id },
-        data: { status: "FAILED", error: message.slice(0, 1000) },
-      });
+      await this.prisma.privacyExport.update({ where: { id }, data: { status: 'FAILED', error: message.slice(0, 1000) } });
       return null;
     }
   }
@@ -577,7 +450,7 @@ export class PrivacyExportService {
    */
   async maintain(now: Date = new Date()): Promise<string[]> {
     const expired = await this.prisma.privacyExport.findMany({
-      where: { status: "READY", expiresAt: { lte: now } },
+      where: { status: 'READY', expiresAt: { lte: now } },
       select: { id: true, storageKey: true },
       take: 100,
     });
@@ -602,16 +475,8 @@ export class PrivacyExportService {
     const pending = await this.prisma.privacyExport.findMany({
       where: {
         OR: [
-          {
-            status: "QUEUED",
-            updatedAt: { lt: new Date(now.getTime() - 5 * 60_000) },
-          },
-          {
-            status: "RUNNING",
-            updatedAt: {
-              lt: new Date(now.getTime() - privacyLimits.staleJobMs),
-            },
-          },
+          { status: 'QUEUED', updatedAt: { lt: new Date(now.getTime() - 5 * 60_000) } },
+          { status: 'RUNNING', updatedAt: { lt: new Date(now.getTime() - privacyLimits.staleJobMs) } },
         ],
       },
       select: { id: true },
@@ -621,14 +486,11 @@ export class PrivacyExportService {
   }
 
   private filePath(id: string): string {
-    if (!/^[a-z0-9]+$/i.test(id)) throw new Error("invalid_export_id");
+    if (!/^[a-z0-9]+$/i.test(id)) throw new Error('invalid_export_id');
     return path.join(this.root, `${id}.hdx`);
   }
 
-  private async toViews(
-    rows: ExportRow[],
-    actorUserId: string,
-  ): Promise<ExportView[]> {
+  private async toViews(rows: ExportRow[], actorUserId: string): Promise<ExportView[]> {
     const users = await this.prisma.user.findMany({
       where: { id: { in: [...new Set(rows.map((row) => row.subjectUserId))] } },
       select: { id: true, displayName: true },
@@ -637,7 +499,7 @@ export class PrivacyExportService {
     return rows.map((row) => ({
       id: row.id,
       subjectUserId: row.subjectUserId,
-      subjectName: names.get(row.subjectUserId) ?? "—",
+      subjectName: names.get(row.subjectUserId) ?? '—',
       requestId: row.requestId,
       status: row.status as ExportStatus,
       includeAttachments: row.includeAttachments,
@@ -650,7 +512,7 @@ export class PrivacyExportService {
       truncated: row.truncated,
       requestedByUserId: row.requestedByUserId,
       canDownload:
-        row.status === "READY" &&
+        row.status === 'READY' &&
         (row.expiresAt === null || row.expiresAt > new Date()) &&
         row.requestedByUserId === actorUserId,
       expiresAt: row.expiresAt?.toISOString() ?? null,

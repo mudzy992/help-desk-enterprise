@@ -114,8 +114,9 @@ describe("settings registry translations (5.3.4)", () => {
     // W3.21 adds the webhook egress allowlist and the plaintext-http exception;
     // W3.64 adds the shadow enforcement switch and its acceptance threshold;
     // W3.65 adds the package import source allowlist and its age limit;
-    // W3.45 adds the previous webhook secret (the rotation grace key).
-    expect(allKeys).toHaveLength(529);
+    // W3.45 adds the previous webhook secret (the rotation grace key);
+    // W3.51 adds the export build budget (rows, content bytes, build minutes).
+    expect(allKeys).toHaveLength(532);
     expect(allKeys).toContain("private.security.auditWebhook.allowedTargets");
     expect(allKeys).toContain("private.security.auditWebhook.allowInsecureHttp");
     expect(allKeys).toContain("private.privacy.retention.assetTransfersDays");
