@@ -13,6 +13,13 @@ import {
 } from './change-log-transaction';
 
 /**
+ * W3.58 (`BA-settings-08`): what a caller gets back. The id is the only thing the
+ * recorder promises — the row itself is the audit trail, and a caller that needs
+ * more can read it.
+ */
+export type RecordedChangeLog = { readonly id: string };
+
+/**
  * W3.16 (`BA-clog-05`): the parameter is a `ChangeLogTransaction`, not "anything
  * with `.changeLog.create`". The brand only exists inside a transaction, and the
  * runtime check refuses a root client, so the log cannot commit before or after
@@ -27,7 +34,7 @@ import {
 export async function recordChangeLog(
   transaction: ChangeLogTransaction,
   input: RecordChangeLogInput,
-): Promise<void> {
+): Promise<RecordedChangeLog> {
   // W3.20 (`BA-clog-04`): redaction happens before validation and persistence, so
   // no caller can leave a secret-shaped value in `before`, `after` or `changes`.
   const command = assertChangeLogInvariants({
@@ -70,7 +77,13 @@ export async function recordChangeLog(
     correlation,
   });
   try {
-    await prisma.changeLog.create({
+    /*
+      W3.58 (`BA-settings-08`): the id of the row is returned, so a change that
+      causes further rows (a dependency reset) can name it as their `causationId`.
+      The link points at a *row*, not at an entity: "these three entries are the
+      children of that one" is then a fact in the table, not a timestamp guess.
+    */
+    const created = await prisma.changeLog.create({
       data: {
         ...chain,
         entityType: command.entityType,
@@ -86,6 +99,7 @@ export async function recordChangeLog(
         ...correlation,
       } as Record<string, unknown>,
     });
+    return { id: (created as { readonly id: string }).id };
   } catch (error) {
     /*
       W3.78: a second row for the same (entityType, idempotencyKey) is refused by

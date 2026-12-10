@@ -49,6 +49,7 @@ describe('SettingsService setting dependencies', () => {
       reason: 'Switch the extension module off',
     }, { resetDependents: true });
 
+    const loggedBefore = memory.changeLogs.length;
     await expect(
       service.setSettingValue(settingKeys.privateEdgeExtensionWsEnabled, true, mutation),
     ).rejects.toMatchObject({
@@ -64,13 +65,12 @@ describe('SettingsService setting dependencies', () => {
       },
     });
 
-    // Nothing was written and nothing was logged for the refused key.
+    // Nothing was written and nothing was logged for the refused key. (The log
+    // already holds the entries the switch-off above wrote, including its resets.)
     expect(memory.getStored(settingKeys.privateEdgeExtensionWsEnabled)).toMatchObject({
       value: false,
     });
-    expect(memory.changeLogs.map((entry) => entry.entityId)).not.toContain(
-      settingKeys.privateEdgeExtensionWsEnabled,
-    );
+    expect(memory.changeLogs).toHaveLength(loggedBefore);
   });
 
   it('accepts the parent value and the switch-on in one batch, in either order', async () => {
@@ -174,7 +174,7 @@ describe('SettingsService setting dependencies', () => {
     }
   });
 
-  it('resets exactly what the modal listed, in one transaction and one log entry', async () => {
+  it('resets exactly what the modal listed, in one transaction, with one entry per key', async () => {
     const { service, memory } = await createHarness();
     const preview = await service.previewDependentResets(
       settingKeys.privateEdgeExtensionEnabled,
@@ -205,9 +205,11 @@ describe('SettingsService setting dependencies', () => {
       expect(memory.getStored(reset.key)).toBeUndefined();
     }
 
-    // One change-log entry per explicit key; the resets travel inside the entry
-    // of the setting that caused them, as keys and actions only.
-    expect(memory.changeLogs).toHaveLength(1);
+    /*
+      W3.58 (`BA-settings-08`): the parent entry still lists what it reset, and
+      every reset key now has an entry of its own that points back at it.
+    */
+    expect(memory.changeLogs).toHaveLength(1 + result.resets.length);
     const entry = memory.changeLogs[0]!;
     expect(entry.entityId).toBe(settingKeys.privateEdgeExtensionEnabled);
     expect(entry.reason).toBe('Turn the Edge extension module off');
@@ -220,6 +222,23 @@ describe('SettingsService setting dependencies', () => {
     expect(entry.diff.changes.map((change) => change.path)).toContain(
       '/resetDependents',
     );
+    expect(entry.diff.after).toMatchObject({ batchId: result.batchId });
+    const children = memory.changeLogs.slice(1);
+    expect(children.map((child) => child.entityId)).toEqual(
+      result.resets.map((reset) => reset.key),
+    );
+    for (const child of children) {
+      expect(child).toMatchObject({
+        reason: 'Turn the Edge extension module off',
+        actorUserId: 'admin-1',
+        causationId: entry.id,
+        requestId: result.requestId,
+      });
+      expect(child.diff.after).toMatchObject({
+        causedBy: settingKeys.privateEdgeExtensionEnabled,
+        batchId: result.batchId,
+      });
+    }
   });
 
   it('judges the state the batch produces across a whole chain', async () => {
@@ -288,11 +307,24 @@ describe('SettingsService setting dependencies', () => {
       { key: 'test.integration.secret', action: 'delete', causedBy: 'test.integration' },
     ]);
     expect(memory.getStored('test.integration.secret')).toBeUndefined();
-    // Two entries from the setup (one per key), then the switch-off.
-    expect(memory.changeLogs).toHaveLength(3);
+    // Two entries from the setup (one per key), then the switch-off and the entry
+    // of the key it erased.
+    expect(memory.changeLogs).toHaveLength(4);
     expect(memory.changeLogs[2]!.diff.after).toMatchObject({
       resetDependents: [{ key: 'test.integration.secret', action: 'delete' }],
     });
+    const erased = memory.changeLogs[3]!;
+    expect(erased).toMatchObject({
+      entityId: 'test.integration.secret',
+      reason: 'Turn the integration off',
+      causationId: memory.changeLogs[2]!.id,
+      requestId: result.requestId,
+    });
+    // The child is a `delete`: the value existed (`before`, redacted) and does not
+    // any more (`after` empty).
+    expect(erased.diff.action).toBe('delete');
+    expect(erased.diff.after).toEqual({});
+    expect(erased.diff.before).toMatchObject({ key: 'test.integration.secret' });
     expect(JSON.stringify(memory.changeLogs)).not.toContain('s3cret-value');
     // Read-after-write inside the same request sees the erased secret.
     await expect(

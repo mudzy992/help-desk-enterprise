@@ -21,6 +21,8 @@ export function createInMemorySettingsPrisma() {
     [settingsRevisionId, settingsRevisionInitialValue],
   ]);
   const changeLogs: Array<{
+    /** W3.58: the row id, so a reset child can name the entry it was caused by. */
+    id?: string;
     entityType: string;
     entityId: string;
     reason: string;
@@ -35,6 +37,8 @@ export function createInMemorySettingsPrisma() {
     actorUserId: string | null;
     /** W3.57: the correlation id the row commits to (`null` when none). */
     requestId?: string | null;
+    /** W3.58: the parent row, for an entry written by a dependency reset. */
+    causationId?: string | null;
   }> = [];
   const prisma = {
     appSetting: {
@@ -98,9 +102,12 @@ export function createInMemorySettingsPrisma() {
     $executeRaw: async () => 0,
     changeLog: {
       findFirst: async () => null,
-      create: async ({ data }: { data: (typeof changeLogs)[number] }) => {
-        changeLogs.push(data);
-        return data;
+      /* W3.58: the real client assigns a cuid and returns the row; the double does
+         the same, because a child entry's `causationId` is that id. */
+      create: async ({ data }: { data: Omit<(typeof changeLogs)[number], 'id'> }) => {
+        const row = { id: `changelog-${changeLogs.length + 1}`, ...data };
+        changeLogs.push(row);
+        return row;
       },
     },
     /**

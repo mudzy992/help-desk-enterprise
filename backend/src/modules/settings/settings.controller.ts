@@ -166,6 +166,11 @@ export type UpdateSettingsBatchResponse = {
    */
   readonly requestId: string;
   /**
+   * W3.58 (`BA-settings-08`): the logical change id. Equal to the `batchId` on the
+   * parent change-log entry and on every per-key entry a dependent reset wrote.
+   */
+  readonly batchId: string;
+  /**
    * W3.26 (`BA-settings-03`): the revision this commit produced, so the same
    * screen can send it back as `expectedRevision` on the next save.
    */
@@ -179,6 +184,7 @@ function toBatchResponse(input: {
   readonly resets: readonly SettingDependentReset[];
   readonly revision: bigint;
   readonly requestId: string;
+  readonly batchId: string;
 }): UpdateSettingsBatchResponse {
   return {
     updatedKeys: [...input.updatedKeys],
@@ -187,5 +193,6 @@ function toBatchResponse(input: {
     resetDependents: input.resets.map((reset) => ({ ...reset })),
     revision: settingsRevisionNumber(input.revision),
     requestId: input.requestId,
+    batchId: input.batchId,
   };
 }

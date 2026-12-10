@@ -61,6 +61,26 @@ export type ChangeLogListEntry = {
    */
   readonly requestId: string | null;
   readonly causationId: string | null;
+  /**
+   * W3.58 (`BA-settings-08`): **which subject** the causing row was about, when
+   * this row names one. For a dependency reset that is the setting key whose
+   * switch-off reset this one — so "who turned this off, and why" is answered by
+   * the row itself instead of by a second query the reader has to know to make.
+   *
+   * `batchId` is the logical change the row belongs to. A reset child and the
+   * entry that caused it share it, which is what makes "everything that changed in
+   * this one save" a single filter. `null` on rows that have no cause and no batch
+   * (every ordinary write): a value here would be an invented link.
+   */
+  readonly causedBy: string | null;
+  readonly batchId: string | null;
+};
+
+/** What a read needs to know about the row a `causationId` points at. */
+type CausationRow = {
+  readonly id: string;
+  readonly entityId: string;
+  readonly diff: unknown;
 };
 
 export type ChangeLogPage = {
@@ -208,8 +228,31 @@ export async function listChangeLogPage(
       include: { actor: { select: { displayName: true } } },
     }),
   ]);
+  const page = entries.slice(0, input.take);
+  /*
+    W3.58: one extra read for the whole page, not one per row. Only ids that some
+    row names are fetched; a page of ordinary writes costs no query at all.
+  */
+  const causationIds = [
+    ...new Set(
+      page
+        .map((entry) => entry.causationId ?? null)
+        .filter((id): id is string => id !== null),
+    ),
+  ];
+  const causes: ReadonlyMap<string, CausationRow> =
+    causationIds.length === 0
+      ? new Map()
+      : new Map(
+          (
+            await prisma.changeLog.findMany({
+              where: { id: { in: causationIds } },
+              select: { id: true, entityId: true, diff: true },
+            })
+          ).map((row) => [row.id, row] as const),
+        );
   return {
-    items: entries.slice(0, input.take).map(toChangeLogListEntry),
+    items: page.map((entry) => toChangeLogListEntry(entry, causes.get(entry.causationId ?? ''))),
     total,
     hasMore: entries.length > input.take,
   };
@@ -230,7 +273,7 @@ function toChangeLogListEntry(entry: {
   readonly sequence?: bigint | null;
   readonly requestId?: string | null;
   readonly causationId?: string | null;
-}): ChangeLogListEntry {
+}, cause?: CausationRow): ChangeLogListEntry {
   /*
     W3.73 (`BA-clog-09`): the snapshot wins. The join is still here for rows
     written before it existed, and the description says `unknown` for those
@@ -267,5 +310,19 @@ function toChangeLogListEntry(entry: {
     sequence: entry.sequence === null || entry.sequence === undefined ? null : entry.sequence.toString(),
     requestId: entry.requestId ?? null,
     causationId: entry.causationId ?? null,
+    causedBy: cause?.entityId ?? null,
+    // W3.58: the batch is written into the row's own diff (`after.batchId`), and
+    // a child inherits its parent's by naming that parent as its cause — so one
+    // lookup covers both spellings without duplicating the value in a column.
+    batchId: readSettingsBatchId(entry.diff) ?? readSettingsBatchId(cause?.diff),
   };
+}
+
+/** `after.batchId`, when the row is a settings entry that carries one. */
+function readSettingsBatchId(diff: unknown): string | null {
+  if (diff === null || typeof diff !== 'object') return null;
+  const after = (diff as { readonly after?: unknown }).after;
+  if (after === null || typeof after !== 'object') return null;
+  const batchId = (after as { readonly batchId?: unknown }).batchId;
+  return typeof batchId === 'string' && batchId.length > 0 ? batchId : null;
 }

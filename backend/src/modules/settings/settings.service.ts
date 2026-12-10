@@ -23,6 +23,7 @@ import {
   type SettingWritePlan,
 } from './settings-write-commands';
 import {
+  newSettingsBatchId,
   resolveSettingsRequestId,
   toSettingsCorrelationKind,
 } from './settings-mutation-correlation';
@@ -160,6 +161,9 @@ export class SettingsService {
       requestId: mutation.requestId,
       kind: toSettingsCorrelationKind(options.source ?? 'admin'),
     });
+    // W3.58 (`BA-settings-08`): resolved here too, so the no-op answer still names
+    // the batch a client would see on a real write.
+    const batchId = options.batchId ?? newSettingsBatchId();
     if (plan.writes.length === 0 && plan.clears.length === 0) {
       // Nothing to change is a success, not an error: an echo of the registry
       // with every key marked `unchanged` must not fail the screen's save.
@@ -168,6 +172,7 @@ export class SettingsService {
         clearedKeys: [],
         unchangedKeys: [...plan.unchanged],
         requestId,
+        batchId,
         resets: [],
         revision: await this.readRevision(),
       };
@@ -186,7 +191,7 @@ export class SettingsService {
         })),
       ],
       mutation,
-      { ...options, requestId },
+      { ...options, requestId, batchId },
     );
     await this.rememberAfterWrite(plan, result);
     return { ...result, unchangedKeys: [...plan.unchanged] };
