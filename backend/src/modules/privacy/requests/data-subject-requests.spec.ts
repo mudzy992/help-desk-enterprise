@@ -30,13 +30,24 @@ const actor = {
   sessionId: 's1',
 };
 
+const compare = (left: unknown, right: unknown): number => {
+  const value = left instanceof Date ? left.getTime() : left;
+  const other = right instanceof Date ? right.getTime() : right;
+  if (value === other) return 0;
+  return (value as number) < (other as number) ? -1 : 1;
+};
+
 function matches(row: Row, where: Row = {}): boolean {
   return Object.entries(where).every(([key, condition]) => {
     if (key === 'OR') return (condition as Row[]).some((part) => matches(row, part));
+    if (key === 'AND') return (condition as Row[]).every((part) => matches(row, part));
     const value = row[key];
     if (condition !== null && typeof condition === 'object' && !(condition instanceof Date)) {
       if ('in' in condition) return condition.in.includes(value);
       if ('notIn' in condition) return !condition.notIn.includes(value);
+      // W3.54: the keyset cursor compares a date against `<`/`>`.
+      if ('lt' in condition) return value !== null && value !== undefined && compare(value, condition.lt) < 0;
+      if ('gt' in condition) return value !== null && value !== undefined && compare(value, condition.gt) > 0;
       if ('lte' in condition) return value !== null && value.getTime() <= condition.lte.getTime();
       if ('equals' in condition) return JSON.stringify(value) === JSON.stringify(condition.equals);
       return true;
@@ -49,7 +60,23 @@ function createPrisma(users: Row[] = [{ id: 'u1', displayName: 'Ana' }, { id: 'd
   const rows: Row[] = [];
   let sequence = 0;
   const table = {
-    findMany: jest.fn(async ({ where }: Row) => rows.filter((row) => matches(row, where)).map((row) => ({ ...row }))),
+    findMany: jest.fn(async ({ where, orderBy, take }: Row) => {
+      const hits = rows.filter((row) => matches(row, where));
+      if (Array.isArray(orderBy)) {
+        hits.sort((left, right) => {
+          for (const clause of orderBy) {
+            for (const [field, direction] of Object.entries(clause)) {
+              const order = compare(left[field], right[field]);
+              if (order !== 0) return direction === 'asc' ? order : -order;
+            }
+          }
+          return 0;
+        });
+      }
+      return (take === undefined ? hits : hits.slice(0, take)).map((row) => ({ ...row }));
+    }),
+    // W3.54: `total` and the open backlog come from a count with the same filter.
+    count: jest.fn(async ({ where }: Row) => rows.filter((row) => matches(row, where)).length),
     findUnique: jest.fn(async ({ where }: Row) => {
       const row = rows.find((candidate) => candidate.id === where.id);
       return row === undefined ? null : { ...row };
@@ -187,13 +214,55 @@ describe('DataSubjectRequestsService (paket 2.6 §4)', () => {
     });
   });
 
-  it('lists open requests by nearest effective deadline', async () => {
+  it('lists open requests by the statutory deadline, so an extension cannot hide one', async () => {
     const { prisma } = createPrisma();
     const service = createService(prisma);
     const first = await service.create({ ...base, receivedAt: '2026-10-01T08:00:00.000Z' }, actor, now);
     const second = await service.create({ ...base, receivedAt: '2026-10-03T08:00:00.000Z' }, actor, now);
     await service.extend(first.id, 'Složen zahtjev, više sistema', actor, now);
-    expect((await service.list('open', now)).map((view) => view.id)).toEqual([second.id, first.id]);
+    // W3.54: order follows `dueAt`, the deadline the law set; the extension only
+    // moves `effectiveDueAt`. Sorting by the extended date would push extended
+    // work behind everything else, which is exactly where it gets forgotten.
+    expect((await service.list('open', now)).items.map((view) => view.id)).toEqual([
+      first.id,
+      second.id,
+    ]);
+  });
+
+  it('pages the register with a keyset cursor and reports the total and backlog', async () => {
+    const { prisma } = createPrisma();
+    const service = createService(prisma);
+    const ids: string[] = [];
+    for (const received of ['2026-10-01', '2026-10-02', '2026-10-03']) {
+      ids.push((await service.create({ ...base, receivedAt: `${received}T08:00:00.000Z` }, actor, now)).id);
+    }
+    const firstPage = await service.list('open', now, { limit: 2 });
+    expect(firstPage.items).toHaveLength(2);
+    expect(firstPage.total).toBe(3);
+    expect(firstPage.limit).toBe(2);
+    expect(firstPage.backlog).toBe(3);
+    expect(firstPage.nextCursor).not.toBeNull();
+
+    const secondPage = await service.list('open', now, { limit: 2, cursor: firstPage.nextCursor ?? undefined });
+    expect(secondPage.items.map((view) => view.id)).toEqual([ids[2]]);
+    expect(secondPage.total).toBe(3);
+    expect(secondPage.nextCursor).toBeNull();
+    // No row appears twice across the two pages.
+    expect(new Set([...firstPage.items, ...secondPage.items].map((view) => view.id)).size).toBe(3);
+  });
+
+  it('refuses a malformed cursor instead of silently returning the first page', async () => {
+    const { prisma } = createPrisma();
+    await expect(createService(prisma).list('open', now, { cursor: 'not-a-cursor' })).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+      details: { field: 'cursor' },
+    });
+  });
+
+  it('clamps an oversized limit to the documented maximum', async () => {
+    const { prisma } = createPrisma();
+    await createService(prisma).create({ ...base, receivedAt: '2026-10-05T08:00:00.000Z' }, actor, now);
+    expect((await createService(prisma).list('open', now, { limit: 5000 })).limit).toBe(200);
   });
 
   it('sends the closest reminder once, to managers when no handler is set', async () => {

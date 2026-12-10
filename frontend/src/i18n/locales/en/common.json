@@ -7788,7 +7788,12 @@
       "notice": "Notice"
     },
     "common": {
-      "minChars": "At least {{count}} characters."
+      "minChars": "At least {{count}} characters.",
+      "page": {
+        "shown": "Showing {{shown}} of {{total}}.",
+        "backlog": "waiting: {{count}}",
+        "more": "Load more"
+      }
     },
     "errors": {
       "PRIVACY_DISABLED": "The privacy module is disabled in settings.",

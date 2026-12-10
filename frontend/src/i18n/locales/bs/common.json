@@ -7826,7 +7826,12 @@
       "notice": "Obavještenje"
     },
     "common": {
-      "minChars": "Najmanje {{count}} znakova."
+      "minChars": "Najmanje {{count}} znakova.",
+      "page": {
+        "shown": "Prikazano {{shown}} od {{total}}.",
+        "backlog": "na čekanju: {{count}}",
+        "more": "Učitaj još"
+      }
     },
     "errors": {
       "PRIVACY_DISABLED": "Modul zaštite ličnih podataka je isključen u postavkama.",

@@ -17,6 +17,14 @@ import {
   type DataSubjectRequestType,
 } from '../privacy.constants';
 import { PrivacyError } from '../privacy.error';
+import {
+  clampPrivacyLimit,
+  decodePrivacyCursor,
+  privacyCursorWhere,
+  toPrivacyPage,
+  type PrivacyPage,
+  type PrivacyPageQuery,
+} from '../listing/privacy-page';
 import { computeDueAt, computeExtendedDueAt, daysLeft, dueReminderRung, effectiveDueAt } from '../request-deadlines';
 import type {
   CloseDataSubjectRequestDto,
@@ -105,20 +113,55 @@ export class DataSubjectRequestsService {
     private readonly configurationLoader: PrivacyConfigurationLoader,
   ) {}
 
-  async list(scope: 'open' | 'closed' | 'all' = 'open', now: Date = new Date()): Promise<DataSubjectRequestView[]> {
+  /**
+   * W3.54 (`BA-privacy-11`): a page, not "the first two hundred rows forever".
+   *
+   * Sort contract: `open` is ordered by the **statutory** due date (`dueAt asc,
+   * id asc`), `closed`/`all` by `receivedAt desc, id desc`. The row still shows
+   * `effectiveDueAt` (an extension), but ordering follows the deadline the law
+   * set, so a granted extension cannot push work out of sight. The cursor is the
+   * (sort key, id) pair of the last row, which is why two pages never overlap and
+   * never skip a row that was already visible.
+   */
+  async list(
+    scope: 'open' | 'closed' | 'all' = 'open',
+    now: Date = new Date(),
+    page: PrivacyPageQuery = {},
+  ): Promise<PrivacyPage<DataSubjectRequestView>> {
     const closed = [...closedRequestStatuses];
-    const rows = (await this.prisma.dataSubjectRequest.findMany({
-      where:
-        scope === 'open' ? { status: { notIn: closed } } : scope === 'closed' ? { status: { in: closed } } : {},
-      orderBy: scope === 'open' ? [{ dueAt: 'asc' }, { id: 'asc' }] : [{ receivedAt: 'desc' }, { id: 'desc' }],
-      take: privacyLimits.requestsListed,
-      select: requestSelect,
-    })) as RequestRecord[];
-    const views = await this.toViews(rows, now);
-    // Open requests: nearest effective deadline first (an extension moves a row down).
-    return scope === 'open'
-      ? views.sort((a, b) => a.effectiveDueAt.localeCompare(b.effectiveDueAt) || a.id.localeCompare(b.id))
-      : views;
+    const baseWhere =
+      scope === 'open' ? { status: { notIn: closed } } : scope === 'closed' ? { status: { in: closed } } : {};
+    const limit = clampPrivacyLimit(page.limit);
+    const cursor = decodePrivacyCursor(page.cursor);
+    const ascending = scope === 'open';
+    // Keyset predicate is its own `OR` block, so it sits next to the filter in `AND`.
+    const where = {
+      AND: [
+        baseWhere,
+        privacyCursorWhere(ascending ? 'dueAt' : 'receivedAt', cursor, ascending ? 'asc' : 'desc'),
+      ],
+    };
+    const [rows, total, backlog] = await Promise.all([
+      this.prisma.dataSubjectRequest.findMany({
+        where,
+        orderBy: ascending ? [{ dueAt: 'asc' }, { id: 'asc' }] : [{ receivedAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
+        select: requestSelect,
+      }) as Promise<RequestRecord[]>,
+      this.prisma.dataSubjectRequest.count({ where: baseWhere }),
+      // Backlog is about the register, not the page: how many requests are still open.
+      this.prisma.dataSubjectRequest.count({ where: { status: { notIn: closed } } }),
+    ]);
+    // The cursor uses the stored sort key, never the display form: `effectiveDueAt`
+    // moves when a deadline is extended, `dueAt` does not.
+    const result = toPrivacyPage({
+      rows,
+      limit,
+      total,
+      backlog,
+      cursorOf: (row) => ({ k: (ascending ? row.dueAt : row.receivedAt).toISOString(), id: row.id }),
+    });
+    return { ...result, items: await this.toViews(result.items, now) };
   }
 
   async get(id: string, now: Date = new Date()): Promise<DataSubjectRequestView> {

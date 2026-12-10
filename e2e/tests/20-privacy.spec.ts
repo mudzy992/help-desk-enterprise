@@ -17,6 +17,13 @@ type DataSubjectRequest = {
 type PrivacyExport = { readonly id: string; readonly status: string; readonly error: string | null; readonly subjectUserId: string };
 type RetentionRun = { readonly id: string; readonly category: string; readonly mode: string; readonly status: string; readonly startedAt: string };
 type LegalHold = { readonly target: string; readonly id: string; readonly label: string };
+/** W3.54: every privacy register answers `{items, total, limit, nextCursor, backlog?}`. */
+type PrivacyPage<T> = {
+  readonly items: readonly T[];
+  readonly total: number;
+  readonly limit: number;
+  readonly nextCursor: string | null;
+};
 type UserSummary = { readonly id: string; readonly email: string };
 type TicketDetail = { readonly id: string; readonly ticketNumber: string; readonly privacy?: { readonly legalHold: boolean } };
 
@@ -67,8 +74,9 @@ test.describe('20 privacy (ZZLP BiH)', () => {
     await expect(row).toBeVisible();
     await expect(row.getByTestId('privacy-request-deadline')).toContainText(/\d/);
 
-    const open = await api.requestJson<DataSubjectRequest[]>('/privacy/requests?scope=open');
-    const created = open.find((item) => item.subjectLabel === label);
+    // W3.54: privacy registers are paginated — `items` plus `total`/`nextCursor`.
+    const open = await api.requestJson<PrivacyPage<DataSubjectRequest>>('/privacy/requests?scope=open');
+    const created = open.items.find((item) => item.subjectLabel === label);
     expect(created).toBeDefined();
     // ZZLP čl. 14 st. 3: 30 days from receipt.
     expect(Math.round((Date.parse(created!.dueAt) - Date.parse(created!.receivedAt)) / DAY_MS)).toBe(30);
@@ -160,8 +168,10 @@ test.describe('20 privacy (ZZLP BiH)', () => {
     await expect(dialog).toBeHidden({ timeout: 20_000 });
     await expect(page.getByTestId('privacy-hold-row').filter({ hasText: ticket.ticketNumber })).toBeVisible();
 
-    const holds = await admin.requestJson<LegalHold[]>('/privacy/legal-holds');
-    expect(holds).toEqual(expect.arrayContaining([expect.objectContaining({ target: 'ticket', id: ticket.id })]));
+    const holds = await admin.requestJson<PrivacyPage<LegalHold>>('/privacy/legal-holds');
+    expect(holds.items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ target: 'ticket', id: ticket.id })]),
+    );
 
     // privacy.view sees the marker; the requester does not.
     await page.goto(`/tickets/${ticket.id}`);
@@ -174,8 +184,8 @@ test.describe('20 privacy (ZZLP BiH)', () => {
       body: JSON.stringify({ reason: 'Predmet okončan, E2E čišćenje' }),
     });
     expect(cleared.ok).toBe(true);
-    const after = await admin.requestJson<LegalHold[]>('/privacy/legal-holds');
-    expect(after.some((hold) => hold.id === ticket.id)).toBe(false);
+    const after = await admin.requestJson<PrivacyPage<LegalHold>>('/privacy/legal-holds');
+    expect(after.items.some((hold) => hold.id === ticket.id)).toBe(false);
   });
 
   test('retention: a dry run of sessions completes and is listed', async () => {
@@ -187,7 +197,7 @@ test.describe('20 privacy (ZZLP BiH)', () => {
     await api.requestJson('/privacy/retention/sessions/dry-run', { method: 'POST' });
     const run = await poll(
       async () =>
-        (await api.requestJson<RetentionRun[]>('/privacy/retention/runs?category=sessions')).find(
+        (await api.requestJson<PrivacyPage<RetentionRun>>('/privacy/retention/runs?category=sessions')).items.find(
           (item) => item.mode === 'DRY_RUN' && Date.parse(item.startedAt) >= since,
         ),
       (item) => item !== undefined && item.status !== 'RUNNING',

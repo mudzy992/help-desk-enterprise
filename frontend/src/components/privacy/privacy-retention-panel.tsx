@@ -30,10 +30,11 @@ import {
   type RetentionCategory,
   type RetentionCategoryView,
   type RetentionOverview,
+  type PrivacyPage,
   type RetentionRun,
   type RetentionRunStatus,
 } from "@/services/privacy-api";
-import { PanelIntro, useDateFormat, usePrivacyFailure } from "./privacy-shared";
+import { PanelIntro, PrivacyPageFooter, useDateFormat, usePrivacyFailure } from "./privacy-shared";
 import { ScrollRegion } from "@/components/ui/scroll-region";
 
 const runTones: Record<RetentionRunStatus, BadgeTone> = {
@@ -58,7 +59,10 @@ export function PrivacyRetentionPanel({ canManage }: { readonly canManage: boole
   const { toast } = useToast();
   const fail = usePrivacyFailure();
   const [overview, setOverview] = useState<RetentionOverview | null>(null);
-  const [runs, setRuns] = useState<readonly RetentionRun[] | null>(null);
+  // W3.54 (`BA-privacy-11`): run history pages instead of stopping at fifty.
+  const [runsPage, setRunsPage] = useState<PrivacyPage<RetentionRun> | null>(null);
+  const runs = runsPage?.items ?? null;
+  const [pageLoading, setPageLoading] = useState(false);
   const [filter, setFilter] = useState<RetentionCategory | "all">("all");
   const [loadError, setLoadError] = useState<{ key: ApiErrorKey; requestId: string | null } | null>(
     null,
@@ -73,7 +77,7 @@ export function PrivacyRetentionPanel({ canManage }: { readonly canManage: boole
         listRetentionRuns(filter === "all" ? undefined : filter),
       ]);
       setOverview(loadedOverview);
-      setRuns(loadedRuns);
+      setRunsPage(loadedRuns);
       setLoadError(null);
     } catch (caught) {
       setLoadError({ key: mapApiError(caught), requestId: readApiRequestId(caught) });
@@ -83,6 +87,21 @@ export function PrivacyRetentionPanel({ canManage }: { readonly canManage: boole
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  const loadMore = useCallback(async () => {
+    if (runsPage === null || runsPage.nextCursor === null) return;
+    setPageLoading(true);
+    try {
+      const next = await listRetentionRuns(filter === "all" ? undefined : filter, {
+        cursor: runsPage.nextCursor,
+      });
+      setRunsPage({ ...next, items: [...runsPage.items, ...next.items] });
+    } catch (caught) {
+      fail(caught);
+    } finally {
+      setPageLoading(false);
+    }
+  }, [fail, filter, runsPage]);
 
   const running = runs?.some((run) => run.status === "RUNNING") ?? false;
   const [queued, setQueued] = useState(0);
@@ -323,6 +342,14 @@ export function PrivacyRetentionPanel({ canManage }: { readonly canManage: boole
               </tbody>
             </table>
           </ScrollRegion>
+        )}
+        {runsPage === null ? null : (
+          <PrivacyPageFooter
+            page={runsPage}
+            loading={pageLoading}
+            onMore={() => void loadMore()}
+            testId="privacy-retention-page"
+          />
         )}
       </section>
 

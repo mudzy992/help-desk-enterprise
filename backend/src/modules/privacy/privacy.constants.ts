@@ -100,8 +100,8 @@ export const privacyLimits = {
   previewExamples: 3,
   /** A RUNNING job older than this is taken over (worker crashed). */
   staleJobMs: 30 * 60_000,
+  /** Reminder sweep budget per tick; the register itself pages (W3.54). */
   requestsListed: 200,
-  candidatesListed: 200,
 } as const;
 
 export const privacyQueueName = 'privacy';

@@ -31,10 +31,12 @@ import {
   setLegalHold,
   type LegalHold,
   type LegalHoldTarget,
+  type PrivacyPage,
 } from "@/services/privacy-api";
 import {
   PanelIntro,
   PersonPicker,
+  PrivacyPageFooter,
   useDateFormat,
   usePrivacyFailure,
   useUserDirectory,
@@ -140,7 +142,10 @@ export function PrivacyLegalHoldsPanel({ canChange }: { readonly canChange: bool
   const { t, i18n } = useTranslation();
   const format = useDateFormat();
   const users = useUserDirectory(canChange);
-  const [holds, setHolds] = useState<readonly LegalHold[] | null>(null);
+  // W3.54 (`BA-privacy-11`): the merged ticket+user register pages by (heldAt, target, id).
+  const [holdsPage, setHoldsPage] = useState<PrivacyPage<LegalHold> | null>(null);
+  const holds = holdsPage?.items ?? null;
+  const [pageLoading, setPageLoading] = useState(false);
   const [loadError, setLoadError] = useState<{ key: ApiErrorKey; requestId: string | null } | null>(
     null,
   );
@@ -156,7 +161,7 @@ export function PrivacyLegalHoldsPanel({ canChange }: { readonly canChange: bool
 
   const reload = useCallback(async () => {
     try {
-      setHolds(await listLegalHolds());
+      setHoldsPage(await listLegalHolds());
       setLoadError(null);
     } catch (caught) {
       setLoadError({ key: mapApiError(caught), requestId: readApiRequestId(caught) });
@@ -166,6 +171,19 @@ export function PrivacyLegalHoldsPanel({ canChange }: { readonly canChange: bool
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  const loadMore = useCallback(async () => {
+    if (holdsPage === null || holdsPage.nextCursor === null) return;
+    setPageLoading(true);
+    try {
+      const next = await listLegalHolds({ cursor: holdsPage.nextCursor });
+      setHoldsPage({ ...next, items: [...holdsPage.items, ...next.items] });
+    } catch (caught) {
+      setLoadError({ key: mapApiError(caught), requestId: readApiRequestId(caught) });
+    } finally {
+      setPageLoading(false);
+    }
+  }, [holdsPage]);
 
   if (loadError !== null)
     return <ApiErrorText messageKey={loadError.key} requestId={loadError.requestId} />;
@@ -313,6 +331,14 @@ export function PrivacyLegalHoldsPanel({ canChange }: { readonly canChange: bool
             </tbody>
           </table>
         </ScrollRegion>
+      )}
+      {holdsPage === null ? null : (
+        <PrivacyPageFooter
+          page={holdsPage}
+          loading={pageLoading}
+          onMore={() => void loadMore()}
+          testId="privacy-holds-page"
+        />
       )}
       <p className={hintClassName}>{t("privacy.holds.effectHint")}</p>
 

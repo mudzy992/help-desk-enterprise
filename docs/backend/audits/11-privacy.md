@@ -139,7 +139,7 @@ Nedostaju stvarni fault/race dokazi: mid-erasure crash na svakoj fazi, retention
 | BA-privacy-08 | P2       | Export build nema ukupni row/byte/memory budget           | zatvoreno (W3.51, [457](../implementation/457-w351-ba-privacy-08-export-budget.md))            |
 | BA-privacy-09 | P2       | Queue write nema transactional outbox                     | zatvoreno (W3.52, [458](../implementation/458-w352-ba-privacy-09-request-outbox.md))            |
 | BA-privacy-10 | P2       | Erasure ledger nije autentičan ni crash/concurrency-safe  | zatvoreno (W3.53, [459](../implementation/459-w353-ba-privacy-10-erasure-ledger-chain.md))      |
-| BA-privacy-11 | P2       | Registar/listing površine nemaju potpunu paginaciju       | otvoreno                                                                                       |
+| BA-privacy-11 | P2       | Registar/listing površine nemaju potpunu paginaciju       | zatvoreno (W3.54, [460](../implementation/460-w354-ba-privacy-11-listing-pagination.md))        |
 | BA-privacy-12 | P3       | Processing record sadrži neattestirane sigurnosne tvrdnje | otvoreno                                                                                       |
 | BA-privacy-13 | P3       | Public notice cache nema eksplicitnu invalidaciju/version | otvoreno                                                                                       |
 
@@ -327,6 +327,19 @@ retry upisuje točno jedan zapis“.
 
 Requests, exports, erasures, candidates, runs i holds koriste fiksni `take` ili bounded list bez cursora; stariji predmeti mogu postati nedostupni kroz API. Dodati cursor/filter/sort ugovor i total/backlog signal. **P2, M, privacy/API.**
 
+**Status (W3.54, 2027-01-18):** zatvoreno. [`460`](../implementation/460-w354-ba-privacy-11-listing-pagination.md).
+Svih šest površina vraća isti ugovor `{items, total, limit, nextCursor, backlog?}` sa keyset cursorom
+(`base64url({"k":<sortni ključ>,"i":<id>})`, `take: limit + 1`, `null` na zadnjoj stranici), `limit`
+default 50 / max 200 i malformisanim cursorom kao `INVALID_INPUT{field:'cursor'}`. Sort: requests
+`open` po `dueAt asc` (produženje ne pomjera zahtjev na kraj), `closed`/`all` po `receivedAt desc`;
+exports/erasures `createdAt desc`; candidates `updatedAt asc`; runs `startedAt desc`; holds spojeno
+`heldAt desc, target asc, id desc`. Cursor se uvijek gradi iz *stored* ključa, a predikat se stavlja u
+`AND` uz filter (spread je brisao `OR` filter kandidata). Frontend: `PrivacyPage<T>` + footer
+„Prikazano X od Y“ / backlog / **Učitaj još**. Bez migracije. Dokaz: `privacy-page.spec` 11 (round-trip,
+4 oblika malformisanog cursora, clamp, `limit + 1`, zadnja stranica, `AND` term, šetnja bez
+ponavljanja) i 3 nova testa u `data-subject-requests.spec`; suite `privacy`+`cli`+`settings`+`database`
+598 prošlo / 66 preskočeno.
+
 ### BA-privacy-12 — Processing record sadrži neattestirane sigurnosne tvrdnje
 
 Generisani zapis tvrdi HTTPS/TLS, antivirus, backup/DR i replay anonimizacije iz statičkog teksta, ne health/config dokaza. Razdvojiti deklarisane i verificirane kontrole, dodati provenance/last-verified i upozorenja. **P3, M, privacy/compliance.**
@@ -411,7 +424,7 @@ Globalni acceptance:
 | BA-privacy-08 | `export-budget.ts` + manifest             | 0–3/5   |
 | BA-privacy-09 | `privacy/outbox/*` + queue services      | 0–3/4   |
 | BA-privacy-10 | `erasure-ledger.ts` (chain, lock, fsync)  | 0–3/4   |
-| BA-privacy-11 | list methods/fixed limits                 | 0–2     |
+| BA-privacy-11 | `privacy-page.ts` (keyset, total)         | 0–2     |
 | BA-privacy-12 | processing-record static measures         | 0–6     |
 | BA-privacy-13 | public notice cache header                | 0–2     |
 

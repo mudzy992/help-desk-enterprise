@@ -15,6 +15,14 @@ import {
   type RetentionCategory,
 } from '../privacy.constants';
 import { PrivacyError } from '../privacy.error';
+import {
+  clampPrivacyLimit,
+  decodePrivacyCursor,
+  privacyCursorWhere,
+  toPrivacyPage,
+  type PrivacyPage,
+  type PrivacyPageQuery,
+} from '../listing/privacy-page';
 import { createRetentionExecutors, type RetentionExecutor } from './retention-executors';
 import { purgePendingAssetTransferFiles } from '../../assets/transfers/purge-asset-transfer-files';
 import {
@@ -393,14 +401,35 @@ export class RetentionService {
     };
   }
 
-  async listRuns(category?: RetentionCategory): Promise<RetentionRunView[]> {
-    const rows = (await this.prisma.retentionRun.findMany({
-      where: category === undefined ? {} : { category },
-      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
-      take: privacyLimits.runsListed,
-      select: runSelect,
-    })) as RunRecord[];
-    return rows.map(toView);
+  /**
+   * W3.54 (`BA-privacy-11`): `startedAt desc, id desc` pages instead of the first
+   * fifty runs, plus the total for the filter and the number still unfinished —
+   * a stuck run is exactly what an operator scrolls here to find.
+   */
+  async listRuns(
+    filter: { readonly category?: RetentionCategory } & PrivacyPageQuery = {},
+  ): Promise<PrivacyPage<RetentionRunView>> {
+    const limit = clampPrivacyLimit(filter.limit);
+    const cursor = decodePrivacyCursor(filter.cursor);
+    const baseWhere = filter.category === undefined ? {} : { category: filter.category };
+    const [rows, total, backlog] = await Promise.all([
+      this.prisma.retentionRun.findMany({
+        where: { AND: [baseWhere, privacyCursorWhere('startedAt', cursor, 'desc')] },
+        orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
+        select: runSelect,
+      }) as Promise<RunRecord[]>,
+      this.prisma.retentionRun.count({ where: baseWhere }),
+      this.prisma.retentionRun.count({ where: { status: { in: ['QUEUED', 'RUNNING'] } } }),
+    ]);
+    const result = toPrivacyPage({
+      rows,
+      limit,
+      total,
+      backlog,
+      cursorOf: (row) => ({ k: row.startedAt.toISOString(), id: row.id }),
+    });
+    return { ...result, items: result.items.map(toView) };
   }
 
   /** CSV of ticket numbers (or request ids) touched by a run — no content. */

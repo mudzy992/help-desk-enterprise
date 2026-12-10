@@ -32,10 +32,12 @@ import {
   type AnonymizationCandidate,
   type Erasure,
   type ErasureStatus,
+  type PrivacyPage,
 } from "@/services/privacy-api";
 import {
   PanelIntro,
   PersonPicker,
+  PrivacyPageFooter,
   useDateFormat,
   useIdentityGuard,
   usePrivacyFailure,
@@ -74,8 +76,15 @@ export function PrivacyAnonymizationPanel({
   const fail = usePrivacyFailure();
   const { toast } = useToast();
   const users = useUserDirectory();
-  const [candidates, setCandidates] = useState<readonly AnonymizationCandidate[] | null>(null);
-  const [erasures, setErasures] = useState<readonly Erasure[] | null>(null);
+  // W3.54 (`BA-privacy-11`): candidates and the erasure ledger are both registers
+  // with their own cursor; the panel pages them independently.
+  const [candidatesPage, setCandidatesPage] = useState<PrivacyPage<AnonymizationCandidate> | null>(
+    null,
+  );
+  const [erasuresPage, setErasuresPage] = useState<PrivacyPage<Erasure> | null>(null);
+  const candidates = candidatesPage?.items ?? null;
+  const erasures = erasuresPage?.items ?? null;
+  const [pageLoading, setPageLoading] = useState(false);
   const [loadError, setLoadError] = useState<{ key: ApiErrorKey; requestId: string | null } | null>(
     null,
   );
@@ -90,8 +99,8 @@ export function PrivacyAnonymizationPanel({
         listAnonymizationCandidates(),
         listErasures(),
       ]);
-      setCandidates(loadedCandidates);
-      setErasures(loadedErasures);
+      setCandidatesPage(loadedCandidates);
+      setErasuresPage(loadedErasures);
       setLoadError(null);
       return true;
     } catch (caught) {
@@ -103,6 +112,32 @@ export function PrivacyAnonymizationPanel({
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  const loadMoreCandidates = useCallback(async () => {
+    if (candidatesPage === null || candidatesPage.nextCursor === null) return;
+    setPageLoading(true);
+    try {
+      const next = await listAnonymizationCandidates({ cursor: candidatesPage.nextCursor });
+      setCandidatesPage({ ...next, items: [...candidatesPage.items, ...next.items] });
+    } catch (caught) {
+      fail(caught);
+    } finally {
+      setPageLoading(false);
+    }
+  }, [candidatesPage, fail]);
+
+  const loadMoreErasures = useCallback(async () => {
+    if (erasuresPage === null || erasuresPage.nextCursor === null) return;
+    setPageLoading(true);
+    try {
+      const next = await listErasures({ cursor: erasuresPage.nextCursor });
+      setErasuresPage({ ...next, items: [...erasuresPage.items, ...next.items] });
+    } catch (caught) {
+      fail(caught);
+    } finally {
+      setPageLoading(false);
+    }
+  }, [erasuresPage, fail]);
 
   useEffect(() => {
     if (initialUserId === null) return;
@@ -237,6 +272,14 @@ export function PrivacyAnonymizationPanel({
             </table>
           </ScrollRegion>
         )}
+        {candidatesPage === null ? null : (
+          <PrivacyPageFooter
+            page={candidatesPage}
+            loading={pageLoading}
+            onMore={() => void loadMoreCandidates()}
+            testId="privacy-candidates-page"
+          />
+        )}
         <div className="mt-3 flex max-w-xl flex-wrap items-end gap-2">
           <div className="min-w-[260px] flex-1">
             <p className="mb-1.5 text-[12.5px] font-medium text-foreground">
@@ -368,6 +411,14 @@ export function PrivacyAnonymizationPanel({
               </tbody>
             </table>
           </ScrollRegion>
+        )}
+        {erasuresPage === null ? null : (
+          <PrivacyPageFooter
+            page={erasuresPage}
+            loading={pageLoading}
+            onMore={() => void loadMoreErasures()}
+            testId="privacy-erasures-page"
+          />
         )}
       </section>
 
