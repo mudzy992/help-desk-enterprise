@@ -34,12 +34,7 @@ import {
   type RetentionRun,
   type RetentionRunStatus,
 } from "@/services/privacy-api";
-import {
-  PanelIntro,
-  PrivacyPageFooter,
-  useDateFormat,
-  usePrivacyFailure,
-} from "./privacy-shared";
+import { PanelIntro, PrivacyPageFooter, useDateFormat, usePrivacyFailure } from "./privacy-shared";
 import { ScrollRegion } from "@/components/ui/scroll-region";
 
 const runTones: Record<RetentionRunStatus, BadgeTone> = {
@@ -97,10 +92,9 @@ export function PrivacyRetentionPanel({ canManage }: { readonly canManage: boole
     if (runsPage === null || runsPage.nextCursor === null) return;
     setPageLoading(true);
     try {
-      const next = await listRetentionRuns(
-        filter === "all" ? undefined : filter,
-        { cursor: runsPage.nextCursor },
-      );
+      const next = await listRetentionRuns(filter === "all" ? undefined : filter, {
+        cursor: runsPage.nextCursor,
+      });
       setRunsPage({ ...next, items: [...runsPage.items, ...next.items] });
     } catch (caught) {
       fail(caught);

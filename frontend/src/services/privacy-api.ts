@@ -415,7 +415,9 @@ export function cancelErasure(erasureId: string): Promise<Erasure> {
 }
 
 // --- §5 Exports --------------------------------------------------------------------
-export function listPrivacyExports(page: PrivacyPageQuery = {}): Promise<PrivacyPage<PrivacyExport>> {
+export function listPrivacyExports(
+  page: PrivacyPageQuery = {},
+): Promise<PrivacyPage<PrivacyExport>> {
   return apiRequest(`/privacy/exports${query({ cursor: page.cursor, limit: page.limit })}`);
 }
 export function createPrivacyExport(input: CreatePrivacyExportInput): Promise<PrivacyExport> {

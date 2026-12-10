@@ -24,12 +24,7 @@ import {
   type DataSubjectRequestScope,
   type DataSubjectRequestStatus,
 } from "@/services/privacy-api";
-import {
-  PanelIntro,
-  PrivacyPageFooter,
-  useDateFormat,
-  useUserDirectory,
-} from "./privacy-shared";
+import { PanelIntro, PrivacyPageFooter, useDateFormat, useUserDirectory } from "./privacy-shared";
 import { ScrollRegion } from "@/components/ui/scroll-region";
 
 const statusTones: Record<DataSubjectRequestStatus, BadgeTone> = {
