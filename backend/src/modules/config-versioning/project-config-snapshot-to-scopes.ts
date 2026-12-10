@@ -21,8 +21,9 @@ export function projectConfigSnapshotToScopes(
   const sla = isConfigApplyDomainInScope(domains, 'sla');
   const catalog = isConfigApplyDomainInScope(domains, 'catalog');
   const templates = isConfigApplyDomainInScope(domains, 'templates');
+  const { templates: snapshotTemplates, ...rest } = snapshot;
   return {
-    ...snapshot,
+    ...rest,
     settings: settings ? snapshot.settings : {},
     routing: routing
       ? snapshot.routing
@@ -39,6 +40,11 @@ export function projectConfigSnapshotToScopes(
       : { calendars: [], profiles: [], rules: [], escalations: [], priorityMatrix: [] },
     catalog: catalog ? snapshot.catalog : { services: [] },
     forms: catalog ? snapshot.forms : { versions: [] },
-    templates: templates ? snapshot.templates : undefined,
+    // W3.80 (`BA-clog-16`): an out-of-scope section is **absent**, not `undefined`.
+    // `JSON.stringify` drops an undefined property silently, so the payload the diff
+    // measured would not be the payload that got stored - and a writer that refuses
+    // `undefined` refuses it here rather than at the column. `apply-config-snapshot.ts`
+    // omits the same section the same way.
+    ...(templates && snapshotTemplates !== undefined ? { templates: snapshotTemplates } : {}),
   };
 }

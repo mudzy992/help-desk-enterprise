@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   HttpException,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { SettingsError, settingsErrorCodes } from './settings.error';
 
@@ -50,6 +51,13 @@ export function mapSettingsError(error: unknown): HttpException {
   // actor/key. The request is wrong, not outdated.
   if (error.code === settingsErrorCodes.preconditionInvalid) {
     return new BadRequestException(body);
+  }
+  // W3.80 (`BA-clog-16`): 422, not 400 and not 500 - the payload parsed, the
+  // command was understood, and the change log cannot record it. 400 would say the
+  // request was malformed, 500 would hide a client-triggerable refusal behind
+  // "internal error".
+  if (error.code === settingsErrorCodes.changeLogRefused) {
+    return new UnprocessableEntityException(body);
   }
   return new BadRequestException(body);
 }

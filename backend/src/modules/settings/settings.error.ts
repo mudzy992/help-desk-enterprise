@@ -45,6 +45,13 @@ export const settingsErrorCodes = {
   previewInvalid: 'SETTINGS_PREVIEW_INVALID',
   /** W3.59: `If-Match` was sent but is not an ETag this API issues. */
   preconditionInvalid: 'SETTINGS_PRECONDITION_INVALID',
+  /**
+   * W3.80 (`BA-clog-16`): the change log refused the diff - it is not JSON, or it
+   * is over the depth/node/string/byte budget. The settings write is inside the
+   * same transaction, so nothing was stored and nothing was audited. 422: the
+   * request was understood, and this value cannot be recorded.
+   */
+  changeLogRefused: 'SETTING_CHANGE_LOG_REFUSED',
 } as const;
 
 export class SettingsError extends Error {
@@ -191,6 +198,17 @@ export function mapChangeLogErrorToSettingsError(error: unknown): never {
       'A reason is required for this settings change',
       settingsErrorCodes.reasonRequired,
     );
+  }
+  // W3.80: a value this installation cannot record is a client answer, not a 500.
+  // The refusal carries its own budget message, which the caller can act on.
+  if (
+    error instanceof ChangeLogError &&
+    (error.code === changeLogErrorCodes.diffNotJson ||
+      error.code === changeLogErrorCodes.diffBudgetExceeded)
+  ) {
+    throw new SettingsError(error.message, settingsErrorCodes.changeLogRefused, {
+      changeLogCode: error.code,
+    });
   }
   throw error;
 }
