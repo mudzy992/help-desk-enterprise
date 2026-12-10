@@ -940,7 +940,7 @@
     {
       "id": "BA-clog-17",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.81, [467](../implementation/467-w381-ba-clog-17-canonical-json-order.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3

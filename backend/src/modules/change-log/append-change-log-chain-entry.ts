@@ -28,7 +28,7 @@ import type { ChangeLogPrismaClient, JsonValue } from './change-log.types';
 export type ChangeLogChainFields = {
   readonly id: string;
   readonly createdAt: Date;
-  readonly hashVersion: (typeof changeLogHashVersions)['v3'];
+  readonly hashVersion: (typeof changeLogHashVersions)['v4'];
   readonly chainPartition: string;
   readonly previousHash: string;
   readonly hash: string;
@@ -95,7 +95,9 @@ export async function appendChangeLogChainEntry(
     Math.max(now.getTime(), (head?.createdAt.getTime() ?? -1) + 1),
   );
   const id = randomUUID();
-  const diffDigest = computeChangeLogDiffDigest(input.diff);
+  // W3.81 (`BA-clog-17`): the digest is taken under the rule the row is written
+  // under — v4 sorts by code point, not by the runtime's collation.
+  const diffDigest = computeChangeLogDiffDigest(input.diff, changeLogHashVersions.v4);
   const actor = input.actor ?? actorSnapshotOf(input.actorUserId, null);
   const correlation = input.correlation ?? emptyChangeLogCorrelation;
   const hash = computeChangeLogHash(
@@ -116,12 +118,12 @@ export async function appendChangeLogChainEntry(
       causationId: correlation.causationId,
       idempotencyKey: correlation.idempotencyKey,
     },
-    changeLogHashVersions.v3,
+    changeLogHashVersions.v4,
   );
   return {
     id,
     createdAt,
-    hashVersion: changeLogHashVersions.v3,
+    hashVersion: changeLogHashVersions.v4,
     chainPartition,
     previousHash,
     hash,

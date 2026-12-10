@@ -3,7 +3,11 @@ import {
   buildChangeLogCheckpoint,
   type ChangeLogCheckpointHead,
 } from '../modules/change-log/change-log-checkpoint';
-import { computeChangeLogDiffDigest, computeChangeLogHash } from '../modules/change-log/compute-change-log-hash';
+import {
+  changeLogHashVersions,
+  computeChangeLogDiffDigest,
+  computeChangeLogHash,
+} from '../modules/change-log/compute-change-log-hash';
 import {
   formatTraceReport,
   formatVerifyReport,
@@ -46,8 +50,8 @@ function chain(rows: readonly { id: string; value: string; partition?: string; a
       actorType: 'user',
       actorSubject: 'user-1',
       actorLabel: 'Amra Hodžić',
-      diffDigest: computeChangeLogDiffDigest(recordDiff),
-    });
+      diffDigest: computeChangeLogDiffDigest(recordDiff, changeLogHashVersions.v3),
+    }, changeLogHashVersions.v3);
     heads.set(partition, hash);
     return {
       id: row.id,

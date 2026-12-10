@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { canonicalizeJson } from './canonicalize-json';
+import { canonicalizeJson, canonicalizeJsonStable } from './canonicalize-json';
 import type { JsonValue } from './change-log.types';
 
 /*
@@ -47,6 +47,19 @@ export const changeLogHashVersions = {
    * renumbering a row an operation somebody has to name.
    */
   v3: 3,
+  /**
+   * W3.81 (`BA-clog-17`): v4 is the same envelope as v3 — the **diff digest** is what
+   * changes. Versions 1–3 canonicalized the diff with `localeCompare`, i.e. with the
+   * runtime's collation, so the digest of the same row could differ between two
+   * installations (different ICU, different default locale, small-icu build). v4
+   * canonicalizes by code point (`canonicalizeJsonStable`), which is UTF-8 byte order
+   * and therefore the same everywhere.
+   *
+   * The digest rule is chosen by the row's version, not by the writer: an old row
+   * must keep verifying under the rule it was written under, or every historical row
+   * would read as tampered.
+   */
+  v4: 4,
 } as const;
 
 export type ChangeLogHashVersion =
@@ -71,20 +84,30 @@ export type ChangeLogHashInput = {
   readonly idempotencyKey?: string | null;
 };
 
-/** Only the two real envelopes; a row cannot be hashed as "legacy". */
+/** Only the real envelopes; a row cannot be hashed as "legacy". */
 export type ChangeLogHashedVersion =
   | (typeof changeLogHashVersions)['v1']
   | (typeof changeLogHashVersions)['v2']
-  | (typeof changeLogHashVersions)['v3'];
+  | (typeof changeLogHashVersions)['v3']
+  | (typeof changeLogHashVersions)['v4'];
 
 /**
- * SHA-256 of the canonical diff. `canonicalizeJson` sorts keys, so the same
- * change written with a different key order has the same digest — otherwise the
- * hash would follow JSON insertion order instead of the data.
+ * SHA-256 of the canonical diff. Canonicalization sorts keys, so the same change
+ * written with a different key order has the same digest — otherwise the hash would
+ * follow JSON insertion order instead of the data.
+ *
+ * W3.81 (`BA-clog-17`): **which** canonicalization is part of the version, so the
+ * version is a required argument and not a default. v1–v3 keep the collation order
+ * they were written under; v4 and later sort by code point.
  */
-export function computeChangeLogDiffDigest(diff: JsonValue): string {
+export function computeChangeLogDiffDigest(
+  diff: JsonValue,
+  version: ChangeLogHashVersion,
+): string {
+  const canonical =
+    version >= changeLogHashVersions.v4 ? canonicalizeJsonStable(diff) : canonicalizeJson(diff);
   return createHash('sha256')
-    .update(JSON.stringify(canonicalizeJson(diff)), 'utf8')
+    .update(JSON.stringify(canonical), 'utf8')
     .digest('hex');
 }
 
@@ -127,6 +150,11 @@ export function buildChangeLogHashPayload(
   if (version === changeLogHashVersions.v2) {
     return JSON.stringify(withActor);
   }
+  /*
+    v3 and v4 share the envelope; they differ only in how the diff digest was taken
+    (see `changeLogHashVersions`). `v` inside the payload still names the version, so
+    a row states which digest rule it committed to.
+  */
   return JSON.stringify({
     ...withActor,
     requestId: input.requestId ?? null,
@@ -141,7 +169,7 @@ export function buildChangeLogHashPayload(
  */
 export function computeChangeLogHash(
   input: ChangeLogHashInput,
-  version: ChangeLogHashedVersion = changeLogHashVersions.v3,
+  version: ChangeLogHashedVersion = changeLogHashVersions.v4,
 ): string {
   return createHash('sha256')
     .update(buildChangeLogHashPayload(version, input), 'utf8')

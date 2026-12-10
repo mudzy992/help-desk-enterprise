@@ -4,6 +4,7 @@ import {
   changeLogHashVersions,
   type ChangeLogHashedVersion,
 } from './compute-change-log-hash';
+import { compareCanonicalJsonStrings } from './canonical-json-order';
 import { changeLogGenesisHash } from './change-log.constants';
 import type { JsonValue } from './change-log.types';
 
@@ -93,11 +94,16 @@ export type ChangeLogChainVerification =
     };
 
 function chainOrder(left: ChangeLogChainRecord, right: ChangeLogChainRecord): number {
+  /*
+    W3.81 (`BA-clog-17`): the tie-breaks use the explicit code-point order for the same
+    reason the keys do — `localeCompare` answers differently on different ICU builds,
+    and "which row came first" must not depend on the container that asks.
+  */
   if (left.chainPartition !== right.chainPartition) {
-    return left.chainPartition.localeCompare(right.chainPartition);
+    return compareCanonicalJsonStrings(left.chainPartition, right.chainPartition);
   }
   const byTime = left.createdAt.getTime() - right.createdAt.getTime();
-  return byTime !== 0 ? byTime : left.id.localeCompare(right.id);
+  return byTime !== 0 ? byTime : compareCanonicalJsonStrings(left.id, right.id);
 }
 
 function isLegacy(record: ChangeLogChainRecord): boolean {
@@ -230,7 +236,9 @@ export function verifyChangeLogChain(input: {
         actorType: record.actorType ?? null,
         actorSubject: record.actorSubject ?? null,
         actorLabel: record.actorLabel ?? null,
-        diffDigest: computeChangeLogDiffDigest(record.diff),
+        /* W3.81 (`BA-clog-17`): the digest rule follows the row's version, so a v3
+           row keeps verifying under the collation order it was written with. */
+        diffDigest: computeChangeLogDiffDigest(record.diff, hashedVersion),
         requestId: record.requestId ?? null,
         causationId: record.causationId ?? null,
         idempotencyKey: record.idempotencyKey ?? null,
@@ -271,6 +279,7 @@ function hashedVersionOf(record: ChangeLogChainRecord): ChangeLogHashedVersion |
   if (record.hashVersion === changeLogHashVersions.v1) return changeLogHashVersions.v1;
   if (record.hashVersion === changeLogHashVersions.v2) return changeLogHashVersions.v2;
   if (record.hashVersion === changeLogHashVersions.v3) return changeLogHashVersions.v3;
+  if (record.hashVersion === changeLogHashVersions.v4) return changeLogHashVersions.v4;
   return null;
 }
 

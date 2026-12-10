@@ -1,7 +1,11 @@
 import { changeLogErrorCodes, changeLogGenesisHash } from './change-log.constants';
 import { runWithRequestId } from '../../common/request-context/request-context.storage';
 import { changeLogDiffVersions } from './change-log-diff-version';
-import { computeChangeLogDiffDigest, computeChangeLogHash } from './compute-change-log-hash';
+import {
+  changeLogHashVersions,
+  computeChangeLogDiffDigest,
+  computeChangeLogHash,
+} from './compute-change-log-hash';
 import { redactChangeLogDiff } from './change-log-redaction';
 import { asChangeLogTransaction } from './change-log-transaction';
 import { recordChangeLog } from './record-change-log';
@@ -71,7 +75,7 @@ describe('recordChangeLog writes a chain link (W3.72)', () => {
     expect(created[0].data).toMatchObject({
       chainPartition: 'setting',
       previousHash: changeLogGenesisHash,
-      hashVersion: 3,
+      hashVersion: 4,
     });
     expect(created[0].data.hash).toMatch(/^[0-9a-f]{64}$/u);
     expect(created[0].data.id).toEqual(expect.any(String));
@@ -153,7 +157,10 @@ describe('recordChangeLog writes a chain link (W3.72)', () => {
         actorType: 'user',
         actorSubject: 'user-1',
         actorLabel: 'Amra Hodžić',
-        diffDigest: computeChangeLogDiffDigest(storedDiff as unknown as JsonValue),
+        diffDigest: computeChangeLogDiffDigest(
+          storedDiff as unknown as JsonValue,
+          changeLogHashVersions.v4,
+        ),
       }),
     );
   });
@@ -268,7 +275,7 @@ describe('recordChangeLog correlation (W3.78)', () => {
       requestId: 'req-42',
       causationId: 'config-version-7',
       idempotencyKey: 'op-1',
-      hashVersion: 3,
+      hashVersion: 4,
     });
     // The hash the verifier would compute includes them, so they are evidence too.
     expect(stored?.hash).toBe(
@@ -287,7 +294,7 @@ describe('recordChangeLog correlation (W3.78)', () => {
         requestId: 'req-42',
         causationId: 'config-version-7',
         idempotencyKey: 'op-1',
-        diffDigest: computeChangeLogDiffDigest(stored?.diff as never),
+        diffDigest: computeChangeLogDiffDigest(stored?.diff as never, changeLogHashVersions.v4),
       }),
     );
   });

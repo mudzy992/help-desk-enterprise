@@ -51,7 +51,7 @@ function chainOf(
         actorType: version === changeLogHashVersions.v2 ? 'user' : null,
         actorSubject: version === changeLogHashVersions.v2 ? 'user-1' : null,
         actorLabel: version === changeLogHashVersions.v2 ? actorLabel : null,
-        diffDigest: computeChangeLogDiffDigest(recordDiff),
+        diffDigest: computeChangeLogDiffDigest(recordDiff, version),
       },
       version,
     );
@@ -314,6 +314,102 @@ describe('verifyChangeLogChain (W3.72)', () => {
         ok: false,
         reason: 'HASH_MISMATCH',
         recordId: 'a',
+      });
+    });
+
+    /*
+      W3.81 (`BA-clog-17`): v4 keeps the v3 envelope and changes only the rule the
+      diff digest was taken under. The row's own `hashVersion` selects that rule, so a
+      v4 row verifies under code-point order and a v3 row still verifies under the
+      collation order it was written with — an old row must not read as tampered just
+      because a newer build verifies it.
+    */
+    it('verifies a v4 row, whose diff digest follows code-point order', () => {
+      const records = chainOf(
+        [
+          { id: 'a', value: 'one' },
+          { id: 'b', value: 'two' },
+        ],
+        { version: changeLogHashVersions.v4 },
+      );
+
+      expect(records.map((record) => record.hashVersion)).toEqual([4, 4]);
+      expect(verifyChangeLogChain({ records })).toMatchObject({ ok: true, checked: 2 });
+    });
+
+    it('does not read a v3 row with the v4 digest rule', () => {
+      const records = chainOf([{ id: 'a', value: 'one' }], {
+        version: changeLogHashVersions.v3,
+      });
+      // A diff whose keys collation and code points order differently: `Z` (90) sorts
+      // before `a` (97) by code point, and after it in collation.
+      const disputed = { changes: [], before: { Z: 1, a: 2 }, after: { Z: 1, a: 2 } } as never;
+      const rewritten = [
+        {
+          ...records[0],
+          diff: disputed,
+          hash: computeChangeLogHash(
+            {
+              previousHash: changeLogGenesisHash,
+              id: 'a',
+              createdAt: records[0]?.createdAt as Date,
+              chainPartition: 'setting',
+              entityType: 'setting',
+              entityId: 'entity-a',
+              reason: 'reason a',
+              actorUserId: 'user-1',
+              actorType: null,
+              actorSubject: null,
+              actorLabel: null,
+              diffDigest: computeChangeLogDiffDigest(disputed, changeLogHashVersions.v4),
+            },
+            changeLogHashVersions.v4,
+          ),
+        },
+      ];
+
+      expect(verifyChangeLogChain({ records: rewritten })).toMatchObject({
+        ok: false,
+        reason: 'HASH_MISMATCH',
+        recordId: 'a',
+      });
+    });
+
+    it('verifies a chain that mixes a v3 row with a v4 row', () => {
+      const older = chainOf([{ id: 'a', value: 'one' }], {
+        version: changeLogHashVersions.v3,
+      });
+      const newer = chainOf([{ id: 'b', value: 'two', at: '2026-12-21T09:00:09.000Z' }], {
+        version: changeLogHashVersions.v4,
+      });
+      const second = {
+        ...(newer[0] as ChangeLogChainRecord),
+        previousHash: older[0]?.hash as string,
+      };
+      const relinked = {
+        ...second,
+        hash: computeChangeLogHash(
+          {
+            previousHash: second.previousHash,
+            id: second.id,
+            createdAt: second.createdAt,
+            chainPartition: second.chainPartition,
+            entityType: second.entityType,
+            entityId: second.entityId,
+            reason: second.reason,
+            actorUserId: second.actorUserId,
+            actorType: second.actorType,
+            actorSubject: second.actorSubject,
+            actorLabel: second.actorLabel,
+            diffDigest: computeChangeLogDiffDigest(second.diff, changeLogHashVersions.v4),
+          },
+          changeLogHashVersions.v4,
+        ),
+      };
+
+      expect(verifyChangeLogChain({ records: [...older, relinked] })).toMatchObject({
+        ok: true,
+        checked: 2,
       });
     });
 

@@ -3,7 +3,11 @@ import {
   appendChangeLogChainEntry,
   changeLogChainPartitionOf,
 } from './append-change-log-chain-entry';
-import { computeChangeLogDiffDigest, computeChangeLogHash } from './compute-change-log-hash';
+import {
+  changeLogHashVersions,
+  computeChangeLogDiffDigest,
+  computeChangeLogHash,
+} from './compute-change-log-hash';
 
 /*
   W3.72 (`BA-clog-08`): the writing half of the chain.
@@ -56,7 +60,7 @@ describe('appendChangeLogChainEntry (W3.72)', () => {
     expect(fields).toMatchObject({
       previousHash: changeLogGenesisHash,
       chainPartition: 'setting',
-      hashVersion: 3,
+      hashVersion: 4,
       createdAt: new Date('2026-12-21T09:00:00.000Z'),
     });
     expect(fields.hash).toBe(
@@ -74,7 +78,7 @@ describe('appendChangeLogChainEntry (W3.72)', () => {
         actorType: 'user',
         actorSubject: 'user-1',
         actorLabel: null,
-        diffDigest: computeChangeLogDiffDigest(input.diff),
+        diffDigest: computeChangeLogDiffDigest(input.diff, changeLogHashVersions.v4),
       }),
     );
   });
@@ -95,7 +99,7 @@ describe('appendChangeLogChainEntry (W3.72)', () => {
       now: new Date('2026-12-21T09:31:00.000Z'),
     });
 
-    expect(withLabel.hashVersion).toBe(3);
+    expect(withLabel.hashVersion).toBe(changeLogHashVersions.v4);
     expect(
       computeChangeLogHash({
         previousHash: changeLogGenesisHash,
@@ -109,7 +113,7 @@ describe('appendChangeLogChainEntry (W3.72)', () => {
         actorType: actor.actorType,
         actorSubject: actor.actorSubject,
         actorLabel: actor.actorLabel,
-        diffDigest: computeChangeLogDiffDigest(input.diff),
+        diffDigest: computeChangeLogDiffDigest(input.diff, changeLogHashVersions.v4),
       }),
     ).toBe(withLabel.hash);
     // The label is content: two links that differ only in the name are two hashes.
@@ -134,7 +138,7 @@ describe('appendChangeLogChainEntry (W3.72)', () => {
         actorType: 'system',
         actorSubject: null,
         actorLabel: null,
-        diffDigest: computeChangeLogDiffDigest(input.diff),
+        diffDigest: computeChangeLogDiffDigest(input.diff, changeLogHashVersions.v4),
       }),
     ).toBe(fields.hash);
   });

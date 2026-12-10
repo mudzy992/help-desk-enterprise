@@ -203,6 +203,19 @@ Object keys se sortiraju i diff paths se sortiraju, što daje stabilan output za
 
 `localeCompare` može imati ICU/locale varijacije između runtime buildova za Unicode ključeve. Za canonical security representation treba byte/codepoint deterministic comparator i canonical JSON standard.
 
+**W3.81 (2026-11-26):** kanonski red je sada odluka, ne osobina runtime-a. `compareCanonicalJsonStrings`
+(`canonical-json-order.ts`) poredi po **kodnoj tački**, što je i UTF-8 byte order — bez locale-a, bez ICU-a, bez
+normalizacije; `sortCanonicalJsonStrings` je njegov sort. `canonicalizeJsonStable` sortira ključeve tim redom, a
+`buildDeterministicDiff` njime sortira i `changes`; tie-breakovi u verifikatoru (`chainPartition`, `id`) i CLI ispis
+particija koriste isti comparator. Pošto diff digest ulazi u hash reda, pravilo je **verzionisano**:
+`changeLogHashVersions.v4` nosi isti envelope kao v3, a razlikuje se samo po tome što se digest uzima nad kodno-tačkastim
+kanonskim oblikom; `computeChangeLogDiffDigest(diff, version)` zato traži verziju kao obavezan argument, a verifikator
+bira pravilo po `hashVersion` samog reda. Zamrznuti `canonicalizeJson` (kolacija) ostaje za redove v1–v3 i za module čiji
+je digest njihov vlastiti ugovor (audit log, idempotency, outbox — novi nalaz). Namjerno **nije** RFC 8785 (JCS), koji
+sortira po UTF-16 code unit-ima: astralni znak je po UTF-16 ispred U+E000–U+FFFF, a po kodnoj tački iza njega; artefakt
+je SHA-256 nad UTF-8, pa red bajtova nosi dokaz. Bez migracije: `hashVersion` je postojeći `Int` bez `CHECK`-a. Detalji:
+[467](../implementation/467-w381-ba-clog-17-canonical-json-order.md).
+
 Maksimalna dubina, broj nodeova, string length i serialized bytes moraju biti ograničeni prije canonicalizationa.
 
 **W3.80 (2026-11-25):** ograničenja su sada u kodu, ne u preporuci. `assertChangeLogDiffBudget` mjeri `before` i `after`
@@ -268,7 +281,7 @@ Nisu dokazani: missing/null, empty object/array, array insert/reorder, dotted/nu
 | BA-clog-14  | P2       | Nema request/transaction/causation/idempotency ID-a ni total order sequence                       | zatvoreno (W3.78, [446](../implementation/446-w378-ba-clog-14-change-log-correlation.md)) |
 | BA-clog-15  | P2       | Nema repository-wide entity/action → mutation coverage dokaza                                     | zatvoreno (W3.79, [447](../implementation/447-w379-ba-clog-15-mutation-coverage.md)) |
 | BA-clog-16  | P3       | Runtime ne ograničava JSON tip, dubinu, node count, string/serialized bytes ili cikluse            | zatvoreno (W3.80, [466](../implementation/466-w380-ba-clog-16-change-log-diff-budget.md)) |
-| BA-clog-17  | P3       | Unicode `localeCompare` nije eksplicitni canonical byte/codepoint comparator                       | otvoreno |
+| BA-clog-17  | P3       | Unicode `localeCompare` nije eksplicitni canonical byte/codepoint comparator                       | zatvoreno (W3.81, [467](../implementation/467-w381-ba-clog-17-canonical-json-order.md)) |
 | BA-clog-18  | P3       | Unknown/system/deleted actor nisu eksplicitno različiti                                           | otvoreno |
 | BA-clog-19  | P3       | Read ordering nema ID tie-break za jednake createdAt vrijednosti                                  | otvoreno |
 | BA-clog-20  | P3       | Samo 2 testa; recorder/list/schema/redaction/transaction/tamper tokovi nisu direktno testirani     | otvoreno |

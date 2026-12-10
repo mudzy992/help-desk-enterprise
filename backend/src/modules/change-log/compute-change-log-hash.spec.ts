@@ -22,7 +22,10 @@ const baseInput = (overrides: Partial<ChangeLogHashInput> = {}): ChangeLogHashIn
   entityId: 'private.auth.mode',
   reason: 'mode changed',
   actorUserId: 'user-1',
-  diffDigest: computeChangeLogDiffDigest({ changes: [], before: null, after: null } as never),
+  diffDigest: computeChangeLogDiffDigest(
+    { changes: [], before: null, after: null } as never,
+    changeLogHashVersions.v4,
+  ),
   ...overrides,
 });
 
@@ -99,15 +102,34 @@ describe('computeChangeLogHash (W3.72)', () => {
   });
 
   it('digests a diff independently of key order', () => {
-    expect(computeChangeLogDiffDigest({ b: 1, a: { d: 2, c: 3 } } as never)).toBe(
-      computeChangeLogDiffDigest({ a: { c: 3, d: 2 }, b: 1 } as never),
+    expect(
+      computeChangeLogDiffDigest({ b: 1, a: { d: 2, c: 3 } } as never, changeLogHashVersions.v4),
+    ).toBe(
+      computeChangeLogDiffDigest({ a: { c: 3, d: 2 }, b: 1 } as never, changeLogHashVersions.v4),
+    );
+  });
+
+  /*
+    W3.81 (`BA-clog-17`): the two digest rules are pinned, not just different. The v1–v3
+    value is a **contract with history** — every row written before v4 verified against
+    it, so a change here would silently turn intact rows into tampered ones. The v4 value
+    is a contract with the future: code-point order is UTF-8 byte order, so it is the
+    same on every runtime and every ICU build.
+  */
+  it('pins the digest of each rule for a diff the two orders disagree about', () => {
+    const disputed = { Z: 1, a: 2 } as never;
+    expect(computeChangeLogDiffDigest(disputed, changeLogHashVersions.v3)).toBe(
+      '904baf6c3b55f398cb3d7d18b7b2a5ff2b3e2cef2e9b0b2761fd3c6de6f6882d',
+    );
+    expect(computeChangeLogDiffDigest(disputed, changeLogHashVersions.v4)).toBe(
+      'b19fcf144d639e7ba9a9d01385685d8aa19699bff9fa3e916f61935afabcd8e9',
     );
   });
 
   it('digests a diff by its values, not by its formatting', () => {
-    expect(computeChangeLogDiffDigest({ a: [1, 2] } as never)).not.toBe(
-      computeChangeLogDiffDigest({ a: [2, 1] } as never),
-    );
+    expect(
+      computeChangeLogDiffDigest({ a: [1, 2] } as never, changeLogHashVersions.v4),
+    ).not.toBe(computeChangeLogDiffDigest({ a: [2, 1] } as never, changeLogHashVersions.v4));
   });
 
   /*
@@ -156,10 +178,19 @@ describe('computeChangeLogHash (W3.72)', () => {
     });
 
     it('is the default envelope for new rows', () => {
-      /* W3.78 (`BA-clog-14`): the default is what the writer writes now — v3, which
-         adds the correlation ids. v1 and v2 remain checkable, not default. */
+      /* W3.81 (`BA-clog-17`): the default is what the writer writes now — v4, which
+         keeps the v3 envelope and changes the diff digest rule to code-point order.
+         v1–v3 remain checkable, not default. */
       expect(computeChangeLogHash(baseInput(snapshot))).toBe(
-        computeChangeLogHash(baseInput(snapshot), changeLogHashVersions.v3),
+        computeChangeLogHash(baseInput(snapshot), changeLogHashVersions.v4),
+      );
+      // The two rules disagree only where collation and code points disagree — that
+      // is the whole point of the version bump (`canonical-json-order.spec.ts`).
+      // Case is where the two rules always disagree: collation sorts `a` before `Z`
+      // (primary level ignores case), code points sort `Z` (90) before `a` (97).
+      const disputed = { Z: 1, a: 2 } as never;
+      expect(computeChangeLogDiffDigest(disputed, changeLogHashVersions.v4)).not.toBe(
+        computeChangeLogDiffDigest(disputed, changeLogHashVersions.v3),
       );
       expect(computeChangeLogHash(baseInput(snapshot))).not.toBe(
         computeChangeLogHash(baseInput(snapshot), changeLogHashVersions.v2),

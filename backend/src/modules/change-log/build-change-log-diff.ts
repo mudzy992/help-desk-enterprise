@@ -1,4 +1,4 @@
-import { canonicalizeJson } from './canonicalize-json';
+import { canonicalizeJsonStable } from './canonicalize-json';
 import { buildDeterministicDiff } from './build-deterministic-diff';
 import { assertChangeLogDiffBudget } from './change-log-diff-budget';
 import type {
@@ -25,8 +25,14 @@ export function buildChangeLogDiff(input: {
       { label: 'after', value: input.after },
     ],
   });
-  const before = canonicalizeJson(input.before);
-  const after = canonicalizeJson(input.after);
+  /*
+    W3.81 (`BA-clog-17`): the stored snapshots are ordered by code point. The digest
+    re-canonicalizes anyway, but a reader that shows `before`/`after` should see the
+    same order the hash was taken over, not a different one that happens to hash the
+    same.
+  */
+  const before = canonicalizeJsonStable(input.before);
+  const after = canonicalizeJsonStable(input.after);
   return {
     action: input.action,
     resourceType: input.resourceType,
