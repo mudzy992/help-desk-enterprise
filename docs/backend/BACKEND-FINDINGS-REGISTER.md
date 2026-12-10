@@ -971,12 +971,10 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 ## Kontrolni zbir
 
 <!-- findings-totals:start -->
-
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
 - Zatvoreno: **444**
 - Otvoreno: **254** (P1 54 / P2 133 / P3 67)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
-
 <!-- findings-totals:end -->
