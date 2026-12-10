@@ -138,7 +138,7 @@ Nedostaju stvarni fault/race dokazi: mid-erasure crash na svakoj fazi, retention
 | BA-privacy-07 | P2       | Fresh-session fallback ne dokazuje SSO MFA                | zatvoreno (W3.50, [456](../implementation/456-w350-ba-privacy-07-federated-mfa-fallback.md))   |
 | BA-privacy-08 | P2       | Export build nema ukupni row/byte/memory budget           | zatvoreno (W3.51, [457](../implementation/457-w351-ba-privacy-08-export-budget.md))            |
 | BA-privacy-09 | P2       | Queue write nema transactional outbox                     | zatvoreno (W3.52, [458](../implementation/458-w352-ba-privacy-09-request-outbox.md))            |
-| BA-privacy-10 | P2       | Erasure ledger nije autentičan ni crash/concurrency-safe  | otvoreno                                                                                       |
+| BA-privacy-10 | P2       | Erasure ledger nije autentičan ni crash/concurrency-safe  | zatvoreno (W3.53, [459](../implementation/459-w353-ba-privacy-10-erasure-ledger-chain.md))      |
 | BA-privacy-11 | P2       | Registar/listing površine nemaju potpunu paginaciju       | otvoreno                                                                                       |
 | BA-privacy-12 | P3       | Processing record sadrži neattestirane sigurnosne tvrdnje | otvoreno                                                                                       |
 | BA-privacy-13 | P3       | Public notice cache nema eksplicitnu invalidaciju/version | otvoreno                                                                                       |
@@ -310,6 +310,19 @@ integracija (outbox red uz izvoz; `QUEUED` retention run vidljiv i izvršen jedn
 
 JSONL koristi `appendFile` bez HMAC/signature hash chaina, locka/fsync dokaza; append failure poslije DB completiona se samo loguje. Potpisani versioned ledger/outbox, atomic append/fsync, integrity verify i reconciliation su potrebni prije DR tvrdnje. **P2, M/L, privacy/DR.**
 
+**Status (W3.53, 2027-01-17):** zatvoreno. [`459`](../implementation/459-w353-ba-privacy-10-erasure-ledger-chain.md).
+Ledger je sada **autentifikovani lanac** (`v: 2` sa `seq`/`prev`/`mac`; HMAC-SHA256 sa `PRIVACY_LEDGER_KEY`
+ili ključem izvedenim iz `MFA_ENCRYPTION_KEY`), upis ide pod ekskluzivnim `<file>.lock`-om (30 s stale
+preuzimanje, 5 s rok), jedan `write` + `fsync` fajla (i direktorija pri kreiranju), a ista anonimizacija se
+nikad ne upisuje dvaput. `verify()` preračunava cijeli lanac i imenuje prvu pokvarenu liniju (`mac`/`link`/
+`sequence`/`invalid`); `append()` odbija da nastavi pokvaren lanac; legacy `v: 1` redovi ostaju čitljivi i
+prvi `v: 2` se lanča na SHA-256 legacy repa. Ažuriranje poslije COMMIT-a više nije log-linija: `appendLedger`
+baca, faza `ledger` je `FAILED`, anonimizacija je `PARTIAL` sa `stepsOwed: 'ledger'` i `maintain()` ponavlja
+upis (idempotentno). `privacy-replay` provjerava lanac, ispisuje `ledger_integrity=…` i odbija `--apply` na
+pokvarenom lancu (izlaz 3) osim uz `--allow-broken-ledger`. Bez migracije. Dokaz: `erasure-ledger.spec` 11
+(uključujući 20 paralelnih upisa kroz dvije instance i torni rep) i integracija „failed append → PARTIAL →
+retry upisuje točno jedan zapis“.
+
 ### BA-privacy-11 — Registar/listing površine nemaju potpunu paginaciju
 
 Requests, exports, erasures, candidates, runs i holds koriste fiksni `take` ili bounded list bez cursora; stariji predmeti mogu postati nedostupni kroz API. Dodati cursor/filter/sort ugovor i total/backlog signal. **P2, M, privacy/API.**
@@ -397,7 +410,7 @@ Globalni acceptance:
 | BA-privacy-07 | `entra-mfa-assurance.ts` + session column | 0–2     |
 | BA-privacy-08 | `export-budget.ts` + manifest             | 0–3/5   |
 | BA-privacy-09 | `privacy/outbox/*` + queue services      | 0–3/4   |
-| BA-privacy-10 | `erasure-ledger.ts`                       | 0–3/4   |
+| BA-privacy-10 | `erasure-ledger.ts` (chain, lock, fsync)  | 0–3/4   |
 | BA-privacy-11 | list methods/fixed limits                 | 0–2     |
 | BA-privacy-12 | processing-record static measures         | 0–6     |
 | BA-privacy-13 | public notice cache header                | 0–2     |

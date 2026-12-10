@@ -38,7 +38,9 @@ async function roundTrip(encryptKey: Buffer, decryptKeys: readonly Buffer[], pla
 describe('Paket 4.1: KDF v2 with v1 transition', () => {
   it('labels are distinct and v2 is product-neutral', () => {
     for (const label of Object.values(kdfLabels)) expect(label).toMatch(/^service-desk:.+:v2$/);
-    expect(new Set([...Object.values(kdfLabels), ...Object.values(legacyKdfLabels)]).size).toBe(8);
+    // Five v2 labels today (licence, reply token, tombstone, export, and W3.53's
+    // erasure-ledger MAC key) plus the four v1 transition labels.
+    expect(new Set([...Object.values(kdfLabels), ...Object.values(legacyKdfLabels)]).size).toBe(9);
   });
 
   it('licence keys: new ones use v2, v1 ones still open and are flagged for rekey', () => {

@@ -8,4 +8,6 @@ export const kdfLabels = {
   inboundReplyToken: 'service-desk:inbound-reply-token:v2',
   privacyTombstone: 'service-desk:privacy-tombstone:v2',
   privacyExport: 'service-desk:privacy-export:v2',
+  /** W3.53 (`BA-privacy-10`): MACs of the erasure ledger chain. */
+  privacyLedger: 'service-desk:privacy-ledger:v2',
 } as const;

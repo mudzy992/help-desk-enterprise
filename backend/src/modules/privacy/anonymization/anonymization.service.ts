@@ -28,7 +28,12 @@ import type { AssetTransferSnapshotScrubResult } from '../../assets/transfers/as
 import { purgePendingAssetTransferFiles } from '../../assets/transfers/purge-asset-transfer-files';
 import { createTextScrubber, type TextScrubber } from './text-scrubber';
 import { computeTombstones, readTombstoneKey } from './tombstones';
-import { PRIVACY_ERASURE_LEDGER, type ErasureLedger } from './erasure-ledger';
+import {
+  ErasureLedgerBrokenError,
+  ErasureLedgerLockedError,
+  PRIVACY_ERASURE_LEDGER,
+  type ErasureLedger,
+} from './erasure-ledger';
 import {
   erasureStepKeys,
   mergeStepDetails,
@@ -493,7 +498,11 @@ export class AnonymizationService {
           const detail = mergeStepDetails(await journal.load(erasureId), 'audit');
           const tombstones = (detail.tombstones ?? []) as string[];
           const finalizeDetail = mergeStepDetails(await journal.load(erasureId), 'finalize');
-          await this.appendLedger(erasure, tombstones, now);
+          // W3.53 (`BA-privacy-10`): a failed append is a failed *phase*, not a log
+          // line. The erasure stays PARTIAL and maintenance retries the append, so
+          // the off-database record that a restore depends on cannot be missing
+          // while the database says the erasure completed.
+          const appended = await this.appendLedger(erasure, tombstones, now);
           // The purge is compensating, not part of the claim: a failure here only
           // logs, exactly as before — maintenance retries the deletion.
           const purged = await this.purgeQueuedTransferFiles(
@@ -501,7 +510,7 @@ export class AnonymizationService {
             Number(finalizeDetail.signedFilesQueued ?? 0),
           );
           return {
-            appended: this.ledger !== undefined,
+            appended,
             tombstones: tombstones.length,
             purged,
           };
@@ -808,25 +817,38 @@ export class AnonymizationService {
   }
 
   /**
-   * After the commit: a failed append is logged loudly but does not undo the
-   * erasure (the DB row is the primary record; `privacy-replay --export-ledger`
-   * can rebuild the file from it).
+   * W3.53 (`BA-privacy-10`): the append is part of the erasure, not a courtesy.
+   * A failure is logged **and rethrown**, so the phase is recorded as failed, the
+   * erasure becomes `PARTIAL` and `maintain()` retries it (the attempt cap still
+   * bounds a ledger that stays broken). The append itself is idempotent, so the
+   * retry after a duplicate delivery adds nothing.
    */
-  private async appendLedger(erasure: ErasureRecord, tombstones: string[], now: Date): Promise<void> {
-    if (this.ledger === undefined) return;
-    const deleteOwnAttachments = erasure.deleteOwnAttachments;
-    await this.ledger
-      .append({
+  private async appendLedger(erasure: ErasureRecord, tombstones: string[], now: Date): Promise<boolean> {
+    if (this.ledger === undefined) return false;
+    try {
+      const result = await this.ledger.append({
         v: 1,
         erasureId: erasure.id,
         userId: erasure.userId,
         pseudonym: erasure.pseudonym,
         tombstones,
-        deleteOwnAttachments,
+        deleteOwnAttachments: erasure.deleteOwnAttachments,
         requestedByUserId: erasure.requestedByUserId,
         completedAt: now.toISOString(),
-      })
-      .catch((error: unknown) => this.logger.error(`privacy_ledger_append_failed erasure=${erasure.id} reason=${errorText(error)}`));
+      });
+      if (!result.appended && result.reason === 'duplicate') {
+        this.logger.log(`privacy_ledger_already_present erasure=${erasure.id} seq=${result.seq ?? '?'}`);
+      }
+      return true;
+    } catch (error) {
+      const detail = error instanceof ErasureLedgerBrokenError || error instanceof ErasureLedgerLockedError
+        ? ` code=${error.name}`
+        : '';
+      this.logger.error(
+        `privacy_ledger_append_failed erasure=${erasure.id}${detail} reason=${errorText(error)} retry=maintenance`,
+      );
+      throw error;
+    }
   }
 
   /**

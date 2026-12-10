@@ -869,6 +869,45 @@ describeIfDatabase('anonymization (integration)', () => {
     expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).isActive).toBe(false);
   });
 
+  /**
+   * W3.53 (`BA-privacy-10`): the ledger append is a phase, not a courtesy. A disk
+   * failure must leave the erasure `PARTIAL` (the record says the off-database
+   * copy is owed), and the maintenance retry must append exactly one entry - the
+   * chain the restore depends on is not allowed to miss the erasure silently.
+   */
+  it('a failed ledger append leaves PARTIAL, and the retry appends once', async () => {
+    const { erasure } = await crashSubject('led');
+    const ledgerKey = Buffer.from('integration-ledger-key-0123456789');
+    const file = path.join(uploadRoot, 'privacy-ledger', 'retry.jsonl');
+    let failures = 1;
+    const flaky = {
+      append: async (candidate: Parameters<ErasureLedger['append']>[0]) => {
+        if (failures > 0) {
+          failures -= 1;
+          throw new Error('simulated disk failure');
+        }
+        return new ErasureLedger(file, ledgerKey).append(candidate);
+      },
+    };
+    const retrying = new AnonymizationService(
+      prisma as never,
+      { load: async () => ({ enabled: true, candidateAfterDays: 180, requireSecondApprover: false, deleteOwnAttachmentsDefault: false }) } as never,
+      new DiskTicketAttachmentStorage(uploadRoot),
+      flaky as never,
+    );
+
+    const first = await retrying.execute(erasure.id);
+    expect(first?.status).toBe('PARTIAL');
+    expect(first?.report).toMatchObject({ stepsOwed: 'ledger' });
+    expect((await stepRows(erasure.id)).find((step) => step.stepKey === 'ledger')?.status).toBe('FAILED');
+
+    const resumed = await retrying.maintain(new Date());
+    expect(resumed.map((view) => view.status)).toEqual(['COMPLETED']);
+    const chain = await new ErasureLedger(file, ledgerKey).verify();
+    expect(chain.broken).toBeNull();
+    expect(chain.entries.map((row) => row.erasureId)).toEqual([erasure.id]);
+  });
+
   it('a phase that keeps failing stops being resumed by the worker', async () => {
     const { erasure } = await crashSubject('cap');
     const reconcile = jest.spyOn(service as unknown as { reconcile: () => Promise<Record<string, number>> }, 'reconcile');

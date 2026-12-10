@@ -40,6 +40,12 @@ export async function runPrivacyReplay(
   options: {
     readonly apply: boolean;
     readonly exportLedger: boolean;
+    /**
+     * W3.53 (`BA-privacy-10`): replaying a restored database from a ledger whose
+     * chain does not verify would apply whatever an attacker left in the file. The
+     * operator can insist, but the default is to refuse.
+     */
+    readonly allowBrokenLedger?: boolean;
     readonly principalContextInvalidator?: Pick<
       PrincipalContextInvalidator,
       'notifyUserChanged'
@@ -47,10 +53,26 @@ export async function runPrivacyReplay(
   },
   log: (line: string) => void = console.log,
 ): Promise<number> {
-  const { apply, exportLedger } = options;
+  const { apply, exportLedger, allowBrokenLedger = false } = options;
   {
-    const { entries, invalidLines } = await ledger.read();
-    log(`ledger=${ledger.location} entries=${entries.length} invalid_lines=${invalidLines}`);
+    const verification = await ledger.verify();
+    const { entries } = verification;
+    log(`ledger=${ledger.location} entries=${entries.length} invalid_lines=${verification.invalidLines}`);
+    log(
+      `ledger_integrity=${verification.authenticated ? 'mac-sha256' : 'unauthenticated'} legacy=${verification.legacy} ` +
+        `head=${verification.head === null ? 'none' : `${verification.head.seq}:${verification.head.mac.slice(0, 12)}`} ` +
+        `broken=${verification.broken === null ? 'no' : `${verification.broken.seq ?? '?'}:${verification.broken.reason}`}`,
+    );
+    if (!verification.authenticated) {
+      log('ledger_warning=no MAC key configured (PRIVACY_LEDGER_KEY / MFA_ENCRYPTION_KEY): entries cannot be verified');
+    }
+    if (verification.broken !== null && !allowBrokenLedger) {
+      log(
+        `ledger_refused seq=${verification.broken.seq ?? '?'} reason=${verification.broken.reason} ` +
+          'pass --allow-broken-ledger to replay anyway',
+      );
+      return 3;
+    }
 
     if (exportLedger) {
       const known = new Set(entries.map((entry) => entry.erasureId));
@@ -165,6 +187,7 @@ async function main(): Promise<number> {
     return await runPrivacyReplay(prisma, new ErasureLedger(), {
       apply,
       exportLedger: process.argv.includes('--export-ledger'),
+      allowBrokenLedger: process.argv.includes('--allow-broken-ledger'),
       ...(principalContextInvalidator === undefined
         ? {}
         : { principalContextInvalidator }),

@@ -101,7 +101,9 @@ describe('privacy e-mail helpers', () => {
 describe('erasure ledger and replay (§12)', () => {
   it('appends and reads entries; a torn line is counted, not fatal', async () => {
     const file = path.join(mkdtempSync(path.join(tmpdir(), 'ledger-')), 'l', 'erasures.jsonl');
-    const ledger = new ErasureLedger(file);
+    // An explicit `null` key pins the legacy (unauthenticated) format this test is
+    // about; the authenticated chain has its own spec (`erasure-ledger.spec.ts`).
+    const ledger = new ErasureLedger(file, null);
     expect((await ledger.read()).entries).toEqual([]);
     const entry = {
       v: 1 as const,
