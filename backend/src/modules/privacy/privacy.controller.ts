@@ -48,7 +48,7 @@ import { AnonymizationIdParamDto, IdentityCodeDto, RequestAnonymizationDto } fro
 import { AnonymizationRequestService } from './anonymization/anonymization-request.service';
 import { AnonymizationService } from './anonymization/anonymization.service';
 import { CreatePrivacyExportDto } from './export/export.dto';
-import { PrivacyExportQueue } from './export/export-queue.service';
+import { PrivacyOutboxDispatcher } from './outbox/privacy-outbox.dispatcher';
 import { PrivacyExportService } from './export/export.service';
 import { PrivacyIdentityConfirmer } from './privacy-identity-confirmer';
 import { ProcessingRecordService } from './record/processing-record.service';
@@ -70,7 +70,7 @@ export class PrivacyController {
     private readonly anonymizationService: AnonymizationService,
     private readonly anonymizationRequests: AnonymizationRequestService,
     private readonly exportService: PrivacyExportService,
-    private readonly exportQueue: PrivacyExportQueue,
+    private readonly outboxDispatcher: PrivacyOutboxDispatcher,
     private readonly identityConfirmer: PrivacyIdentityConfirmer,
     private readonly recordService: ProcessingRecordService,
   ) {}
@@ -158,7 +158,11 @@ export class PrivacyController {
   @HttpCode(202)
   @RequirePermissions(permissionKeys.privacyManage)
   retentionDryRun(@Param() params: RetentionCategoryParamDto, @Req() request: AuthenticatedHttpRequest) {
-    return this.call(() => this.retentionQueue.enqueue(params.category, 'DRY_RUN', privacyActorOf(request)));
+    return this.call(async () => {
+      const queued = await this.retentionQueue.enqueue(params.category, 'DRY_RUN', privacyActorOf(request));
+      await this.outboxDispatcher.nudge();
+      return queued;
+    });
   }
 
   /** Manual execution; the §7.3 gate still applies in the worker (SKIPPED without a fresh dry run). */
@@ -166,7 +170,11 @@ export class PrivacyController {
   @HttpCode(202)
   @RequirePermissions(permissionKeys.privacyManage)
   retentionRunNow(@Param() params: RetentionCategoryParamDto, @Req() request: AuthenticatedHttpRequest) {
-    return this.call(() => this.retentionQueue.enqueue(params.category, 'EXECUTE', privacyActorOf(request)));
+    return this.call(async () => {
+      const queued = await this.retentionQueue.enqueue(params.category, 'EXECUTE', privacyActorOf(request));
+      await this.outboxDispatcher.nudge();
+      return queued;
+    });
   }
 
   // --- §7.4 Legal hold (ADMIN, SUPER_ADMIN) ----------------------------------
@@ -239,7 +247,11 @@ export class PrivacyController {
     @Body() body: RequestAnonymizationDto,
     @Req() request: AuthenticatedHttpRequest,
   ) {
-    return this.call(() => this.anonymizationRequests.request(params.id, body, privacyActorOf(request)));
+    return this.call(async () => {
+      const view = await this.anonymizationRequests.request(params.id, body, privacyActorOf(request));
+      await this.outboxDispatcher.nudge();
+      return view;
+    });
   }
 
   @Get('anonymization/erasures')
@@ -267,7 +279,11 @@ export class PrivacyController {
     @Body() body: IdentityCodeDto,
     @Req() request: AuthenticatedHttpRequest,
   ) {
-    return this.call(() => this.anonymizationRequests.approve(params.id, body.code, privacyActorOf(request)));
+    return this.call(async () => {
+      const view = await this.anonymizationRequests.approve(params.id, body.code, privacyActorOf(request));
+      await this.outboxDispatcher.nudge();
+      return view;
+    });
   }
 
   @Post('anonymization/erasures/:id/cancel')
@@ -285,7 +301,9 @@ export class PrivacyController {
   createExport(@Body() body: CreatePrivacyExportDto, @Req() request: AuthenticatedHttpRequest) {
     return this.call(async () => {
       const { view } = await this.exportService.create(body, privacyActorOf(request));
-      await this.exportQueue.enqueue(view.id);
+      // W3.52: the intent is already committed with the row; this only removes the
+      // wait for the dispatcher's interval. A failure here is not a lost request.
+      await this.outboxDispatcher.nudge();
       return view;
     });
   }

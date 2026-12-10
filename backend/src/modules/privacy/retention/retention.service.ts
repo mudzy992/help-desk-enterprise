@@ -29,11 +29,22 @@ import { RetentionLease, RetentionLeaseLostError } from './retention-lease';
 
 export type RetentionMode = 'DRY_RUN' | 'EXECUTE';
 
+/**
+ * W3.52 (`BA-privacy-09`): the `QUEUED` row this job carried was already claimed
+ * or cancelled, so the job has nothing left to do.
+ */
+export class QueuedRunNotClaimable extends Error {
+  constructor(readonly view: RetentionRunView) {
+    super('retention run is not queued any more');
+    this.name = QueuedRunNotClaimable.name;
+  }
+}
+
 export type RetentionRunView = {
   readonly id: string;
   readonly category: RetentionCategory;
   readonly mode: RetentionMode;
-  readonly status: 'RUNNING' | 'COMPLETED' | 'PARTIAL' | 'FAILED' | 'SKIPPED';
+  readonly status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'PARTIAL' | 'FAILED' | 'SKIPPED';
   readonly configDays: number | null;
   readonly itemCount: number;
   readonly bytesFreed: number;
@@ -180,6 +191,12 @@ export class RetentionService {
     readonly deadline: Date;
     readonly configuration?: PrivacyConfiguration;
     readonly now?: Date;
+    /**
+     * W3.52 (`BA-privacy-09`): the `QUEUED` row the request already committed.
+     * When present this call runs **that** row instead of creating a new one, so
+     * the operator's pending request and the run that fulfils it are one record.
+     */
+    readonly runId?: string;
   }): Promise<RetentionRunView> {
     const configuration = input.configuration ?? (await this.configurationLoader.load());
     const now = input.now ?? new Date();
@@ -206,6 +223,11 @@ export class RetentionService {
       // every `RUNNING` row it left behind belongs to a dead worker.
       await this.failAbandonedRuns(input.category, now);
       return await this.runLocked(input, days, now, lease);
+    } catch (error) {
+      // W3.52: this delivery lost the race for its own `QUEUED` row. That is a
+      // no-op, not a failure: report the run as it stands and let the queue retire.
+      if (error instanceof QueuedRunNotClaimable) return error.view;
+      throw error;
     } finally {
       if (!(await lease.release().catch(() => false))) {
         // Not an error: the lease expired and somebody else owns the category now.
@@ -220,6 +242,7 @@ export class RetentionService {
       readonly mode: RetentionMode;
       readonly triggeredByUserId: string | null;
       readonly deadline: Date;
+      readonly runId?: string;
     },
     days: number,
     now: Date,
@@ -234,38 +257,54 @@ export class RetentionService {
         history: await this.history(input.category),
       });
       if (!gate.allowed) {
-        const skipped = (await this.prisma.retentionRun.create({
-          data: {
-            category: input.category,
-            mode: 'EXECUTE',
-            status: 'SKIPPED',
-            configDays: days,
-            error: gate.reason,
-            triggeredByUserId: input.triggeredByUserId,
-            startedAt: now,
-            finishedAt: now,
-            leaseToken: lease.token,
-          },
-          select: runSelect,
-        })) as RunRecord;
+        const skipped =
+          input.runId === undefined
+            ? ((await this.prisma.retentionRun.create({
+                data: {
+                  category: input.category,
+                  mode: 'EXECUTE',
+                  status: 'SKIPPED',
+                  configDays: days,
+                  error: gate.reason,
+                  triggeredByUserId: input.triggeredByUserId,
+                  startedAt: now,
+                  finishedAt: now,
+                  leaseToken: lease.token,
+                },
+                select: runSelect,
+              })) as RunRecord)
+            : await this.finishQueued(input.runId, lease, {
+                status: 'SKIPPED',
+                configDays: days,
+                error: gate.reason,
+                triggeredByUserId: input.triggeredByUserId,
+                startedAt: now,
+                finishedAt: now,
+              });
         return toView(skipped);
       }
     }
 
     const cutoff = retentionCutoff(now, days);
-    const run = await this.prisma.retentionRun.create({
-      data: {
-        category: input.category,
-        mode: input.mode,
-        status: 'RUNNING',
-        configDays: days,
-        triggeredByUserId: input.triggeredByUserId,
-        startedAt: now,
-        // The fencing token: only the lease holder may write this run's outcome.
-        leaseToken: lease.token,
-      },
-      select: { id: true },
-    });
+    // W3.52: a manual request already committed its own `QUEUED` row; claiming it
+    // is what turns "operator asked" into "worker is doing it", and a second
+    // delivery of the same intent claims nothing and does not run twice.
+    const run =
+      input.runId === undefined
+        ? await this.prisma.retentionRun.create({
+            data: {
+              category: input.category,
+              mode: input.mode,
+              status: 'RUNNING',
+              configDays: days,
+              triggeredByUserId: input.triggeredByUserId,
+              startedAt: now,
+              // The fencing token: only the lease holder may write this run's outcome.
+              leaseToken: lease.token,
+            },
+            select: { id: true },
+          })
+        : await this.claimQueued(input.runId, input, days, now, lease);
     const executor = this.executors[input.category];
     let finished: RunRecord;
     try {
@@ -440,6 +479,82 @@ export class RetentionService {
       throw new RetentionLeaseLostError(lease.category);
     }
     return this.currentRun(runId);
+  }
+
+  /**
+   * W3.52: `QUEUED` → `RUNNING` for the row the request created. `null`-safe: if
+   * the row is no longer queued (cancelled, or another delivery claimed it first)
+   * the caller gets that run's current state instead of a second execution.
+   */
+  private async claimQueued(
+    runId: string,
+    input: { readonly category: RetentionCategory; readonly mode: RetentionMode; readonly triggeredByUserId: string | null },
+    days: number,
+    now: Date,
+    lease: RetentionLease,
+  ): Promise<{ id: string }> {
+    const claimed = await this.prisma.retentionRun.updateMany({
+      where: { id: runId, status: 'QUEUED', category: input.category, mode: input.mode },
+      data: {
+        status: 'RUNNING',
+        configDays: days,
+        triggeredByUserId: input.triggeredByUserId,
+        startedAt: now,
+        leaseToken: lease.token,
+      },
+    });
+    if (claimed.count === 0) {
+      // Not ours to run: either it already ran or it was cancelled. Returning its
+      // state keeps the delivery idempotent rather than inventing a second run.
+      const existing = await this.currentRun(runId);
+      throw new QueuedRunNotClaimable(toView(existing));
+    }
+    return { id: runId };
+  }
+
+  /** W3.52: a queued run the gate refuses (no fresh dry run) still becomes a row. */
+  private async finishQueued(
+    runId: string,
+    lease: RetentionLease,
+    data: {
+      readonly status: 'SKIPPED';
+      readonly configDays: number;
+      readonly error: string;
+      readonly triggeredByUserId: string | null;
+      readonly startedAt: Date;
+      readonly finishedAt: Date;
+    },
+  ): Promise<RunRecord> {
+    await this.prisma.retentionRun.updateMany({
+      where: { id: runId, status: 'QUEUED' },
+      data: { ...data, leaseToken: lease.token },
+    });
+    return this.currentRun(runId);
+  }
+
+  /** W3.52: the category of a run a queued job points at (null when it is gone). */
+  async pendingCategory(runId: string): Promise<RetentionCategory | null> {
+    const row = await this.prisma.retentionRun.findUnique({
+      where: { id: runId },
+      select: { category: true },
+    });
+    if (row === null) return null;
+    return (retentionCategories as readonly string[]).includes(row.category)
+      ? (row.category as RetentionCategory)
+      : null;
+  }
+
+  /**
+   * W3.52: a request whose intent was never delivered (a dead-lettered outbox row)
+   * must not sit in `QUEUED` forever. After an hour the row is failed with a
+   * reason an operator can act on; the outbox keeps its own error.
+   */
+  async failStaleQueued(now: Date = new Date(), olderThanMs: number = 60 * 60 * 1000): Promise<number> {
+    const result = await this.prisma.retentionRun.updateMany({
+      where: { status: 'QUEUED', startedAt: { lt: new Date(now.getTime() - olderThanMs) } },
+      data: { status: 'FAILED', error: 'intent_not_delivered', finishedAt: now },
+    });
+    return result.count;
   }
 
   private async currentRun(runId: string): Promise<RunRecord> {

@@ -1,40 +1,69 @@
 import { Injectable } from '@nestjs/common';
-import { InjectQueue } from '@nestjs/bullmq';
-import { Queue } from 'bullmq';
-import type { PrivacyActor } from '../privacy-actor';
 import { PrivacyConfigurationLoader } from '../privacy-configuration.loader';
-import { privacyErrorCodes, privacyJobs, privacyQueueName, type RetentionCategory } from '../privacy.constants';
+import { privacyErrorCodes, type RetentionCategory } from '../privacy.constants';
 import { PrivacyError } from '../privacy.error';
+import { PrivacyIntentService } from '../outbox/privacy-intent.service';
+import { PrismaService } from '../../../common/prisma/prisma.service';
+import type { RetentionMode } from './retention.service';
 
-/** API side: dry runs and manual runs are executed by the worker. */
+export type RetentionRequestView = {
+  readonly queued: true;
+  /** W3.52 (`BA-privacy-09`): the row the operator can watch until a worker takes it. */
+  readonly status: 'QUEUED';
+  readonly runId: string;
+  readonly category: RetentionCategory;
+  readonly mode: RetentionMode;
+};
+
+/**
+ * W3.52 (`BA-privacy-09`): a manual retention request used to be **only** a queue
+ * write. If the process died between "the admin clicked" and "Redis accepted the
+ * job", nothing anywhere said a request had been made — no row, no audit, no way
+ * for the operator to see that their click did nothing.
+ *
+ * Now the request is a `QUEUED` `RetentionRun` plus an outbox intent, committed in
+ * one transaction. The row is the durable record and the operator-visible status;
+ * the outbox is what eventually becomes a job. A second click while the first is
+ * still queued returns the same row instead of queueing the category twice.
+ */
 @Injectable()
 export class RetentionQueueService {
   constructor(
-    @InjectQueue(privacyQueueName) private readonly queue: Queue,
+    private readonly prisma: PrismaService,
     private readonly configurationLoader: PrivacyConfigurationLoader,
+    private readonly intents: PrivacyIntentService,
   ) {}
 
   async enqueue(
     category: RetentionCategory,
-    mode: 'DRY_RUN' | 'EXECUTE',
-    actor: PrivacyActor,
-  ): Promise<{ readonly queued: true; readonly category: RetentionCategory; readonly mode: string }> {
+    mode: RetentionMode,
+    actor: { readonly principal: { readonly subjectId: string } },
+  ): Promise<RetentionRequestView> {
     const configuration = await this.configurationLoader.load();
-    if (configuration.retentionDays[category] <= 0) {
+    const days = configuration.retentionDays[category] ?? 0;
+    if (!Number.isFinite(days) || days <= 0) {
       throw new PrivacyError(privacyErrorCodes.retentionDisabled, { category });
     }
-    const name = mode === 'DRY_RUN' ? privacyJobs.retentionDryRun : privacyJobs.retentionRunNow;
-    await this.queue.add(
-      name,
-      { category, actorUserId: actor.principal.subjectId },
-      {
-        // One pending request per category and mode; a double click does not queue twice.
-        jobId: `${name}-${category}`,
-        attempts: 1,
-        removeOnComplete: true,
-        removeOnFail: { count: 20 },
-      },
-    );
-    return { queued: true, category, mode };
+    const runId = await this.prisma.$transaction(async (transaction) => {
+      const pending = await transaction.retentionRun.findFirst({
+        where: { category, mode, status: 'QUEUED' },
+        orderBy: { startedAt: 'desc' },
+        select: { id: true },
+      });
+      if (pending !== null) return pending.id;
+      const created = await transaction.retentionRun.create({
+        data: {
+          category,
+          mode,
+          status: 'QUEUED',
+          configDays: days,
+          triggeredByUserId: actor.principal.subjectId,
+        },
+        select: { id: true },
+      });
+      await this.intents.retentionRun(transaction as never, created.id, mode);
+      return created.id;
+    });
+    return { queued: true, status: 'QUEUED', runId, category, mode };
   }
 }

@@ -60,14 +60,16 @@ function setup(overrides: { blockers?: string[]; email?: string; requireSecondAp
     load: jest.fn(async () => ({ requireSecondApprover: overrides.requireSecondApprover ?? false, deleteOwnAttachmentsDefault: false })),
   };
   const queue = { add: jest.fn(async () => undefined), remove: jest.fn(async () => undefined) };
+  const intents = { erasure: jest.fn(async () => undefined) };
   const service = new AnonymizationRequestService(
     prisma as never,
     anonymization as never,
     confirmer as never,
     loader as never,
     queue as never,
+    intents as never,
   );
-  return { service, queue, confirmer, created, transaction };
+  return { service, queue, intents, confirmer, created, transaction };
 }
 
 describe('AnonymizationRequestService (§6.1)', () => {
@@ -86,26 +88,28 @@ describe('AnonymizationRequestService (§6.1)', () => {
     });
   });
 
-  it('queues the job directly without four-eyes', async () => {
-    const { service, queue, created } = setup();
+  it('records the intent in the same transaction that queues the erasure (W3.52)', async () => {
+    const { service, queue, intents, created, transaction } = setup();
     await service.request('u-1', { confirmEmail: 'AMRA@example.com', code: '123456' }, actor);
     expect(created[0]).toMatchObject({ data: { status: 'QUEUED', approvalDeadline: null } });
-    expect(queue.add).toHaveBeenCalledWith('anonymize-user', { erasureId: 'er-1' }, expect.objectContaining({ jobId: 'anonymize-user-er-1' }));
+    // The row and the intent share one transaction, so the queue is never the record.
+    expect(intents.erasure).toHaveBeenCalledWith(transaction, 'er-1');
+    expect(queue.add).not.toHaveBeenCalled();
   });
 
-  it('waits for approval with four-eyes and does not queue', async () => {
-    const { service, queue, created } = setup({ requireSecondApprover: true });
+  it('waits for approval with four-eyes and writes no intent yet', async () => {
+    const { service, intents, created } = setup({ requireSecondApprover: true });
     await service.request('u-1', { confirmEmail: 'amra@example.com' }, actor);
     expect(created[0]).toMatchObject({ data: { status: 'PENDING_APPROVAL' } });
-    expect(queue.add).not.toHaveBeenCalled();
+    expect(intents.erasure).not.toHaveBeenCalled();
   });
 
   it('the approver must be a different SUPER_ADMIN', async () => {
     const { service } = setup();
     await expect(service.approve('er-1', '123456', actor)).rejects.toMatchObject({ code: 'APPROVER_MUST_DIFFER' });
     const other = { principal: { subjectId: 'admin-2' }, requestId: null, sessionId: null } as never;
-    const { service: second, queue } = setup();
+    const { service: second, intents, transaction } = setup();
     await second.approve('er-1', '123456', other);
-    expect(queue.add).toHaveBeenCalled();
+    expect(intents.erasure).toHaveBeenCalledWith(transaction, 'er-1');
   });
 });

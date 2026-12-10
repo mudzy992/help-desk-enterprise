@@ -10,10 +10,12 @@ import { PrivacyDeletionReconciler } from './deletion/privacy-deletion-reconcile
 import { MAIL_TRANSPORT } from '../notifications/email/mail-transport';
 import { SmtpMailTransport } from '../notifications/email/smtp-mail-transport';
 import { PrivacyMailer } from './notices/privacy-mailer.service';
+import { OutboxModule } from '../../common/outbox/outbox.module';
+import { PrivacyOutboxDispatcher } from './outbox/privacy-outbox.dispatcher';
 
 /** Paket 2.6: privacy jobs in the worker (no controllers). */
 @Module({
-  imports: [SettingsModule, BullModule.registerQueue({ name: privacyQueueName })],
+  imports: [SettingsModule, BullModule.registerQueue({ name: privacyQueueName }), OutboxModule],
   providers: [
     PrincipalContextInvalidator,
     ...privacyCoreProviders,
@@ -21,6 +23,9 @@ import { PrivacyMailer } from './notices/privacy-mailer.service';
     PrivacySchedulerService,
     PrivacyDeletionReconciler,
     PrivacyMailer,
+    // W3.52: the worker drains the same outbox, so a request whose API process
+    // died between COMMIT and nudge is still delivered.
+    PrivacyOutboxDispatcher,
     SmtpMailTransport,
     { provide: MAIL_TRANSPORT, useExisting: SmtpMailTransport },
   ],

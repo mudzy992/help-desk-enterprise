@@ -11,8 +11,9 @@ import { PrivacyNoticeAdminController } from './record/privacy-notice-admin.cont
 import { privacyCoreProviders } from './privacy.providers';
 import { privacyQueueName } from './privacy.constants';
 import { AnonymizationRequestService } from './anonymization/anonymization-request.service';
-import { PrivacyExportQueue } from './export/export-queue.service';
 import { RetentionQueueService } from './retention/retention-queue.service';
+import { OutboxModule } from '../../common/outbox/outbox.module';
+import { PrivacyOutboxDispatcher } from './outbox/privacy-outbox.dispatcher';
 
 /** Paket 2.6: privacy module (API side). */
 @Module({
@@ -23,8 +24,15 @@ import { RetentionQueueService } from './retention/retention-queue.service';
     SettingsModule,
     // Producer only: the worker owns the processor.
     BullModule.registerQueue({ name: privacyQueueName }),
+    OutboxModule,
   ],
   controllers: [PrivacyController, PrivacyNoticeController, PrivacyNoticeAdminController],
-  providers: [...privacyCoreProviders, PrivacyIdentityConfirmer, RetentionQueueService, AnonymizationRequestService, PrivacyExportQueue],
+  providers: [
+    ...privacyCoreProviders,
+    PrivacyIdentityConfirmer,
+    RetentionQueueService,
+    AnonymizationRequestService,
+    PrivacyOutboxDispatcher,
+  ],
 })
 export class PrivacyModule {}

@@ -37,6 +37,7 @@ import { PanelIntro, useDateFormat, usePrivacyFailure } from "./privacy-shared";
 import { ScrollRegion } from "@/components/ui/scroll-region";
 
 const runTones: Record<RetentionRunStatus, BadgeTone> = {
+  QUEUED: "neutral",
   RUNNING: "info",
   COMPLETED: "success",
   PARTIAL: "warning",
@@ -277,7 +278,16 @@ export function PrivacyRetentionPanel({ canManage }: { readonly canManage: boole
                         : ""}
                     </td>
                     <td className="px-3">
-                      <Badge tone={runTones[run.status]} dot>
+                      <Badge
+                        tone={runTones[run.status]}
+                        dot
+                        // W3.52: a queued request is a promise, not a run - say so.
+                        title={
+                          run.status === "QUEUED"
+                            ? t("privacy.retention.runStatusHint.QUEUED")
+                            : undefined
+                        }
+                      >
                         {t(runStatusKey(run.status))}
                       </Badge>
                       {run.error !== null ? (

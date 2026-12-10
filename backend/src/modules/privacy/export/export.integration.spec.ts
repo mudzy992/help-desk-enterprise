@@ -6,6 +6,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
+import { TransactionalOutboxService } from '../../../common/outbox/transactional-outbox.service';
+import { PrivacyIntentService } from '../outbox/privacy-intent.service';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../../generated/prisma/client';
 import { DiskTicketAttachmentStorage } from '../../tickets/attachments/disk-ticket-attachment-storage';
@@ -47,7 +49,13 @@ describeIfDatabase('privacy export (integration)', () => {
         exportMaxBuildMs: 60_000,
       }),
     };
-    service = new PrivacyExportService(prisma as never, loader as never, new DiskTicketAttachmentStorage(uploadRoot), exportRoot);
+    service = new PrivacyExportService(
+      prisma as never,
+      loader as never,
+      new DiskTicketAttachmentStorage(uploadRoot),
+      exportRoot,
+      new PrivacyIntentService(new TransactionalOutboxService(prisma as never)),
+    );
 
     const unit = await prisma.organizationalUnit.create({
       data: { name: 'U', type: 'DIRECTORATE', distinguishedName: `OU=E${stamp}`, ouPath: `/e${stamp}` },
@@ -198,6 +206,7 @@ describeIfDatabase('privacy export (integration)', () => {
       narrowLoader as never,
       new DiskTicketAttachmentStorage(uploadRoot),
       exportRoot,
+      new PrivacyIntentService(new TransactionalOutboxService(prisma as never)),
     );
     const { view } = await service.create(
       { subjectUserId: ids.subject, includeAttachments: false },
@@ -221,6 +230,23 @@ describeIfDatabase('privacy export (integration)', () => {
     expect(manifest.truncated).toBe(true);
     expect([...manifest.truncatedCategories, ...manifest.notBuiltCategories].length).toBeGreaterThan(0);
     expect(await zip.file('README.txt')!.async('string')).toContain('SKRAĆEN');
+  });
+
+  // W3.52 (`BA-privacy-09`): the request row and the intent to build it commit
+  // together, so a crash before the queue call cannot leave a QUEUED export that
+  // nothing will ever pick up.
+  it('commits a durable build intent together with the export row', async () => {
+    const { view } = await service.create(
+      { subjectUserId: ids.subject, includeAttachments: false },
+      actor(ids.dpo),
+    );
+    const intent = await prisma.outboxMessage.findFirst({
+      where: { topic: 'privacy.export.build', dedupeKey: `export:${view.id}` },
+      select: { id: true, payload: true, status: true },
+    });
+    expect(intent).not.toBeNull();
+    expect(intent?.payload).toMatchObject({ kind: 'export', exportId: view.id });
+    await service.execute(view.id);
   });
 
   // W3.49 (`BA-privacy-06`): a fresh READY export per failure mode, so the counter

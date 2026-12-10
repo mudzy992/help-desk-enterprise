@@ -25,7 +25,15 @@ export class PrivacyProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job<{ category?: unknown; actorUserId?: unknown; erasureId?: unknown; exportId?: unknown }>): Promise<void> {
+  async process(
+    job: Job<{
+      category?: unknown;
+      actorUserId?: unknown;
+      erasureId?: unknown;
+      exportId?: unknown;
+      retentionRunId?: unknown;
+    }>,
+  ): Promise<void> {
     switch (job.name) {
       case privacyJobs.maintenance: {
         const sent = await this.requestsService.sendDueReminders().catch((error: unknown) => {
@@ -49,6 +57,15 @@ export class PrivacyProcessor extends WorkerHost {
             `privacy_asset_transfer_purge purged=${transferPurges.purged} remaining=${transferPurges.remaining} failures=${transferPurges.failures}`,
           );
         }
+        // W3.52: an intent that never reached a worker must not sit in QUEUED
+        // forever - an hour later it is a failure an operator can see and retry.
+        const staleQueued = await this.retentionService
+          .failStaleQueued()
+          .catch((error: unknown) => {
+            this.logger.warn(`privacy_retention_stale_queue_failed reason=${errorText(error)}`);
+            return 0;
+          });
+        if (staleQueued > 0) this.logger.warn(`privacy_retention_queue_timeout runs=${staleQueued}`);
         const runs = await this.retentionService.sweepNightly();
         for (const run of runs) {
           this.logger.log(
@@ -59,16 +76,24 @@ export class PrivacyProcessor extends WorkerHost {
       }
       case privacyJobs.retentionDryRun:
       case privacyJobs.retentionRunNow: {
-        const category = readCategory(job.data.category);
+        const configuration = await this.configurationLoader.load();
+        // W3.52 (`BA-privacy-09`): a manual request carries its own `QUEUED` row.
+        // Only the scheduled sweep (and a job queued before this package) has no
+        // run id, and those still create their row when they start.
+        const runId = typeof job.data.retentionRunId === 'string' ? job.data.retentionRunId : undefined;
+        const category =
+          runId === undefined
+            ? readCategory(job.data.category)
+            : await this.retentionService.pendingCategory(runId);
         if (category === null) return;
         const actorUserId = typeof job.data.actorUserId === 'string' ? job.data.actorUserId : null;
-        const configuration = await this.configurationLoader.load();
         const run = await this.retentionService.runCategory({
           category,
           mode: job.name === privacyJobs.retentionDryRun ? 'DRY_RUN' : 'EXECUTE',
           triggeredByUserId: actorUserId,
           deadline: new Date(Date.now() + configuration.maxMinutesPerNight * 60_000),
           configuration,
+          runId,
         });
         this.logger.log(
           `privacy_retention_manual category=${category} mode=${run.mode} status=${run.status} items=${run.itemCount}`,

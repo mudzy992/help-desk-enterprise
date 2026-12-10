@@ -3204,7 +3204,7 @@
     {
       "id": "BA-privacy-09",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.52, [458](../implementation/458-w352-ba-privacy-09-request-outbox.md))",
       "source": "11-privacy.md",
       "owner": "WS-E",
       "wave": 3

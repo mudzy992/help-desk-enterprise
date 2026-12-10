@@ -15,6 +15,7 @@ import {
   privacyQueueName,
 } from '../privacy.constants';
 import { PrivacyError } from '../privacy.error';
+import { PrivacyIntentService } from '../outbox/privacy-intent.service';
 import { AnonymizationService, type ErasureView } from './anonymization.service';
 import { readTombstoneKey } from './tombstones';
 
@@ -30,6 +31,7 @@ export class AnonymizationRequestService {
     private readonly identityConfirmer: PrivacyIdentityConfirmer,
     private readonly configurationLoader: PrivacyConfigurationLoader,
     @InjectQueue(privacyQueueName) private readonly queue: Queue,
+    private readonly intents: PrivacyIntentService,
   ) {}
 
   async request(
@@ -95,9 +97,12 @@ export class AnonymizationRequestService {
         actorUserId: actorId,
         requestId: actor.requestId,
       });
+      // W3.52 (`BA-privacy-09`): an erasure that needs no approval is queued by
+      // the same transaction that queues its intent; an approved one is queued in
+      // `approve()`. Either way the row and the intent cannot disagree.
+      if (!needsApproval) await this.intents.erasure(transaction as never, created.id);
       return created.id;
     });
-    if (!needsApproval) await this.enqueue(erasureId);
     return this.anonymization.getErasure(erasureId);
   }
 
@@ -131,8 +136,8 @@ export class AnonymizationRequestService {
         actorUserId: actorId,
         requestId: actor.requestId,
       });
+      await this.intents.erasure(transaction as never, erasureId);
     });
-    await this.enqueue(erasureId);
     return this.anonymization.getErasure(erasureId);
   }
 
@@ -160,11 +165,4 @@ export class AnonymizationRequestService {
     return this.anonymization.getErasure(erasureId);
   }
 
-  private async enqueue(erasureId: string): Promise<void> {
-    await this.queue.add(
-      privacyJobs.anonymize,
-      { erasureId },
-      { jobId: `${privacyJobs.anonymize}-${erasureId}`, attempts: 1, removeOnComplete: true, removeOnFail: { count: 20 } },
-    );
-  }
 }

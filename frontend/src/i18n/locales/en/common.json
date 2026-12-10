@@ -8104,6 +8104,7 @@
         "status": "Status"
       },
       "runStatus": {
+        "QUEUED": "Queued",
         "RUNNING": "Running",
         "COMPLETED": "Completed",
         "PARTIAL": "Partial",
@@ -8112,7 +8113,10 @@
       },
       "runNowTitle": "Run retention: {{category}}?",
       "runNowBody_one": "Content older than {{count}} day will be permanently removed. Items under legal hold are skipped.",
-      "runNowBody_other": "Content older than {{count}} days will be permanently removed. Items under legal hold are skipped."
+      "runNowBody_other": "Content older than {{count}} days will be permanently removed. Items under legal hold are skipped.",
+      "runStatusHint": {
+        "QUEUED": "The request is recorded and waiting for a worker; if nothing picks it up within an hour it is shown as failed."
+      }
     },
     "holds": {
       "intro": "A legal hold protects a ticket or person from retention and anonymization (e.g. a dispute or investigation). Setting and lifting need a reason and are audited.",

@@ -16,6 +16,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../../generated/prisma/client';
+import { TransactionalOutboxService } from '../../../common/outbox/transactional-outbox.service';
+import { PrivacyIntentService } from '../outbox/privacy-intent.service';
 import { DiskTicketAttachmentStorage } from '../../tickets/attachments/disk-ticket-attachment-storage';
 import { AttachmentDeletionReconciler } from '../../tickets/attachments/attachment-deletion-reconciler.service';
 import { PrivacyExportService } from '../export/export.service';
@@ -60,7 +62,13 @@ describeIfDatabase('privacy deletion manifest (integration)', () => {
         exportMaxBuildMs: 10 * 60_000,
       }),
     };
-    service = new PrivacyExportService(prisma as never, loader as never, storage, exportRoot);
+    service = new PrivacyExportService(
+      prisma as never,
+      loader as never,
+      storage,
+      exportRoot,
+      new PrivacyIntentService(new TransactionalOutboxService(prisma as never)),
+    );
     reconciler = new PrivacyDeletionReconciler(prisma as never, exportRoot, { remove: jest.fn() } as never);
 
     const unit = await prisma.organizationalUnit.create({

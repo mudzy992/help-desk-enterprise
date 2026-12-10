@@ -75,6 +75,7 @@ describe('W3.49 export download', () => {
       { load: async () => ({ exportLinkValidDays: 7 }) } as never,
       { remove: async () => undefined } as never,
       root,
+      { exportBuild: async () => undefined } as never,
     );
 
   const readable = (overrides: Record<string, unknown> = {}) => ({

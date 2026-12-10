@@ -137,7 +137,7 @@ Nedostaju stvarni fault/race dokazi: mid-erasure crash na svakoj fazi, retention
 | BA-privacy-06 | P2       | Export download se auditira prije uspješne isporuke       | zatvoreno (W3.49, [455](../implementation/455-w349-ba-privacy-06-export-download-delivery.md)) |
 | BA-privacy-07 | P2       | Fresh-session fallback ne dokazuje SSO MFA                | zatvoreno (W3.50, [456](../implementation/456-w350-ba-privacy-07-federated-mfa-fallback.md))   |
 | BA-privacy-08 | P2       | Export build nema ukupni row/byte/memory budget           | zatvoreno (W3.51, [457](../implementation/457-w351-ba-privacy-08-export-budget.md))            |
-| BA-privacy-09 | P2       | Queue write nema transactional outbox                     | otvoreno                                                                                       |
+| BA-privacy-09 | P2       | Queue write nema transactional outbox                     | zatvoreno (W3.52, [458](../implementation/458-w352-ba-privacy-09-request-outbox.md))            |
 | BA-privacy-10 | P2       | Erasure ledger nije autentičan ni crash/concurrency-safe  | otvoreno                                                                                       |
 | BA-privacy-11 | P2       | Registar/listing površine nemaju potpunu paginaciju       | otvoreno                                                                                       |
 | BA-privacy-12 | P3       | Processing record sadrži neattestirane sigurnosne tvrdnje | otvoreno                                                                                       |
@@ -292,6 +292,20 @@ manifest i README u preuzetom ZIP-u) i frontend bedž + bs/en postavke.
 
 Export/erasure request commit prethodi `queue.add`; retention request je samo queue. Maintenance oporavlja dio orphan poslova tek kasnije, ali nema durable intent za sve manual retention zahtjeve. Uvesti outbox/idempotency i operator-visible pending status. **P2, M/L, privacy/platform.**
 
+**Status (W3.52, 2027-01-16):** zatvoreno. [`458`](../implementation/458-w352-ba-privacy-09-request-outbox.md).
+Svaki ručni zahtjev sada piše **intent u istoj transakciji** koja upisuje domenski red (`PrivacyIntentService` nad
+`TransactionalOutboxService`; teme `privacy.export.build`, `privacy.erasure.execute`, `privacy.retention.run`,
+dedupe ključ izveden iz entiteta). `PrivacyOutboxDispatcher` je jedini pisac u red — radi u API-ju (odmah, preko
+`nudge()`) i u workeru (interval 2 s i na startu), `jobId` je izveden iz entiteta pa ponovljena isporuka ne pravi drugi
+posao, a isporuka koja padne ostaje u outboxu i na kraju je dead-letter sa greškom. Ručna retencija je prestala biti
+samo `queue.add`: `RetentionQueueService` upisuje `RetentionRun` sa statusom `QUEUED` + intent, endpoint vraća
+`status: 'QUEUED'` i `runId`, operator ga vidi u listi („U redu čekanja“), drugi klik vraća isti red, a worker izvršava
+**taj** red (`runCategory({ runId })`, uslovni `QUEUED→RUNNING`, druga isporuka je no-op). Gate koji odbije izvršenje
+prebacuje isti red u `SKIPPED`; neisporučen intent maintenance poslije sat vremena prebacuje u `FAILED`
+(`intent_not_delivered`). Bez migracije. Dokaz: `privacy-intent.service.spec` 4, `privacy-outbox.dispatcher.spec` 5,
+`retention-queue.service.spec` 4, `retention.service.queue.spec` 5, `anonymization-request.service.spec` 5, plus
+integracija (outbox red uz izvoz; `QUEUED` retention run vidljiv i izvršen jednom) i frontend bedž/hint na bs/en.
+
 ### BA-privacy-10 — Erasure ledger nije autentičan ni crash/concurrency-safe
 
 JSONL koristi `appendFile` bez HMAC/signature hash chaina, locka/fsync dokaza; append failure poslije DB completiona se samo loguje. Potpisani versioned ledger/outbox, atomic append/fsync, integrity verify i reconciliation su potrebni prije DR tvrdnje. **P2, M/L, privacy/DR.**
@@ -382,7 +396,7 @@ Globalni acceptance:
 | BA-privacy-06 | `openDownload`                            | 0–2     |
 | BA-privacy-07 | `entra-mfa-assurance.ts` + session column | 0–2     |
 | BA-privacy-08 | `export-budget.ts` + manifest             | 0–3/5   |
-| BA-privacy-09 | request→queue boundaries                  | 0–3/4   |
+| BA-privacy-09 | `privacy/outbox/*` + queue services      | 0–3/4   |
 | BA-privacy-10 | `erasure-ledger.ts`                       | 0–3/4   |
 | BA-privacy-11 | list methods/fixed limits                 | 0–2     |
 | BA-privacy-12 | processing-record static measures         | 0–6     |

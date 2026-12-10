@@ -16,6 +16,7 @@ import type { PrivacyActor } from '../privacy-actor';
 import { PrivacyConfigurationLoader } from '../privacy-configuration.loader';
 import { privacyErrorCodes, privacyLimits, type ExportStatus } from '../privacy.constants';
 import { PrivacyError } from '../privacy.error';
+import { PrivacyIntentService } from '../outbox/privacy-intent.service';
 import { ExportBuilder, type ExportSummary } from './export-builder';
 import { createExportDecryptStream, createExportEncryptStream, readExportDecryptionKeys, readExportMasterKey } from './export-cipher';
 import { trackExportDelivery, type ExportDeliveryReason } from './export-delivery';
@@ -117,6 +118,7 @@ export class PrivacyExportService {
     private readonly configurationLoader: PrivacyConfigurationLoader,
     @Inject(TICKET_ATTACHMENT_STORAGE) attachmentStorage: TicketAttachmentStorage,
     @Inject(PRIVACY_EXPORT_ROOT) private readonly root: string,
+    private readonly intents: PrivacyIntentService,
   ) {
     this.builder = new ExportBuilder(prisma, attachmentStorage);
   }
@@ -176,6 +178,10 @@ export class PrivacyExportService {
         actorUserId: actorId,
         requestId: actor.requestId,
       });
+      // W3.52 (`BA-privacy-09`): the request and the intent to build it commit
+      // together. `QUEUED` therefore means "a worker will get this", not "we hope
+      // the queue call after the commit succeeded".
+      await this.intents.exportBuild(transaction as never, row.id);
       return row;
     });
     return { view: await this.get(created.id, actorId), queued: true };

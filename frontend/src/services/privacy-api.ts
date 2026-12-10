@@ -87,7 +87,8 @@ export const retentionCategories = [
 ] as const;
 export type RetentionCategory = (typeof retentionCategories)[number];
 
-export type RetentionRunStatus = "RUNNING" | "COMPLETED" | "PARTIAL" | "FAILED" | "SKIPPED";
+export type RetentionRunStatus =
+  "QUEUED" | "RUNNING" | "COMPLETED" | "PARTIAL" | "FAILED" | "SKIPPED";
 
 export type RetentionRun = {
   readonly id: string;

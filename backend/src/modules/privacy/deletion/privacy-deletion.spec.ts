@@ -273,6 +273,7 @@ describe('W3.48 export expiry', () => {
       { load: async () => ({ exportLinkValidDays: 7 }) } as never,
       { remove: jest.fn() } as never,
       root(),
+      { exportBuild: async () => undefined } as never,
     );
     const result = await service.maintain(new Date('2026-10-29T00:00:00Z'));
     expect(upserts).toEqual([
@@ -290,6 +291,7 @@ describe('W3.48 export expiry', () => {
       { load: async () => ({ exportLinkValidDays: 7 }) } as never,
       { remove: jest.fn() } as never,
       root(),
+      { exportBuild: async () => undefined } as never,
     );
     await service.maintain(new Date('2026-10-29T00:00:00Z'));
     expect(upserts[0]).toMatchObject({ key: 'export-2', stagingKey: 'export-2.hdx' });

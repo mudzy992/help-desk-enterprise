@@ -8146,6 +8146,7 @@
         "status": "Status"
       },
       "runStatus": {
+        "QUEUED": "U redu čekanja",
         "RUNNING": "U toku",
         "COMPLETED": "Završeno",
         "PARTIAL": "Djelimično",
@@ -8155,7 +8156,10 @@
       "runNowTitle": "Pokrenuti retenciju: {{category}}?",
       "runNowBody_one": "Sadržaj stariji od {{count}} dana biće trajno uklonjen. Stavke pod pravnom blokadom se preskaču.",
       "runNowBody_few": "Sadržaj stariji od {{count}} dana biće trajno uklonjen. Stavke pod pravnom blokadom se preskaču.",
-      "runNowBody_other": "Sadržaj stariji od {{count}} dana biće trajno uklonjen. Stavke pod pravnom blokadom se preskaču."
+      "runNowBody_other": "Sadržaj stariji od {{count}} dana biće trajno uklonjen. Stavke pod pravnom blokadom se preskaču.",
+      "runStatusHint": {
+        "QUEUED": "Zahtjev je zapisan i čeka da ga radnik preuzme; ako se ne izvrši u roku od sat vremena, prikazuje se kao neuspješan."
+      }
     },
     "holds": {
       "intro": "Pravna blokada čuva tiket ili osobu od retencije i anonimizacije (npr. spor ili istraga). Postavljanje i uklanjanje traže razlog i bilježe se u auditu.",

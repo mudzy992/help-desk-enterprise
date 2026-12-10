@@ -19,6 +19,9 @@ import { DiskTicketAttachmentStorage } from '../../tickets/attachments/disk-tick
 import type { PrivacyConfiguration } from '../privacy-configuration.loader';
 import { retentionRedactionMarker } from './retention-markers';
 import { RetentionService } from './retention.service';
+import { RetentionQueueService } from './retention-queue.service';
+import { TransactionalOutboxService } from '../../../common/outbox/transactional-outbox.service';
+import { PrivacyIntentService } from '../outbox/privacy-intent.service';
 import { AttachmentDeletionReconciler } from '../../tickets/attachments/attachment-deletion-reconciler.service';
 import { LegalHoldService } from '../legal-hold/legal-hold.service';
 import { emailDeliveryStatuses } from '../../notifications/email/email-template.constants';
@@ -208,6 +211,49 @@ describeIfDatabase('retention (integration)', () => {
   }
 
   const deadline = () => new Date(Date.now() + 60_000);
+
+  it('keeps a manual request durable and visible until a worker takes it (W3.52)', async () => {
+    const config = configuration();
+    const queue = new RetentionQueueService(
+      prisma as never,
+      { load: async () => config } as never,
+      new PrivacyIntentService(new TransactionalOutboxService(prisma as never)),
+    );
+    const requested = await queue.enqueue('sessions', 'DRY_RUN', { principal: { subjectId: ids.requester } });
+    expect(requested.status).toBe('QUEUED');
+
+    // The request exists as a row, an operator can see it, and the intent is in
+    // the outbox in the same transaction - no queue call was needed to get here.
+    const visible = await service(config).listRuns('sessions');
+    expect(visible.find((run) => run.id === requested.runId)).toMatchObject({ status: 'QUEUED' });
+    const intent = await prisma.outboxMessage.findFirst({
+      where: { topic: 'privacy.retention.run', dedupeKey: `retention:${requested.runId}` },
+      select: { payload: true, status: true },
+    });
+    expect(intent).not.toBeNull();
+
+    // A second click while the first is still queued reuses the same row.
+    const again = await queue.enqueue('sessions', 'DRY_RUN', { principal: { subjectId: ids.requester } });
+    expect(again.runId).toBe(requested.runId);
+
+    // The delivered job runs that row, not a copy of it.
+    const ran = await service(config).runCategory({
+      category: 'sessions',
+      mode: 'DRY_RUN',
+      triggeredByUserId: ids.requester,
+      deadline: deadline(),
+      runId: requested.runId,
+    });
+    expect(ran).toMatchObject({ id: requested.runId, status: 'COMPLETED' });
+    const redelivered = await service(config).runCategory({
+      category: 'sessions',
+      mode: 'DRY_RUN',
+      triggeredByUserId: ids.requester,
+      deadline: deadline(),
+      runId: requested.runId,
+    });
+    expect(redelivered.id).toBe(requested.runId);
+  });
 
   it('rolls the audit append back with its failed business transaction', async () => {
     const entityId = `atomic-${Date.now()}`;
