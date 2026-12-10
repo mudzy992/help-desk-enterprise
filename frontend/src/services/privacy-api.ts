@@ -278,7 +278,33 @@ export type PrivacyNotice = {
   readonly fallbackLocale: boolean;
 };
 
+/**
+ * W3.54 (`BA-privacy-11`): privacy registers are paginated. `total` is how many
+ * rows match the filter, `backlog` the work still waiting (open requests, queued
+ * runs …), `nextCursor` the opaque token for the next page — `null` on the last one.
+ */
+export type PrivacyPage<T> = {
+  readonly items: readonly T[];
+  readonly total: number;
+  readonly limit: number;
+  readonly nextCursor: string | null;
+  readonly backlog?: number;
+};
+
+export type PrivacyPageQuery = {
+  readonly cursor?: string | null;
+  readonly limit?: number;
+};
+
 const id = (value: string) => encodeURIComponent(value);
+const query = (values: Record<string, string | number | null | undefined>): string => {
+  const parameters = Object.entries(values).filter(
+    (entry): entry is [string, string | number] => entry[1] !== undefined && entry[1] !== null,
+  );
+  return parameters.length === 0
+    ? ""
+    : `?${parameters.map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`).join("&")}`;
+};
 const json = (method: string, body?: unknown): RequestInit => ({
   method,
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -287,8 +313,9 @@ const json = (method: string, body?: unknown): RequestInit => ({
 // --- §4 Requests ---------------------------------------------------------------
 export function listDataSubjectRequests(
   scope: DataSubjectRequestScope,
-): Promise<readonly DataSubjectRequest[]> {
-  return apiRequest(`/privacy/requests?scope=${scope}`);
+  page: PrivacyPageQuery = {},
+): Promise<PrivacyPage<DataSubjectRequest>> {
+  return apiRequest(`/privacy/requests${query({ scope, cursor: page.cursor, limit: page.limit })}`);
 }
 export function createDataSubjectRequest(
   input: CreateDataSubjectRequestInput,
@@ -318,9 +345,12 @@ export function closeDataSubjectRequest(
 export function getRetentionOverview(): Promise<RetentionOverview> {
   return apiRequest("/privacy/retention");
 }
-export function listRetentionRuns(category?: RetentionCategory): Promise<readonly RetentionRun[]> {
+export function listRetentionRuns(
+  category: RetentionCategory | undefined,
+  page: PrivacyPageQuery = {},
+): Promise<PrivacyPage<RetentionRun>> {
   return apiRequest(
-    `/privacy/retention/runs${category === undefined ? "" : `?category=${category}`}`,
+    `/privacy/retention/runs${query({ category, cursor: page.cursor, limit: page.limit })}`,
   );
 }
 export function downloadRetentionRunRefs(runId: string): Promise<ApiDownloadResult> {
@@ -334,8 +364,8 @@ export function startRetentionRunNow(category: RetentionCategory): Promise<unkno
 }
 
 // --- §7.4 Legal hold -------------------------------------------------------------
-export function listLegalHolds(): Promise<readonly LegalHold[]> {
-  return apiRequest("/privacy/legal-holds");
+export function listLegalHolds(page: PrivacyPageQuery = {}): Promise<PrivacyPage<LegalHold>> {
+  return apiRequest(`/privacy/legal-holds${query({ cursor: page.cursor, limit: page.limit })}`);
 }
 export function setLegalHold(
   target: LegalHoldTarget,
@@ -353,8 +383,12 @@ export function clearLegalHold(
 }
 
 // --- §6 Anonymization ------------------------------------------------------------
-export function listAnonymizationCandidates(): Promise<readonly AnonymizationCandidate[]> {
-  return apiRequest("/privacy/anonymization/candidates");
+export function listAnonymizationCandidates(
+  page: PrivacyPageQuery = {},
+): Promise<PrivacyPage<AnonymizationCandidate>> {
+  return apiRequest(
+    `/privacy/anonymization/candidates${query({ cursor: page.cursor, limit: page.limit })}`,
+  );
 }
 export function assessAnonymization(userId: string): Promise<SubjectAssessment> {
   return apiRequest(`/privacy/anonymization/users/${id(userId)}/preview`);
@@ -365,8 +399,10 @@ export function requestAnonymization(
 ): Promise<Erasure> {
   return apiRequest(`/privacy/anonymization/users/${id(userId)}`, json("POST", input));
 }
-export function listErasures(): Promise<readonly Erasure[]> {
-  return apiRequest("/privacy/anonymization/erasures");
+export function listErasures(page: PrivacyPageQuery = {}): Promise<PrivacyPage<Erasure>> {
+  return apiRequest(
+    `/privacy/anonymization/erasures${query({ cursor: page.cursor, limit: page.limit })}`,
+  );
 }
 export function approveErasure(erasureId: string, code?: string): Promise<Erasure> {
   return apiRequest(
@@ -379,8 +415,8 @@ export function cancelErasure(erasureId: string): Promise<Erasure> {
 }
 
 // --- §5 Exports --------------------------------------------------------------------
-export function listPrivacyExports(): Promise<readonly PrivacyExport[]> {
-  return apiRequest("/privacy/exports");
+export function listPrivacyExports(page: PrivacyPageQuery = {}): Promise<PrivacyPage<PrivacyExport>> {
+  return apiRequest(`/privacy/exports${query({ cursor: page.cursor, limit: page.limit })}`);
 }
 export function createPrivacyExport(input: CreatePrivacyExportInput): Promise<PrivacyExport> {
   return apiRequest("/privacy/exports", json("POST", input));

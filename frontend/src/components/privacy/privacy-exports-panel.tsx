@@ -28,10 +28,12 @@ import {
   listPrivacyExports,
   type ExportStatus,
   type PrivacyExport,
+  type PrivacyPage,
 } from "@/services/privacy-api";
 import {
   PanelIntro,
   PersonPicker,
+  PrivacyPageFooter,
   useDateFormat,
   useIdentityGuard,
   usePrivacyFailure,
@@ -66,7 +68,11 @@ export function PrivacyExportsPanel({
   const { toast } = useToast();
   const fail = usePrivacyFailure();
   const users = useUserDirectory();
-  const [exports, setExports] = useState<readonly PrivacyExport[] | null>(null);
+  // W3.54 (`BA-privacy-11`): the page keeps `total`, `backlog` and the cursor;
+  // the table renders `exportsPage.items`.
+  const [exportsPage, setExportsPage] = useState<PrivacyPage<PrivacyExport> | null>(null);
+  const exports = exportsPage?.items ?? null;
+  const [pageLoading, setPageLoading] = useState(false);
   const [loadError, setLoadError] = useState<{ key: ApiErrorKey; requestId: string | null } | null>(
     null,
   );
@@ -81,7 +87,7 @@ export function PrivacyExportsPanel({
 
   const reload = useCallback(async () => {
     try {
-      setExports(await listPrivacyExports());
+      setExportsPage(await listPrivacyExports());
       setLoadError(null);
       return true;
     } catch (caught) {
@@ -93,6 +99,19 @@ export function PrivacyExportsPanel({
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  const loadMore = useCallback(async () => {
+    if (exportsPage === null || exportsPage.nextCursor === null) return;
+    setPageLoading(true);
+    try {
+      const next = await listPrivacyExports({ cursor: exportsPage.nextCursor });
+      setExportsPage({ ...next, items: [...exportsPage.items, ...next.items] });
+    } catch (caught) {
+      fail(caught);
+    } finally {
+      setPageLoading(false);
+    }
+  }, [exportsPage, fail]);
 
   useEffect(() => {
     if (initialSubjectId === null) return;
@@ -322,6 +341,14 @@ export function PrivacyExportsPanel({
               </tbody>
             </table>
           </ScrollRegion>
+        )}
+        {exportsPage === null ? null : (
+          <PrivacyPageFooter
+            page={exportsPage}
+            loading={pageLoading}
+            onMore={() => void loadMore()}
+            testId="privacy-exports-page"
+          />
         )}
       </section>
       {dialog}

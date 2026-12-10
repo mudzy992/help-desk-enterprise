@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { IdentityConfirmDialog } from "@/components/auth/identity-confirm-dialog";
+import { Button } from "@/components/ui/button";
 import { controlClassName, hintClassName } from "@/components/ui/control";
 import { useToast } from "@/components/ui/toast";
 import { mapApiError } from "@/lib/map-api-error";
@@ -15,6 +16,7 @@ import {
 } from "@/lib/privacy/privacy-view";
 import { ApiError } from "@/services/api";
 import { listUsersSummary, type UserSummary } from "@/services/users-api";
+import type { PrivacyPage } from "@/services/privacy-api";
 
 /** i18n key of a privacy error code (`privacy.errors.*`). */
 export function privacyErrorKey(code: PrivacyErrorCode) {
@@ -267,5 +269,44 @@ export function useDateFormat() {
             }),
     }),
     [i18n.language],
+  );
+}
+
+/**
+ * Footer of a paginated register: how much of the filter is on screen, what is
+ * still waiting, and the one button that fetches the next page.
+ */
+export function PrivacyPageFooter<T>({
+  page,
+  loading,
+  onMore,
+  testId,
+}: {
+  readonly page: PrivacyPage<T>;
+  readonly loading: boolean;
+  readonly onMore: () => void;
+  readonly testId: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+      <p className={hintClassName} data-testid={`${testId}-count`}>
+        {t("privacy.common.page.shown", { shown: page.items.length, total: page.total })}
+        {page.backlog === undefined
+          ? null
+          : ` · ${t("privacy.common.page.backlog", { count: page.backlog })}`}
+      </p>
+      {page.nextCursor === null ? null : (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={loading}
+          onClick={onMore}
+          data-testid={`${testId}-more`}
+        >
+          {t("privacy.common.page.more")}
+        </Button>
+      )}
+    </div>
   );
 }

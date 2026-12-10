@@ -29,6 +29,14 @@ import { purgePendingAssetTransferFiles } from '../../assets/transfers/purge-ass
 import { createTextScrubber, type TextScrubber } from './text-scrubber';
 import { computeTombstones, readTombstoneKey } from './tombstones';
 import {
+  clampPrivacyLimit,
+  decodePrivacyCursor,
+  privacyCursorWhere,
+  toPrivacyPage,
+  type PrivacyPage,
+  type PrivacyPageQuery,
+} from '../listing/privacy-page';
+import {
   ErasureLedgerBrokenError,
   ErasureLedgerLockedError,
   PRIVACY_ERASURE_LEDGER,
@@ -161,20 +169,30 @@ export class AnonymizationService {
     this.executor = new AnonymizationExecutor(prisma);
   }
 
-  /** Deactivated at least `candidateAfterDays` ago, not anonymized, no legal hold. */
-  async candidates(now: Date = new Date()): Promise<AnonymizationCandidate[]> {
+  /**
+   * Deactivated at least `candidateAfterDays` ago, not anonymized, no legal hold.
+   * W3.54 (`BA-privacy-11`): `updatedAt asc, id asc` with a keyset cursor, so the
+   * candidate register is not capped at the first two hundred people.
+   */
+  async candidates(
+    now: Date = new Date(),
+    page: PrivacyPageQuery = {},
+  ): Promise<PrivacyPage<AnonymizationCandidate>> {
     const configuration = await this.configurationLoader.load();
     const before = new Date(now.getTime() - configuration.candidateAfterDays * 86_400_000);
+    const limit = clampPrivacyLimit(page.limit);
+    const cursor = decodePrivacyCursor(page.cursor);
+    const baseWhere = {
+      isActive: false,
+      anonymizedAt: null,
+      legalHoldAt: null,
+      OR: [
+        { directoryDeactivatedAt: { lte: before } },
+        { directoryDeactivatedAt: null, updatedAt: { lte: before } },
+      ],
+    };
     const rows = await this.prisma.user.findMany({
-      where: {
-        isActive: false,
-        anonymizedAt: null,
-        legalHoldAt: null,
-        OR: [
-          { directoryDeactivatedAt: { lte: before } },
-          { directoryDeactivatedAt: null, updatedAt: { lte: before } },
-        ],
-      },
+      where: { AND: [baseWhere, privacyCursorWhere('updatedAt', cursor, 'asc')] },
       select: {
         id: true,
         displayName: true,
@@ -184,16 +202,28 @@ export class AnonymizationService {
         _count: { select: { requestedTickets: true } },
       },
       orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
-      take: privacyLimits.candidatesListed,
+      take: limit + 1,
     });
-    return rows.map((row) => ({
-      id: row.id,
-      displayName: row.displayName,
-      email: row.email,
-      inactiveSince: (row.directoryDeactivatedAt ?? row.updatedAt).toISOString(),
-      deactivatedBy: row.directoryDeactivatedAt === null ? 'admin' : 'directory',
-      requestedTickets: row._count.requestedTickets,
-    }));
+    const total = await this.prisma.user.count({ where: baseWhere });
+    // The cursor is built from the stored sort key (`updatedAt`), the view only
+    // carries the display form of it.
+    const result = toPrivacyPage({
+      rows,
+      limit,
+      total,
+      cursorOf: (row) => ({ k: row.updatedAt.toISOString(), id: row.id }),
+    });
+    return {
+      ...result,
+      items: result.items.map((row) => ({
+        id: row.id,
+        displayName: row.displayName,
+        email: row.email,
+        inactiveSince: (row.directoryDeactivatedAt ?? row.updatedAt).toISOString(),
+        deactivatedBy: row.directoryDeactivatedAt === null ? 'admin' : 'directory',
+        requestedTickets: row._count.requestedTickets,
+      })),
+    };
   }
 
   async blockers(userId: string, actorUserId: string | null): Promise<AnonymizationBlockReason[]> {
@@ -285,13 +315,31 @@ export class AnonymizationService {
     throw new Error('pseudonym_allocation_failed');
   }
 
-  async listErasures(): Promise<ErasureView[]> {
-    const rows = (await this.prisma.privacyErasure.findMany({
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: privacyLimits.candidatesListed,
-      select: erasureSelect,
-    })) as ErasureRecord[];
-    return rows.map((row) => toErasureView(row));
+  async listErasures(
+    page: PrivacyPageQuery & { readonly status?: string } = {},
+  ): Promise<PrivacyPage<ErasureView>> {
+    const limit = clampPrivacyLimit(page.limit);
+    const cursor = decodePrivacyCursor(page.cursor);
+    const baseWhere = page.status === undefined ? {} : { status: page.status };
+    const [rows, total, backlog] = await Promise.all([
+      this.prisma.privacyErasure.findMany({
+        where: { AND: [baseWhere, privacyCursorWhere('createdAt', cursor, 'desc')] },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
+        select: erasureSelect,
+      }) as Promise<ErasureRecord[]>,
+      this.prisma.privacyErasure.count({ where: baseWhere }),
+      this.prisma.privacyErasure.count({
+        where: { status: { in: ['PENDING_APPROVAL', 'QUEUED', 'RUNNING', 'PARTIAL'] } },
+      }),
+    ]);
+    return toPrivacyPage({
+      rows: rows.map((row) => toErasureView(row)),
+      limit,
+      total,
+      backlog,
+      cursorOf: (view) => ({ k: view.createdAt, id: view.id }),
+    });
   }
 
   async getErasure(id: string): Promise<ErasureView> {

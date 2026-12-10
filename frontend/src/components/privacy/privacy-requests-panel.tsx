@@ -20,10 +20,16 @@ import { localizePersonName } from "@/lib/privacy/privacy-view";
 import {
   listDataSubjectRequests,
   type DataSubjectRequest,
+  type PrivacyPage,
   type DataSubjectRequestScope,
   type DataSubjectRequestStatus,
 } from "@/services/privacy-api";
-import { PanelIntro, useDateFormat, useUserDirectory } from "./privacy-shared";
+import {
+  PanelIntro,
+  PrivacyPageFooter,
+  useDateFormat,
+  useUserDirectory,
+} from "./privacy-shared";
 import { ScrollRegion } from "@/components/ui/scroll-region";
 
 const statusTones: Record<DataSubjectRequestStatus, BadgeTone> = {
@@ -53,7 +59,10 @@ export function PrivacyRequestsPanel({
   const { t, i18n } = useTranslation();
   const format = useDateFormat();
   const [scope, setScope] = useState<DataSubjectRequestScope>("open");
-  const [requests, setRequests] = useState<readonly DataSubjectRequest[] | null>(null);
+  // W3.54 (`BA-privacy-11`): a page at a time, with `total` and the open backlog.
+  const [requestsPage, setRequestsPage] = useState<PrivacyPage<DataSubjectRequest> | null>(null);
+  const requests = requestsPage?.items ?? null;
+  const [pageLoading, setPageLoading] = useState(false);
   const [loadError, setLoadError] = useState<{ key: ApiErrorKey; requestId: string | null } | null>(
     null,
   );
@@ -63,7 +72,7 @@ export function PrivacyRequestsPanel({
 
   const reload = useCallback(async () => {
     try {
-      setRequests(await listDataSubjectRequests(scope));
+      setRequestsPage(await listDataSubjectRequests(scope));
       setLoadError(null);
     } catch (caught) {
       setLoadError({ key: mapApiError(caught), requestId: readApiRequestId(caught) });
@@ -71,9 +80,22 @@ export function PrivacyRequestsPanel({
   }, [scope]);
 
   useEffect(() => {
-    setRequests(null);
+    setRequestsPage(null);
     void reload();
   }, [reload]);
+
+  const loadMore = useCallback(async () => {
+    if (requestsPage === null || requestsPage.nextCursor === null) return;
+    setPageLoading(true);
+    try {
+      const next = await listDataSubjectRequests(scope, { cursor: requestsPage.nextCursor });
+      setRequestsPage({ ...next, items: [...requestsPage.items, ...next.items] });
+    } catch (caught) {
+      setLoadError({ key: mapApiError(caught), requestId: readApiRequestId(caught) });
+    } finally {
+      setPageLoading(false);
+    }
+  }, [requestsPage, scope]);
 
   const replace = (updated: DataSubjectRequest) => {
     setSelected(updated);
@@ -179,6 +201,14 @@ export function PrivacyRequestsPanel({
             </tbody>
           </table>
         </ScrollRegion>
+      )}
+      {requestsPage === null ? null : (
+        <PrivacyPageFooter
+          page={requestsPage}
+          loading={pageLoading}
+          onMore={() => void loadMore()}
+          testId="privacy-requests-page"
+        />
       )}
 
       <CreateRequestSheet

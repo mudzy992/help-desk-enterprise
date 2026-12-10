@@ -224,7 +224,7 @@ describeIfDatabase('retention (integration)', () => {
 
     // The request exists as a row, an operator can see it, and the intent is in
     // the outbox in the same transaction - no queue call was needed to get here.
-    const visible = await service(config).listRuns('sessions');
+    const visible = (await service(config).listRuns({ category: 'sessions' })).items;
     expect(visible.find((run) => run.id === requested.runId)).toMatchObject({ status: 'QUEUED' });
     const intent = await prisma.outboxMessage.findFirst({
       where: { topic: 'privacy.retention.run', dedupeKey: `retention:${requested.runId}` },
@@ -759,11 +759,39 @@ describeIfDatabase('retention (integration)', () => {
     await expect(holds.set('ticket', ids.recent, 'Zahtjev suda br. 123', actor)).rejects.toMatchObject({
       code: 'INVALID_TRANSITION',
     });
-    expect((await holds.list()).map((hold) => hold.id)).toEqual(expect.arrayContaining([ids.recent, ids.held]));
+    expect((await holds.list()).items.map((hold) => hold.id)).toEqual(
+      expect.arrayContaining([ids.recent, ids.held]),
+    );
     await holds.clear('ticket', ids.recent, 'Postupak okončan', actor);
     expect((await prisma.ticket.findUniqueOrThrow({ where: { id: ids.recent } })).legalHoldAt).toBeNull();
     expect(await prisma.auditLog.count({ where: { entityId: ids.recent, action: { startsWith: 'privacy.legal_hold' } } })).toBe(2);
     await expect(holds.set('user', 'missing', 'Razlog razlog', actor)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('W3.54: legal holds page across both tables without repeating or skipping a row', async () => {
+    // Two of them are set in `beforeAll`: a held ticket and a held user. They live
+    // in different tables, which is exactly the case a per-table `take` used to cut.
+    const holds = new LegalHoldService(prisma as never);
+    const expectIds = new Set([ids.held, ids.heldRequester]);
+    const first = await holds.list({ limit: 1 });
+    expect(first.items).toHaveLength(1);
+    expect(first.total).toBeGreaterThanOrEqual(2);
+    expect(first.nextCursor).not.toBeNull();
+    const seen = [...first.items];
+    let cursor = first.nextCursor;
+    for (let guard = 0; cursor !== null && guard < 20; guard += 1) {
+      const next = await holds.list({ limit: 1, cursor });
+      seen.push(...next.items);
+      cursor = next.nextCursor;
+    }
+    const seenIds = seen.map((hold) => hold.id);
+    // No duplicates across pages, and both tables are reachable.
+    expect(new Set(seenIds).size).toBe(seenIds.length);
+    for (const id of expectIds) expect(seenIds).toContain(id);
+    // Newest first: `heldAt desc`, then `ticket` before `user`.
+    const timestamps = seen.map((hold) => Date.parse(hold.heldAt));
+    expect([...timestamps].sort((left, right) => right - left)).toEqual(timestamps);
+    await expect(holds.list({ cursor: 'not-a-cursor' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
 
   it('redacts archived articles, their comments, views, change log and inbox copies (W7.87)', async () => {

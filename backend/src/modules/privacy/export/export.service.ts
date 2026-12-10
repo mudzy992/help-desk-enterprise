@@ -17,6 +17,14 @@ import { PrivacyConfigurationLoader } from '../privacy-configuration.loader';
 import { privacyErrorCodes, privacyLimits, type ExportStatus } from '../privacy.constants';
 import { PrivacyError } from '../privacy.error';
 import { PrivacyIntentService } from '../outbox/privacy-intent.service';
+import {
+  clampPrivacyLimit,
+  decodePrivacyCursor,
+  privacyCursorWhere,
+  toPrivacyPage,
+  type PrivacyPage,
+  type PrivacyPageQuery,
+} from '../listing/privacy-page';
 import { ExportBuilder, type ExportSummary } from './export-builder';
 import { createExportDecryptStream, createExportEncryptStream, readExportDecryptionKeys, readExportMasterKey } from './export-cipher';
 import { trackExportDelivery, type ExportDeliveryReason } from './export-delivery';
@@ -187,13 +195,34 @@ export class PrivacyExportService {
     return { view: await this.get(created.id, actorId), queued: true };
   }
 
-  async list(actorUserId: string): Promise<ExportView[]> {
-    const rows = (await this.prisma.privacyExport.findMany({
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: privacyLimits.requestsListed,
-      select: exportSelect,
-    })) as ExportRow[];
-    return this.toViews(rows, actorUserId);
+  /**
+   * W3.54 (`BA-privacy-11`): `createdAt desc, id desc` with a keyset cursor, plus
+   * the total and the backlog of exports still waiting for a worker.
+   */
+  async list(
+    actorUserId: string,
+    page: PrivacyPageQuery & { readonly status?: string } = {},
+  ): Promise<PrivacyPage<ExportView>> {
+    const limit = clampPrivacyLimit(page.limit);
+    const cursor = decodePrivacyCursor(page.cursor);
+    const baseWhere = page.status === undefined ? {} : { status: page.status };
+    const [rows, total, backlog] = await Promise.all([
+      this.prisma.privacyExport.findMany({
+        where: { AND: [baseWhere, privacyCursorWhere('createdAt', cursor, 'desc')] },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
+        select: exportSelect,
+      }) as Promise<ExportRow[]>,
+      this.prisma.privacyExport.count({ where: baseWhere }),
+      this.prisma.privacyExport.count({ where: { status: { in: ['QUEUED', 'RUNNING'] } } }),
+    ]);
+    return toPrivacyPage({
+      rows: await this.toViews(rows, actorUserId),
+      limit,
+      total,
+      backlog,
+      cursorOf: (view) => ({ k: view.createdAt, id: view.id }),
+    });
   }
 
   async get(id: string, actorUserId: string): Promise<ExportView> {

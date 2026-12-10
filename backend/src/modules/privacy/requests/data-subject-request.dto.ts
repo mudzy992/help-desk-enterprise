@@ -1,5 +1,16 @@
 import { Transform } from 'class-transformer';
-import { IsDateString, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 import {
   dataSubjectRequestChannels,
   dataSubjectRequestTypes,
@@ -91,8 +102,25 @@ export class CloseDataSubjectRequestDto {
   resultRef?: string;
 }
 
+/**
+ * W3.54 (`BA-privacy-11`): the list carries a cursor and a page size; the surface
+ * also reports `total` and `backlog` so an operator can see that there is more
+ * than the page in front of them.
+ */
 export class ListDataSubjectRequestsQueryDto {
   @IsOptional()
   @IsIn(['open', 'closed', 'all'])
   scope?: 'open' | 'closed' | 'all';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  cursor?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  limit?: number;
 }

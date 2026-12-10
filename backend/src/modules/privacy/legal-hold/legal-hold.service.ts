@@ -6,6 +6,14 @@ import type { PrivacyActor } from '../privacy-actor';
 import { privacyErrorCodes } from '../privacy.constants';
 import { PrivacyError } from '../privacy.error';
 import { integrationRetentionLegalHoldLockKey } from './integration-retention-hold-lock';
+import {
+  clampPrivacyLimit,
+  decodePrivacyCursor,
+  toPrivacyPage,
+  type PrivacyCursor,
+  type PrivacyPage,
+  type PrivacyPageQuery,
+} from '../listing/privacy-page';
 
 export type LegalHoldTarget = 'ticket' | 'user';
 
@@ -18,7 +26,24 @@ export type LegalHoldView = {
   readonly reason: string | null;
 };
 
-const listLimit = 500;
+/**
+ * W3.54 (`BA-privacy-11`): holds live in two tables and are shown as one register.
+ * The merge order is fixed — `heldAt desc`, then `ticket` before `user`, then
+ * `id desc` — and the cursor encodes the tuple (`<target>:<id>`) so the page
+ * boundary is stable across both tables.
+ */
+const holdTargets: readonly LegalHoldTarget[] = ['ticket', 'user'];
+
+function isHoldTarget(value: string): value is LegalHoldTarget {
+  return (holdTargets as readonly string[]).includes(value);
+}
+
+function holdCompare(a: LegalHoldView, b: LegalHoldView): number {
+  const byTime = b.heldAt.localeCompare(a.heldAt);
+  if (byTime !== 0) return byTime;
+  if (a.target !== b.target) return a.target === 'ticket' ? -1 : 1;
+  return b.id.localeCompare(a.id);
+}
 
 /**
  * Paket 2.6 (§7.4): a legal hold blocks retention of a ticket (all
@@ -29,22 +54,28 @@ const listLimit = 500;
 export class LegalHoldService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list(): Promise<LegalHoldView[]> {
-    const [tickets, users] = await Promise.all([
+  async list(page: PrivacyPageQuery = {}): Promise<PrivacyPage<LegalHoldView>> {
+    const limit = clampPrivacyLimit(page.limit);
+    const cursor = decodePrivacyCursor(page.cursor);
+    const ticketAfter = this.unionAfter('ticket', cursor);
+    const userAfter = this.unionAfter('user', cursor);
+    const [tickets, users, ticketTotal, userTotal] = await Promise.all([
       this.prisma.ticket.findMany({
-        where: { legalHoldAt: { not: null } },
+        where: { AND: [{ legalHoldAt: { not: null } }, ticketAfter] },
         select: { id: true, ticketNumber: true, legalHoldAt: true, legalHoldReason: true },
-        orderBy: { legalHoldAt: 'desc' },
-        take: listLimit,
+        orderBy: [{ legalHoldAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
       }),
       this.prisma.user.findMany({
-        where: { legalHoldAt: { not: null } },
+        where: { AND: [{ legalHoldAt: { not: null } }, userAfter] },
         select: { id: true, displayName: true, legalHoldAt: true, legalHoldReason: true },
-        orderBy: { legalHoldAt: 'desc' },
-        take: listLimit,
+        orderBy: [{ legalHoldAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
       }),
+      this.prisma.ticket.count({ where: { legalHoldAt: { not: null } } }),
+      this.prisma.user.count({ where: { legalHoldAt: { not: null } } }),
     ]);
-    return [
+    const rows: LegalHoldView[] = [
       ...tickets.map((row) => ({
         target: 'ticket' as const,
         id: row.id,
@@ -59,7 +90,36 @@ export class LegalHoldService {
         heldAt: row.legalHoldAt!.toISOString(),
         reason: row.legalHoldReason,
       })),
-    ];
+    ].sort(holdCompare);
+    return toPrivacyPage({
+      rows,
+      limit,
+      total: ticketTotal + userTotal,
+      cursorOf: (row) => ({ k: row.heldAt, id: `${row.target}:${row.id}` }),
+    });
+  }
+
+  /**
+   * Keyset predicate for the merged register, expressed per table. `ticket` sorts
+   * before `user` on equal `heldAt`, so a cursor that sits on a ticket still lets
+   * every user row with the same instant through.
+   */
+  private unionAfter(
+    target: LegalHoldTarget,
+    cursor: PrivacyCursor | null,
+  ): Record<string, unknown> {
+    if (cursor === null) return {};
+    const [cursorTarget, id] = cursor.id.split(':', 2);
+    if (cursorTarget === undefined || id === undefined || !isHoldTarget(cursorTarget)) {
+      throw new PrivacyError(privacyErrorCodes.invalidInput, { field: 'cursor' });
+    }
+    const at = new Date(cursor.k);
+    // Rows come after the cursor when they are older, or share the instant but
+    // sort later: `ticket` before `user`, and within one table by `id desc`.
+    const clauses: Record<string, unknown>[] = [{ legalHoldAt: { lt: at } }];
+    if (target > cursorTarget) clauses.push({ legalHoldAt: at });
+    else if (target === cursorTarget) clauses.push({ AND: [{ legalHoldAt: at }, { id: { lt: id } }] });
+    return { OR: clauses };
   }
 
   async set(target: LegalHoldTarget, id: string, reason: string, actor: PrivacyActor, now = new Date()): Promise<LegalHoldView> {

@@ -52,6 +52,11 @@ import { PrivacyOutboxDispatcher } from './outbox/privacy-outbox.dispatcher';
 import { PrivacyExportService } from './export/export.service';
 import { PrivacyIdentityConfirmer } from './privacy-identity-confirmer';
 import { ProcessingRecordService } from './record/processing-record.service';
+import {
+  PrivacyErasureQueryDto,
+  PrivacyExportQueryDto,
+  PrivacyListingQueryDto,
+} from './listing/privacy-page.dto';
 
 /**
  * Paket 2.6 (§4): register of data subject requests. Reading needs
@@ -79,7 +84,7 @@ export class PrivacyController {
   @RequirePermissions(permissionKeys.privacyView)
   @Header('Cache-Control', 'no-store')
   listRequests(@Query() query: ListDataSubjectRequestsQueryDto) {
-    return this.call(() => this.requestsService.list(query.scope ?? 'open'));
+    return this.call(() => this.requestsService.list(query.scope ?? 'open', new Date(), query));
   }
 
   @Get('requests/:id')
@@ -140,7 +145,7 @@ export class PrivacyController {
   @RequirePermissions(permissionKeys.privacyView)
   @Header('Cache-Control', 'no-store')
   retentionRuns(@Query() query: RetentionRunsQueryDto) {
-    return this.call(() => this.retentionService.listRuns(query.category));
+    return this.call(() => this.retentionService.listRuns(query));
   }
 
   @Get('retention/runs/:id/refs.csv')
@@ -191,8 +196,8 @@ export class PrivacyController {
   @Get('legal-holds')
   @RequirePermissions(permissionKeys.privacyView)
   @Header('Cache-Control', 'no-store')
-  legalHolds() {
-    return this.call(() => this.legalHoldService.list());
+  legalHolds(@Query() query: PrivacyListingQueryDto) {
+    return this.call(() => this.legalHoldService.list(query));
   }
 
   @Put('legal-holds/:target/:id')
@@ -225,8 +230,8 @@ export class PrivacyController {
   @RequireRoles(authorizationRoleKeys.superAdmin)
   @RequirePermissions(permissionKeys.privacyAnonymize)
   @Header('Cache-Control', 'no-store')
-  anonymizationCandidates() {
-    return this.call(() => this.anonymizationService.candidates());
+  anonymizationCandidates(@Query() query: PrivacyListingQueryDto) {
+    return this.call(() => this.anonymizationService.candidates(new Date(), query));
   }
 
   /** Blockers and dry run (counts, three examples after replacement). Not audited — reads only. */
@@ -258,8 +263,8 @@ export class PrivacyController {
   @RequireRoles(authorizationRoleKeys.superAdmin)
   @RequirePermissions(permissionKeys.privacyAnonymize)
   @Header('Cache-Control', 'no-store')
-  erasures() {
-    return this.call(() => this.anonymizationService.listErasures());
+  erasures(@Query() query: PrivacyErasureQueryDto) {
+    return this.call(() => this.anonymizationService.listErasures(query));
   }
 
   @Get('anonymization/erasures/:id')
@@ -311,8 +316,8 @@ export class PrivacyController {
   @Get('exports')
   @RequirePermissions(permissionKeys.privacyManage)
   @Header('Cache-Control', 'no-store')
-  exports(@Req() request: AuthenticatedHttpRequest) {
-    return this.call(() => this.exportService.list(privacyActorOf(request).principal.subjectId));
+  exports(@Query() query: PrivacyExportQueryDto, @Req() request: AuthenticatedHttpRequest) {
+    return this.call(() => this.exportService.list(privacyActorOf(request).principal.subjectId, query));
   }
 
   @Get('exports/:id')

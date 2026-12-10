@@ -324,7 +324,7 @@ describeIfDatabase('anonymization (integration)', () => {
   });
 
   it('lists the subject as a candidate and previews without writing', async () => {
-    expect((await service.candidates()).map((c) => c.id)).toContain(ids.subject);
+    expect((await service.candidates()).items.map((c) => c.id)).toContain(ids.subject);
     const preview = await service.preview(ids.subject);
     expect(preview.ticketsInScope).toBe(2);
     expect(preview.ticketsOnLegalHold).toBe(1);
