@@ -1,4 +1,5 @@
 import { buildPersistedChangeLogDiff } from './build-persisted-change-log-diff';
+import { assertChangeLogDiffBudget } from './change-log-diff-budget';
 import { resolveChangeLogCorrelation } from './change-log-correlation';
 import { ChangeLogError } from './change-log.error';
 import { changeLogErrorCodes } from './change-log.constants';
@@ -35,6 +36,14 @@ export async function recordChangeLog(
   transaction: ChangeLogTransaction,
   input: RecordChangeLogInput,
 ): Promise<RecordedChangeLog> {
+  /*
+    W3.80 (`BA-clog-16`): the same budget, applied to the **payload** and applied
+    first — before redaction walks it, before the chain hash reads it and before
+    anything is written. `buildChangeLogDiff` already guarded the two snapshots it
+    was given; this covers a caller that assembled a diff by hand and every value
+    that only exists in the assembled payload.
+  */
+  assertChangeLogDiffBudget({ values: [{ label: 'diff', value: input.diff }] });
   // W3.20 (`BA-clog-04`): redaction happens before validation and persistence, so
   // no caller can leave a secret-shaped value in `before`, `after` or `changes`.
   const command = assertChangeLogInvariants({

@@ -932,7 +932,7 @@
     {
       "id": "BA-clog-16",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.80, [466](../implementation/466-w380-ba-clog-16-change-log-diff-budget.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3

@@ -80,9 +80,45 @@ export const changeLogErrorCodes = {
   idempotencyReplay: 'CHANGE_LOG_IDEMPOTENCY_REPLAY',
   /** W3.78: a correlation id that is not an id (too long, not a string). */
   correlationInvalid: 'CHANGE_LOG_CORRELATION_INVALID',
+  /**
+   * W3.80 (`BA-clog-16`): the value handed to the recorder is not JSON — a cycle,
+   * a `Date`, `NaN`, a `BigInt`, `undefined` or a function. Storing it would mean
+   * storing something else than what was diffed.
+   */
+  diffNotJson: 'CHANGE_LOG_DIFF_NOT_JSON',
+  /** W3.80: the value is JSON but too deep, too large or too wide to be one row. */
+  diffBudgetExceeded: 'CHANGE_LOG_DIFF_BUDGET_EXCEEDED',
 } as const;
 
 export const maximumChangeReasonLength = 512;
+
+/**
+ * W3.80 (`BA-clog-16`): the write-side budget of one persisted diff.
+ *
+ * These are the numbers the canonicalizer, the differ, the redactor and the chain
+ * hash all operate inside, so they bound the cost of **writing** as well as the
+ * cost of every later read. They are deliberately generous for real content — a
+ * ticket description, a settings blob, a config snapshot — and small enough that a
+ * hostile or buggy caller is refused instead of turning one row into a stack
+ * overflow or a megabyte the history UI can never page through.
+ *
+ * - `maximumDepth` 32: well below the call stack, well above any form, settings
+ *   blob or configuration document in the product (the deepest is ~7).
+ * - `maximumNodes` 50 000: a configuration snapshot with every setting, form and
+ *   template still fits; a value with more leaves than that is a document, not a
+ *   diff of one.
+ * - `maximumStringLength` 262 144: a single string can be a whole serialized
+ *   registry — the e-mail template registry is already ~20 KB — but not a file.
+ * - `maximumSerializedBytes` 1 048 576: the diff row as a whole, measured together
+ *   for `before` and `after`. It is a ceiling, not a target: `W3.76`'s storage
+ *   report is where the *policy* number lives, and an operator tunes that.
+ */
+export const changeLogDiffLimits = {
+  maximumDepth: 32,
+  maximumNodes: 50_000,
+  maximumStringLength: 262_144,
+  maximumSerializedBytes: 1_048_576,
+} as const;
 
 /**
  * W3.74 (`BA-clog-10`): a history read is a page, never "the history".

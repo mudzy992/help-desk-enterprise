@@ -20,6 +20,21 @@ describe('projectConfigSnapshotToScopes', () => {
     expect(projected.templates).toBeUndefined();
   });
 
+  /*
+   * W3.80 (`BA-clog-16`): "not collected" must be an **absent** key, not a key whose
+   * value is `undefined` - `JSON.stringify` silently drops the latter, so the payload
+   * the change-log diff measured would not be the payload that got stored. The writer
+   * refuses `undefined` outright, which is how this surfaced.
+   */
+  it('omits an out-of-scope section instead of setting it to undefined', () => {
+    const projected = projectConfigSnapshotToScopes(snapshot, ['settings']);
+
+    expect(Object.keys(projected)).not.toContain('templates');
+    expect(JSON.parse(JSON.stringify(projected))).toEqual(
+      JSON.parse(JSON.stringify({ ...projected, templates: undefined })),
+    );
+  });
+
   it('keeps catalog and forms together (one domain, two sections)', () => {
     const projected = projectConfigSnapshotToScopes(snapshot, ['catalog']);
 
