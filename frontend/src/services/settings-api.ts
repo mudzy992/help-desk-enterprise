@@ -70,6 +70,10 @@ export type SettingDependentReset = {
 /** Paket 5.3.3: both write endpoints answer 200 with what actually changed. */
 export type SettingsWriteResponse = {
   readonly updatedKeys: readonly string[];
+  /** W3.56: rows erased by an explicit `clear` (the key fell back to its default). */
+  readonly clearedKeys?: readonly string[];
+  /** W3.56: keys the payload named but asked to leave untouched. */
+  readonly unchangedKeys?: readonly string[];
   readonly resetDependents: readonly SettingDependentReset[];
 };
 

@@ -24,8 +24,10 @@ import {
 import {
   createConfigStaleError,
   createDependencyUnmetError,
+  createSettingCommandError,
   mapChangeLogErrorToSettingsError,
 } from './settings.error';
+import { assertSettingValueWritable } from './settings-write-commands';
 import { assertSettingsWritableBy } from './settings-write-policy';
 import type {
   SettingDefinition,
@@ -61,6 +63,14 @@ export type PersistSettingValuesOptions = {
 
 export type PersistSettingValuesResult = {
   readonly updatedKeys: readonly string[];
+  /**
+   * W3.56 (`BA-settings-06`): keys whose row was erased by an explicit `clear`.
+   * Only keys that actually had a row — clearing what was never stored is a
+   * no-op, not an audit entry.
+   */
+  readonly clearedKeys: readonly string[];
+  /** W3.56: keys accepted with `action: "unchanged"` — nothing was written. */
+  readonly unchangedKeys: readonly string[];
   readonly resets: readonly SettingDependentReset[];
   /**
    * W3.25 (`BA-settings-02`): the settings revision this commit produced. One
@@ -88,6 +98,16 @@ export async function persistSettingValue(
 }
 
 /**
+ * W3.56 (`BA-settings-06`): one item is one command. `clear` has no value and
+ * erases the row; everything else is a `replace`.
+ */
+export type SettingValueItem = {
+  readonly definition: SettingDefinition;
+  readonly value?: SettingValue;
+  readonly action?: 'replace' | 'clear';
+};
+
+/**
  * Paket 4.1: several keys under one reason, all-or-nothing. Every value is
  * validated before anything is written, then all rows and change-log entries
  * go into a single transaction (one change-log entry per key, as before).
@@ -101,7 +121,7 @@ export async function persistSettingValue(
 export async function persistSettingValues(
   prisma: PrismaService,
   registry: SettingsRegistry,
-  items: readonly { readonly definition: SettingDefinition; readonly value: SettingValue }[],
+  items: readonly SettingValueItem[],
   mutation: SettingsMutationInput,
   options: PersistSettingValuesOptions = {},
 ): Promise<PersistSettingValuesResult> {
@@ -114,12 +134,30 @@ export async function persistSettingValues(
     items.map((item) => item.definition),
     source,
   );
-  const validated = items.map((item) =>
-    validateSettingValue(item.definition, item.value),
+  const replacements = items.filter(
+    (item) => (item.action ?? 'replace') === 'replace',
   );
+  const clears = items.filter((item) => item.action === 'clear');
+  const validated = new Map<SettingDefinition, SettingValue>();
+  for (const item of replacements) {
+    if (item.value === undefined) {
+      throw createSettingCommandError({
+        key: item.definition.key,
+        action: 'replace',
+        reason: 'value_required',
+      });
+    }
+    const value = validateSettingValue(item.definition, item.value);
+    // Refuse the placeholder before the transaction: storing `[REDACTED]` is the
+    // defect this package closes, and it must fail for every writer (API, CLI,
+    // install), not only the one that happens to know about it.
+    assertSettingValueWritable(item.definition, value);
+    validated.set(item.definition, value);
+  }
   const explicitKeys = new Set(items.map((item) => item.definition.key));
   const dirtyKeys = new Set(explicitKeys);
 
+  const clearedKeys: string[] = [];
   const committed = await runSettingsTransaction(prisma, async (transaction) => {
     // W3.26: take the config lock *before* reading anything. Every settings
     // writer queues here, so the state read below cannot be overtaken by a
@@ -138,9 +176,11 @@ export async function persistSettingValues(
     const currentState = await readState(transaction, registry);
     const projectedState = currentState.withOverrides(
       new Map(
-        items.map((item, index) => [
+        items.map((item) => [
           item.definition.key,
-          { value: validated[index], isPending: true },
+          item.action === 'clear'
+            ? { isRemoved: true, isPending: true }
+            : { value: validated.get(item.definition), isPending: true },
         ]),
       ),
     );
@@ -162,11 +202,22 @@ export async function persistSettingValues(
       : [];
     const resetsByParent = new Map(plans.map((plan) => [plan.causedBy, plan]));
 
-    for (const [index, { definition }] of items.entries()) {
-      await writeSetting(transaction, definition, validated[index], reason, mutation.actorUserId, {
+    for (const { definition } of replacements) {
+      const value = validated.get(definition);
+      if (value === undefined) continue;
+      await writeSetting(transaction, definition, value, reason, mutation.actorUserId, {
         resetDependents: resetsByParent.get(definition.key)?.resets,
         source,
       });
+    }
+    for (const { definition } of clears) {
+      if (
+        await clearSetting(transaction, definition, reason, mutation.actorUserId, {
+          source,
+        })
+      ) {
+        clearedKeys.push(definition.key);
+      }
     }
 
     const applied: SettingDependentReset[] = [];
@@ -204,7 +255,9 @@ export async function persistSettingValues(
   });
 
   return {
-    updatedKeys: [...explicitKeys],
+    updatedKeys: replacements.map((item) => item.definition.key),
+    clearedKeys,
+    unchangedKeys: [],
     resets: committed.resets,
     revision: committed.revision,
   };
@@ -301,6 +354,52 @@ async function writeSetting(
         : { writeSource: options.source }),
     }),
   });
+}
+
+/**
+ * W3.56 (`BA-settings-06`): `clear` erases the row, so the key falls back to its
+ * default (a secret becomes *unset* — that is what an operator calling `clear`
+ * means). The change log entry is a `delete`: `before` is the value that existed,
+ * `after` is empty. An unreadable stored value must still be clearable, so a
+ * failed decryption is logged as "no readable before" instead of blocking the fix.
+ */
+async function clearSetting(
+  transaction: SettingsTransaction,
+  definition: SettingDefinition,
+  reason: string,
+  actorUserId: string | null,
+  options: { readonly source?: SettingsWriteSource } = {},
+): Promise<boolean> {
+  const stored = await transaction.appSetting.findUnique({
+    where: { key: definition.key },
+    select: { value: true },
+  });
+  if (stored === null) return false;
+  let beforeValue: SettingValue | undefined;
+  try {
+    beforeValue = validateSettingValue(
+      definition,
+      readStoredSettingValue(definition, stored.value),
+    );
+  } catch {
+    beforeValue = undefined;
+  }
+  await transaction.appSetting.deleteMany({ where: { key: definition.key } });
+  await recordChangeLog(asChangeLogTransaction(transaction), {
+    entityType: changeLogEntityTypes.setting,
+    entityId: definition.key,
+    reason,
+    actorUserId,
+    diff: buildSettingChangeLogDiff({
+      definition,
+      action: 'delete',
+      beforeValue,
+      ...(options.source === undefined || options.source === 'admin'
+        ? {}
+        : { writeSource: options.source }),
+    }),
+  });
+  return true;
 }
 
 function readRequiredReason(reason: string): string {

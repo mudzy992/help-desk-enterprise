@@ -5,6 +5,7 @@ import type { PrismaService } from '../common/prisma/prisma.service';
 import { applicationSettings } from '../modules/settings/definitions/application-settings';
 import { persistSettingValue } from '../modules/settings/persist-setting-value';
 import { createSettingsRegistry } from '../modules/settings/registry/create-settings-registry';
+import { isReservedSettingValue } from '../modules/settings/settings.redaction';
 import { validateSettingValue } from '../modules/settings/settings-value';
 import { isWorkflowOwned } from '../modules/settings/settings-write-policy';
 import type { SettingDefinition, SettingValue } from '../modules/settings/settings.types';
@@ -52,6 +53,14 @@ export function planSettings(
       // written — instead of failing halfway through the pack.
       if (isWorkflowOwned(definition)) {
         throw new Error('written by the install workflow, not by a settings pack');
+      }
+      // W3.56 (`BA-settings-06`): a config pack exported from a redacted read
+      // carries `[REDACTED]` for secrets. Importing it would store the marker as
+      // the credential, so the pack is refused here, before any write.
+      if (isReservedSettingValue(value)) {
+        throw new Error(
+          'is the redaction placeholder, not a value; omit the key to keep the stored one',
+        );
       }
       plan.push({ definition, value: validateSettingValue(definition, value as SettingValue) });
     } catch (error) {

@@ -1,4 +1,5 @@
 import { ChangeLogError } from '../change-log/change-log.error';
+import { redactedSecretPlaceholder } from './settings.redaction';
 import { changeLogErrorCodes } from '../change-log/change-log.constants';
 
 export const settingsErrorCodes = {
@@ -16,6 +17,17 @@ export const settingsErrorCodes = {
    * not edit this" from "you may not edit anything".
    */
   readOnly: 'SETTING_READ_ONLY',
+  /**
+   * W3.56 (`BA-settings-06`): the value is the placeholder a read hands out for a
+   * secret. Storing it would overwrite a working credential with `[REDACTED]`,
+   * and the redacted change log could not show the loss.
+   */
+  valueReserved: 'SETTING_VALUE_RESERVED',
+  /**
+   * W3.56: the command itself is contradictory — a `replace` without a value, a
+   * `clear`/`unchanged` with one, or an unknown action. Nothing is written.
+   */
+  commandInvalid: 'SETTING_WRITE_COMMAND_INVALID',
 } as const;
 
 export class SettingsError extends Error {
@@ -94,6 +106,41 @@ export function createReadOnlySettingError(keys: readonly string[]): SettingsErr
     `Setting is written by the install workflow and cannot be edited here: ${keys.join(', ')}`,
     settingsErrorCodes.readOnly,
     { keys: [...keys], writePolicy: 'workflow', source: 'admin' },
+  );
+}
+
+/**
+ * W3.56: one refusal for the whole value, never a silent "treated as unchanged".
+ * A client that sends the redaction marker believes it is passing a secret; only
+ * an explicit `unchanged` says "keep what is stored".
+ */
+export function createReservedSettingValueError(key: string): SettingsError {
+  return new SettingsError(
+    `Setting ${key} cannot store the redaction placeholder; omit the value or send action "unchanged"`,
+    settingsErrorCodes.valueReserved,
+    { key, reservedValue: redactedSecretPlaceholder, action: 'unchanged' },
+  );
+}
+
+/**
+ * W3.56: `replace` needs a value, `clear` and `unchanged` forbid one. Refusing
+ * the contradiction is what makes the three commands unambiguous.
+ */
+export function createSettingCommandError(input: {
+  readonly key: string;
+  readonly action: string;
+  readonly reason: 'value_required' | 'value_not_allowed' | 'unknown_action';
+}): SettingsError {
+  const detail =
+    input.reason === 'value_required'
+      ? 'requires a value'
+      : input.reason === 'value_not_allowed'
+        ? 'must not carry a value'
+        : 'is not a known action';
+  return new SettingsError(
+    `Setting command for ${input.key} ${detail}: ${input.action}`,
+    settingsErrorCodes.commandInvalid,
+    { key: input.key, action: input.action, reason: input.reason },
   );
 }
 

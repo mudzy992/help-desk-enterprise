@@ -12,12 +12,16 @@ import {
   toInactiveSettingValue,
 } from './setting-state';
 import {
-  persistSettingValue,
   persistSettingValues,
   type PersistSettingValuesOptions,
   type PersistSettingValuesResult,
 } from './persist-setting-value';
 import { SettingsError } from './settings.error';
+import {
+  planSettingWrites,
+  type SettingWriteCommand,
+  type SettingWritePlan,
+} from './settings-write-commands';
 import { SETTINGS_REGISTRY } from './settings.registry-token';
 import {
   readSettingWithSnapshot,
@@ -126,26 +130,50 @@ export class SettingsService {
     mutation: SettingsMutationInput,
     options: PersistSettingValuesOptions = {},
   ): Promise<PersistSettingValuesResult> {
-    const definition = this.registry.requireDefinition(key);
-    const result = await persistSettingValue(
+    return this.applySettingCommands([{ key, value }], mutation, options);
+  }
+
+  /**
+   * W3.56 (`BA-settings-06`): the single write path for every command shape.
+   * `replace` carries a value, `clear` erases the row, `unchanged` is accepted
+   * and writes nothing — which is what a read-modify-write client sends for the
+   * secrets it did not retype, instead of echoing `[REDACTED]` back as a value.
+   */
+  async applySettingCommands(
+    commands: readonly SettingWriteCommand[],
+    mutation: SettingsMutationInput,
+    options: PersistSettingValuesOptions = {},
+  ): Promise<PersistSettingValuesResult> {
+    const plan = planSettingWrites(this.registry, commands);
+    if (plan.writes.length === 0 && plan.clears.length === 0) {
+      // Nothing to change is a success, not an error: an echo of the registry
+      // with every key marked `unchanged` must not fail the screen's save.
+      return {
+        updatedKeys: [],
+        clearedKeys: [],
+        unchangedKeys: [...plan.unchanged],
+        resets: [],
+        revision: await this.readRevision(),
+      };
+    }
+    const result = await persistSettingValues(
       this.prisma,
       this.registry,
-      definition,
-      value,
+      [
+        ...plan.writes.map((write) => ({
+          definition: write.definition,
+          value: write.value,
+        })),
+        ...plan.clears.map((clear) => ({
+          definition: clear.definition,
+          action: 'clear' as const,
+        })),
+      ],
       mutation,
       options,
     );
-    // Read-after-write inside the same request must see the new value, not the snapshot
-    // that was loaded before it (the install wizard writes a setting and reads it back).
-    const validatedValue = validateSettingValue(definition, value);
-    rememberSettingValue(definition.key, validatedValue);
-    rememberCriticalSettingValue(definition.key, validatedValue);
-    const realtime = toSettingsRealtimePayload(definition);
-    if (realtime !== null) {
-      this.settingsRealtimeHub?.publish(realtime);
-    }
-    await this.publishToOtherInstances(result.revision, realtime === null ? [] : [realtime]);
-    return result;
+    await this.rememberAfterWrite(plan, result);
+    return { ...result, unchangedKeys: [...plan.unchanged] };
   }
 
   /** Paket 4.1: several keys, one reason, one transaction (all-or-nothing). */
@@ -154,24 +182,30 @@ export class SettingsService {
     mutation: SettingsMutationInput,
     options: PersistSettingValuesOptions = {},
   ): Promise<PersistSettingValuesResult> {
-    const keys = new Set(entries.map((entry) => entry.key));
-    if (entries.length === 0 || keys.size !== entries.length) {
+    const seen = new Set(entries.map((entry) => entry.key));
+    if (entries.length === 0 || seen.size !== entries.length) {
       throw new SettingsError('Batch must contain distinct keys');
     }
-    const items = entries.map((entry) => ({ definition: this.registry.requireDefinition(entry.key), value: entry.value }));
-    const result = await persistSettingValues(
-      this.prisma,
-      this.registry,
-      items,
+    return this.applySettingCommands(
+      entries.map((entry) => ({ key: entry.key, value: entry.value })),
       mutation,
       options,
     );
+  }
+
+  /**
+   * Read-after-write inside the same request must see the new value, not the
+   * snapshot that was loaded before it (the install wizard writes a setting and
+   * reads it back). A cleared key is remembered as its default — for a secret
+   * that is "unset", not the old credential.
+   */
+  private async rememberAfterWrite(
+    plan: SettingWritePlan,
+    result: PersistSettingValuesResult,
+  ): Promise<void> {
     const published = new Set<string>();
     const broadcastEntries: SettingsUpdatedRealtimePayload[] = [];
-    for (const { definition, value } of items) {
-      const validatedValue = validateSettingValue(definition, value);
-      rememberSettingValue(definition.key, validatedValue);
-      rememberCriticalSettingValue(definition.key, validatedValue);
+    const publish = (definition: SettingDefinition) => {
       const realtime = toSettingsRealtimePayload(definition);
       const signature = realtime === null ? null : JSON.stringify(realtime);
       if (realtime !== null && signature !== null && !published.has(signature)) {
@@ -179,6 +213,18 @@ export class SettingsService {
         broadcastEntries.push(realtime);
         this.settingsRealtimeHub?.publish(realtime);
       }
+    };
+    for (const { definition, value } of plan.writes) {
+      rememberSettingValue(definition.key, value);
+      rememberCriticalSettingValue(definition.key, value);
+      publish(definition);
+    }
+    for (const { definition } of plan.clears) {
+      if (!result.clearedKeys.includes(definition.key)) continue;
+      const fallback = getSettingDefaultValue(definition);
+      rememberSettingValue(definition.key, fallback);
+      rememberCriticalSettingValue(definition.key, fallback);
+      publish(definition);
     }
     // Dependents that were reset are remembered too, so a read later in the
     // same request sees what the transaction wrote.
@@ -193,7 +239,6 @@ export class SettingsService {
       rememberCriticalSettingValue(definition.key, resetValue);
     }
     await this.publishToOtherInstances(result.revision, broadcastEntries);
-    return result;
   }
 
   /**

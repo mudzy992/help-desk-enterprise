@@ -4316,7 +4316,7 @@
     {
       "id": "BA-settings-06",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.56, [462](../implementation/462-w356-ba-settings-06-redaction-sentinel.md))",
       "source": "07-settings.md",
       "owner": "WS-C",
       "wave": 3

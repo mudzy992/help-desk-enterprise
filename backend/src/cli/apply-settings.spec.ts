@@ -41,6 +41,20 @@ describe('planSettings', () => {
     ).toThrow(/private\.install\.blueprint: written by the install workflow/);
   });
 
+  it('refuses the redaction placeholder as a value (W3.56)', () => {
+    // A pack exported from a redacted read carries `[REDACTED]` for every secret.
+    // Importing it must fail before the first write, not store the marker.
+    expect(() =>
+      planSettings(
+        {
+          'public.branding.organizationName': 'Visoko Grad',
+          'private.auth.adBindPassword': '[REDACTED]',
+        },
+        resolve,
+      ),
+    ).toThrow(/private\.auth\.adBindPassword: is the redaction placeholder/);
+  });
+
   it('rejects non-object input', () => {
     expect(() => planSettings([], resolve)).toThrow();
   });
