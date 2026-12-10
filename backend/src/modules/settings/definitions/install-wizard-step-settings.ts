@@ -6,6 +6,7 @@ import {
 import { settingCategoryIds } from '../setting-categories';
 import { installStepSavedKeys, installStepSkippedKeys } from '../setting-keys';
 import { definePrivateSetting } from '../registry/define-setting';
+import { workflowOnly } from '../registry/workflow-only';
 import type { SettingDefinition } from '../settings.types';
 
 /**
@@ -40,7 +41,7 @@ const sectionStepSettings: readonly SettingDefinition[] = installSettingsSection
         description: `Full package \u201e${label}\u201c section was deferred with "configure later"; the section keeps the registry defaults`,
         isRequired: false,
         defaultValue: false,
-        readOnly: true,
+        ...workflowOnly,
       }),
       definePrivateSetting({
         key: installStepSavedKeys[stepKey],
@@ -49,7 +50,7 @@ const sectionStepSettings: readonly SettingDefinition[] = installSettingsSection
         description: `Full package \u201e${label}\u201c section was answered in the install wizard; the section's keys may still hold their defaults`,
         isRequired: false,
         defaultValue: false,
-        readOnly: true,
+        ...workflowOnly,
       }),
     ];
   },
@@ -64,7 +65,7 @@ const recommendationStepSettings: readonly SettingDefinition[] = [
       'Security-recommendations step was deferred with "configure later"; the security settings keep their current values',
     isRequired: false,
     defaultValue: false,
-    readOnly: true,
+    ...workflowOnly,
   }),
   definePrivateSetting({
     key: installStepSavedKeys.securityRecommendations,
@@ -74,7 +75,7 @@ const recommendationStepSettings: readonly SettingDefinition[] = [
       'Security recommendations were reviewed in the install wizard; whether the values were applied is what the security settings themselves say',
     isRequired: false,
     defaultValue: false,
-    readOnly: true,
+    ...workflowOnly,
   }),
 ];
 

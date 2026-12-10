@@ -231,7 +231,7 @@ Frontend ima **jedan** izvor statusa: `InstallSetupProvider` (`nextStep`, `steps
 - `private.install.slaReview` (`confirmed` | `adjusted` | empty; F4.4)
 - `private.install.checklistDismissedAt` (string ISO | empty; F6.3 — kad je upisan, dashboard ne prikazuje karticu checkliste)
 - `private.install.steps.<stepKey>.skipped` (boolean, default false; F1 — `<stepKey>` je konačan skup iz registryja)
-  Svi `private.install.*` ključevi čarobnjaka su `readOnly` u registry metadata-i (IN18): Settings ekran ih prikazuje bez editora, uz oznaku „Čarobnjak“ i objašnjenje; API ih i dalje ne zaključava (metadata za UI, ne novo pravilo).
+  Svi `private.install.*` ključevi čarobnjaka nose `writePolicy: 'workflow'` (IN18): Settings ekran ih prikazuje bez editora, uz oznaku „Čarobnjak“ i objašnjenje. *W3.55 (`BA-settings-04`):* od 2027-01-19 to **je** serversko pravilo — `PUT /settings` i `PUT /settings/batch` vraćaju `403 SETTING_READ_ONLY`, a ključeve pišu samo čarobnjak, „Podesi kasnije“, rerun i checklist, sa `source` zapisanim u change logu (`writeSource`).
 - `private.auth.mode` (`local` | `entra_ad`)
 - `private.auth.jwtSigningSecret` (secret; wizard ga generiše na complete ako nedostaje)
 - `private.auth.localBreakGlass.enabled` (boolean, default true, nije isključivo iz wizarda)

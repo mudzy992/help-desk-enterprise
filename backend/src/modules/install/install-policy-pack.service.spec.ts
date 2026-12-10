@@ -76,11 +76,7 @@ describe('InstallPolicyPackService', () => {
 
   it('offers only the packs of the applied blueprint', async () => {
     const { service, harness } = await createService();
-    await harness.settingsService.setSettingValue(
-      settingKeys.privateInstallBlueprint,
-      'itServiceDesk',
-      { reason: 'install_wizard', actorUserId: harness.actorUserId },
-    );
+    await harness.saveInstallMarker(settingKeys.privateInstallBlueprint, 'itServiceDesk');
 
     const status = await service.getStatus();
 
@@ -122,11 +118,7 @@ describe('InstallPolicyPackService', () => {
 
   it('refuses a pack the blueprint does not offer', async () => {
     const { service, harness } = await createService();
-    await harness.settingsService.setSettingValue(
-      settingKeys.privateInstallBlueprint,
-      'itServiceDesk',
-      { reason: 'install_wizard', actorUserId: harness.actorUserId },
-    );
+    await harness.saveInstallMarker(settingKeys.privateInstallBlueprint, 'itServiceDesk');
 
     const error = await service
       .apply({ policyPackKey: policyPackKeys.hrRestricted })

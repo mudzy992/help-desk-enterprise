@@ -212,7 +212,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-settings-01 | P1       | Secret vrijednosti se čuvaju kao plaintext JSON bez envelope encryptiona                      | zatvoreno (W3.24, [421](../implementation/421-w324-ba-settings-01-secret-envelope-encryption.md)) | L        |
 | BA-settings-02 | P1       | Security konfiguracija i realtime događaj nisu cluster-atomic niti distribuirano invalidirani | zatvoreno (W3.25, [422](../implementation/422-w325-ba-settings-02-cluster-atomic-configuration.md)) | L        |
 | BA-settings-03 | P1       | Concurrent dependency write skew može commitovati nevažeće globalno stanje                    | zatvoreno (W3.26, [423](../implementation/423-w326-ba-settings-03-serialized-configuration-writes.md)) | L        |
-| BA-settings-04 | P2       | `readOnly` je samo UI metadata i API dopušta izmjenu install-owned ključeva                   | otvoreno | M        |
+| BA-settings-04 | P2       | `readOnly` je samo UI metadata i API dopušta izmjenu install-owned ključeva                   | zatvoreno (W3.55, [461](../implementation/461-w355-ba-settings-04-install-owned-write-policy.md)) | M        |
 | BA-settings-05 | P2       | Svaki ADMIN može čitati globalni private registry bez settings-read permissiona               | zatvoreno | M        |
 | BA-settings-06 | P2       | `[REDACTED]` placeholder može biti pohranjen kao stvarni secret                               | otvoreno | S        |
 | BA-settings-07 | P2       | Change log nema request ID korelaciju za configuration mutation                               | otvoreno | M        |
@@ -265,6 +265,18 @@ Brava je red `ConfigRevision` iz W3.25: `lockSettingsWrites()` izvršava `SELECT
 - **Korekcija:** owner/source metadata i server-side write policy; SettingsController odbija install-owned key, dok autorizovani install workflow koristi zaseban capability/internal command.
 - **Acceptance:** PUT/batch read-only keya vraća stabilan 403/409; install owner path i dalje radi i auditira source.
 - **Owner:** settings + install owner.
+
+**Status (W3.55, 2027-01-19):** zatvoreno. [`461`](../implementation/461-w355-ba-settings-04-install-owned-write-policy.md).
+Definicija sada nosi `writePolicy: 'registry' | 'workflow'`, a listing registryja iz toga **izvodi**
+`readOnly` — jedna činjenica za ekran i za API. `persistSettingValues` provjerava politiku **prije**
+validacije i prije transakcije: `source: 'admin'` (default, tj. `PUT /settings`, batch i
+`apply-settings` CLI) na bilo koji od 41 `private.install.*` ključa vraća stabilan **403
+`SETTING_READ_ONLY`** sa `details.keys`, a batch se odbija u cjelini. Čarobnjak, „Podesi kasnije“,
+rerun i checklist pišu sa `source: 'install' | 'system'`, a change log tada nosi `writeSource` u
+`after` snimci i kao diff liniju `add /writeSource` (običan admin upis ostaje bez tog polja).
+Frontend mapira kod na `errors.settingReadOnly` (bs/en). Bez migracije. Dokaz:
+`settings-read-only.spec` 8 (inventar, listing, pojedinačni upis, batch all-or-nothing, install put
+sa izvorom u logu, admin put bez polja, 403 na obje HTTP rute, regresija običnog ključa).
 
 ### BA-settings-05 — Globalni private read za svaki ADMIN role key
 
@@ -429,7 +441,7 @@ Secret encryption migracija je najosjetljivija: pogrešan key management može o
 | BA-settings-01 | AppSetting schema + persistence map         | ciphertext DB/backup test      | 0–1   |
 | BA-settings-02 | settings snapshot + local realtime hub      | two-instance critical update   | 0–3   |
 | BA-settings-03 | persist projected/final state bez revisiona | parallel dependency write      | 0–2   |
-| BA-settings-04 | `readOnly` metadata + persistence           | direct PUT/batch read-only     | 0–4   |
+| BA-settings-04 | `settings-write-policy.ts` + registry       | direct PUT/batch read-only 403 | 0–4   |
 | BA-settings-05 | controller read guard + registry response   | scoped ADMIN read denial       | 0–4   |
 | BA-settings-06 | redaction placeholder + validator           | registry payload round-trip    | 0–1/5 |
 | BA-settings-07 | controller mutation context/change log      | request correlation            | 0–5   |

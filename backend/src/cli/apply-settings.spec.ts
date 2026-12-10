@@ -29,6 +29,18 @@ describe('planSettings', () => {
     ).toThrow(/no\.such\.key[\s\S]*adRead\.enabled/);
   });
 
+  it('refuses install-workflow keys and writes none of the pack (W3.55)', () => {
+    expect(() =>
+      planSettings(
+        {
+          'public.branding.organizationName': 'Visoko Grad',
+          'private.install.blueprint': 'itServiceDesk',
+        },
+        resolve,
+      ),
+    ).toThrow(/private\.install\.blueprint: written by the install workflow/);
+  });
+
   it('rejects non-object input', () => {
     expect(() => planSettings([], resolve)).toThrow();
   });

@@ -14,6 +14,11 @@ export type ApiErrorKey =
    * was refused instead of overwriting a configuration nobody looked at.
    */
   | "errors.configStale"
+  /**
+   * W3.55 (`BA-settings-04`): the key is written by the install workflow, so the
+   * registry API refuses it even for a client that holds `settings.write`.
+   */
+  | "errors.settingReadOnly"
   | "errors.server"
   | "errors.network"
   | "errors.payloadTooLarge"
@@ -46,6 +51,9 @@ const codeKeys: Partial<Record<string, ApiErrorKey>> = {
   // W3.26: another administrator saved while this screen was open; nothing was
   // written, so the text has to say "reload", not "check your input".
   CONFIG_STALE: "errors.configStale",
+  // W3.55: the key belongs to the install workflow. "Check your input" would be
+  // wrong — the value may be fine; this client may just not write it.
+  SETTING_READ_ONLY: "errors.settingReadOnly",
   INCIDENT_STATUS_UNAVAILABLE: "errors.server",
 };
 

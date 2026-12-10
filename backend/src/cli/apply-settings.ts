@@ -6,6 +6,7 @@ import { applicationSettings } from '../modules/settings/definitions/application
 import { persistSettingValue } from '../modules/settings/persist-setting-value';
 import { createSettingsRegistry } from '../modules/settings/registry/create-settings-registry';
 import { validateSettingValue } from '../modules/settings/settings-value';
+import { isWorkflowOwned } from '../modules/settings/settings-write-policy';
 import type { SettingDefinition, SettingValue } from '../modules/settings/settings.types';
 
 /*
@@ -46,6 +47,12 @@ export function planSettings(
   for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
     try {
       const definition = resolve(key);
+      // W3.55 (`BA-settings-04`): install bookkeeping is not configuration. It is
+      // refused here — with every other invalid key, before a single row is
+      // written — instead of failing halfway through the pack.
+      if (isWorkflowOwned(definition)) {
+        throw new Error('written by the install workflow, not by a settings pack');
+      }
       plan.push({ definition, value: validateSettingValue(definition, value as SettingValue) });
     } catch (error) {
       errors.push(`${key}: ${error instanceof Error ? error.message : String(error)}`);

@@ -97,6 +97,9 @@ export class InstallRerunService {
         // attribution the change log can carry (`null` means "the server").
         actorUserId: superAdmin?.id ?? null,
       },
+      // W3.55 (`BA-settings-04`): reopening the wizard clears workflow-owned
+      // markers, which only the install workflow may write.
+      { source: 'install' },
     );
   }
 }

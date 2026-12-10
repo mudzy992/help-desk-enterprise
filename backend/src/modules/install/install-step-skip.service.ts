@@ -59,10 +59,13 @@ export class InstallStepSkipService {
         reason: installStepSkipConstants.changeLogReason,
         actorUserId: superAdmin.id,
       };
+      // W3.55 (`BA-settings-04`): the marker is workflow-owned, so the wizard
+      // declares itself as the writer and the change log records `install`.
       await this.settingsService.setSettingValue(
         resolveInstallStepSkippedKey(definition.key),
         skipped,
         mutation,
+        { source: 'install' },
       );
       return { stepKey: definition.key, skipped };
     });

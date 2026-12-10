@@ -3482,6 +3482,7 @@
     "payloadTooLarge": "Zahtjev je prevelik. Smanjite datoteku i pokušajte ponovo.",
     "rateLimited": "Previše pokušaja. Sačekajte minutu i pokušajte ponovo.",
     "settingDependency": "Postavka se ne može uključiti dok nisu ispunjeni uslovi (zavisnosti).",
+    "settingReadOnly": "Ova postavka se mijenja kroz čarobnjak za instalaciju, ne kroz registar postavki.",
     "configStale": "Postavke je u međuvremenu promijenio drugi administrator. Osvježite ekran i pokušajte ponovo — ništa nije sačuvano."
   },
   "dashboard": {

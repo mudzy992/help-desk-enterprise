@@ -25,16 +25,8 @@ async function createFullHarness() {
   await harness.profileService.save({ profile: 'full' });
   // The content the Full package requires, answered the way the wizard answers it:
   // the two markers the blueprint and the policy-pack steps leave behind.
-  await harness.settingsService.setSettingValue(
-    settingKeys.privateInstallBlueprint,
-    'itServiceDesk',
-    { reason: 'install_wizard', actorUserId: harness.actorUserId },
-  );
-  await harness.settingsService.setSettingValue(
-    settingKeys.privateInstallPolicyPack,
-    'itStandard',
-    { reason: 'install_wizard', actorUserId: harness.actorUserId },
-  );
+  await harness.saveInstallMarker(settingKeys.privateInstallBlueprint, 'itServiceDesk');
+  await harness.saveInstallMarker(settingKeys.privateInstallPolicyPack, 'itStandard');
   return harness;
 }
 

@@ -43,16 +43,8 @@ async function createStandardHarness(smtpDeferred: boolean) {
   // the SLA review (offered, so deferrable). The two tests below are about the
   // SMTP step, so the harness answers the F4 steps the way the wizard would —
   // exactly the markers `readInstallStepProgress` reads back.
-  await harness.settingsService.setSettingValue(
-    settingKeys.privateInstallBlueprint,
-    'itServiceDesk',
-    { reason: 'install_wizard', actorUserId: harness.actorUserId },
-  );
-  await harness.settingsService.setSettingValue(
-    settingKeys.privateInstallPolicyPack,
-    'itStandard',
-    { reason: 'install_wizard', actorUserId: harness.actorUserId },
-  );
+  await harness.saveInstallMarker(settingKeys.privateInstallBlueprint, 'itServiceDesk');
+  await harness.saveInstallMarker(settingKeys.privateInstallPolicyPack, 'itStandard');
   await harness.skipService.skip('slaReview');
   // F5: Standard offers the security-recommendations panel too; the harness
   // answers it the way the wizard would, so the SMTP step is what is under test.

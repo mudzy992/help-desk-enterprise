@@ -122,7 +122,7 @@ Spec: `.cursor/docs/04-install-wizard.md` + matrica `install-wizard`. Nije servi
 F0–F6 su završeni, commitovani i spojeni u `master`: registry i paketi, Minimum/Standard/Full sadržaj, Aurora shell, provisioning, ready ekran, post-install checklist i zaseban E2E projekat. Detalji i dokazi: `.cursor/plans/install-wizard-v2/HANDOFF.md` i `audit/frontend/11-install.md`.
 
 - [x] IN11: relevantna polja imaju `aria-describedby`; fokus pri promjeni ide na naslov koraka.
-- [x] IN18: install ključevi nose `readOnly` **UI metadata**; registry ih označava „Čarobnjak“ i ne crta editor. Ručni `POST /settings/*` i dalje može prihvatiti te ključeve — to nije backend zabrana.
+- [x] IN18: install ključevi nose `writePolicy: 'workflow'`; registry ih označava „Čarobnjak“ i ne crta editor. *W3.55 (`BA-settings-04`, [461](../backend/implementation/461-w355-ba-settings-04-install-owned-write-policy.md)):* to više nije samo UI metadata — `PUT /settings` i `PUT /settings/batch` odbijaju te ključeve sa **403 `SETTING_READ_ONLY`**, a pišu ih čarobnjak, rerun i checklist sa `source` zapisanim u change logu.
 - [x] IN19: promjena paketa poništava odgodu koraka koje novi paket traži i UI objašnjava ponovno otvaranje.
 - [x] IN21: ops-only rerun je iza `INSTALL_ALLOW_RERUN=true` + install tokena; ruta, CLI i runbook postoje, bez administratorskog UI-a.
 - [x] IN22 (2026-10-18): TASKS i E2E README usklađeni su sa F6 implementacijom, specovima 51/52/53 i CI/SMTP ugovorom.

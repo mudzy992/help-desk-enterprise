@@ -101,10 +101,13 @@ async function main(): Promise<number> {
       console.log(`${clears.length} key(s) would be cleared; nothing written.`);
       return 0;
     }
-    await persistSettingValues(prisma as unknown as PrismaService, registry, clears, {
-      reason: input.reason,
-      actorUserId: null,
-    });
+    await persistSettingValues(
+      prisma as unknown as PrismaService,
+      registry,
+      clears,
+      { reason: input.reason, actorUserId: null },
+      { source: 'install' },
+    );
     console.log(`${clears.length} key(s) cleared; the wizard is open again.`);
     console.log(
       'Open /install and unlock it with INSTALL_TOKEN; the rest of the product answers SETUP_REQUIRED until then.',
