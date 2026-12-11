@@ -706,3 +706,46 @@ ponovljenom runu, a ne slučajan.
 * Ne čisti redove koje ostavi **prekinuti** run (cancel/timeout prije `finally`-ja): za to služe raspon slotova i
   ograničeni retry, a ne garancija prazne baze.
 * Ne mijenja `cleanup-e2e-data.sql`: brisanje `TicketTimeLog`-a bi uticalo na izvještaje drugih specova.
+
+## 20. Dnevni run 48820204800 (2026-12-11): 50 minuta bez stacka, pa plafon posla
+
+### 20.1 Šta se dogodilo
+
+Noćni (`schedule`) run `48820204800` na `82fb02f` pokrenut je u 16:01. Kapije su prošle — **Backend build + test**,
+**Backend PostgreSQL + Redis integration**, **Frontend build + test**, **Docs guard**, **Backend container + supply
+chain** — a browser job nije završio:
+
+| vrijeme (UTC) | šta |
+| --- | --- |
+| 16:09:34 | `E2E critical flows` startuje (iza kapija) |
+| 16:13:55 – 17:03:56 | `GET /health` pada **50 minuta**; probe timeline to bilježi kao `STACK OUTAGE` |
+| ~17:04 | watchdog (`scripts/run-e2e.mjs`) zaustavlja Playwright; `results.json` **nikad nije napisan** |
+| 17:39:58 | GitHub **otkazuje** job na plafonu `timeout-minutes: 90`; run završava kao `cancelled` |
+
+TEMP check-run to imenuje doslovno: `STACK OUTAGE — infrastructure, not a code regression`, `recovered before the job
+ended: no`, `Playwright was stopped by the stack watchdog … the rest of the suite did not run`.
+
+### 20.2 Jedini test koji je pao — i zašto nije regresija
+
+U zapisu je jedan error context, `10-forward-cross-ou.spec.ts` → `PUT /settings/batch`:
+`INVALID_CREDENTIALS … requestId cf34e350-…`. To je klasa iz §12: stack je bio mrtav (i vraćao se) u tom prozoru, pa je
+sesija aktera koju je test dobio prije ispada bila nevažeća poslije. **Nijedan test nije pao izvan prozora ispada**, i
+nijedan nije ni izvršen poslije njega — suite je bila zaustavljena.
+
+Isti dan, sljedeći master run `48841211920` (merge `d71fb10`, `W3.84`) vozi **28 specova: 28 prošlo, 0 palo, 0 flaky**
+(583 s) na istom stacku. To je ono što razlikuje ispad infrastrukture od regresije: isti kod, isti stack, drugo vrijeme.
+
+### 20.3 Nalaz koji ostaje otvoren (kandidat za mali CI paket)
+
+Watchdog **zaustavi** Playwright, ali **korak 12 se ne vraća** — job visi do plafona od 90 minuta i tek tada bude
+otkazan. Posljedice su praktične, ne kozmetičke:
+
+- run izgleda kao `cancelled`, a ne kao `failure` sa imenovanim uzrokom, pa trijaža mora čitati TEMP check-run da bi
+  saznala da je stack bio mrtav;
+- 30+ minuta runnera se potroši na ništa;
+- `results.json` ne postoji, pa izvještaj nema ni djelimične rezultate (samo error contexte koje je Playwright uspio
+  upisati).
+
+Ovo **nije** popravljeno u `W3.84`: paket je backend nalaz (`BA-clog-20`) i ne dira E2E sloj. Popravka je mala i
+test-only (`scripts/run-e2e.mjs`: poslije watchdog stop-a izaći sa imenovanim kodom, uz offline test u `e2e/unit/`), i
+predlaže se kao zaseban paket prije sljedećeg noćnog runa.
