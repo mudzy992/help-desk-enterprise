@@ -35,6 +35,33 @@
   Exit code: the child's exit code, or 1 when the (last) attempt was aborted by
   the probe. A red job is still red — the wrapper only makes an infrastructure
   failure say so, and gives it one honest chance to heal.
+
+  Daily CI 48820204800 (2026-12-11): `/health` was down for 50 minutes, the
+  watchdog stopped Playwright at ~17:04 — and the step **never returned**. The job
+  sat on `timeout-minutes: 90` and was finally `cancelled` at 17:39, which reads as
+  "somebody stopped it", not as "the stack was gone". `results.json` was never
+  written, so the run had no result at all.
+
+  What the report from that run shows: the last failed probe is 17:03:56 (the probe
+  that tripped the threshold — probes stop after an abort), and the job then sat for
+  36 more minutes until the ceiling cancelled it. So the abort happened and *the
+  wrapper did not leave*: it waits for the child's `exit` event, and nothing had
+  ended that wait. Two bounds now make the outcome independent of *why*:
+
+  - `settleAfterAbort`: after an abort, SIGKILL at the grace mark, and if the child
+    is still there `E2E_STACK_ABORT_EXIT_MS` (default 15 s) later, stop waiting and
+    leave with `EXIT_STACK_OUTAGE` (**86**);
+  - `E2E_STACK_ATTEMPT_CEILING_MS` (default 75 min): one attempt that never trips
+    the probe threshold — a stack that *flaps*, failing a few probes, answering,
+    failing again — cannot run into the job's 90-minute ceiling either. The ceiling
+    stops the attempt, and it is **final**: no retry, because a second 75-minute
+    attempt would cross the job ceiling anyway.
+
+  The CI step then reports `failure` with a named cause instead of a `cancelled`
+  step on the ceiling. The root cause of that particular hang is not claimed here:
+  the job's log was not retrievable and the artifact with `stack-watch.json` was not
+  downloadable from the runner's storage, so the fix bounds the *outcome* it did
+  show, not a reproduced defect.
 */
 
 import { spawn } from 'node:child_process';
@@ -46,6 +73,13 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(here, '..');
 
 const MAX_PROBES_KEPT = 60;
+
+/**
+ * Exit code of a run the stack watchdog stopped, after the retry did not save it.
+ * A named code is the point: the step fails with "stack outage" (86) instead of
+ * being cancelled on the job's 90-minute ceiling, where nothing says why.
+ */
+export const EXIT_STACK_OUTAGE = 86;
 
 /** The hosting layer's HTML error page, not one of our JSON answers. */
 export function pageTitle(text) {
@@ -130,6 +164,7 @@ export function readRetryPolicy(env = process.env) {
   return {
     retries: readNumberFrom(env, 'E2E_STACK_OUTAGE_RETRIES', 1, 0),
     delayMs: readNumberFrom(env, 'E2E_STACK_OUTAGE_RETRY_DELAY_MS', 120_000, 1_000),
+    ceilingMs: attemptCeilingMs(env),
   };
 }
 
@@ -153,6 +188,18 @@ export async function runSuiteAttempts({ runAttempt, retryPolicy, sleep, log = c
     if (!outcome.aborted) {
       return { aborted: false, exitCode: outcome.exitCode, attempts: outcomes };
     }
+    // A ceiling stop is final on purpose: the attempt already spent its bound, and a
+    // retry would spend a second one on top of it — past the job's own ceiling.
+    if (outcome.ceiling === true) {
+      log(
+        `[e2e] attempt ${attempt} hit its ceiling (${Math.round((retryPolicy.ceilingMs ?? 0) / 1000)} s); no retry — the bound is final.`,
+      );
+      return {
+        aborted: true,
+        exitCode: outcome.exitCode === 0 ? 1 : outcome.exitCode,
+        attempts: outcomes,
+      };
+    }
     if (!shouldRetryAfterAbort({ attempt, retries: retryPolicy.retries })) {
       return {
         aborted: true,
@@ -167,6 +214,86 @@ export async function runSuiteAttempts({ runAttempt, retryPolicy, sleep, log = c
     );
     await sleep(retryPolicy.delayMs);
   }
+}
+
+/**
+ * How long the wrapper keeps waiting for a Playwright process it has already
+ * killed. `0` disables the window (old behaviour: wait forever, which is what
+ * hung run 48820204800).
+ */
+export function abortExitDeadlineMs(env = process.env) {
+  const raw = env.E2E_STACK_ABORT_EXIT_MS;
+  if (raw === undefined || raw.trim() === '') return 15_000;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return 15_000;
+  return Math.trunc(parsed);
+}
+
+/**
+ * Upper bound on one watched attempt. The probe threshold catches a stack that is
+ * *down*; it misses a stack that *flaps* (a few failures, then an answer, then
+ * failures again), because every answer resets the streak. `0` disables the bound.
+ */
+export function attemptCeilingMs(env = process.env) {
+  const raw = env.E2E_STACK_ATTEMPT_CEILING_MS;
+  if (raw === undefined || raw.trim() === '') return 75 * 60_000;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return 75 * 60_000;
+  if (parsed === 0) return 0;
+  return Math.max(1_000, Math.trunc(parsed));
+}
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The code the job sees for one attempt. An attempt the wrapper stopped has no
+ * verdict of its own: the child's code is then an artefact of our own SIGTERM, so
+ * the job says `86` — stack outage / attempt ceiling — instead of a bare `1` that
+ * reads like a failed test.
+ */
+export function attemptExitCode({ aborted, code }) {
+  return aborted ? EXIT_STACK_OUTAGE : code;
+}
+
+/**
+ * Settle one attempt: the child's exit, or — once the watchdog has aborted the
+ * run — a bounded wait that ends in `EXIT_STACK_OUTAGE`.
+ *
+ * `aborted` resolves when the probe trips. SIGTERM is sent by the caller (so the
+ * graceful path stays where it was); this function sends SIGKILL after
+ * `killGraceMs` and stops waiting `exitAfterAbortMs` later. A child that exits
+ * first is never reported as forced: the wrapper's verdict is the child's code.
+ */
+export async function settleAfterAbort({
+  exit,
+  aborted,
+  killGraceMs,
+  exitAfterAbortMs,
+  kill,
+  log = console.log,
+}) {
+  // `finished` keeps the abandoned branch quiet: once the child has exited, the
+  // race is decided and the wrapper must not send a signal to a process that is
+  // gone (`killTree` would ignore it, but a test — and a reader — should not have
+  // to know that).
+  let finished = false;
+  const exited = exit.then((code) => {
+    finished = true;
+    return { forced: false, code };
+  });
+  const forced = aborted.then(async () => {
+    await delay(killGraceMs);
+    if (finished) return { forced: false, code: 0 };
+    kill('SIGKILL');
+    await delay(exitAfterAbortMs);
+    if (finished) return { forced: false, code: 0 };
+    log(
+      `[e2e] Playwright did not exit within ${killGraceMs + exitAfterAbortMs} ms of the abort — ` +
+        `leaving the step now with ${EXIT_STACK_OUTAGE} (stack outage, not a code regression).`,
+    );
+    return { forced: true, code: EXIT_STACK_OUTAGE };
+  });
+  return Promise.race([exited, forced]);
 }
 
 function playwrightCli() {
@@ -276,6 +403,8 @@ async function runWatchedAttempt({
   probeTimeoutMs,
   failuresToAbort,
   killGraceMs,
+  exitAfterAbortMs,
+  attemptCeilingMs,
   reportPath,
 }) {
   const startedAt = new Date().toISOString();
@@ -291,7 +420,15 @@ async function runWatchedAttempt({
   }
 
   let aborted = false;
+  let ceilingHit = false;
   let armed = true;
+  // Resolved when the probe trips, so the settlement below knows when the bounded
+  // wait starts. Before the abort this promise simply never resolves; the race is
+  // then decided by the child's own exit.
+  let signalAbort = () => {};
+  const abortSignal = new Promise((resolve) => {
+    signalAbort = resolve;
+  });
 
   const note = async () => {
     if (!armed || child.exitCode !== null) return;
@@ -321,19 +458,45 @@ async function runWatchedAttempt({
     console.log(
       `::error title=E2E stack unavailable (infrastructure, not a code regression)::GET ${apiUrl}/health failed ${state.consecutiveFailures} times since ${state.outage?.firstAt} (${describeProbe(result)}). The hosting layer answered instead of the application, so the rest of this run would describe the outage, not the product. Stopping Playwright. Check the deploy/restart history of the stack for ${state.outage?.firstAt}–${state.outage?.lastAt}, then re-run: Actions -> CI -> Run workflow (specs from the failure summary).`,
     );
+    stop('stack-outage');
+  };
+
+  /**
+   * One way to end an attempt, whichever probe or timer decides: name the reason
+   * in the state (so the report says which bound fired), then hand over to the
+   * bounded settlement below.
+   */
+  const stop = (reason) => {
+    if (aborted) return;
     armed = false;
     aborted = true;
+    ceilingHit = reason === 'attempt-ceiling';
     state.aborted = true;
+    state.stopReason = reason;
     state.finishedAt = new Date().toISOString();
     writeReport(reportPath, state);
     killTree(child, 'SIGTERM');
-    setTimeout(() => killTree(child, 'SIGKILL'), killGraceMs).unref();
+    signalAbort();
   };
 
   const timer = setInterval(() => {
     void note();
   }, probeIntervalMs);
   timer.unref?.();
+
+  // A stack that flaps never reaches the consecutive threshold, so the attempt
+  // itself needs an end. Fires once; `stop` is idempotent.
+  const ceiling =
+    attemptCeilingMs > 0
+      ? setTimeout(() => {
+          if (!armed || child.exitCode !== null) return;
+          console.log(
+            `::error title=E2E attempt ceiling reached (infrastructure guard)::the attempt ran ${Math.round(attemptCeilingMs / 1000)} s without the suite finishing. The probe threshold did not trip, which is what a flapping stack looks like. Stopping the attempt; the bound is final (no retry, a second attempt would cross the job ceiling). Check the deploy/restart history of the stack, then re-run: Actions -> CI -> Run workflow.`,
+          );
+          stop('attempt-ceiling');
+        }, attemptCeilingMs)
+      : null;
+  ceiling?.unref?.();
 
   const forward = (signal) => {
     armed = false;
@@ -342,9 +505,17 @@ async function runWatchedAttempt({
   process.on('SIGINT', () => forward('SIGINT'));
   process.on('SIGTERM', () => forward('SIGTERM'));
 
-  const code = await waitForExit(child);
+  const settled = await settleAfterAbort({
+    exit: waitForExit(child),
+    aborted: abortSignal,
+    killGraceMs,
+    exitAfterAbortMs,
+    kill: (signal) => killTree(child, signal),
+  });
+  const code = settled.code;
   armed = false;
   clearInterval(timer);
+  if (ceiling !== null) clearTimeout(ceiling);
 
   // One last look, so the report says whether the stack came back before the job
   // ended — a transient restart and a stack that is still down need different
@@ -358,7 +529,8 @@ async function runWatchedAttempt({
     startedAt,
     finishedAt: new Date().toISOString(),
     aborted,
-    exitCode: code,
+    ceiling: ceilingHit,
+    exitCode: attemptExitCode({ aborted, code }),
   };
 }
 
@@ -368,6 +540,8 @@ async function main() {
   const probeTimeoutMs = readNumber('E2E_STACK_PROBE_TIMEOUT_MS', 10_000, 1_000);
   const failuresToAbort = readNumber('E2E_STACK_FAILURES_TO_ABORT', 4, 1);
   const killGraceMs = readNumber('E2E_STACK_KILL_GRACE_MS', 20_000, 1_000);
+  const exitAfterAbortMs = abortExitDeadlineMs();
+  const attemptCeiling = attemptCeilingMs();
   const watchdogEnabled = (process.env.E2E_STACK_WATCHDOG ?? 'on').trim().toLowerCase() !== 'off';
   const reportPath =
     process.env.E2E_STACK_WATCH_FILE?.trim() || path.join(projectRoot, 'stack-watch.json');
@@ -403,6 +577,8 @@ async function main() {
         probeTimeoutMs,
         failuresToAbort,
         killGraceMs,
+        exitAfterAbortMs,
+        attemptCeilingMs: attemptCeiling,
         reportPath,
       });
       state.attempts.push({ ...result });
@@ -421,7 +597,10 @@ async function main() {
 
   if (outcome.aborted) {
     console.log(
-      `[e2e] stopped by the stack watchdog after ${state.outage?.durationMs ?? 0} ms without a healthy API, on attempt ${outcome.attempts.length}/${retryPolicy.retries + 1}; the timeline is in ${path.basename(reportPath)}.`,
+      `[e2e] stopped by the ${state.stopReason === 'attempt-ceiling' ? 'attempt ceiling' : 'stack watchdog'} (reason: ${state.stopReason ?? 'stack-outage'}) on attempt ${outcome.attempts.length}/${retryPolicy.retries + 1}; the timeline is in ${path.basename(reportPath)}.`,
+    );
+    console.log(
+      `[e2e] exit ${outcome.exitCode === EXIT_STACK_OUTAGE ? EXIT_STACK_OUTAGE : outcome.exitCode}: the stack was gone, the suite did not describe the product. This is an infrastructure failure — re-run the workflow when the stack answers /health again.`,
     );
   } else if (outcome.attempts.length > 1) {
     console.log(

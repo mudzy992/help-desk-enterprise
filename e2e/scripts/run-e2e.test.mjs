@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  EXIT_STACK_OUTAGE,
+  abortExitDeadlineMs,
+  attemptCeilingMs,
+  attemptExitCode,
   createState,
   describeProbe,
   looksLikeProxyPage,
@@ -8,6 +12,7 @@ import {
   readRetryPolicy,
   registerProbe,
   runSuiteAttempts,
+  settleAfterAbort,
   shouldRetryAfterAbort,
 } from './run-e2e.mjs';
 
@@ -91,19 +96,21 @@ test('registerProbe keeps the probe list bounded', () => {
 */
 
 test('readRetryPolicy defaults to one retry after two minutes', () => {
-  assert.deepEqual(readRetryPolicy({}), { retries: 1, delayMs: 120_000 });
+  const ceiling = 75 * 60_000;
+  assert.deepEqual(readRetryPolicy({}), { retries: 1, delayMs: 120_000, ceilingMs: ceiling });
   assert.deepEqual(readRetryPolicy({ E2E_STACK_OUTAGE_RETRIES: '0' }), {
     retries: 0,
     delayMs: 120_000,
+    ceilingMs: ceiling,
   });
   assert.deepEqual(
     readRetryPolicy({ E2E_STACK_OUTAGE_RETRIES: '2', E2E_STACK_OUTAGE_RETRY_DELAY_MS: '5000' }),
-    { retries: 2, delayMs: 5_000 },
+    { retries: 2, delayMs: 5_000, ceilingMs: ceiling },
   );
   // Garbage and too-small values fall back instead of disabling the watchdog's retry.
   assert.deepEqual(
     readRetryPolicy({ E2E_STACK_OUTAGE_RETRIES: 'nope', E2E_STACK_OUTAGE_RETRY_DELAY_MS: '10' }),
-    { retries: 1, delayMs: 120_000 },
+    { retries: 1, delayMs: 120_000, ceilingMs: ceiling },
   );
 });
 
@@ -172,4 +179,135 @@ test('runSuiteAttempts with retries disabled fails the first aborted attempt', a
   assert.equal(outcome.aborted, true);
   // An aborted attempt always exits non-zero, even if the child exited 0 on SIGTERM.
   assert.equal(outcome.exitCode, 1);
+});
+
+/*
+  Daily CI 48820204800 (2026-12-11): the watchdog stopped Playwright at ~17:04 and
+  the step never returned — the job sat on the 90-minute ceiling and was `cancelled`
+  at 17:39, so the run said "stopped" instead of "the stack was gone". The wrapper
+  now ends the wait for a killed child and leaves with a named code.
+*/
+
+test('the stack-outage exit code is a named number, not a bare 1', () => {
+  assert.equal(EXIT_STACK_OUTAGE, 86);
+});
+
+test('abortExitDeadlineMs defaults to 15 s, accepts 0 to disable, ignores junk', () => {
+  assert.equal(abortExitDeadlineMs({}), 15_000);
+  assert.equal(abortExitDeadlineMs({ E2E_STACK_ABORT_EXIT_MS: '  ' }), 15_000);
+  assert.equal(abortExitDeadlineMs({ E2E_STACK_ABORT_EXIT_MS: '2500' }), 2500);
+  assert.equal(abortExitDeadlineMs({ E2E_STACK_ABORT_EXIT_MS: '0' }), 0);
+  assert.equal(abortExitDeadlineMs({ E2E_STACK_ABORT_EXIT_MS: '-5' }), 15_000);
+  assert.equal(abortExitDeadlineMs({ E2E_STACK_ABORT_EXIT_MS: 'soon' }), 15_000);
+});
+
+test('settleAfterAbort reports the child code when it exits first, and kills nothing', async () => {
+  const signals = [];
+  let exited;
+  const exit = new Promise((resolve) => {
+    exited = resolve;
+  });
+  const aborted = new Promise((resolve) => {
+    setTimeout(() => resolve(), 5);
+  });
+
+  const settlement = settleAfterAbort({
+    exit,
+    aborted,
+    killGraceMs: 20,
+    exitAfterAbortMs: 20,
+    kill: (signal) => signals.push(signal),
+    log: () => {},
+  });
+  exited(3);
+
+  assert.deepEqual(await settlement, { forced: false, code: 3 });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.deepEqual(signals, []);
+});
+
+test('settleAfterAbort stops waiting for a killed child and leaves with 86', async () => {
+  const signals = [];
+  const lines = [];
+  const settlement = settleAfterAbort({
+    exit: new Promise(() => {}),
+    aborted: Promise.resolve(),
+    killGraceMs: 5,
+    exitAfterAbortMs: 5,
+    kill: (signal) => signals.push(signal),
+    log: (line) => lines.push(line),
+  });
+
+  assert.deepEqual(await settlement, { forced: true, code: EXIT_STACK_OUTAGE });
+  assert.deepEqual(signals, ['SIGKILL']);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /did not exit within 10 ms of the abort/);
+  assert.match(lines[0], /86/);
+});
+
+test('settleAfterAbort with the window disabled still ends the wait', async () => {
+  // `E2E_STACK_ABORT_EXIT_MS=0` is the tightest setting an operator can ask for;
+  // it must not fall back to "wait forever".
+  const settlement = settleAfterAbort({
+    exit: new Promise(() => {}),
+    aborted: Promise.resolve(),
+    killGraceMs: 5,
+    exitAfterAbortMs: 0,
+    kill: () => {},
+    log: () => {},
+  });
+
+  assert.deepEqual(await settlement, { forced: true, code: EXIT_STACK_OUTAGE });
+});
+
+test('runSuiteAttempts keeps the outage code instead of turning it into 1', async () => {
+  const outcome = await runSuiteAttempts({
+    retryPolicy: { retries: 0, delayMs: 1 },
+    sleep: async () => {},
+    log: () => {},
+    runAttempt: async () => ({ attempt: 1, aborted: true, exitCode: EXIT_STACK_OUTAGE }),
+  });
+
+  assert.equal(outcome.aborted, true);
+  assert.equal(outcome.exitCode, EXIT_STACK_OUTAGE);
+});
+
+test('attemptCeilingMs defaults to 75 min, clamps small values, 0 disables it', () => {
+  assert.equal(attemptCeilingMs({}), 75 * 60_000);
+  assert.equal(attemptCeilingMs({ E2E_STACK_ATTEMPT_CEILING_MS: '120000' }), 120_000);
+  assert.equal(attemptCeilingMs({ E2E_STACK_ATTEMPT_CEILING_MS: '0' }), 0);
+  assert.equal(attemptCeilingMs({ E2E_STACK_ATTEMPT_CEILING_MS: '5' }), 1_000);
+  assert.equal(attemptCeilingMs({ E2E_STACK_ATTEMPT_CEILING_MS: '-1' }), 75 * 60_000);
+  assert.equal(attemptCeilingMs({ E2E_STACK_ATTEMPT_CEILING_MS: 'later' }), 75 * 60_000);
+});
+
+test('runSuiteAttempts does not retry an attempt that hit its own ceiling', async () => {
+  // Run 48820204800: the stack flapped for 50 minutes, the streak kept resetting,
+  // and the job ended on the 90-minute ceiling. A second bounded attempt would do
+  // the same thing twice, so a ceiling stop is final.
+  let attempts = 0;
+  const outcome = await runSuiteAttempts({
+    retryPolicy: { retries: 1, delayMs: 1, ceilingMs: 4_500_000 },
+    sleep: async () => {
+      throw new Error('the ceiling stop must not sleep for a retry');
+    },
+    log: () => {},
+    runAttempt: async (attempt) => {
+      attempts += 1;
+      return { attempt, aborted: true, ceiling: true, exitCode: EXIT_STACK_OUTAGE };
+    },
+  });
+
+  assert.equal(attempts, 1);
+  assert.equal(outcome.aborted, true);
+  assert.equal(outcome.exitCode, EXIT_STACK_OUTAGE);
+  assert.equal(outcome.attempts.length, 1);
+});
+
+test('attemptExitCode names a stopped attempt instead of repeating our own SIGTERM', () => {
+  assert.equal(attemptExitCode({ aborted: true, code: 1 }), EXIT_STACK_OUTAGE);
+  assert.equal(attemptExitCode({ aborted: true, code: 0 }), EXIT_STACK_OUTAGE);
+  // A run that finished on its own keeps its verdict, green or red.
+  assert.equal(attemptExitCode({ aborted: false, code: 0 }), 0);
+  assert.equal(attemptExitCode({ aborted: false, code: 1 }), 1);
 });

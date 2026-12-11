@@ -746,6 +746,39 @@ otkazan. Posljedice su praktične, ne kozmetičke:
 - `results.json` ne postoji, pa izvještaj nema ni djelimične rezultate (samo error contexte koje je Playwright uspio
   upisati).
 
-Ovo **nije** popravljeno u `W3.84`: paket je backend nalaz (`BA-clog-20`) i ne dira E2E sloj. Popravka je mala i
-test-only (`scripts/run-e2e.mjs`: poslije watchdog stop-a izaći sa imenovanim kodom, uz offline test u `e2e/unit/`), i
-predlaže se kao zaseban paket prije sljedećeg noćnog runa.
+Ovo **nije** popravljeno u `W3.84` (paket je backend nalaz, `BA-clog-20`). Popravljeno je u zasebnom test-only paketu
+istog dana — v. **§21**.
+
+## 21. Zaustavljen run završava sa 86, ne na plafonu posla (2026-12-11)
+
+### 21.1 Šta je popravljeno
+
+Noćni run `48820204800` (§20) imao je dvije polovine: stack je bio mrtav (infrastruktura) **i** wrapper nije izašao
+(posljedica u CI sloju). Prva se ne popravlja kodom; druga je popravljena ovdje.
+
+| veza | šta sada važi |
+| --- | --- |
+| `settleAfterAbort` | Poslije abort-a: SIGKILL na grace-marki (`E2E_STACK_KILL_GRACE_MS`, 20 s) i — ako dijete još postoji — prekid čekanja `E2E_STACK_ABORT_EXIT_MS` (15 s) kasnije. Wrapper ne čeka `exit` događaj koji se ne mora dogoditi. |
+| `E2E_STACK_ATTEMPT_CEILING_MS` (75 min) | Gornja granica **jednog** pokušaja. Probe prag hvata stack koji je *mrtav*; ne hvata stack koji **flapuje** (nekoliko promašaja, pa odgovor, pa opet promašaji) jer svaki odgovor resetuje niz. Plafon pokušaja zaustavlja takav run. |
+| `attemptExitCode` | Zaustavljen pokušaj nema svoj verdikt: djetetov kod je tada artefakt **našeg** SIGTERM-a, pa job vidi **86** (`EXIT_STACK_OUTAGE`) umjesto `1` koji liči na pao test. |
+| `runSuiteAttempts` | Plafon je **konačan**: nema retry-a, jer bi drugi pokušaj od 75 min prešao plafon posla. |
+| `stack-watch.json` | `stopReason: 'stack-outage' \| 'attempt-ceiling'` — izvještaj kaže **koja** granica je pukla, ne samo da je run stao. |
+| `e2e/unit/playwright.config.ts` | `testIgnore: ['fixtures/**']` — fixture spec koji spava dva minuta se ne skuplja kao test (uhvaćeno u istom paketu: 49 skupljenih, 1 pao). |
+
+### 21.2 Dokaz
+
+| provjera | rezultat |
+| --- | --- |
+| `node --test e2e/scripts/run-e2e.test.mjs` | **22/22** (13 zatečenih + 9 novih: settlement, plafon, `attemptExitCode`, konačnost plafona) |
+| `npx playwright test -c unit/playwright.config.ts` | **48/48** (46 zatečenih + 2 nova crna-boks testa wrappera), 18,5 s |
+| živi dokaz, put A (prag proba) | `E2E_STACK_FAILURES_TO_ABORT=2` → **exit 86** za **2 s**, `stopReason: stack-outage` |
+| živi dokaz, put B (plafon) | `E2E_STACK_ATTEMPT_CEILING_MS=3000` + prag 999 → **exit 86** za **3 s**, `stopReason: attempt-ceiling`, `no retry` |
+| **crveni dokaz** (stari wrapper iz `git show HEAD`) | isti uslovi, `timeout 45` → alat **nije izašao** (`124`), probe nastavile do 44/999 → to je ponašanje koje je držalo job 36 min |
+
+### 21.3 Šta ovaj paket ne tvrdi
+
+- **Ne tvrdi uzrok zastoja od 36 minuta.** Log joba nije bio dohvatljiv (`gh run view --log` vraća `EOF`), a artefakt sa
+  `stack-watch.json` nije bilo moguće skinuti sa storage-a runnera. Zato su obje strane te nejednakosti zatvorene
+  granicama: i „dijete ne umire" i „stack flapuje" sada završavaju istim, imenovanim ishodom.
+- **Ne mijenja verdikt.** Run koji padne na testu i dalje je crven sa kodom djeteta; 86 znači „zaustavljeno, stack kriv".
+- **Ne dira retry.** Jedan pošten retry poslije ispada ostaje (`E2E_STACK_OUTAGE_RETRIES=1`); samo plafon nema retry.
