@@ -1,12 +1,16 @@
-import { PrismaService } from '../../common/prisma/prisma.service';
-import { describeChangeLogActor } from './change-log-actor';
-import { changeLogErrorCodes, changeLogListLimits } from './change-log.constants';
-import { ChangeLogError } from './change-log.error';
-import type { ChangeLogDiffPayload } from './change-log.types';
+import { PrismaService } from "../../common/prisma/prisma.service";
+import { describeChangeLogActor } from "./change-log-actor";
+import {
+  changeLogErrorCodes,
+  changeLogListLimits,
+} from "./change-log.constants";
+import { ChangeLogError } from "./change-log.error";
+import type { ChangeLogDiffPayload } from "./change-log.types";
 import {
   parsePersistedChangeLogDiff,
   type ChangeLogDiffReadStatus,
-} from './parse-persisted-change-log-diff';
+} from "./parse-persisted-change-log-diff";
+import { changeLogNewestFirst } from "./change-log-order";
 
 export type ChangeLogListEntry = {
   readonly id: string;
@@ -22,7 +26,7 @@ export type ChangeLogListEntry = {
    * tell the two apart.
    */
   readonly actorDisplayName: string | null;
-  readonly actorType: 'system' | 'user' | 'unknown';
+  readonly actorType: "system" | "user" | "unknown";
   /** Stable actor id: survives the account, unlike `actorUserId`. */
   readonly actorSubject: string | null;
   /** The account is gone; the row still says who it was. */
@@ -140,7 +144,7 @@ export function assertChangeLogListQuery(input: ChangeLogListQuery): void {
     answer. Only a query that names *no* scope at all is refused.
   */
   const scoped =
-    (typeof input.entityId === 'string' && input.entityId.length > 0) ||
+    (typeof input.entityId === "string" && input.entityId.length > 0) ||
     input.entityIds !== undefined ||
     input.scopePairs !== undefined ||
     input.authorizedDomainRead === true;
@@ -167,7 +171,7 @@ export function assertChangeLogListQuery(input: ChangeLogListQuery): void {
   ) {
     throw new ChangeLogError(
       changeLogErrorCodes.listRangeInvalid,
-      'the change log window ends before it starts',
+      "the change log window ends before it starts",
     );
   }
 }
@@ -180,50 +184,64 @@ export async function listChangeLogPage(
   const entityWhere = {
     entityType: input.entityType,
     ...(input.entityId === undefined ? {} : { entityId: input.entityId }),
-    ...(input.entityIds === undefined ? {} : { entityId: { in: [...input.entityIds] } }),
+    ...(input.entityIds === undefined
+      ? {}
+      : { entityId: { in: [...input.entityIds] } }),
     ...(input.reasons === undefined || input.reasons.length === 0
       ? {}
       : { reason: { in: [...input.reasons] } }),
-    ...(input.occurredAtOrAfter === undefined && input.occurredAtOrBefore === undefined
+    ...(input.occurredAtOrAfter === undefined &&
+    input.occurredAtOrBefore === undefined
       ? {}
       : {
           createdAt: {
-            ...(input.occurredAtOrAfter === undefined ? {} : { gte: input.occurredAtOrAfter }),
-            ...(input.occurredAtOrBefore === undefined ? {} : { lte: input.occurredAtOrBefore }),
+            ...(input.occurredAtOrAfter === undefined
+              ? {}
+              : { gte: input.occurredAtOrAfter }),
+            ...(input.occurredAtOrBefore === undefined
+              ? {}
+              : { lte: input.occurredAtOrBefore }),
           },
         }),
   };
-  const baseWhere = input.scopePairs === undefined
-    ? entityWhere
-    : {
-        AND: [
-          entityWhere,
-          {
-            OR: input.scopePairs.map((pair) => ({
-              scopeOriginUnitId: pair.originUnitId,
-              ...(pair.serviceId === null ? {} : { scopeServiceId: pair.serviceId }),
-            })),
-          },
-        ],
-      };
-  const pageWhere = input.cursor === undefined
-    ? baseWhere
-    : {
-        AND: [
-          baseWhere,
-          {
-            OR: [
-              { createdAt: { lt: input.cursor.createdAt } },
-              { createdAt: input.cursor.createdAt, id: { lt: input.cursor.id } },
-            ],
-          },
-        ],
-      };
+  const baseWhere =
+    input.scopePairs === undefined
+      ? entityWhere
+      : {
+          AND: [
+            entityWhere,
+            {
+              OR: input.scopePairs.map((pair) => ({
+                scopeOriginUnitId: pair.originUnitId,
+                ...(pair.serviceId === null
+                  ? {}
+                  : { scopeServiceId: pair.serviceId }),
+              })),
+            },
+          ],
+        };
+  const pageWhere =
+    input.cursor === undefined
+      ? baseWhere
+      : {
+          AND: [
+            baseWhere,
+            {
+              OR: [
+                { createdAt: { lt: input.cursor.createdAt } },
+                {
+                  createdAt: input.cursor.createdAt,
+                  id: { lt: input.cursor.id },
+                },
+              ],
+            },
+          ],
+        };
   const [total, entries] = await Promise.all([
     prisma.changeLog.count({ where: baseWhere }),
     prisma.changeLog.findMany({
       where: pageWhere,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy: changeLogNewestFirst(),
       take: input.take + 1,
       include: { actor: { select: { displayName: true } } },
     }),
@@ -252,28 +270,33 @@ export async function listChangeLogPage(
           ).map((row) => [row.id, row] as const),
         );
   return {
-    items: page.map((entry) => toChangeLogListEntry(entry, causes.get(entry.causationId ?? ''))),
+    items: page.map((entry) =>
+      toChangeLogListEntry(entry, causes.get(entry.causationId ?? "")),
+    ),
     total,
     hasMore: entries.length > input.take,
   };
 }
 
-function toChangeLogListEntry(entry: {
-  readonly id: string;
-  readonly entityType: string;
-  readonly entityId: string;
-  readonly reason: string;
-  readonly actorUserId: string | null;
-  readonly actorType: string | null;
-  readonly actorSubject: string | null;
-  readonly actorLabel: string | null;
-  readonly actor: { readonly displayName: string } | null;
-  readonly createdAt: Date;
-  readonly diff: unknown;
-  readonly sequence?: bigint | null;
-  readonly requestId?: string | null;
-  readonly causationId?: string | null;
-}, cause?: CausationRow): ChangeLogListEntry {
+function toChangeLogListEntry(
+  entry: {
+    readonly id: string;
+    readonly entityType: string;
+    readonly entityId: string;
+    readonly reason: string;
+    readonly actorUserId: string | null;
+    readonly actorType: string | null;
+    readonly actorSubject: string | null;
+    readonly actorLabel: string | null;
+    readonly actor: { readonly displayName: string } | null;
+    readonly createdAt: Date;
+    readonly diff: unknown;
+    readonly sequence?: bigint | null;
+    readonly requestId?: string | null;
+    readonly causationId?: string | null;
+  },
+  cause?: CausationRow,
+): ChangeLogListEntry {
   /*
     W3.73 (`BA-clog-09`): the snapshot wins. The join is still here for rows
     written before it existed, and the description says `unknown` for those
@@ -307,22 +330,26 @@ function toChangeLogListEntry(entry: {
     diffSealedReason: diff.sealedReason,
     diffVersion: diff.version,
     diffDroppedEntries: diff.droppedEntries,
-    sequence: entry.sequence === null || entry.sequence === undefined ? null : entry.sequence.toString(),
+    sequence:
+      entry.sequence === null || entry.sequence === undefined
+        ? null
+        : entry.sequence.toString(),
     requestId: entry.requestId ?? null,
     causationId: entry.causationId ?? null,
     causedBy: cause?.entityId ?? null,
     // W3.58: the batch is written into the row's own diff (`after.batchId`), and
     // a child inherits its parent's by naming that parent as its cause — so one
     // lookup covers both spellings without duplicating the value in a column.
-    batchId: readSettingsBatchId(entry.diff) ?? readSettingsBatchId(cause?.diff),
+    batchId:
+      readSettingsBatchId(entry.diff) ?? readSettingsBatchId(cause?.diff),
   };
 }
 
 /** `after.batchId`, when the row is a settings entry that carries one. */
 function readSettingsBatchId(diff: unknown): string | null {
-  if (diff === null || typeof diff !== 'object') return null;
+  if (diff === null || typeof diff !== "object") return null;
   const after = (diff as { readonly after?: unknown }).after;
-  if (after === null || typeof after !== 'object') return null;
+  if (after === null || typeof after !== "object") return null;
   const batchId = (after as { readonly batchId?: unknown }).batchId;
-  return typeof batchId === 'string' && batchId.length > 0 ? batchId : null;
+  return typeof batchId === "string" && batchId.length > 0 ? batchId : null;
 }

@@ -1,9 +1,9 @@
 # Plan izvršenja preostalih valova (W1, W2, W3, W9, W8, W10, W11)
 
 **Osnova:** `master` @ `3b7dc57` (PR #163; posljednji kodni paket `W3.59`)<br>
-**Datum:** 2026-11-24 · **ažurirano:** nakon `W3.82` (2026-10-29)<br>
-**Izvor brojeva:** `docs/backend/backend-findings-plan.json` + `npm run audit:traceability` — 698 nalaza, **455 zatvoreno / 243 otvoreno** (P1 175 · P2 371 · P3 152; **otvoreno** P1 54 · P2 125 · P3 65)<br>
-**Stanje:** Val 3 (86 nalaza) stoji na **75 zatvoreno / 11 otvoreno**, a svi preostali su §5.7 P3 paketi `W3.83`–`W3.93`. Sljedeći paket je **`W3.83` `BA-clog-19`**.<br>
+**Datum:** 2026-11-24 · **ažurirano:** nakon `W3.83` (2026-10-29)<br>
+**Izvor brojeva:** `docs/backend/backend-findings-plan.json` + `npm run audit:traceability` — 698 nalaza, **456 zatvoreno / 242 otvoreno** (P1 175 · P2 371 · P3 152; **otvoreno** P1 54 · P2 125 · P3 65)<br>
+**Stanje:** Val 3 (86 nalaza) stoji na **76 zatvoreno / 10 otvoreno**, a svi preostali su §5.7 P3 paketi `W3.84`–`W3.93`. Sljedeći paket je **`W3.84` `BA-clog-20`**.<br>
 **Status plana:** **aktivan ugovor** — ovo je redoslijed rada, ne želja. Mijenja se samo po §1.6.
 
 ## 1. Pravila kojih se striktno držim
@@ -367,7 +367,7 @@ Petlja je nekoliko puta **povukla P2 nalaze naprijed**, pa su brojevi iz tabele 
 | `W3.77`         | `BA-clog-13` ([445](implementation/445-w377-ba-clog-13-compact-change-log-diff.md))                                                                                                            | `W3.39`                                                     |
 | `W3.78`         | `BA-clog-14` ([446](implementation/446-w378-ba-clog-14-change-log-correlation.md))                                                                                                             | `W3.40`                                                     |
 | `W3.79`         | `BA-clog-15` ([447](implementation/447-w379-ba-clog-15-mutation-coverage.md))                                                                                                                  | `W3.41`                                                     |
-| `W3.80`–`W3.84` | ~~`W3.80` `BA-clog-16`~~ (izvršeno, [466](implementation/466-w380-ba-clog-16-change-log-diff-budget.md)); ~~`W3.81` `BA-clog-17`~~ (izvršeno, [467](implementation/467-w381-ba-clog-17-canonical-json-order.md)); ~~`W3.82` `BA-clog-18`~~ (izvršeno, [468](implementation/468-w382-ba-clog-18-actor-kinds.md)); `BA-clog-19`…`-20`                                                                                                                                                                             | `W3.70`–`W3.74`                                             |
+| `W3.80`–`W3.84` | ~~`W3.80` `BA-clog-16`~~ (izvršeno, [466](implementation/466-w380-ba-clog-16-change-log-diff-budget.md)); ~~`W3.81` `BA-clog-17`~~ (izvršeno, [467](implementation/467-w381-ba-clog-17-canonical-json-order.md)); ~~`W3.82` `BA-clog-18`~~ (izvršeno, [468](implementation/468-w382-ba-clog-18-actor-kinds.md)); ~~`W3.83` `BA-clog-19`~~ (izvršeno, [469](implementation/469-w383-ba-clog-19-read-order-tie-break.md)); `BA-clog-20`                                                                                                                                                                             | `W3.70`–`W3.74`                                             |
 | `W3.85`–`W3.93` | `BA-security-audit-webhook-10/11`, `BA-privacy-12/13`, `BA-settings-10/11`, `BA-config-versioning-18/19/20`                                                                                    | `W3.75`–`W3.83`                                             |
 
 Sljedeći put kad plan i stvarnost se razminu, vrijedi isto: uzmi prvi slobodan broj, upiši preslikavanje ovdje i pomjeri rezervacije.
@@ -384,7 +384,7 @@ Sljedeći put kad plan i stvarnost se razminu, vrijedi isto: uzmi prvi slobodan 
 
 ### 5.7 P3 (12)
 
-~~`W3.80` `BA-clog-16`~~ (izvršeno u `W3.80`, [466](implementation/466-w380-ba-clog-16-change-log-diff-budget.md)), ~~`W3.81` `BA-clog-17`~~ (izvršeno u `W3.81`, [467](implementation/467-w381-ba-clog-17-canonical-json-order.md)), ~~`W3.82` `BA-clog-18`~~ (izvršeno u `W3.82`, [468](implementation/468-w382-ba-clog-18-actor-kinds.md)), `W3.83` `BA-clog-19`, `W3.84` `BA-clog-20`, `W3.85` `BA-security-audit-webhook-10`, `W3.86` `BA-security-audit-webhook-11`, `W3.87` `BA-privacy-12`, `W3.88` `BA-privacy-13`, `W3.89` `BA-settings-10`, `W3.90` `BA-settings-11`, `W3.91` `BA-config-versioning-18`, `W3.92` `BA-config-versioning-19`, `W3.93` `BA-config-versioning-20`
+~~`W3.80` `BA-clog-16`~~ (izvršeno u `W3.80`, [466](implementation/466-w380-ba-clog-16-change-log-diff-budget.md)), ~~`W3.81` `BA-clog-17`~~ (izvršeno u `W3.81`, [467](implementation/467-w381-ba-clog-17-canonical-json-order.md)), ~~`W3.82` `BA-clog-18`~~ (izvršeno u `W3.82`, [468](implementation/468-w382-ba-clog-18-actor-kinds.md)), ~~`W3.83` `BA-clog-19`~~ (izvršeno u `W3.83`, [469](implementation/469-w383-ba-clog-19-read-order-tie-break.md)), `W3.84` `BA-clog-20`, `W3.85` `BA-security-audit-webhook-10`, `W3.86` `BA-security-audit-webhook-11`, `W3.87` `BA-privacy-12`, `W3.88` `BA-privacy-13`, `W3.89` `BA-settings-10`, `W3.90` `BA-settings-11`, `W3.91` `BA-config-versioning-18`, `W3.92` `BA-config-versioning-19`, `W3.93` `BA-config-versioning-20`
 
 ## 6. Faza 4 — Val 1, ostatak (14 paketa)
 
@@ -596,6 +596,7 @@ Ako se u Fazi 5 pokaže da je nalaz nerazdvojiv od Val 9 koda (npr. readiness iz
 | W3.80 | `BA-clog-16` — Runtime ne ograničava JSON tip, dubinu, node count, string/serialized bytes ili cikluse (v. [466](implementation/466-w380-ba-clog-16-change-log-diff-budget.md)) | **zatvoreno** | PR [#164](https://github.com/mudzy992/help-desk-enterprise/pull/164) · `8e2dcda` | `48657675936` ✓ |
 | W3.81 | `BA-clog-17` — Unicode `localeCompare` nije eksplicitni canonical byte/codepoint comparator (v. [467](implementation/467-w381-ba-clog-17-canonical-json-order.md)) | **zatvoreno** | PR [#165](https://github.com/mudzy992/help-desk-enterprise/pull/165) · `91badbe` | `48668935269` ✓ (E2E iz trećeg pokušaja: prvi `STACK_UNAVAILABLE`, drugi realtime predicate — klasa iz §2.1) |
 | W3.82 | `BA-clog-18` — Unknown/system/deleted actor nisu eksplicitno različiti (v. [468](implementation/468-w382-ba-clog-18-actor-kinds.md)) | **zatvoreno** | PR [#166](https://github.com/mudzy992/help-desk-enterprise/pull/166) · `f40ce78` | `48737568522` ✓ (E2E preskočen scope-om; PG+Redis 29m24s) |
+| W3.83 | `BA-clog-19` — Read ordering nema ID tie-break za jednake `createdAt` vrijednosti (v. [469](implementation/469-w383-ba-clog-19-read-order-tie-break.md)) | **zatvoreno** | PR (v. izvještaj) · kod + docs u istom commitu | (v. izvještaj) |
 Statusi: `_čeka_` · `u toku` · `zatvoreno` · `odgođeno (razlog)`. Redoslijed se ne mijenja bez zapisa ovdje.
 
 **Dopuna (reconciliation, uz `W3.59`, PR #162).** Do `W3.59` je ledger stajao na `W2.56`, pa su `W2.58`–`W3.79` imali dokaz samo inline u §4–§5, u članku i u `audits/`. Redovi iznad su **dopunjeni iz članaka**: `Nalaz` nosi naslov nalaza iz audita, `Commit / PR` broj PR-a i merge SHA, `Run ID` **završni master run tog SHA** — ništa nije prepisano iz izvještaja, a ponašanje paketa nije mijenjano. Gdje master run nije zelen, red kaže zašto: deset crvenih su isključivo `E2E critical flows` (klasa iz §2.1), jedan je `Backend container + supply chain` (`W3.76`), dva su `cancelled`, a `W3.75` je ostao `queued`. U istom prolazu su spojeni redovi `W2.46`–`W2.52` razdvojeni i unutrašnji `|` u ćelijama escaped-ovan, pa tabela ponovo ima pet kolona po redu. **Sporazum od sada:** svaki paket dobija svoj red ovdje u istom commitu u kojem je isporučen — §5.x nosi oznaku, ovaj ledger dokaz.

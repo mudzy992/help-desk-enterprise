@@ -956,7 +956,7 @@
     {
       "id": "BA-clog-19",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.83, [469](../implementation/469-w383-ba-clog-19-read-order-tie-break.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3
