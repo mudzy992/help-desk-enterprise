@@ -7,8 +7,23 @@ import {
   changeLogDiffSides,
   type ChangeLogDiffChange,
 } from "@/lib/change-log/change-log-diff-view";
+import {
+  changeLogActorLabel,
+  type ChangeLogActorLabelKeys,
+} from "@/lib/change-log/change-log-actor-label";
 import type { SlaChangeLogEntry } from "@/services/sla-api";
 import { ScrollRegion } from "@/components/ui/scroll-region";
+
+/** W3.82 (`BA-clog-18`): one key per actor kind, so none of them borrows another's name. */
+const actorLabelKeys: ChangeLogActorLabelKeys = {
+  system: "sla.changeSystemActor",
+  deleted: "sla.changeDeletedActor",
+  deletedWithName: "sla.changeDeletedActorWithName",
+  erased: "sla.changeErasedActor",
+  unknown: "sla.changeUnknownActor",
+  unknownWithName: "sla.changeUnknownActorWithName",
+  nameless: "sla.changeNamelessActor",
+};
 
 interface SlaChangeLogPanelProperties {
   readonly entries: readonly SlaChangeLogEntry[];
@@ -47,7 +62,7 @@ export function SlaChangeLogPanel({ entries }: SlaChangeLogPanelProperties) {
                 <RelativeTime value={entry.createdAt} locale={i18n.language} />
               </td>
               <td className="px-4 text-[12.5px]">
-                {entry.actorDisplayName ?? t("sla.changeUnknownActor")}
+                {changeLogActorLabel(entry, actorLabelKeys, t)}
               </td>
               <td className="px-4 text-[12.5px]">{entry.reason}</td>
               <td className="px-4 text-[12px] text-muted-foreground">

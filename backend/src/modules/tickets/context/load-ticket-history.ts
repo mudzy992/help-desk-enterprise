@@ -163,6 +163,12 @@ export async function loadTicketHistory(
       createdAt: entry.createdAt,
       actorUserId: entry.actorUserId,
       actorName: entry.actorDisplayName,
+      // W3.82: the kind travels with the row; the panel no longer guesses it from
+      // a null name.
+      actorType: entry.actorType,
+      actorDeleted: entry.actorDeleted,
+      actorLabelErased: entry.actorLabelErased,
+      actorSubject: entry.actorSubject,
       changes: changes.map(
         (change): TicketHistoryChange => ({
           field: change.field,

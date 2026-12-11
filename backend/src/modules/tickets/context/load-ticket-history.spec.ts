@@ -132,6 +132,100 @@ describe('loadTicketHistory (W3.74)', () => {
     expect(history.items[0].actorName).toBe('Amra Hodžić');
   });
 
+  /*
+    W3.82 (`BA-clog-18`): the panel used to read a null name as "System", which
+    conflated three different events. The response now carries the kind, so the
+    three cases stay three cases all the way to the screen.
+  */
+  it('carries the three actor kinds instead of one nullable name', async () => {
+    const { client } = prismaDouble(
+      [
+        updateRow('row-3', '2026-12-22T11:00:00.000Z', {
+          reason: ticketChangeLogReasons.update,
+          actorUserId: null,
+          actorType: 'system',
+          actorSubject: null,
+          actorLabel: null,
+          actor: null,
+        }),
+        updateRow('row-2', '2026-12-22T10:00:00.000Z', {
+          actorUserId: null,
+          actorType: 'user',
+          actorSubject: 'user-9',
+          actorLabel: 'Amra Hodžić',
+          actor: null,
+        }),
+        updateRow('row-1', '2026-12-22T09:00:00.000Z', {
+          actorUserId: 'user-7',
+          actorType: null,
+          actorSubject: null,
+          actorLabel: null,
+          actor: { displayName: 'Živi account' },
+        }),
+      ],
+      3,
+    );
+
+    const history = await loadTicketHistory(client as never, {} as never, 'ticket-1', context);
+
+    expect(
+      history.items.map((entry) => ({
+        id: entry.id,
+        type: entry.actorType,
+        deleted: entry.actorDeleted,
+        erased: entry.actorLabelErased,
+        subject: entry.actorSubject,
+        name: entry.actorName,
+      })),
+    ).toEqual([
+      // Older than the snapshot: the live name is shown, and the row admits it is legacy.
+      {
+        id: 'row-1',
+        type: 'unknown',
+        deleted: false,
+        erased: false,
+        subject: 'user-7',
+        name: 'Živi account',
+      },
+      // The account is gone; the frozen name and the subject still answer who it was.
+      {
+        id: 'row-2',
+        type: 'user',
+        deleted: true,
+        erased: false,
+        subject: 'user-9',
+        name: 'Amra Hodžić',
+      },
+      // A scheduler wrote it: no actor at all, and the row says so.
+      { id: 'row-3', type: 'system', deleted: false, erased: false, subject: null, name: null },
+    ]);
+  });
+
+  it('marks an erased name as erased without losing the subject', async () => {
+    const { client } = prismaDouble(
+      [
+        updateRow('row-1', '2026-12-22T09:00:00.000Z', {
+          actorUserId: null,
+          actorType: 'user',
+          actorSubject: 'user-9',
+          actorLabel: '[erased]',
+          actor: null,
+        }),
+      ],
+      1,
+    );
+
+    const history = await loadTicketHistory(client as never, {} as never, 'ticket-1', context);
+
+    expect(history.items[0]).toMatchObject({
+      actorType: 'user',
+      actorDeleted: true,
+      actorLabelErased: true,
+      actorSubject: 'user-9',
+      actorName: '[erased]',
+    });
+  });
+
   it('still refuses a non-staff viewer before reading anything', async () => {
     jest.mocked(loadAccessibleTicket).mockResolvedValue({ access: { visibility: 'requester' } } as never);
     const { client, captured } = prismaDouble([], 0);

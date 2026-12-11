@@ -41,6 +41,24 @@ export type TicketHistoryEntry = {
   readonly createdAt: string;
   readonly actorUserId: string | null;
   readonly actorName: string | null;
+  /**
+   * W3.82 (`BA-clog-18`): **who** acted is a fact the row carries, not something a
+   * reader infers from a missing name.
+   *
+   * The panel used to say "System" for every `actorName === null`, which conflated
+   * three different events: a scheduler wrote the row (`system`), the account that
+   * wrote it no longer exists (`user` + `actorDeleted`, the name frozen at write
+   * time and possibly erased later), and a row older than the actor snapshot whose
+   * name nobody captured (`unknown`). Each one is a different statement about
+   * accountability, so the read model names it instead of leaving it to a fallback.
+   */
+  readonly actorType: 'system' | 'user' | 'unknown';
+  /** The account is gone; `actorName` and `actorSubject` still say who it was. */
+  readonly actorDeleted: boolean;
+  /** An erasure replaced the name with a marker; the subject still answers "same actor". */
+  readonly actorLabelErased: boolean;
+  /** Stable id of the actor (snapshot first, live foreign key for older rows). */
+  readonly actorSubject: string | null;
   readonly changes: readonly TicketHistoryChange[];
 };
 

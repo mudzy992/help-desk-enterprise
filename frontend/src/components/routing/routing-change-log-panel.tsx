@@ -5,8 +5,26 @@ import { tableRowClassName, tableWrapClassName } from "@/components/ui/control";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Card, CardHeader } from "@/components/ui/card";
 import { changeLogDiffPath, changeLogDiffSides } from "@/lib/change-log/change-log-diff-view";
+import {
+  changeLogActorLabel,
+  type ChangeLogActorLabelKeys,
+} from "@/lib/change-log/change-log-actor-label";
 import type { RoutingChangeLogEntry } from "@/services/routing-api";
 import { ScrollRegion } from "@/components/ui/scroll-region";
+
+/*
+  W3.82 (`BA-clog-18`): a deleted account, a scheduler entry and a legacy row are
+  three different statements. The keys say which one the row is making.
+*/
+const actorLabelKeys: ChangeLogActorLabelKeys = {
+  system: "routing.changeSystemActor",
+  deleted: "routing.changeDeletedActor",
+  deletedWithName: "routing.changeDeletedActorWithName",
+  erased: "routing.changeErasedActor",
+  unknown: "routing.changeUnknownActor",
+  unknownWithName: "routing.changeUnknownActorWithName",
+  nameless: "routing.changeNamelessActor",
+};
 
 interface RoutingChangeLogPanelProperties {
   readonly entries: readonly RoutingChangeLogEntry[];
@@ -42,7 +60,7 @@ export function RoutingChangeLogPanel({ entries }: RoutingChangeLogPanelProperti
                   : `${entry.diff.action} · ${entry.entityType}`}
               </Badge>
               <span className="text-[11.5px] text-muted-foreground">
-                {entry.actorDisplayName ?? t("routing.changeUnknownActor")} ·{" "}
+                {changeLogActorLabel(entry, actorLabelKeys, t)} ·{" "}
                 <RelativeTime value={entry.createdAt} locale={i18n.language} />
               </span>
             </div>
