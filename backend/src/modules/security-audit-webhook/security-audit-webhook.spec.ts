@@ -96,6 +96,14 @@ function makeStore(
     activeKeyId: null,
     keyRotatedAt: null,
     keyRotationsTotal: 0,
+    lastTickAt: null,
+    lastTickOutcome: null,
+    lastAttemptedAt: null,
+    lastAttemptedCreatedAt: null,
+    lastAttemptedId: null,
+    rangeDigest: null,
+    rangeDigestEvents: 0,
+    destinationFingerprint: null,
     cursor: null,
     pendingSince: null,
     sentTotal: 0,
@@ -116,6 +124,20 @@ function makeStore(
     pendingSince: delta.pendingSince === undefined ? base.pendingSince : delta.pendingSince,
     lastSuccessAt: delta.lastSuccessAt === undefined ? base.lastSuccessAt : delta.lastSuccessAt,
     lastErrorCode: delta.lastErrorCode === undefined ? base.lastErrorCode : delta.lastErrorCode,
+    // W3.85: the fake keeps the reconciliation facts the real store writes.
+    lastTickAt: delta.lastTickAt === undefined ? base.lastTickAt : delta.lastTickAt,
+    lastTickOutcome: delta.lastTickOutcome === undefined ? base.lastTickOutcome : delta.lastTickOutcome,
+    lastAttemptedAt: delta.lastAttemptedAt === undefined ? base.lastAttemptedAt : delta.lastAttemptedAt,
+    lastAttemptedCreatedAt:
+      delta.lastAttemptedReached === undefined
+        ? base.lastAttemptedCreatedAt
+        : (delta.lastAttemptedReached?.createdAt ?? null),
+    lastAttemptedId:
+      delta.lastAttemptedReached === undefined ? base.lastAttemptedId : (delta.lastAttemptedReached?.id ?? null),
+    rangeDigest: delta.rangeDigest === undefined ? base.rangeDigest : delta.rangeDigest,
+    rangeDigestEvents: base.rangeDigestEvents + (delta.rangeDigestIncrement ?? 0),
+    destinationFingerprint:
+      delta.destinationFingerprint === undefined ? base.destinationFingerprint : delta.destinationFingerprint,
     sentTotal: base.sentTotal + (delta.sent ?? 0),
     failedTotal: base.failedTotal + (delta.failed ?? 0),
     droppedTotal: base.droppedTotal + (delta.dropped ?? 0),

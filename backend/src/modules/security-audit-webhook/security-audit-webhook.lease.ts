@@ -73,6 +73,19 @@ export type AuditWebhookStateDelta = {
   readonly pendingSince?: Date | null;
   readonly lastSuccessAt?: Date | null;
   readonly lastErrorCode?: string | null;
+  /**
+   * W3.85 (`BA-security-audit-webhook-10`): the reconciliation facts of this tick.
+   * `lastTickAt`/`lastTickOutcome` are the heartbeat, `lastAttempted*` what the
+   * attempt reached even when it failed, and the digest fields fold the ids this
+   * tick exported onto the chained `rangeDigest`.
+   */
+  readonly lastTickAt?: Date;
+  readonly lastTickOutcome?: string;
+  readonly lastAttemptedAt?: Date;
+  readonly lastAttemptedReached?: AuditWebhookCursor | null;
+  readonly rangeDigest?: string;
+  readonly rangeDigestIncrement?: number;
+  readonly destinationFingerprint?: string | null;
   readonly sent?: number;
   readonly failed?: number;
   readonly dropped?: number;
@@ -93,6 +106,13 @@ export function isEmptyAuditWebhookDelta(delta: AuditWebhookStateDelta): boolean
     !delta.dropped &&
     !delta.quarantined &&
     !delta.replayed &&
-    !delta.expired
+    !delta.expired &&
+    delta.lastTickAt === undefined &&
+    delta.lastTickOutcome === undefined &&
+    delta.lastAttemptedAt === undefined &&
+    delta.lastAttemptedReached === undefined &&
+    delta.rangeDigest === undefined &&
+    delta.rangeDigestIncrement === undefined &&
+    delta.destinationFingerprint === undefined
   );
 }

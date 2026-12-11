@@ -133,7 +133,7 @@ Nema direktnog E2E testa sa stvarnim PostgreSQL + Redis/BullMQ + HTTP receiverom
 | BA-security-audit-webhook-07 | P2       | Secret nema minimalnu entropy/rotation epoch politiku       | zatvoreno (W3.45, [451](../implementation/451-w345-ba-security-audit-webhook-07-key-entropy-rotation.md)) |
 | BA-security-audit-webhook-08 | P2       | Batch nema byte/depth budget niti outbound redaction schema | zatvoreno (W3.46, [452](../implementation/452-w346-ba-security-audit-webhook-08-payload-budget-redaction.md)) |
 | BA-security-audit-webhook-09 | P2       | Nema storage-backed end-to-end/concurrency dokaza           | zatvoreno (W3.47, [453](../implementation/453-w347-ba-security-audit-webhook-09-exchange-matrix.md)) |
-| BA-security-audit-webhook-10 | P3       | Status/counter model je nedovoljan za reconciliation        | otvoreno |
+| BA-security-audit-webhook-10 | P3       | Status/counter model je nedovoljan za reconciliation        | zatvoreno (W3.85, [471](../implementation/471-w385-ba-security-audit-webhook-10-reconciliation.md)) |
 | BA-security-audit-webhook-11 | P3       | `INTEGER` kumulativni brojači mogu overflowati              | otvoreno |
 
 ## 10. Detaljni nalazi
@@ -248,12 +248,13 @@ Izvoz sada ima **ugovor na izlazu** (`security-audit-webhook.payload.ts`, čist 
 
 ### BA-security-audit-webhook-10 — Status/counter model je nedovoljan za reconciliation
 
-**Severity/status:** P3, otvoreno.  
+**Severity/status:** P3, zatvoreno (W3.85, [471](../implementation/471-w385-ba-security-audit-webhook-10-reconciliation.md)).  
 **Dokaz:** status pokazuje counters/times/error, ali nema backlog, last attempted/delivered event, destination/key epoch, drop range ni worker heartbeat.  
 **Uticaj/root cause:** `ok` ne dokazuje kompletnost, a operator ne može povezati receiver stanje sa cursorom bez DB analize.  
 **Korekcija:** privacy-safe lag/backlog/heartbeat/epoch/range hash i reconciliation runbook/API.  
 **Acceptance:** operator može dokazati do kojeg događaja je receiver kompletan bez otkrivanja URL-a/tajne.  
-**Owner/veličina/zavisnosti:** webhook + ops, M.
+**Owner/veličina/zavisnosti:** webhook + ops, M.  
+**Isporuka (W3.85):** status nosi `reconciliation` blok — `deliveredThrough` (cursor: `createdAt` + `id`), `backlog` (`events`, `oldestAt`, `lagMinutes`), `heartbeat` (`at`, `ageMinutes`, `stale` uz prag od tri intervala, `outcome`), `lastAttempt` (`at`, `reached` — bilježi se **prije** POST-a), `coverage` (`digest` lančan nad izvezenim id-evima + broj) i `destination.fingerprint` (`sha256` skraćen na 16 hex; URL i tajna se ne pohranjuju). Osam aditivnih kolona (`20280116120000_w385_audit_webhook_reconciliation`) piše se u istom uvjetnom `UPDATE`-u kao cursor, pa heartbeat ne može opisivati odbačeni tick. Test: `security-audit-webhook.reconciliation.spec.ts` (11, uključujući „serijalizovani blok ne sadrži URL/putanju/prefiks tajne") + 2 u `status-model.spec.ts`.
 
 ### BA-security-audit-webhook-11 — `INTEGER` kumulativni brojači mogu overflowati
 
@@ -269,15 +270,15 @@ Izvoz sada ima **ugovor na izlazu** (`security-audit-webhook.payload.ts`, čist 
 | Presjek                      |   Težina |      Ocjena | Obrazloženje                                                       |
 | ---------------------------- | -------: | ----------: | ------------------------------------------------------------------ |
 | A. Arhitektura i granice     |      10% |        8,40 | dobra worker/store/poster separacija                               |
-| B. API i ugovori             |      12% |        7,40 | verzioniran payload i status, ali slab reconciliation/epoch ugovor |
+| B. API i ugovori             |      12% |        8,10 | verzioniran payload i status; reconciliation/epoch ugovor isporučen (W3.85) |
 | C. Auth/authz/scope          |      15% |        6,20 | naslijeđen SuperAdmin scope; egress privilege granica slaba        |
 | D. Poslovna pravila/stanje   |      13% |        4,80 | activation i 24h drop krše delivery obećanje                       |
 | E. Podaci/Prisma/transakcije |      13% |        5,20 | cursor/state bez commit sequencea, CAS-a i DLQ-a                   |
 | F. Sigurnost/privatnost      |      12% |        5,00 | HMAC/redaction status dobri; SSRF/HTTP/metadata rizik              |
 | G. Async/integracije         |       8% |        5,10 | retry postoji, ali drop i swallowed queue failure su ozbiljni      |
 | H. Testovi/dokazivost        |      10% |        5,20 | dobri unit scenariji, bez pravog integration dokaza                |
-| I. Operativnost/perf.        |       7% |        6,20 | alarmi/boundovi postoje, nema byte budgeta/reconciliationa         |
-| **Ukupno**                   | **100%** | **5,92/10** | tri P1; ponderisana vrijednost ostaje ispod P1 capa 7,49           |
+| I. Operativnost/perf.        |       7% |        6,80 | alarmi, boundovi, byte budget i reconciliation (lag/heartbeat/backlog) |
+| **Ukupno**                   | **100%** | **6,05/10** | svi P1 zatvoreni; otvorena su dva P3 (W3.85 zatvorio reconciliation) |
 
 ## 12. Fazni plan popravki
 
