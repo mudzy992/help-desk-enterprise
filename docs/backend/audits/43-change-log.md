@@ -236,24 +236,78 @@ scopea postavljala na `undefined` (ključ koji `JSON.stringify` tiho briše) —
 
 ## 14. Test dokaz
 
-Pokrenuta oba direktna suitea:
+### 14.1 Šta je audit tvrdio (2026-09, sačuvano)
 
-```bash
-cd backend
-npm test -- --runInBand --runTestsByPath \
-  src/modules/change-log/build-deterministic-diff.spec.ts \
-  src/modules/change-log/require-change-reason.spec.ts
-```
+Pokrenuta su bila **dva** direktna suitea — `build-deterministic-diff.spec.ts` i
+`require-change-reason.spec.ts` — i rezultat je bio **2/2 suitea, 2/2 testa**. Uz to je
+stajala lista od šesnaest tokova pod naslovom „Nisu dokazani": missing/null, empty
+object/array, array insert/reorder, dotted/numeric keys, create/delete semantics,
+recorder reason enforcement, mismatch invariants, redaction, transaction rollback,
+Prisma persistence/list, pagination/auth, actor deletion, tamper verification,
+retention, oversized/deep/cyclic/non-JSON input i cross-module mutation coverage.
 
-Rezultat: **2/2 suitea prošla; 2/2 testa prošla**.
+Ta rečenica više nije tvrdnja o modulu. Nakon `W3.17`–`W3.83` modul ima **45 spec
+fajlova i 395 testova** (372 aktivna, 23 integraciona koja traže Postgres), a tvrdnja
+„2/2" je mjerila paket, ne modul.
 
-Dokazano je samo:
+### 14.2 Matrica tokova (`W3.84`, `BA-clog-20`)
 
-- key-order independent diff za obični nested object;
-- sorted paths;
-- reason missing/blank/>512 reject i trim u helperu.
+Svaki tok koji modul obećava ima **red** u `backend/src/modules/change-log/change-log-test-matrix.ts`:
+`id`, jedna rečenica obećanja, fraze ovog audita koje ispunjava i **tačni naslovi testova**
+koji ga dokazuju.
 
-Nisu dokazani: missing/null, empty object/array, array insert/reorder, dotted/numeric keys, create/delete semantics, recorder reason enforcement, mismatch invariants, redaction, transaction rollback, Prisma persistence/list, pagination/auth, actor deletion, tamper verification, retention, oversized/deep/cyclic/non-JSON input i cross-module mutation coverage.
+| red | obećanje | spec fajlova |
+| --- | --- | ---: |
+| `diff-op-model` | odsutno / `null` / prazno su tri različite činjenice; create/delete zadržavaju smjer | 4 |
+| `diff-arrays` | promijenjena lista je jedna zamjena, ne pomjeranje svakog elementa | 1 |
+| `diff-pointer-paths` | ključ koji liči na put ostaje ključ (RFC 6901) | 3 |
+| `diff-canonical-order` | red kodnih tačaka, totalan, bez ICU-a (`W3.81`) | 1 |
+| `diff-compaction` | upisani diff nosi operaciju i put; svaka verzija se razriješi | 3 |
+| `diff-budget` | ne-JSON / preduboko / preširoko se odbija prije upisa (`W3.80`) | 2 |
+| `recorder-invariants` | protivrječan red se ne upisuje (razlog, akcija, resurs) | 3 |
+| `recorder-transaction` | izmjena i red se commit-uju ili vraćaju zajedno (`W3.16`) | 2 |
+| `recorder-redaction` | tajna ne stiže u red; marker i put stižu (`W3.20`) | 3 |
+| `recorder-chain` | red je vezan za glavu particije i hashiran s akterom i korelacijom | 3 |
+| `chain-verification` | prepisan / obrisan / presložen red verifikator imenuje | 3 |
+| `append-only-guard` | update/delete/truncate van imenovane sesije su odbijeni | 3 |
+| `actor-attribution` | akter je činjenica trenutka pisanja (`W3.73`, `W3.82`) | 2 |
+| `correlation-idempotency` | red se spaja sa zahtjevom; replay se odbija (`W3.78`) | 3 |
+| `history-reads` | čitanje je ograničeno i scoped, red ima `id` tie-break (`W3.83`) | 4 |
+| `retention-storage` | pečat prije brisanja, bez legal holda, bez checkpointa nema purge (`W3.76`) | 2 |
+| `mutation-coverage` | svaka izmjena logovane tabele ima pisca ili razlog (`W3.79`) | 2 |
+| `proof-matrix` | ova tabela se provjerava (`W3.84`) | 1 |
+
+Ukupno **18 redova**, **45 spec fajlova**, **122 naslova** i **16/16** fraza iz §14.1.
+
+### 14.3 Kako se to drži (guard, ne proza)
+
+`change-log-test-matrix.spec.ts` čita spec fajlove modula **sa diska** i crven je kada:
+red imenuje naslov kojeg nema, red imenuje fajl kojeg nema, postoji spec koji nijedan red
+ne pominje, fraza ovog audita nema red, ili **kod greške** iz `changeLogErrorCodes` nije
+imenovan ni u jednom specu. Šest testova hrani checker sintetičkim redovima — guard koji
+se ne može zacrveniti ne dokazuje ništa.
+
+Prava rupa koju je matrica našla: **`CHANGE_LOG_CHAIN_RECORD_INVALID`** je bio jedini kod
+bez ijednog testa koji ga imenuje (`change-log-checkpoint.spec.ts` je tražio samo
+`toThrow(ChangeLogError)`). Tri refusala checkpointa sada traže taj kod
+(`expectChainRecordRefusal`), pa kod ne može biti preimenovan niti izbačen bez crvenog testa.
+
+### 14.4 Dokaz (izvršeno 2026-12-11)
+
+| provjera | rezultat |
+| --- | --- |
+| `npx jest src/modules/change-log` | 45 suita: **40 prošlo**, 5 preskočeno (integracioni); **372 testa prošla**, 23 preskočena |
+| `change-log-test-matrix.spec.ts` | **12/12** |
+| `change-log-checkpoint.spec.ts` | **20/20** |
+| `unprovenChangeLogErrorCodes` nad `git show HEAD` checkpoint specom | `['chainRecordInvalid']` — bilo crveno prije paketa |
+| `npm run build`, `npm run lint` | build prolazi; lint **0 grešaka** |
+
+### 14.5 Šta ovo ne tvrdi
+
+Ne mjeri pokrivenost grana (matrica tvrdi *postojanje dokaza po toku*, ne izvršenje svake
+grane). Ne vidi raw SQL — ograničenje iz `W3.79` ostaje. Pet integracionih suita traži
+Postgres i preskočeno je lokalno; njihov dokaz daje job `Backend PostgreSQL + Redis
+integration`. Detalji paketa: [470](../implementation/470-w384-ba-clog-20-change-log-test-matrix.md).
 
 ## 15. Pozitivni nalazi
 
@@ -290,7 +344,7 @@ Nisu dokazani: missing/null, empty object/array, array insert/reorder, dotted/nu
 | BA-clog-17  | P3       | Unicode `localeCompare` nije eksplicitni canonical byte/codepoint comparator                       | zatvoreno (W3.81, [467](../implementation/467-w381-ba-clog-17-canonical-json-order.md)) |
 | BA-clog-18  | P3       | Unknown/system/deleted actor nisu eksplicitno različiti                                           | zatvoreno (W3.82, [468](../implementation/468-w382-ba-clog-18-actor-kinds.md)) |
 | BA-clog-19  | P3       | Read ordering nema ID tie-break za jednake createdAt vrijednosti                                  | zatvoreno (W3.83, [469](../implementation/469-w383-ba-clog-19-read-order-tie-break.md)) |
-| BA-clog-20  | P3       | Samo 2 testa; recorder/list/schema/redaction/transaction/tamper tokovi nisu direktno testirani     | otvoreno |
+| BA-clog-20  | P3       | Samo 2 testa; recorder/list/schema/redaction/transaction/tamper tokovi nisu direktno testirani     | zatvoreno (W3.84, [470](../implementation/470-w384-ba-clog-20-change-log-test-matrix.md)) |
 
 ## 17. Ključne korekcije
 

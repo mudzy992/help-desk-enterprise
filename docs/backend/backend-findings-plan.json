@@ -964,7 +964,7 @@
     {
       "id": "BA-clog-20",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.84, [470](../implementation/470-w384-ba-clog-20-change-log-test-matrix.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3
