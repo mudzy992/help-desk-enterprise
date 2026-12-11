@@ -656,3 +656,53 @@ ili u punom runu ili objašnjen kao install-wizard; isključenja ima tačno tri;
   uključen / `typesCsv` / kanal / edge). To je dijagnoza, ne garancija zelenog runa.
 * Duplikati `54`/`55` nisu preimenovani: to je izmjena dvaju fajlova plus PR mape, i ostaje svjesna odluka, ne
   posljedica renaminga.
+
+## 19. `14-time-tracking` i `TIME_LOG_OVERLAP` (2026-12-11): server je bio u pravu, fixture nije
+
+### 19.1 Šta se dogodilo (s dokazima)
+
+| Run | Ref | Rezultat |
+| --- | --- | --- |
+| `48753004148` | `master` (dispatch, `specs=14`) | jedan ispad stacka (60 min) + dva prolaza (`130 pass` ukupno kroz sve fajlove), `14` pao |
+| trijažni dispatch `48779369322` | `master`, `specs=14`, `retries=0` | pad u **37,5 s**, `expect(received).toBeTruthy()`, requestId `f5765986-…` |
+
+Detalj je došao iz TEMP check-run-a („E2E failure summary"), ne iz loga: `gh run view --log-failed`
+za ovaj job vraća `EOF`. Poruka servera: `TIME_LOG_OVERLAP`.
+
+### 19.2 Uzrok — nije „flaky", nego dvije odluke koje se sudaraju
+
+`findOverlappingTimeLog` (`backend/src/modules/tickets/time-tracking/time-log-guards.ts:21`) odbija **svaki**
+novi segment iste osobe koji se presijeca sa **bilo kojim** njenim segmentom, na **bilo kojem** tiketu. To je
+ispravno: dva preklopljena segmenta su greška u podacima, ne preferencija korisnika — frontend je već mapira u
+`tickets.timeTracking.errors.overlap` (`frontend/src/lib/time-tracking/map-time-tracking-error.ts:7`),
+`run()` vraća `false` (`use-ticket-time-tracking.ts:80-97`), a dijalog **ostaje otvoren** sa popunjenim poljima
+(`ticket-time-tracking-panel.tsx:178`).
+
+Neispravan je bio **fixture**: spec je termin računao iz zidnog sata (`now − 3 dana`, 30 minuta) i pomicao ga
+samo po `testInfo.retry`. Novi run startuje sa `retry = 0`, pa je tražio **isti** termin kao prethodni run — a
+prethodni red je ostao u bazi, jer `globalSetup`-ov `stopRunningTimer()` zatvara samo **otvoreni** timer, a
+`cleanup-e2e-data.sql` ne dira `TicketTimeLog` i ne vozi se između runova. Zato je pad bio deterministički na
+ponovljenom runu, a ne slučajan.
+
+### 19.3 Popravke (V1 + V2 + V3)
+
+| Fajl | Šta sada važi |
+| --- | --- |
+| `e2e/helpers/time-tracking.ts` (nov) | `manualSlotForRun({ now, runId, attempt })`: termin je funkcija **runa** (`GITHUB_RUN_ID`, bez njega minute), 36–60 h unazad kroz 24 h raspona, sekunde odsječene; `attempt` pomjera **dalje u prošlost** u koracima od 30 min, ograničeno na 3 pomaka (max 61,5 h — unutar zatečenog `maxBackdateDays`). Uz to `isTimeLogOverlap()` i `deleteTimeLogEntry()`; Postojeći `stopRunningTimer()` ostaje kakav je bio (zatvara samo otvoreni timer). |
+| `e2e/tests/14-time-tracking.spec.ts` | **V1**: termin iz runa, pa dva runa ne traže isti slot. **V2**: 409 `TIME_LOG_OVERLAP` nije pad — test **tvrdi** da je poruka vidljiva (`role="alert"`) i da dijalog još radi, pa pomjeri slot i pošalje ponovo (najviše 4 pokušaja). **V3**: na kraju, prije `RESOLVED`, spec **obriše vlastiti** ručni red (`DELETE /tickets/:id/time-logs/:timeLogId`, soft delete) i tvrdi da ga više nema u listi — gotov run ne ostavlja zauzet slot. |
+| `e2e/unit/time-tracking-slot.spec.ts` (nov) | Offline dokaz (8 testova): isti run ⇒ isti slot; četiri runa ⇒ četiri različita slota; 200 slotova u granicama `[36 h, 3 dana)`; svaki `attempt` ide tačno 30 min unazad; `attempt` van opsega se steže; sekunde/milisekunde su nula; rad bez `GITHUB_RUN_ID`; `isTimeLogOverlap` prihvata samo `TIME_LOG_OVERLAP`. Ukupno **46** offline testova E2E sloja (bilo 38). |
+
+### 19.4 Dokaz
+
+* `cd e2e && npx tsc --noEmit -p tsconfig.json` — 0 grešaka.
+* `cd e2e && npx playwright test -c unit/playwright.config.ts` — **46 passed** (38 + 8 novih).
+* Dva uzastopna dispatch-a `specs=14, retries=0` na istoj grani: prvi mora proći sa **slobodnim** slotom, drugi
+  dokazuje da prvi nije ostavio zauzet slot.
+
+### 19.5 Šta ovaj paket ne tvrdi
+
+* Ne tvrdi da je `TIME_LOG_OVERLAP` ikada bio bug u proizvodu — naprotiv, §19.2 pokazuje da je odbijanje
+  kontrolisano i da ga UI prikazuje; popravljen je **fixture**, ne pravilo.
+* Ne čisti redove koje ostavi **prekinuti** run (cancel/timeout prije `finally`-ja): za to služe raspon slotova i
+  ograničeni retry, a ne garancija prazne baze.
+* Ne mijenja `cleanup-e2e-data.sql`: brisanje `TicketTimeLog`-a bi uticalo na izvještaje drugih specova.
