@@ -1,17 +1,21 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from "node:crypto";
 import {
   changeLogChainLockKey,
   changeLogGenesisHash,
-} from './change-log.constants';
+} from "./change-log.constants";
 import {
   changeLogHashVersions,
   computeChangeLogDiffDigest,
   computeChangeLogHash,
-} from './compute-change-log-hash';
-import type { ChangeLogActorSnapshot } from './change-log-actor';
-import { changeLogActorSnapshot as actorSnapshotOf } from './change-log-actor';
-import { emptyChangeLogCorrelation, type ChangeLogCorrelation } from './change-log-correlation';
-import type { ChangeLogPrismaClient, JsonValue } from './change-log.types';
+} from "./compute-change-log-hash";
+import type { ChangeLogActorSnapshot } from "./change-log-actor";
+import { changeLogActorSnapshot as actorSnapshotOf } from "./change-log-actor";
+import {
+  emptyChangeLogCorrelation,
+  type ChangeLogCorrelation,
+} from "./change-log-correlation";
+import type { ChangeLogPrismaClient, JsonValue } from "./change-log.types";
+import { changeLogNewestFirst } from "./change-log-order";
 
 /*
   W3.72 (`BA-clog-08`): the append half of the chain.
@@ -28,7 +32,7 @@ import type { ChangeLogPrismaClient, JsonValue } from './change-log.types';
 export type ChangeLogChainFields = {
   readonly id: string;
   readonly createdAt: Date;
-  readonly hashVersion: (typeof changeLogHashVersions)['v4'];
+  readonly hashVersion: (typeof changeLogHashVersions)["v4"];
   readonly chainPartition: string;
   readonly previousHash: string;
   readonly hash: string;
@@ -69,7 +73,7 @@ export function changeLogChainPartitionOf(entityType: string): string {
 }
 
 function partitionLockKeyOf(partition: string): number {
-  return createHash('sha256').update(partition, 'utf8').digest().readInt32BE(0);
+  return createHash("sha256").update(partition, "utf8").digest().readInt32BE(0);
 }
 
 export async function appendChangeLogChainEntry(
@@ -81,7 +85,7 @@ export async function appendChangeLogChainEntry(
     SELECT pg_advisory_xact_lock(${changeLogChainLockKey}, ${partitionLockKeyOf(chainPartition)})`;
   const head = await client.changeLog.findFirst({
     where: { chainPartition, hash: { not: null } },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    orderBy: changeLogNewestFirst(),
     select: { createdAt: true, hash: true },
   });
   const previousHash = head?.hash ?? changeLogGenesisHash;
@@ -97,7 +101,10 @@ export async function appendChangeLogChainEntry(
   const id = randomUUID();
   // W3.81 (`BA-clog-17`): the digest is taken under the rule the row is written
   // under — v4 sorts by code point, not by the runtime's collation.
-  const diffDigest = computeChangeLogDiffDigest(input.diff, changeLogHashVersions.v4);
+  const diffDigest = computeChangeLogDiffDigest(
+    input.diff,
+    changeLogHashVersions.v4,
+  );
   const actor = input.actor ?? actorSnapshotOf(input.actorUserId, null);
   const correlation = input.correlation ?? emptyChangeLogCorrelation;
   const hash = computeChangeLogHash(

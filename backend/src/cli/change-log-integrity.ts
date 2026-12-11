@@ -1,19 +1,24 @@
-import 'dotenv/config';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../generated/prisma/client';
+import "dotenv/config";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "../generated/prisma/client";
 import {
   buildChangeLogCheckpoint,
   checkpointStartHeads,
   isCoveredByCheckpoint,
   readChangeLogCheckpointHeads,
   type ChangeLogCheckpointHead,
-} from '../modules/change-log/change-log-checkpoint';
-import { compareCanonicalJsonStrings } from '../modules/change-log/canonical-json-order';
+} from "../modules/change-log/change-log-checkpoint";
+import { compareCanonicalJsonStrings } from "../modules/change-log/canonical-json-order";
 import {
   verifyChangeLogChain,
   type ChangeLogChainRecord,
   type ChangeLogChainVerification,
-} from '../modules/change-log/verify-change-log-chain';
+} from "../modules/change-log/verify-change-log-chain";
+import {
+  changeLogChainOrder,
+  changeLogSequenceOrder,
+  latestCheckpointOrder,
+} from "../modules/change-log/change-log-order";
 
 /*
   W3.72 (`BA-clog-08`): the verification job, as a command an operator can run and
@@ -70,21 +75,22 @@ export type ChangeLogTraceRow = {
 
 type IntegrityClient = {
   readonly changeLog: {
-    findMany: (args: Record<string, unknown>) => Promise<readonly ChangeLogIntegrityRow[]>;
+    findMany: (
+      args: Record<string, unknown>,
+    ) => Promise<readonly ChangeLogIntegrityRow[]>;
   };
   readonly changeLogCheckpoint: {
-    findFirst: (args: Record<string, unknown>) => Promise<
-      | {
-          readonly id: string;
-          readonly createdAt: Date;
-          readonly rowCount: number;
-          readonly partitionHeads: unknown;
-          readonly headsDigest: string;
-          readonly note: string | null;
-        }
-      | null
-    >;
-    create: (args: { readonly data: Record<string, unknown> }) => Promise<unknown>;
+    findFirst: (args: Record<string, unknown>) => Promise<{
+      readonly id: string;
+      readonly createdAt: Date;
+      readonly rowCount: number;
+      readonly partitionHeads: unknown;
+      readonly headsDigest: string;
+      readonly note: string | null;
+    } | null>;
+    create: (args: {
+      readonly data: Record<string, unknown>;
+    }) => Promise<unknown>;
   };
 };
 
@@ -118,12 +124,21 @@ async function loadCheckpoint(
 } | null> {
   if (requested === undefined) return null;
   const record = await client.changeLogCheckpoint.findFirst(
-    requested === 'latest'
-      ? { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true, partitionHeads: true } }
-      : { where: { id: requested }, select: { id: true, partitionHeads: true } },
+    requested === "latest"
+      ? {
+          orderBy: latestCheckpointOrder(),
+          select: { id: true, partitionHeads: true },
+        }
+      : {
+          where: { id: requested },
+          select: { id: true, partitionHeads: true },
+        },
   );
   if (record === null) throw new Error(`checkpoint ${requested} ne postoji`);
-  return { id: record.id, heads: readChangeLogCheckpointHeads(record.partitionHeads) };
+  return {
+    id: record.id,
+    heads: readChangeLogCheckpointHeads(record.partitionHeads),
+  };
 }
 
 /**
@@ -138,7 +153,8 @@ export async function verifyChangeLog(
 ): Promise<ChangeLogVerifyReport> {
   const checkpoint = await loadCheckpoint(client, options.checkpointId);
   const batchSize = options.batchSize ?? defaultBatchSize;
-  let heads: Record<string, string> = checkpoint === null ? {} : checkpointStartHeads(checkpoint.heads);
+  let heads: Record<string, string> =
+    checkpoint === null ? {} : checkpointStartHeads(checkpoint.heads);
   const startedPartitions = new Set<string>();
   let checked = 0;
   let legacy = 0;
@@ -149,21 +165,25 @@ export async function verifyChangeLog(
   for (;;) {
     const rows = await client.changeLog.findMany({
       where: {
-        ...(options.partition === undefined ? {} : { chainPartition: options.partition }),
+        ...(options.partition === undefined
+          ? {}
+          : { chainPartition: options.partition }),
       },
-      orderBy: [{ chainPartition: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      orderBy: changeLogChainOrder(),
       select: rowSelect,
       take: batchSize,
       ...(cursor === undefined ? {} : { cursor: { id: cursor }, skip: 1 }),
     });
     if (rows.length === 0) break;
 
-    const fresh = checkpoint === null
-      ? rows
-      : rows.filter((row) => !isCoveredByCheckpoint(row, checkpoint.heads));
+    const fresh =
+      checkpoint === null
+        ? rows
+        : rows.filter((row) => !isCoveredByCheckpoint(row, checkpoint.heads));
     if (fresh.length > 0) {
       for (const row of fresh) {
-        const hashed = row.hashVersion > 0 && row.hash !== null && row.previousHash !== null;
+        const hashed =
+          row.hashVersion > 0 && row.hash !== null && row.previousHash !== null;
         if (!hashed && startedPartitions.has(row.chainPartition)) {
           return {
             ok: false,
@@ -180,7 +200,7 @@ export async function verifyChangeLog(
               sealed,
               partitions: Object.keys(heads).length,
               heads,
-              reason: 'LEGACY_AFTER_CHAIN',
+              reason: "LEGACY_AFTER_CHAIN",
               recordId: row.id,
               partition: row.chainPartition,
               position: checked,
@@ -191,7 +211,10 @@ export async function verifyChangeLog(
       }
       const result = verifyChangeLogChain({
         records: fresh,
-        start: { partitionHeads: heads, ...(checkpoint === null ? {} : { checkpointId: checkpoint.id }) },
+        start: {
+          partitionHeads: heads,
+          ...(checkpoint === null ? {} : { checkpointId: checkpoint.id }),
+        },
       });
       if (!result.ok) {
         return {
@@ -230,7 +253,11 @@ export async function verifyChangeLog(
 /** Publishes the current head of every partition as a checkpoint. */
 export async function writeChangeLogCheckpoint(
   client: IntegrityClient,
-  options: { readonly note?: string; readonly partition?: string; readonly batchSize?: number } = {},
+  options: {
+    readonly note?: string;
+    readonly partition?: string;
+    readonly batchSize?: number;
+  } = {},
 ): Promise<{
   readonly id: string;
   readonly rowCount: number;
@@ -246,9 +273,11 @@ export async function writeChangeLogCheckpoint(
     const rows = await client.changeLog.findMany({
       where: {
         hash: { not: null },
-        ...(options.partition === undefined ? {} : { chainPartition: options.partition }),
+        ...(options.partition === undefined
+          ? {}
+          : { chainPartition: options.partition }),
       },
-      orderBy: [{ chainPartition: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      orderBy: changeLogChainOrder(),
       select: rowSelect,
       take: batchSize,
       ...(cursor === undefined ? {} : { cursor: { id: cursor }, skip: 1 }),
@@ -275,13 +304,21 @@ export async function writeChangeLogCheckpoint(
     data: {
       createdAt: checkpoint.createdAt,
       rowCount: checkpoint.rowCount,
-      partitionHeads: checkpoint.partitionHeads as unknown as Record<string, unknown>,
+      partitionHeads: checkpoint.partitionHeads as unknown as Record<
+        string,
+        unknown
+      >,
       headsDigest: checkpoint.headsDigest,
       note: checkpoint.note ?? null,
     },
   });
-  const id = (created as { id?: string } | undefined)?.id ?? 'unknown';
-  return { id, rowCount, heads: checkpoint.partitionHeads as Record<string, ChangeLogCheckpointHead>, headsDigest: checkpoint.headsDigest };
+  const id = (created as { id?: string } | undefined)?.id ?? "unknown";
+  return {
+    id,
+    rowCount,
+    heads: checkpoint.partitionHeads as Record<string, ChangeLogCheckpointHead>,
+    headsDigest: checkpoint.headsDigest,
+  };
 }
 
 /**
@@ -293,7 +330,11 @@ export async function writeChangeLogCheckpoint(
  */
 export async function traceChangeLog(
   client: IntegrityClient,
-  input: { readonly requestId?: string; readonly causationId?: string; readonly limit?: number },
+  input: {
+    readonly requestId?: string;
+    readonly causationId?: string;
+    readonly limit?: number;
+  },
 ): Promise<readonly ChangeLogTraceRow[]> {
   const filter =
     input.requestId !== undefined
@@ -301,11 +342,13 @@ export async function traceChangeLog(
       : { causationId: input.causationId };
   const rows = await (
     client.changeLog as unknown as {
-      findMany: (args: Record<string, unknown>) => Promise<readonly ChangeLogTraceRow[]>;
+      findMany: (
+        args: Record<string, unknown>,
+      ) => Promise<readonly ChangeLogTraceRow[]>;
     }
   ).findMany({
     where: filter,
-    orderBy: [{ sequence: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    orderBy: changeLogSequenceOrder(),
     take: Math.min(Math.max(input.limit ?? 200, 1), 1000),
     select: {
       id: true,
@@ -321,33 +364,39 @@ export async function traceChangeLog(
   return rows;
 }
 
-export function formatTraceReport(rows: readonly ChangeLogTraceRow[]): readonly string[] {
+export function formatTraceReport(
+  rows: readonly ChangeLogTraceRow[],
+): readonly string[] {
   if (rows.length === 0) {
-    return ['change log: nema redova za taj korelacijski id'];
+    return ["change log: nema redova za taj korelacijski id"];
   }
   return rows.map(
     (row) =>
-      `${row.sequence === null ? '—' : row.sequence.toString()} ${row.createdAt.toISOString()} ` +
+      `${row.sequence === null ? "—" : row.sequence.toString()} ${row.createdAt.toISOString()} ` +
       `${row.entityType}/${row.entityId} ${row.reason}`,
   );
 }
 
-export function formatVerifyReport(report: ChangeLogVerifyReport): readonly string[] {
+export function formatVerifyReport(
+  report: ChangeLogVerifyReport,
+): readonly string[] {
   if (!report.ok) {
     const failure = report.failure;
     return [
-      `✗ change log chain: PREKINUTA (${failure?.reason ?? 'UNKNOWN'})`,
-      `  red: ${failure?.recordId ?? '?'} particija=${failure?.partition ?? '?'} pozicija=${failure?.position ?? '?'}`,
+      `✗ change log chain: PREKINUTA (${failure?.reason ?? "UNKNOWN"})`,
+      `  red: ${failure?.recordId ?? "?"} particija=${failure?.partition ?? "?"} pozicija=${failure?.position ?? "?"}`,
       failure?.expectedHash === undefined
-        ? '  očekivano: —'
-        : `  očekivano=${failure.expectedHash} nađeno=${failure.actualHash ?? '?'}`,
+        ? "  očekivano: —"
+        : `  očekivano=${failure.expectedHash} nađeno=${failure.actualHash ?? "?"}`,
       `  provjereno prije prekida: ${report.checked}, legacy: ${report.legacy}, sealed: ${report.sealed}`,
     ];
   }
   return [
     `✓ change log chain: ${report.checked} redova provjereno, ${report.partitions} particija, ` +
       `${report.legacy} legacy, ${report.sealed} sealed` +
-      (report.checkpointId === null ? '' : `, od checkpointa ${report.checkpointId}`),
+      (report.checkpointId === null
+        ? ""
+        : `, od checkpointa ${report.checkpointId}`),
     ...Object.keys(report.heads)
       .sort(compareCanonicalJsonStrings)
       .map((partition) => `  ${partition}: ${report.heads[partition]}`),
@@ -358,77 +407,95 @@ function parseOptions(argv: readonly string[]): {
   readonly command: string;
   readonly flags: ReadonlyMap<string, string | true>;
 } {
-  const [command = '', ...rest] = argv;
+  const [command = "", ...rest] = argv;
   const flags = new Map<string, string | true>();
   for (const argument of rest) {
-    if (!argument.startsWith('--')) continue;
-    const [name, value] = argument.slice(2).split('=', 2);
+    if (!argument.startsWith("--")) continue;
+    const [name, value] = argument.slice(2).split("=", 2);
     flags.set(name, value ?? true);
   }
   return { command, flags };
 }
 
-export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
+export async function main(
+  argv: readonly string[] = process.argv.slice(2),
+): Promise<number> {
   const { command, flags } = parseOptions(argv);
-  if (!['verify', 'checkpoint', 'trace'].includes(command)) {
+  if (!["verify", "checkpoint", "trace"].includes(command)) {
     console.error(
-      'upotreba: change-log-integrity.js verify [--partition=<p>] [--checkpoint=<id>|latest] [--json]\n' +
+      "upotreba: change-log-integrity.js verify [--partition=<p>] [--checkpoint=<id>|latest] [--json]\n" +
         '         change-log-integrity.js checkpoint [--note="..."] [--json]',
     );
     return 2;
   }
   const client = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL ?? '' }),
+    adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL ?? "" }),
   }) as unknown as IntegrityClient;
 
   try {
-    if (command === 'trace') {
-      const requestId = typeof flags.get('request') === 'string' ? (flags.get('request') as string) : undefined;
+    if (command === "trace") {
+      const requestId =
+        typeof flags.get("request") === "string"
+          ? (flags.get("request") as string)
+          : undefined;
       const causationId =
-        typeof flags.get('causation') === 'string' ? (flags.get('causation') as string) : undefined;
+        typeof flags.get("causation") === "string"
+          ? (flags.get("causation") as string)
+          : undefined;
       if (requestId === undefined && causationId === undefined) {
-        console.error('--request=<id> ili --causation=<id> je obavezan.');
+        console.error("--request=<id> ili --causation=<id> je obavezan.");
         return 2;
       }
       const rows = await traceChangeLog(client, {
         ...(requestId === undefined ? {} : { requestId }),
         ...(causationId === undefined ? {} : { causationId }),
-        ...(typeof flags.get('limit') === 'string' ? { limit: Number(flags.get('limit')) } : {}),
+        ...(typeof flags.get("limit") === "string"
+          ? { limit: Number(flags.get("limit")) }
+          : {}),
       });
-      if (flags.get('json') === true) console.log(JSON.stringify(rows, null, 2));
+      if (flags.get("json") === true)
+        console.log(JSON.stringify(rows, null, 2));
       else for (const line of formatTraceReport(rows)) console.log(line);
       return 0;
     }
 
-    if (command === 'verify') {
+    if (command === "verify") {
       const report = await verifyChangeLog(client, {
-        ...(typeof flags.get('partition') === 'string'
-          ? { partition: flags.get('partition') as string }
+        ...(typeof flags.get("partition") === "string"
+          ? { partition: flags.get("partition") as string }
           : {}),
-        ...(typeof flags.get('checkpoint') === 'string'
-          ? { checkpointId: flags.get('checkpoint') as string }
+        ...(typeof flags.get("checkpoint") === "string"
+          ? { checkpointId: flags.get("checkpoint") as string }
           : {}),
       });
-      if (flags.get('json') === true) console.log(JSON.stringify(report, null, 2));
+      if (flags.get("json") === true)
+        console.log(JSON.stringify(report, null, 2));
       else for (const line of formatVerifyReport(report)) console.log(line);
       return report.ok ? 0 : 2;
     }
 
     const written = await writeChangeLogCheckpoint(client, {
-      ...(typeof flags.get('note') === 'string' ? { note: flags.get('note') as string } : {}),
+      ...(typeof flags.get("note") === "string"
+        ? { note: flags.get("note") as string }
+        : {}),
     });
-    if (flags.get('json') === true) console.log(JSON.stringify(written, null, 2));
+    if (flags.get("json") === true)
+      console.log(JSON.stringify(written, null, 2));
     else {
       console.log(
         `✓ checkpoint ${written.id}: ${written.rowCount} redova, digest ${written.headsDigest}`,
       );
-      for (const partition of Object.keys(written.heads).sort(compareCanonicalJsonStrings)) {
+      for (const partition of Object.keys(written.heads).sort(
+        compareCanonicalJsonStrings,
+      )) {
         console.log(`  ${partition}: ${written.heads[partition].hash}`);
       }
     }
     return 0;
   } finally {
-    await (client as unknown as { $disconnect: () => Promise<void> }).$disconnect();
+    await (
+      client as unknown as { $disconnect: () => Promise<void> }
+    ).$disconnect();
   }
 }
 

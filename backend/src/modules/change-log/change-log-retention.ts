@@ -1,13 +1,23 @@
-import { changeLogErrorCodes, changeLogRetentionLimits } from './change-log.constants';
-import { ChangeLogError } from './change-log.error';
-import { isCoveredByCheckpoint, type ChangeLogCheckpointHead } from './change-log-checkpoint';
-import { deleteChangeLogRows } from './delete-change-log-rows';
-import { enterChangeLogMaintenance } from './enter-change-log-maintenance';
-import { isRootChangeLogClient } from './change-log-transaction';
+import {
+  changeLogErrorCodes,
+  changeLogRetentionLimits,
+} from "./change-log.constants";
+import { ChangeLogError } from "./change-log.error";
+import {
+  isCoveredByCheckpoint,
+  type ChangeLogCheckpointHead,
+} from "./change-log-checkpoint";
+import { deleteChangeLogRows } from "./delete-change-log-rows";
+import { enterChangeLogMaintenance } from "./enter-change-log-maintenance";
+import { isRootChangeLogClient } from "./change-log-transaction";
 import {
   buildSealedChangeLogDiff,
   sealedChangeLogReasons,
-} from './sealed-change-log-diff';
+} from "./sealed-change-log-diff";
+import {
+  changeLogOldestFirst,
+  latestCheckpointOrder,
+} from "./change-log-order";
 
 /*
   W3.76 (`BA-clog-12`): retention for the change log itself.
@@ -82,14 +92,23 @@ export type ChangeLogRetentionScope = {
   readonly heldEntityIds?: readonly string[];
 };
 
-export function assertChangeLogRetentionScope(scope: ChangeLogRetentionScope): void {
-  if (scope.entityTypes.length === 0 || scope.entityTypes.some((type) => type.trim() === '')) {
+export function assertChangeLogRetentionScope(
+  scope: ChangeLogRetentionScope,
+): void {
+  if (
+    scope.entityTypes.length === 0 ||
+    scope.entityTypes.some((type) => type.trim() === "")
+  ) {
     throw new ChangeLogError(
       changeLogErrorCodes.retentionScopeRequired,
       'a retention run must name the entity classes it may touch; "everything" is not a policy',
     );
   }
-  if (!Number.isInteger(scope.take) || scope.take < 1 || scope.take > changeLogRetentionLimits.maximumBatch) {
+  if (
+    !Number.isInteger(scope.take) ||
+    scope.take < 1 ||
+    scope.take > changeLogRetentionLimits.maximumBatch
+  ) {
     throw new ChangeLogError(
       changeLogErrorCodes.retentionTakeInvalid,
       `a retention batch takes 1..${changeLogRetentionLimits.maximumBatch} rows, got ${scope.take}`,
@@ -98,7 +117,7 @@ export function assertChangeLogRetentionScope(scope: ChangeLogRetentionScope): v
   if (Number.isNaN(scope.cutoff.getTime())) {
     throw new ChangeLogError(
       changeLogErrorCodes.retentionTakeInvalid,
-      'the retention cutoff is not a date',
+      "the retention cutoff is not a date",
     );
   }
 }
@@ -107,11 +126,15 @@ export function assertChangeLogRetentionScope(scope: ChangeLogRetentionScope): v
 export function dueChangeLogEntityTypes(
   cutoff: Date,
   now: Date = new Date(),
-  periods: Readonly<Record<string, number>> = changeLogRetentionPeriods.defaults,
+  periods: Readonly<
+    Record<string, number>
+  > = changeLogRetentionPeriods.defaults,
 ): readonly string[] {
   const ageDays = (now.getTime() - cutoff.getTime()) / 86_400_000;
   return Object.keys(periods)
-    .filter((entityType) => periods[entityType] > 0 && periods[entityType] <= ageDays)
+    .filter(
+      (entityType) => periods[entityType] > 0 && periods[entityType] <= ageDays,
+    )
     .sort((left, right) => left.localeCompare(right));
 }
 
@@ -124,25 +147,35 @@ export type ChangeLogRetentionCandidate = {
 
 type RetentionClient = {
   readonly changeLog: {
-    findMany: (args: Record<string, unknown>) => Promise<readonly ChangeLogRetentionCandidate[]>;
-    count: (args: { readonly where: Record<string, unknown> }) => Promise<number>;
+    findMany: (
+      args: Record<string, unknown>,
+    ) => Promise<readonly ChangeLogRetentionCandidate[]>;
+    count: (args: {
+      readonly where: Record<string, unknown>;
+    }) => Promise<number>;
     updateMany: (args: {
       readonly where: Record<string, unknown>;
       readonly data: Record<string, unknown>;
     }) => Promise<{ readonly count: number }>;
-    deleteMany: (args: { readonly where: Record<string, unknown> }) => Promise<unknown>;
+    deleteMany: (args: {
+      readonly where: Record<string, unknown>;
+    }) => Promise<unknown>;
   };
   readonly changeLogCheckpoint: {
-    findFirst: (args: Record<string, unknown>) => Promise<
-      | { readonly id: string; readonly partitionHeads: unknown }
-      | null
-    >;
+    findFirst: (
+      args: Record<string, unknown>,
+    ) => Promise<{
+      readonly id: string;
+      readonly partitionHeads: unknown;
+    } | null>;
   };
   readonly $executeRaw: (
     strings: TemplateStringsArray,
     ...values: readonly unknown[]
   ) => Promise<number>;
-  readonly $transaction?: (callback: (client: unknown) => Promise<unknown>) => Promise<unknown>;
+  readonly $transaction?: (
+    callback: (client: unknown) => Promise<unknown>,
+  ) => Promise<unknown>;
 };
 
 function dueWhere(
@@ -168,7 +201,7 @@ export async function listChangeLogsDueForRetention(
   assertChangeLogRetentionScope(scope);
   return client.changeLog.findMany({
     where: dueWhere(scope, options),
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    orderBy: changeLogOldestFirst(),
     take: scope.take,
     select: { id: true, entityType: true, entityId: true, createdAt: true },
   });
@@ -216,7 +249,8 @@ export async function sealChangeLogsForRetention(
   const updated = await inMaintenance(
     client,
     `retention: change-log content (${reason})`,
-    async (scoped) => (await scoped.changeLog.updateMany({ where, data })).count,
+    async (scoped) =>
+      (await scoped.changeLog.updateMany({ where, data })).count,
   );
   const dates = candidates.map((row) => row.createdAt.getTime());
   return {
@@ -247,16 +281,18 @@ export async function purgeSealedChangeLogs(
   assertChangeLogRetentionScope(scope);
   const checkpoint = await client.changeLogCheckpoint.findFirst({
     where: scope.checkpointId === undefined ? {} : { id: scope.checkpointId },
-    orderBy: { createdAt: 'desc' },
+    orderBy: latestCheckpointOrder(),
   });
   if (checkpoint === null) {
     throw new ChangeLogError(
       changeLogErrorCodes.purgeCheckpointRequired,
-      'a purge needs a published checkpoint; run the integrity command with `checkpoint` first',
+      "a purge needs a published checkpoint; run the integrity command with `checkpoint` first",
     );
   }
   const heads = readHeads(checkpoint.partitionHeads);
-  const candidates = await listChangeLogsDueForRetention(client, scope, { onlySealed: true });
+  const candidates = await listChangeLogsDueForRetention(client, scope, {
+    onlySealed: true,
+  });
   if (candidates.length === 0) {
     return { purged: 0, checkpointId: checkpoint.id };
   }
@@ -279,7 +315,12 @@ export async function purgeSealedChangeLogs(
   }
   const purged = await deleteChangeLogRows(
     client,
-    { where: { id: { in: candidates.map((row) => row.id) }, sealedAt: { not: null } } },
+    {
+      where: {
+        id: { in: candidates.map((row) => row.id) },
+        sealedAt: { not: null },
+      },
+    },
     `retention: purge change-log rows (checkpoint ${checkpoint.id})`,
   );
   return { purged, checkpointId: checkpoint.id };
@@ -295,7 +336,7 @@ function partitionOf(entityType: string): string {
 }
 
 function readHeads(raw: unknown): Record<string, ChangeLogCheckpointHead> {
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
     return {};
   }
   return raw as Record<string, ChangeLogCheckpointHead>;
@@ -306,7 +347,10 @@ async function inMaintenance<T>(
   reason: string,
   work: (client: RetentionClient) => Promise<T>,
 ): Promise<T> {
-  if (isRootChangeLogClient(client) && typeof client.$transaction === 'function') {
+  if (
+    isRootChangeLogClient(client) &&
+    typeof client.$transaction === "function"
+  ) {
     let result: T | undefined;
     await client.$transaction(async (transaction) => {
       const scoped = transaction as RetentionClient;
@@ -328,15 +372,31 @@ async function inMaintenance<T>(
  * result is an exclusion list handed to a scan.
  */
 export async function resolveChangeLogLegalHoldEntityIds(client: {
-  readonly ticket: { findMany: (args: Record<string, unknown>) => Promise<readonly { id: string }[]> };
-  readonly user: { findMany: (args: Record<string, unknown>) => Promise<readonly { id: string }[]> };
+  readonly ticket: {
+    findMany: (
+      args: Record<string, unknown>,
+    ) => Promise<readonly { id: string }[]>;
+  };
+  readonly user: {
+    findMany: (
+      args: Record<string, unknown>,
+    ) => Promise<readonly { id: string }[]>;
+  };
 }): Promise<readonly string[]> {
   const take = changeLogRetentionLimits.legalHoldLookup;
   const [tickets, users] = await Promise.all([
-    client.ticket.findMany({ where: { legalHoldAt: { not: null } }, select: { id: true }, take }),
-    client.user.findMany({ where: { legalHoldAt: { not: null } }, select: { id: true }, take }),
+    client.ticket.findMany({
+      where: { legalHoldAt: { not: null } },
+      select: { id: true },
+      take,
+    }),
+    client.user.findMany({
+      where: { legalHoldAt: { not: null } },
+      select: { id: true },
+      take,
+    }),
   ]);
-  return [...new Set([...tickets, ...users].map((row) => row.id))].sort((left, right) =>
-    left.localeCompare(right),
+  return [...new Set([...tickets, ...users].map((row) => row.id))].sort(
+    (left, right) => left.localeCompare(right),
   );
 }
