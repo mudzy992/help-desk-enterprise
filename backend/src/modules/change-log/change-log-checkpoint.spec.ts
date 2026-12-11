@@ -1,3 +1,4 @@
+import { changeLogErrorCodes } from './change-log.constants';
 import { ChangeLogError } from './change-log.error';
 import {
   buildChangeLogCheckpoint,
@@ -26,6 +27,24 @@ const heads: Record<string, ChangeLogCheckpointHead> = {
     throughId: 'row-12',
   },
 };
+
+/*
+  W3.84 (`BA-clog-20`): the three refusals below proved *that* the reader refuses,
+  not *what* it says. `CHANGE_LOG_CHAIN_RECORD_INVALID` is the one code the module
+  emits for "this checkpoint cannot be read", and no spec named it — so it could be
+  renamed, merged into another code or dropped without a red test. The refusal is
+  now read the way a caller reads it.
+*/
+function expectChainRecordRefusal(run: () => unknown): void {
+  let refusal: unknown;
+  try {
+    run();
+  } catch (error) {
+    refusal = error;
+  }
+  expect(refusal).toBeInstanceOf(ChangeLogError);
+  expect((refusal as ChangeLogError).code).toBe(changeLogErrorCodes.chainRecordInvalid);
+}
 
 describe('change-log checkpoint (W3.72)', () => {
   it('digests the head map independently of key order', () => {
@@ -69,23 +88,23 @@ describe('change-log checkpoint (W3.72)', () => {
   });
 
   it('refuses a head that is not a digest instead of verifying against it', () => {
-    expect(() => readChangeLogCheckpointHeads({ setting: { ...heads.setting, hash: 'nope' } })).toThrow(
-      ChangeLogError,
+    expectChainRecordRefusal(() =>
+      readChangeLogCheckpointHeads({ setting: { ...heads.setting, hash: 'nope' } }),
     );
   });
 
   it('refuses a boundary without a timestamp or a row id', () => {
-    expect(() =>
+    expectChainRecordRefusal(() =>
       readChangeLogCheckpointHeads({ setting: { ...heads.setting, throughCreatedAt: 'yesterday' } }),
-    ).toThrow(ChangeLogError);
-    expect(() =>
+    );
+    expectChainRecordRefusal(() =>
       readChangeLogCheckpointHeads({ setting: { ...heads.setting, throughId: '' } }),
-    ).toThrow(ChangeLogError);
+    );
   });
 
   it('refuses a stored checkpoint that is not a map', () => {
-    expect(() => readChangeLogCheckpointHeads([])).toThrow(ChangeLogError);
-    expect(() => readChangeLogCheckpointHeads(null)).toThrow(ChangeLogError);
+    expectChainRecordRefusal(() => readChangeLogCheckpointHeads([]));
+    expectChainRecordRefusal(() => readChangeLogCheckpointHeads(null));
   });
 
   it('starts verification from the plain heads', () => {
