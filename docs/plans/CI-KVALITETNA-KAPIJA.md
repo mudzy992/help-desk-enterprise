@@ -782,3 +782,40 @@ Noćni run `48820204800` (§20) imao je dvije polovine: stack je bio mrtav (infr
   granicama: i „dijete ne umire" i „stack flapuje" sada završavaju istim, imenovanim ishodom.
 - **Ne mijenja verdikt.** Run koji padne na testu i dalje je crven sa kodom djeteta; 86 znači „zaustavljeno, stack kriv".
 - **Ne dira retry.** Jedan pošten retry poslije ispada ostaje (`E2E_STACK_OUTAGE_RETRIES=1`); samo plafon nema retry.
+
+## 22. Master run `48884426622` (2026-10-29): stack nije bio živ, pa gate nije ni počeo
+
+`W3.85` (`BA-security-audit-webhook-10`, PR [#176](https://github.com/mudzy992/help-desk-enterprise/pull/176), merge `09e8a41`)
+je **tačno tamo gdje je merge pao**: pre-merge matrica je zelena (Backend build + test 5m37s, PostgreSQL + Redis 20m54s,
+E2E 10m30s, k6 8m7s), a **post-merge** run je pao u prvom koraku `E2E critical flows` — `Wait for the merged revision to be
+deployed` — tri puta zaredom, svaki sa 41 probom:
+
+| pokušaj | trajanje | odgovor `/health` |
+| --- | --- | --- |
+| prvi | 422 s | 503 |
+| rerun (prvi) | 426 s | 503 |
+| rerun (drugi) | 421 s | 503 |
+
+Reporter je precizan: *„The stack never reported the merged commit; the deploy failed, is still running, or Coolify built
+another revision. The browser gate did not run."* Nijedan test se nije izvršio (`results.json` ne postoji), pa run **nije**
+dokaz o ponašanju aplikacije — niti u jednu stranu.
+
+### 22.1 Zašto ovo nije regresija iz `W3.85`
+
+`/health` u aplikaciji je **čista liveness proba** (`health.controller.ts:77`): vraća `{ status: 'ok', commit, startedAt }`
+i **nikad** ne postavlja 503 — 503 vraćaju samo `/health/ready` i `/health/worker` (`:90`, `:97`). Dakle 503 na `/health`
+dolazi **ispred** aplikacije (edge proxy bez živog upstreama), a ne iz njenog koda.
+
+Nespojivost šeme, koja bi bila najvjerodostojniji sumnjivac poslije paketa sa migracijom, izgledala bi drugačije: `/health`
+bi odgovorio **200**, a `/health/ready` 503 — i to zbog `schemaCompatibilityQuery()`, koji traži tačno
+`20280116120000_w385_audit_webhook_reconciliation`. Ta ista provjera je u pre-merge runu prošla na pravom Postgresu
+(`db:migrate:release` + `prisma migrate status`, job `48876879841` / `150308060848`, ✓ 20m54s), pa je migracija
+primijenjena i sentinel usklađen.
+
+### 22.2 Šta ostaje
+
+- Verdikt ostaje **crven**: gate se nije izvršio, a „nije se izvršio" nije „prošao" (§20, §21).
+- Kad stack ponovo odgovori 200 na `/health`, `gh run rerun 48884426622 --failed` pušta isti gate bez novog merge-a; ako
+  Coolify i dalje ne završava rebuild, problem je u deployu, ne u ovom repozitoriju.
+- Ovo je ista klasa kao §2.1 i §20: **stack, ne kod**. Razlika je u dokazu — tamo je proba padala na `UND_ERR_CONNECT_TIMEOUT`,
+  ovdje edge odgovara 503, što znači da DNS i TLS rade, a upstream ne.
