@@ -2,7 +2,13 @@ import { expect, test } from '@playwright/test';
 import { ApiClient } from '../helpers/api-client';
 import { createTicketViaApi, loadSeedCatalog } from '../helpers/create-ticket';
 import { readE2EEnvironment } from '../helpers/environment';
-import { stopRunningTimer } from '../helpers/time-tracking';
+import {
+  deleteTimeLogEntry,
+  isTimeLogOverlap,
+  manualSlotBounds,
+  manualSlotForRun,
+  stopRunningTimer,
+} from '../helpers/time-tracking';
 import { signIn } from '../helpers/sign-in';
 
 type TicketView = { readonly id: string; readonly ticketNumber: string; readonly originUnitId: string };
@@ -28,7 +34,7 @@ function localInput(date: Date): string {
  * timer, and the "logged time" report pack.
  */
 test.describe('14 time tracking guard', () => {
-  test('start → switch → manual → correction → resolve stops timer → report', async ({ page }, testInfo) => {
+  test('start → switch → manual → correction → resolve stops timer → report', async ({ page }) => {
     const env = readE2EEnvironment();
     const adminApi = new ApiClient();
     await adminApi.login(env.superAdminEmail, env.superAdminPassword);
@@ -80,26 +86,58 @@ test.describe('14 time tracking guard', () => {
     await expect(page.getByTestId('active-timer-indicator')).toHaveCount(0);
 
     // T7: manual entry on A. The API rejects overlapping entries across every
-    // ticket for this person. A failed first attempt may already have persisted
-    // its 30-minute row, so retries use a separate one-hour slot while remaining
-    // inside the default seven-day backdate window.
-    const retrySlotMs = testInfo.retry * 60 * 60 * 1000;
-    const manualStart = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000 + retrySlotMs);
-    manualStart.setSeconds(0, 0);
+    // ticket for this person — correctly, so the fixture must ask for a slot that is
+    // free rather than hope the old one expired.
+    //
+    // Run 2026-12-11 (triage `specs=14`, `retries=0`): the slot was derived from the
+    // clock alone (`now − 3 days`, shifted only by `testInfo.retry`), so every run of
+    // this spec asked for the same 30 minutes — and the previous run's row was still
+    // there. The server refused with `TIME_LOG_OVERLAP` in 37 s and nothing had gone
+    // wrong in the product: two overlapping segments are a data error, and the dialog
+    // shows the refusal as a controlled state (`tickets.timeTracking.errors.overlap`)
+    // without closing. The fixture was the uncontrolled part.
+    //
+    // Now the slot comes from the run (`GITHUB_RUN_ID`, 36–60 h back, 24 h of spread),
+    // and a refusal moves it one step further back — bounded, and it proves the UI
+    // keeps the dialog usable after a controlled refusal instead of failing.
+    const runId = process.env.GITHUB_RUN_ID ?? null;
+    let manualStart = manualSlotForRun({ now: new Date(), runId });
     await page.goto(`/tickets/${first.id}`);
     await page.getByTestId('tab-time').click();
     await page.getByTestId('time-manual-open').click();
-    await page.getByTestId('time-manual-start').fill(localInput(manualStart));
     await page.getByTestId('time-manual-minutes').fill('30');
     await page.getByTestId('time-manual-note').fill('E2E: telefonska podrška');
-    const manualSave = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        response.url().includes(`/tickets/${first.id}/time-logs`),
-    );
-    await page.getByTestId('time-manual-save').click();
-    const manualResponse = await manualSave;
-    expect(manualResponse.ok(), await manualResponse.text().catch(() => '')).toBeTruthy();
+    const submitManual = async () => {
+      await page.getByTestId('time-manual-start').fill(localInput(manualStart));
+      const saved = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          response.url().includes(`/tickets/${first.id}/time-logs`),
+      );
+      await page.getByTestId('time-manual-save').click();
+      return saved;
+    };
+    let manualResponse = await submitManual();
+    let refusedBody = manualResponse.ok() ? '' : await manualResponse.text().catch(() => '');
+    for (
+      let attempt = 1;
+      !manualResponse.ok() && attempt < manualSlotBounds.maximumAttempts;
+      attempt += 1
+    ) {
+      if (!isTimeLogOverlap(refusedBody)) {
+        break;
+      }
+      // The controlled state is visible, and the form still holds its values.
+      await expect(page.getByRole('alert')).toBeVisible({ timeout: 10_000 });
+      manualStart = manualSlotForRun({ now: new Date(), runId, attempt });
+      manualResponse = await submitManual();
+      refusedBody = manualResponse.ok() ? '' : await manualResponse.text().catch(() => '');
+    }
+    expect(
+      manualResponse.ok(),
+      `${refusedBody} (slot ${manualStart.toISOString()}: a leftover manual row from an ` +
+        'earlier run blocks the window — delete it or widen manualSlotBounds)',
+    ).toBeTruthy();
     // Nightly 2026-10-10 (live stack): the save can be refused by server
     // settings (backdate limits, working hours). Poll the API first so a
     // refusal fails with the server state instead of a bare "row not found".
@@ -148,6 +186,18 @@ test.describe('14 time tracking guard', () => {
       return logs.find((log) => log.id === manual?.id)?.durationSeconds;
     }).toBe(1200);
     expect(logs.find((log) => log.id === manual?.id)?.correctedAt).not.toBeNull();
+
+    // Run 2026-12-11: the row that blocked the next run was a row like this one. The
+    // spec removes its own entry (soft delete through the API, which also proves that
+    // path) so a finished run leaves no occupied slot behind — a killed run can still
+    // leave one, which is what the slot spread and the retry above are for.
+    await deleteTimeLogEntry(adminApi, first.id, manual?.id ?? '', 'E2E cleanup');
+    await expect
+      .poll(async () => {
+        const remaining = await adminApi.requestJson<TimeLog[]>(`/tickets/${first.id}/time-logs`);
+        return remaining.some((log) => log.id === manual?.id);
+      })
+      .toBe(false);
 
     // T6: resolving the ticket stops its running timer.
     await adminApi.requestJson(`/tickets/${first.id}/time-logs/start`, {
