@@ -61,6 +61,14 @@ function emptyState(): AuditWebhookState {
     activeKeyId: null,
     keyRotatedAt: null,
     keyRotationsTotal: 0,
+    lastTickAt: null,
+    lastTickOutcome: null,
+    lastAttemptedAt: null,
+    lastAttemptedCreatedAt: null,
+    lastAttemptedId: null,
+    rangeDigest: null,
+    rangeDigestEvents: 0,
+    destinationFingerprint: null,
     cursor: null,
     pendingSince: null,
     sentTotal: 0,
@@ -120,6 +128,23 @@ function makeSlowStore(visible: AuditWebhookRow[], late: AuditWebhookRow): SlowS
         pendingSince: delta.pendingSince === undefined ? state.pendingSince : delta.pendingSince,
         lastSuccessAt: delta.lastSuccessAt === undefined ? state.lastSuccessAt : delta.lastSuccessAt,
         lastErrorCode: delta.lastErrorCode === undefined ? state.lastErrorCode : delta.lastErrorCode,
+        lastTickAt: delta.lastTickAt === undefined ? state.lastTickAt : delta.lastTickAt,
+        lastTickOutcome: delta.lastTickOutcome === undefined ? state.lastTickOutcome : delta.lastTickOutcome,
+        lastAttemptedAt: delta.lastAttemptedAt === undefined ? state.lastAttemptedAt : delta.lastAttemptedAt,
+        lastAttemptedCreatedAt:
+          delta.lastAttemptedReached === undefined
+            ? state.lastAttemptedCreatedAt
+            : (delta.lastAttemptedReached?.createdAt ?? null),
+        lastAttemptedId:
+          delta.lastAttemptedReached === undefined
+            ? state.lastAttemptedId
+            : (delta.lastAttemptedReached?.id ?? null),
+        rangeDigest: delta.rangeDigest === undefined ? state.rangeDigest : delta.rangeDigest,
+        rangeDigestEvents: state.rangeDigestEvents + (delta.rangeDigestIncrement ?? 0),
+        destinationFingerprint:
+          delta.destinationFingerprint === undefined
+            ? state.destinationFingerprint
+            : delta.destinationFingerprint,
         sentTotal: state.sentTotal + (delta.sent ?? 0),
         failedTotal: state.failedTotal + (delta.failed ?? 0),
         droppedTotal: state.droppedTotal + (delta.dropped ?? 0),

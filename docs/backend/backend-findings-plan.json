@@ -3980,7 +3980,7 @@
     {
       "id": "BA-security-audit-webhook-10",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.85, [471](../implementation/471-w385-ba-security-audit-webhook-10-reconciliation.md))",
       "source": "10-security-audit-webhook.md",
       "owner": "WS-C",
       "wave": 3

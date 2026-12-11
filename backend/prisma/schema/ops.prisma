@@ -189,6 +189,22 @@ model SecurityAuditWebhookState {
   activeKeyId     String?
   keyRotatedAt    DateTime?
   keyRotationsTotal Int  @default(0)
+  /// W3.85 (`BA-security-audit-webhook-10`): reconciliation without database
+  /// analysis. `ok` used to mean "the last POST returned 2xx", which proves
+  /// nothing about completeness. These fields let the status card answer, and an
+  /// operator prove: which event the receiver is complete up to (the cursor
+  /// below), whether the worker is still ticking (`lastTickAt`/`lastTickOutcome`),
+  /// what the last attempt reached (`lastAttempted*`), a digest chained over the
+  /// ids already exported (`rangeDigest`), and which destination epoch the cursor
+  /// was built against (`destinationFingerprint`, a hash - never the address).
+  lastTickAt      DateTime?
+  lastTickOutcome String?
+  lastAttemptedAt DateTime?
+  lastAttemptedCreatedAt DateTime?
+  lastAttemptedId String?
+  rangeDigest     String?
+  rangeDigestEvents Int  @default(0)
+  destinationFingerprint String?
   updatedAt       DateTime @updatedAt
 }
 

@@ -52,6 +52,14 @@ export class SecurityAuditWebhookPrismaStore implements AuditWebhookStore {
       activeKeyId: row.activeKeyId,
       keyRotatedAt: row.keyRotatedAt,
       keyRotationsTotal: row.keyRotationsTotal,
+      lastTickAt: row.lastTickAt,
+      lastTickOutcome: row.lastTickOutcome,
+      lastAttemptedAt: row.lastAttemptedAt,
+      lastAttemptedCreatedAt: row.lastAttemptedCreatedAt,
+      lastAttemptedId: row.lastAttemptedId,
+      rangeDigest: row.rangeDigest,
+      rangeDigestEvents: row.rangeDigestEvents,
+      destinationFingerprint: row.destinationFingerprint,
     };
   }
 
@@ -97,6 +105,26 @@ export class SecurityAuditWebhookPrismaStore implements AuditWebhookStore {
         ...(delta.pendingSince === undefined ? {} : { pendingSince: delta.pendingSince }),
         ...(delta.lastSuccessAt === undefined ? {} : { lastSuccessAt: delta.lastSuccessAt }),
         ...(delta.lastErrorCode === undefined ? {} : { lastErrorCode: delta.lastErrorCode }),
+        // W3.85 (`BA-security-audit-webhook-10`): the reconciliation facts travel in
+        // the same conditional UPDATE as the cursor, so the heartbeat, the attempted
+        // cursor and the coverage digest can never describe a tick whose cursor was
+        // dropped as stale.
+        ...(delta.lastTickAt === undefined ? {} : { lastTickAt: delta.lastTickAt }),
+        ...(delta.lastTickOutcome === undefined ? {} : { lastTickOutcome: delta.lastTickOutcome }),
+        ...(delta.lastAttemptedAt === undefined ? {} : { lastAttemptedAt: delta.lastAttemptedAt }),
+        ...(delta.lastAttemptedReached === undefined
+          ? {}
+          : {
+              lastAttemptedCreatedAt: delta.lastAttemptedReached?.createdAt ?? null,
+              lastAttemptedId: delta.lastAttemptedReached?.id ?? null,
+            }),
+        ...(delta.rangeDigest === undefined ? {} : { rangeDigest: delta.rangeDigest }),
+        ...(delta.rangeDigestIncrement
+          ? { rangeDigestEvents: { increment: delta.rangeDigestIncrement } }
+          : {}),
+        ...(delta.destinationFingerprint === undefined
+          ? {}
+          : { destinationFingerprint: delta.destinationFingerprint }),
       },
     });
     return result.count === 1;

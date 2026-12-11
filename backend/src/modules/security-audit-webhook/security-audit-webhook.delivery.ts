@@ -38,6 +38,10 @@ import {
   type AuditWebhookOutboundEvent,
 } from './security-audit-webhook.payload';
 import {
+  destinationFingerprint,
+  foldCoverageDigest,
+} from './security-audit-webhook.reconciliation';
+import {
   asSecurityAuditWebhookTickError,
   securityAuditWebhookTickErrorCodes,
   SecurityAuditWebhookTickError,
@@ -65,6 +69,18 @@ export type AuditWebhookState = {
   readonly activeKeyId: string | null;
   readonly keyRotatedAt: Date | null;
   readonly keyRotationsTotal: number;
+  /**
+   * W3.85 (`BA-security-audit-webhook-10`): the reconciliation facts, read back so
+   * the next tick can chain onto them (`rangeDigest`) instead of starting over.
+   */
+  readonly lastTickAt: Date | null;
+  readonly lastTickOutcome: string | null;
+  readonly lastAttemptedAt: Date | null;
+  readonly lastAttemptedCreatedAt: Date | null;
+  readonly lastAttemptedId: string | null;
+  readonly rangeDigest: string | null;
+  readonly rangeDigestEvents: number;
+  readonly destinationFingerprint: string | null;
 };
 
 /** W3.22: a skipped cursor range waiting for replay. */
@@ -289,6 +305,11 @@ export class SecurityAuditWebhookDelivery {
         pendingSince: initial.pendingSince ?? now,
         failed: 1,
         lastErrorCode: code,
+        // W3.85: a failed tick is still a tick. Without this the heartbeat would
+        // stop exactly when the operator needs it most.
+        lastTickAt: now,
+        lastTickOutcome: 'failed',
+        lastAttemptedAt: now,
       });
     } catch (recordError) {
       this.logger.error(
@@ -334,6 +355,11 @@ export class SecurityAuditWebhookDelivery {
       openTransactions,
     });
     let state = initial;
+    // W3.85: what this tick tried to reach and what it actually exported. Both are
+    // facts of the attempt, not of the outcome - a failed POST still moved the
+    // attempt forward, and that is what `lastAttempt` reports.
+    let attemptedThrough: AuditWebhookCursor | null = null;
+    const exportedIds: string[] = [];
 
     if (!config.enabled || config.url === '' || config.secret === '') {
       const next = (await this.store.newestCursor(settledBefore)) ?? state.cursor ?? auditWebhookEpochCursor;
@@ -341,6 +367,8 @@ export class SecurityAuditWebhookDelivery {
         await this.store.commitState(owner, {
           cursor: advanceAuditWebhookCursor(initial.cursor, next),
           pendingSince: null,
+          lastTickAt: now,
+          lastTickOutcome: 'disabled',
         });
       }
       return { status: 'disabled' };
@@ -395,6 +423,7 @@ export class SecurityAuditWebhookDelivery {
       // its own (same table as W3.22, one row) before the cursor moves past it,
       // so a bad payload costs that event and nothing else.
       const prepared = prepareAuditWebhookBatch(rows);
+      attemptedThrough = cursorOfRow(rows[rows.length - 1]);
       if (prepared.redactedKeys > 0 || prepared.droppedKeys > 0) {
         this.logger.warn(
           `security_audit_webhook_payload_redacted keys=${prepared.redactedKeys} dropped=${prepared.droppedKeys}`,
@@ -431,6 +460,7 @@ export class SecurityAuditWebhookDelivery {
       if (result.ok) {
         const last = prepared.rows[prepared.rows.length - 1];
         sentEvents += prepared.events.length;
+        exportedIds.push(...prepared.events.map((event) => event.id));
         state = {
           ...state,
           cursor: cursorOfRow(last),
@@ -513,11 +543,26 @@ export class SecurityAuditWebhookDelivery {
       }
     }
 
+    const deliveredNow = advanceAuditWebhookCursor(initial.cursor, state.cursor);
+    const digest =
+      exportedIds.length === 0 ? initial.rangeDigest : foldCoverageDigest(initial.rangeDigest, exportedIds);
     const delta: AuditWebhookStateDelta = {
-      cursor: advanceAuditWebhookCursor(initial.cursor, state.cursor),
+      cursor: deliveredNow,
       pendingSince: state.pendingSince,
       lastSuccessAt: state.lastSuccessAt,
       lastErrorCode: state.lastErrorCode,
+      // W3.85: the heartbeat names what this tick did, not what the card hopes it did.
+      lastTickAt: now,
+      lastTickOutcome:
+        failure !== null ? 'failed' : exportedIds.length > 0 ? 'delivered' : 'idle',
+      lastAttemptedAt: now,
+      lastAttemptedReached: attemptedThrough,
+      rangeDigest: digest ?? undefined,
+      rangeDigestIncrement: exportedIds.length,
+      // Only when something actually left: the epoch is the destination the cursor
+      // was built against, so it belongs to a delivered tick, not to a probe.
+      destinationFingerprint:
+        exportedIds.length > 0 ? destinationFingerprint(config.url) : undefined,
       sent: state.sentTotal - initial.sentTotal,
       failed: state.failedTotal - initial.failedTotal,
       dropped: state.droppedTotal - initial.droppedTotal,

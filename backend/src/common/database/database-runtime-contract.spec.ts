@@ -56,7 +56,7 @@ describe('database runtime contract', () => {
     // W3.49: the sentinel follows the latest migration; this literal is the second
     // half of the conscious edit, so the pin cannot drift silently.
     expect(expectedSchemaMigration).toBe(
-      '20280115120000_w351_export_truncation',
+      '20280116120000_w385_audit_webhook_reconciliation',
     );
   });
 });

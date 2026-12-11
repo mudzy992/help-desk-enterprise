@@ -1,3 +1,8 @@
+import {
+  buildAuditWebhookReconciliation,
+  type SecurityAuditWebhookReconciliation,
+} from './security-audit-webhook.reconciliation';
+
 /**
  * Paket 5.4.2 (stavka 4): the read model of the audit webhook export for the
  * Security metrics card. It holds only numbers, a state word, the last error
@@ -20,6 +25,17 @@ export type SecurityAuditWebhookQuarantine = {
   readonly activeKeyId?: string | null;
   readonly keyRotatedAt?: Date | null;
   readonly keyRotationsTotal?: number;
+  /** W3.85: reconciliation facts; absent on a row that predates them. */
+  readonly cursorCreatedAt?: Date | null;
+  readonly cursorId?: string | null;
+  readonly lastTickAt?: Date | null;
+  readonly lastTickOutcome?: string | null;
+  readonly lastAttemptedAt?: Date | null;
+  readonly lastAttemptedCreatedAt?: Date | null;
+  readonly lastAttemptedId?: string | null;
+  readonly rangeDigest?: string | null;
+  readonly rangeDigestEvents?: number;
+  readonly destinationFingerprint?: string | null;
 };
 
 export type SecurityAuditWebhookStatus = {
@@ -52,6 +68,13 @@ export type SecurityAuditWebhookStatus = {
    * when it changed and how often. The id, never the secret.
    */
   readonly key: SecurityAuditWebhookKeyStatus;
+  /**
+   * W3.85 (`BA-security-audit-webhook-10`): **up to which event** the receiver is
+   * complete, how far behind the cursor is, whether the worker is still ticking,
+   * which destination epoch the cursor belongs to and the digest of what was
+   * exported. `state: ok` says the last POST worked; this says what it covered.
+   */
+  readonly reconciliation: SecurityAuditWebhookReconciliation;
   readonly generatedAt: string;
 };
 
@@ -75,6 +98,17 @@ export type AuditWebhookStatusStateRow = {
   readonly activeKeyId?: string | null;
   readonly keyRotatedAt?: Date | null;
   readonly keyRotationsTotal?: number;
+  /** W3.85: reconciliation facts; absent on a row that predates them. */
+  readonly cursorCreatedAt?: Date | null;
+  readonly cursorId?: string | null;
+  readonly lastTickAt?: Date | null;
+  readonly lastTickOutcome?: string | null;
+  readonly lastAttemptedAt?: Date | null;
+  readonly lastAttemptedCreatedAt?: Date | null;
+  readonly lastAttemptedId?: string | null;
+  readonly rangeDigest?: string | null;
+  readonly rangeDigestEvents?: number;
+  readonly destinationFingerprint?: string | null;
 };
 
 const minuteMs = 60_000;
@@ -85,6 +119,10 @@ export function buildAuditWebhookStatus(input: {
   readonly state: AuditWebhookStatusStateRow | null;
   /** Live counts of the dead-letter table; absent means "nothing quarantined". */
   readonly quarantine?: { readonly pending: number; readonly expired: number };
+  /** W3.85: exportable events behind the cursor, and when the oldest one was written. */
+  readonly backlog?: { readonly events: number; readonly oldestAt: Date | null };
+  /** W3.85: the scheduler interval, so "stale" means "three ticks late". */
+  readonly tickIntervalMinutes?: number;
 }): SecurityAuditWebhookStatus {
   const { enabled, now, state } = input;
   // A switched-off export is not failing, even if a pending mark was left behind
@@ -113,6 +151,29 @@ export function buildAuditWebhookStatus(input: {
       rotatedAt: state?.keyRotatedAt ? state.keyRotatedAt.toISOString() : null,
       rotations: state?.keyRotationsTotal ?? 0,
     },
+    reconciliation: buildAuditWebhookReconciliation({
+      now,
+      state:
+        state === null
+          ? null
+          : {
+              cursor:
+                state.cursorCreatedAt && state.cursorId
+                  ? { createdAt: state.cursorCreatedAt, id: state.cursorId }
+                  : null,
+              lastTickAt: state.lastTickAt,
+              lastTickOutcome: state.lastTickOutcome,
+              lastAttemptedAt: state.lastAttemptedAt,
+              lastAttemptedCreatedAt: state.lastAttemptedCreatedAt,
+              lastAttemptedId: state.lastAttemptedId,
+              rangeDigest: state.rangeDigest,
+              rangeDigestEvents: state.rangeDigestEvents,
+              destinationFingerprint: state.destinationFingerprint,
+            },
+      backlogEvents: input.backlog?.events ?? 0,
+      oldestBacklogAt: input.backlog?.oldestAt ?? null,
+      tickIntervalMinutes: input.tickIntervalMinutes,
+    }),
     generatedAt: now.toISOString(),
   };
 }
