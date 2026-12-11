@@ -53,11 +53,11 @@ function row(input: {
       actorType: 'user',
       actorSubject: 'user-1',
       actorLabel: 'Amra Hodžić',
-      diffDigest: computeChangeLogDiffDigest(diff),
+      diffDigest: computeChangeLogDiffDigest(diff, changeLogHashVersions.v3),
       requestId: input.requestId ?? null,
       causationId: null,
       idempotencyKey: null,
-    }),
+    }, changeLogHashVersions.v3),
     sequence: input.sequence,
     requestId: input.requestId ?? null,
     causationId: null,
@@ -93,11 +93,11 @@ function rehash(record: ChangeLogChainRecord, previousHash: string): string {
     actorType: record.actorType,
     actorSubject: record.actorSubject,
     actorLabel: record.actorLabel,
-    diffDigest: computeChangeLogDiffDigest(record.diff),
+    diffDigest: computeChangeLogDiffDigest(record.diff, changeLogHashVersions.v3),
     requestId: record.requestId,
     causationId: record.causationId,
     idempotencyKey: record.idempotencyKey,
-  });
+  }, changeLogHashVersions.v3);
 }
 
 describe('verifyChangeLogChain — correlation (W3.78)', () => {

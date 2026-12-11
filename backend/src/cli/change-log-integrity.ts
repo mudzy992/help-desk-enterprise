@@ -8,6 +8,7 @@ import {
   readChangeLogCheckpointHeads,
   type ChangeLogCheckpointHead,
 } from '../modules/change-log/change-log-checkpoint';
+import { compareCanonicalJsonStrings } from '../modules/change-log/canonical-json-order';
 import {
   verifyChangeLogChain,
   type ChangeLogChainRecord,
@@ -348,7 +349,7 @@ export function formatVerifyReport(report: ChangeLogVerifyReport): readonly stri
       `${report.legacy} legacy, ${report.sealed} sealed` +
       (report.checkpointId === null ? '' : `, od checkpointa ${report.checkpointId}`),
     ...Object.keys(report.heads)
-      .sort((left, right) => left.localeCompare(right))
+      .sort(compareCanonicalJsonStrings)
       .map((partition) => `  ${partition}: ${report.heads[partition]}`),
   ];
 }
@@ -421,7 +422,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       console.log(
         `✓ checkpoint ${written.id}: ${written.rowCount} redova, digest ${written.headsDigest}`,
       );
-      for (const partition of Object.keys(written.heads).sort((left, right) => left.localeCompare(right))) {
+      for (const partition of Object.keys(written.heads).sort(compareCanonicalJsonStrings)) {
         console.log(`  ${partition}: ${written.heads[partition].hash}`);
       }
     }

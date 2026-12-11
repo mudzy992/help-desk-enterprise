@@ -1,4 +1,5 @@
-import { canonicalizeJson } from './canonicalize-json';
+import { canonicalizeJsonStable } from './canonicalize-json';
+import { compareCanonicalJsonStrings } from './canonical-json-order';
 import {
   changeLogRootPath,
   joinChangeLogPath,
@@ -41,9 +42,17 @@ export function buildDeterministicDiff(
   before: JsonValue,
   after: JsonValue,
 ): readonly ChangeLogDiffEntry[] {
-  return diffNode(canonicalizeJson(before), canonicalizeJson(after), changeLogRootPath).sort(
-    (left, right) => left.path.localeCompare(right.path),
-  );
+  /*
+    W3.81 (`BA-clog-17`): both the key order inside the snapshots and the order of the
+    entries are decided by code point, not by the runtime's collation. `localeCompare`
+    put `'/a-b'` next to `'/ab'` and `'/A'` next to `'/a'`, which is an index a human
+    reads and not an order a digest can commit to.
+  */
+  return diffNode(
+    canonicalizeJsonStable(before),
+    canonicalizeJsonStable(after),
+    changeLogRootPath,
+  ).sort((left, right) => compareCanonicalJsonStrings(left.path, right.path));
 }
 
 function diffNode(before: MaybeJson, after: MaybeJson, path: string): ChangeLogDiffEntry[] {
@@ -85,8 +94,8 @@ function unionKeys(
   left: { readonly [key: string]: JsonValue },
   right: { readonly [key: string]: JsonValue },
 ): readonly string[] {
-  return [...new Set([...Object.keys(left), ...Object.keys(right)])].sort((a, b) =>
-    a.localeCompare(b),
+  return [...new Set([...Object.keys(left), ...Object.keys(right)])].sort(
+    compareCanonicalJsonStrings,
   );
 }
 
