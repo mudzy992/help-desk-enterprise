@@ -1242,6 +1242,13 @@ jobs:
           # again minutes later, so an aborted run is retried once by the wrapper
           # itself (`E2E_STACK_OUTAGE_RETRIES`, default 1). The retry decides the job;
           # a stack that stays down is still red.
+          # Daily CI 48820204800 (2026-12-11) showed the other half: the abort
+          # happened at 17:03:56 and the step never returned — the job was cancelled
+          # on the 90-minute ceiling at 17:39. The wrapper now bounds both ends: a
+          # killed child is not waited for longer than `E2E_STACK_ABORT_EXIT_MS`
+          # (15 s), one attempt cannot outlive `E2E_STACK_ATTEMPT_CEILING_MS` (75 min,
+          # final — no retry), and a stopped run exits **86** so the step reports
+          # `failure` with a named cause instead of a `cancelled` step.
           node scripts/run-e2e.mjs "${args[@]}" "${files[@]}"
       # Always, so a red run leaves a readable trace in the log and as an artifact.
       # The second argument is the watchdog report: it turns the timeouts that ran
