@@ -34,6 +34,16 @@ export type TicketHistoryEntry = {
   readonly createdAt: string;
   readonly actorUserId: string | null;
   readonly actorName: string | null;
+  /**
+   * W3.82 (`BA-clog-18`): the kind of actor the row names — `system` (nobody to
+   * name), `user` (with `actorDeleted`/`actorLabelErased` once the account is gone
+   * or its name was erased) or `unknown` (older than the actor snapshot). The
+   * timeline says which one it is instead of calling every nameless actor "System".
+   */
+  readonly actorType: "system" | "user" | "unknown";
+  readonly actorSubject: string | null;
+  readonly actorDeleted: boolean;
+  readonly actorLabelErased: boolean;
   readonly changes: readonly TicketHistoryChange[];
 };
 

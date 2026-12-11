@@ -948,7 +948,7 @@
     {
       "id": "BA-clog-18",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.82, [468](../implementation/468-w382-ba-clog-18-actor-kinds.md))",
       "source": "43-change-log.md",
       "owner": "WS-C",
       "wave": 3

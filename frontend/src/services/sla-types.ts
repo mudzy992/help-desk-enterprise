@@ -55,6 +55,11 @@ export type SlaChangeLogEntry = {
   readonly reason: string;
   readonly actorUserId: string | null;
   readonly actorDisplayName: string | null;
+  /** W3.82 (`BA-clog-18`): see `RoutingChangeLogEntry.actorType`. */
+  readonly actorType: "system" | "user" | "unknown";
+  readonly actorSubject: string | null;
+  readonly actorDeleted: boolean;
+  readonly actorLabelErased: boolean;
   readonly createdAt: string;
   /** `null` when the row cannot be interpreted (see `RoutingChangeLogEntry`). */
   readonly diff: {

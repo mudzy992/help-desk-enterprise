@@ -19,6 +19,10 @@ const historyEntry = {
   createdAt: "2026-12-22T09:00:00.000Z",
   actorUserId: "user-1",
   actorName: "Amra Hodžić",
+  actorType: "user" as const,
+  actorSubject: "user-1",
+  actorDeleted: false,
+  actorLabelErased: false,
   changes: [{ field: "status" as const, from: "OPEN", to: "IN_PROGRESS" }],
 };
 

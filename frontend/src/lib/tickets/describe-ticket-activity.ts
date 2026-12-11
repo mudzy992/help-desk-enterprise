@@ -15,6 +15,10 @@ import {
   systemEventTextKey,
   type TicketActivityKind,
 } from "@/lib/tickets/ticket-system-events";
+import {
+  changeLogActorLabel,
+  type ChangeLogActorLabelKeys,
+} from "@/lib/change-log/change-log-actor-label";
 import type { TicketMessageResponse } from "@/services/tickets-collaboration-api";
 import type {
   TicketHistoryChange,
@@ -148,6 +152,16 @@ function describeHistoryChange(change: TicketHistoryChange, t: TFunction): strin
   });
 }
 
+const historyActorLabelKeys: ChangeLogActorLabelKeys = {
+  system: "tickets.activity.system",
+  deleted: "tickets.activity.deletedActor",
+  deletedWithName: "tickets.activity.deletedActorWithName",
+  erased: "tickets.activity.erasedActor",
+  unknown: "tickets.activity.unknownActor",
+  unknownWithName: "tickets.activity.unknownActorWithName",
+  nameless: "tickets.activity.namelessActor",
+};
+
 export function describeHistoryActivity(
   entry: TicketHistoryEntry,
   t: TFunction,
@@ -160,9 +174,18 @@ export function describeHistoryActivity(
     )
       ? "assign"
       : "status",
-    actor:
-      entry.actorName ??
-      t(entry.actorUserId === null ? "tickets.activity.system" : "tickets.detail.unknownUser"),
+    // W3.82 (`BA-clog-18`): "no name" used to mean "System". It means three
+    // things, and the row says which one.
+    actor: changeLogActorLabel(
+      {
+        actorType: entry.actorType,
+        actorDisplayName: entry.actorName,
+        actorDeleted: entry.actorDeleted,
+        actorLabelErased: entry.actorLabelErased,
+      },
+      historyActorLabelKeys,
+      t,
+    ),
     text: entry.changes.map((change) => describeHistoryChange(change, t)).join("; "),
     note: null,
   };

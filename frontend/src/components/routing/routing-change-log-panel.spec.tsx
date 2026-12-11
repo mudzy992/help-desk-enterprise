@@ -33,6 +33,10 @@ function entry(overrides: Partial<RoutingChangeLogEntry> = {}): RoutingChangeLog
     reason: "Set VPN target group",
     actorUserId: "user-1",
     actorDisplayName: "Amra Hodžić",
+    actorType: "user",
+    actorSubject: "user-1",
+    actorDeleted: false,
+    actorLabelErased: false,
     createdAt: "2026-12-22T09:00:00.000Z",
     diff: {
       action: "update",
@@ -122,5 +126,43 @@ describe("RoutingChangeLogPanel diff readability (W3.75)", () => {
     );
     // The readable part is still shown: a dropped entry does not blank the row.
     expect(screen.getByText("targetGroupId")).not.toBeNull();
+  });
+
+  /*
+    W3.82 (`BA-clog-18`): the panel read a null name as "unknown actor", so a
+    deleted account, a scheduler run and a legacy row were one sentence. Three
+    facts, three sentences — and never the same one twice.
+  */
+  it("says which kind of actor wrote the row", () => {
+    render(
+      <RoutingChangeLogPanel
+        entries={[
+          entry({
+            id: "row-system",
+            actorType: "system",
+            actorUserId: null,
+            actorDisplayName: null,
+          }),
+          entry({
+            id: "row-deleted",
+            actorUserId: null,
+            actorSubject: "user-9",
+            actorDisplayName: null,
+            actorDeleted: true,
+          }),
+          entry({
+            id: "row-legacy",
+            actorType: "unknown",
+            actorDisplayName: "Živi account",
+            actorSubject: "user-7",
+          }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByText(/^routing\.changeSystemActor ·/)).not.toBeNull();
+    expect(screen.getByText(/^routing\.changeDeletedActor ·/)).not.toBeNull();
+    expect(screen.getByText(/^routing\.changeUnknownActorWithName ·/)).not.toBeNull();
+    expect(screen.queryByText(/^routing\.changeUnknownActor ·/)).toBeNull();
   });
 });

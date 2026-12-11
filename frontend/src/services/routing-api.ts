@@ -140,6 +140,15 @@ export type RoutingChangeLogEntry = {
   readonly reason: string;
   readonly actorUserId: string | null;
   readonly actorDisplayName: string | null;
+  /**
+   * W3.82 (`BA-clog-18`): who acted, as the server states it. The panel used to
+   * read a null name as "unknown actor", which made a deleted account, a scheduler
+   * run and a legacy row look alike.
+   */
+  readonly actorType: "system" | "user" | "unknown";
+  readonly actorSubject: string | null;
+  readonly actorDeleted: boolean;
+  readonly actorLabelErased: boolean;
   readonly createdAt: string;
   /**
    * `null` when the row cannot be interpreted — written by a newer build, or JSON
