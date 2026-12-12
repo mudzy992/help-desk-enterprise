@@ -213,7 +213,9 @@ Studio**) koristi se SSH tunel (isti pristup kao za Redis u
 
 ## 7. CA certifikat za helpdesk backend
 
-Samba koristi vlastiti (self-signed) CA. Aplikacija uvijek verifikuje certifikat,
+Samba koristi vlastiti (self-signed) CA — entrypoint ga **generiše pri prvom
+startu** (Samba to ne radi sama) i izvozi u `export/samba-ca.pem`. Aplikacija
+uvijek verifikuje certifikat,
 pa se CA mora dati backendu i workeru (isto kao u
 `docs/ops/test-okruzenje-1.8.md` §1.2):
 
@@ -277,13 +279,17 @@ provisioning) ili `LDAP_SERVER` ne odgovara certifikatu. Provjerite
 je nekonzistentno; slijedite upravo vrijednosti koje ispisuje greška (§2, pravilo
 o malim slovima). Bez toga backend ne može verifikovati TLS certifikat.
 
-**entrypoint: `ERROR: Samba CA certificate not found`** → provizija domena je
-ranije prekinuta (npr. redeploy usred prvog starta) pa je `sam.ldb` nastao bez
-TLS certifikata. Entry-point to sada **sam liječi** (briše nepotpuno stanje i
-provizionira ponovo — vidi „UPOZORENJE: ... TLS certifikati nedostaju" u logu).
-Ako se greška ipak ponavlja, provjerite da li se provizija iznova prekida
-(ponovljeni deploy tokom prvog starta) — sačekajte da deploy završi pa
-restartujte servis.
+**entrypoint: `ERROR: Samba CA certificate not found`** → ne bi se trebalo
+javljati: Samba pri proviziji ne generiše TLS certifikate (samo `private/tls`
+direktorij), pa ih entrypoint **sada sam generiše** (self-signed CA + server cert
+s SAN-ovima) ako nedostaju. Ako se greška ipak javi, provjerite da `openssl`
+postoji u kontejneru i log iznad (da je generisanje prošlo bez greške).
+
+**entrypoint: „UPOZORENJE: ... provizija nije završena (nema krb5.conf)"** →
+proizvodnja domena je bila prekinuta prije kraja (npr. redeploy usred prvog
+starta). Entrypoint briše nepotpuno stanje i provizionira ponovo (sadržaj
+testnog AD-a se u tom slučaju gubi). Izbjegavajte deploy/restart dok prvi start
+(provizija, ~30–60 s) ne završi.
 
 **entrypoint: `baza je provizionirana za realm ...`** → promijenjen je
 `SAMBA_REALM` nakon provizije. Nova domena zahtijeva brisanje starih podataka —
