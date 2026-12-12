@@ -7,7 +7,12 @@
 #   ./reset.sh          # ispisuje šta briše i traži potvrdu (upiši DA)
 #   ./reset.sh --yes    # bez potvrde
 #
-# Nakon toga: redeploy (Coolify automatski na push; lokalno docker compose up -d --build),
+# Kontejneri se traže preko volumena koje montiraju (Coolify imenuje kontejnere
+# po svojoj šemi — imena se ne mogu pouzdano pogađati), pa i po imenu kao
+# rezerva. Redoslijed: prvo kontejneri, zatim volumeni (volumen „u upotrebi"
+# se ne može obrisati dok ga kontejner drži).
+#
+# Nakon toga: redeploy (Coolify dugme Redeploy; lokalno docker compose up -d --build),
 # pa seed.sh.
 set -euo pipefail
 
@@ -19,9 +24,20 @@ for arg in "$@"; do
   esac
 done
 
-echo "Tražim samba-ad/samba-lam kontejnere i volumene..."
-mapfile -t CONTAINERS < <(docker ps -a --format '{{.Names}}' | grep -E '(^|[-_])(samba-ad|samba-lam)([-_][0-9]+)?$' || true)
-mapfile -t VOLUMES < <(docker volume ls --format '{{.Name}}' | grep -E '(^|_)(samba-data|samba-etc|samba-export|lam-config)$' || true)
+echo "Tražim samba-ad/samba-lam volumene i kontejnere..."
+mapfile -t VOLUMES < <(docker volume ls --format '{{.Names}}' | grep -E '(^|_)(samba-data|samba-etc|samba-export|lam-config)$' || true)
+
+# Kontejneri: (1) svi koji montiraju ciljne volumene, (2) po imenu kao rezerva.
+mapfile -t CONTAINERS < <(
+  {
+    for v in ${VOLUMES[@]+"${VOLUMES[@]}"}; do
+      docker ps -a --filter "volume=${v}" --format '{{.ID}}'
+    done
+    docker ps -a --format '{{.ID}} {{.Names}}' \
+      | grep -E '(^|[-_])(samba-ad|samba-lam)([-_][0-9]+)?$' \
+      | cut -d' ' -f1
+  } | sort -u
+)
 
 if [ "${#CONTAINERS[@]}" -eq 0 ] && [ "${#VOLUMES[@]}" -eq 0 ]; then
   echo "Ništa za obrisati — već je čisto."
@@ -30,7 +46,13 @@ fi
 
 echo
 echo "Kontejneri (bit će obrisani):"
-if [ "${#CONTAINERS[@]}" -gt 0 ]; then printf '  %s\n' "${CONTAINERS[@]}"; else echo "  —"; fi
+if [ "${#CONTAINERS[@]}" -gt 0 ]; then
+  for id in "${CONTAINERS[@]}"; do
+    docker inspect --format '  {{.Name}}  [{{printf "%.12s" .Id}}]' "$id" 2>/dev/null || echo "  $id"
+  done
+else
+  echo "  —"
+fi
 echo "Volumene (TRAJNI podaci testnog AD-a — brisanje poništava cijeli AD!):"
 if [ "${#VOLUMES[@]}" -gt 0 ]; then printf '  %s\n' "${VOLUMES[@]}"; else echo "  —"; fi
 
@@ -41,14 +63,24 @@ if [ "$YES" -ne 1 ]; then
 fi
 
 echo
-for c in "${CONTAINERS[@]}"; do
-  docker rm -f "$c" >/dev/null && echo "Obrisan kontejner: $c"
+for id in ${CONTAINERS[@]+"${CONTAINERS[@]}"}; do
+  docker rm -f "$id" >/dev/null && echo "Obrisan kontejner: $id"
 done
-for v in "${VOLUMES[@]}"; do
-  docker volume rm "$v" >/dev/null && echo "Obrisan volumen: $v"
+FAILED=0
+for v in ${VOLUMES[@]+"${VOLUMES[@]}"}; do
+  if docker volume rm "$v" >/dev/null 2>&1; then
+    echo "Obrisan volumen: $v"
+  else
+    echo "GREŠKA: volumen $v je i dalje u upotrebi (neki kontejner ga još montira)." >&2
+    FAILED=1
+  fi
 done
 
 echo
+if [ "$FAILED" -ne 0 ]; then
+  echo "Nisu svi volumeni obrisani — javi izlaz 'docker ps -a' i poruke iznad." >&2
+  exit 1
+fi
 echo "Gotovo. Sljedeći koraci:"
-echo "  1. redeploy (Coolify automatski na push; lokalno: docker compose up -d --build)"
+echo "  1. redeploy u Coolifyju (dugme Redeploy; lokalno: docker compose up -d --build)"
 echo "  2. docker compose exec samba-ad seed.sh   (ili ./seed.sh)"
