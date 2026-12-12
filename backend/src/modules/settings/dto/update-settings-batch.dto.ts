@@ -14,11 +14,16 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { maximumChangeReasonLength } from '../../change-log/change-log.constants';
+import { settingsKeyMaxLength } from '../settings-value-budget';
 import type { SettingValue } from '../settings.types';
 
 export class SettingsBatchEntryDto {
   @IsString()
   @MinLength(1)
+  // W3.89 (`BA-settings-10`): the key budget is enforced here as well as centrally,
+  // so an oversized key fails as a plain validation 400 before a service is even
+  // constructed.
+  @MaxLength(settingsKeyMaxLength)
   key!: string;
 
   /** W3.56: `replace` (default) / `clear` / `unchanged`, see `UpdateSettingDto`. */

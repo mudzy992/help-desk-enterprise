@@ -114,6 +114,7 @@ export const changeSettings: readonly SettingDefinition[] = [
     key: settingKeys.privateChangesFreezePeriods,
     categoryId: category,
     valueType: 'string',
+    contentKind: 'json',
     description: 'Change freeze periods as JSON: [{"from":"YYYY-MM-DD","to":"YYYY-MM-DD","label":"..."}]; emergency changes are allowed',
     isRequired: false,
     defaultValue: changeDefaults.freezePeriods,

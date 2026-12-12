@@ -49,6 +49,7 @@ export const reportsSettings: readonly SettingDefinition[] = [
     key: settingKeys.privateReportsPacksJson,
     categoryId: settingCategoryIds.privateReports,
     valueType: 'string',
+    contentKind: 'json',
     description: 'JSON array of enabled report pack keys',
     isRequired: false,
     assertValue: assertReportPacksJson,

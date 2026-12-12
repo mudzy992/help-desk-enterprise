@@ -79,6 +79,7 @@ export const notificationEmailSettings: readonly SettingDefinition[] = [
     key: settingKeys.privateNotificationsTemplatesRegistryJson,
     categoryId: settingCategoryIds.privateNotifications,
     valueType: 'string',
+    contentKind: 'json',
     description:
       'JSON registry of email subject and body templates with allow-listed placeholders',
     isRequired: true,

@@ -51,6 +51,13 @@ export const settingsErrorCodes = {
    * same transaction, so nothing was stored and nothing was audited. 422: the
    * request was understood, and this value cannot be recorded.
    */
+  /**
+   * W3.89 (`BA-settings-10`): the key, the string or the number is outside the
+   * central budget (`settings-value-budget.ts`). 400, and nothing is written: a
+   * value too large to store is refused before the transaction opens, so a batch
+   * cannot commit its acceptable half and then fail.
+   */
+  valueTooLarge: 'SETTING_VALUE_TOO_LARGE',
   changeLogRefused: 'SETTING_CHANGE_LOG_REFUSED',
 } as const;
 

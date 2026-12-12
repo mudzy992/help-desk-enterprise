@@ -4348,7 +4348,7 @@
     {
       "id": "BA-settings-10",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.89, [475](../implementation/475-w389-ba-settings-10-central-value-budget.md))",
       "source": "07-settings.md",
       "owner": "WS-C",
       "wave": 3

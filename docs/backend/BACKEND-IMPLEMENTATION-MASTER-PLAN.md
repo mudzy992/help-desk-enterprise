@@ -18,7 +18,7 @@ Ovaj master plan je kanonski za **redoslijed, sadržaj valova/paketa, zbirni sta
 | 0   | reprodukcija i audit safety net                                                                                | W0.1–W0.7 završeni                                                                        |                                 — |                   — | Osnovni harness/checker je završen.                                                                                                                                                                                                                                          |
 | 1   | 44 — cross-cutting infrastruktura (container/supply chain, DB/migracije, Redis/tajne, workers)                 | W1.1–W1.4 završeni                                                                        | 18 / 32 | 14 (0/10/4) | Paketi završeni; dio dodijeljenih nalaza je još otvoren.                                                                                                                                                                                                                     |
 | 2   | 01–06, 09 (authentication, authorization, RBAC, users, OU/groups, security)                                    | W2.1–W2.8 završeni                                                                        | 65 / 65 | 0 (0/0/0) | Paketi završeni; wave scope nije zatvoren.                                                                                                                                                                                                                                   |
-| 3   | 07–08, 10–11, 30, 43 (settings, audit, webhook, privacy, config, change-log)                                   | W3.1–W3.11 završeni                                                                       | 81 / 86 | 5 (0/0/5) | Zatvoreno je svih 11 nalaza iz `08 — audit-log`; ostali dodijeljeni scopeovi ostaju otvoreni.                                                                                                                                                                                |
+| 3   | 07–08, 10–11, 30, 43 (settings, audit, webhook, privacy, config, change-log)                                   | W3.1–W3.11 završeni                                                                       | 82 / 86 | 4 (0/0/4) | Zatvoreno je svih 11 nalaza iz `08 — audit-log`; ostali dodijeljeni scopeovi ostaju otvoreni.                                                                                                                                                                                |
 | 4   | zajednički idempotency/outbox/concurrency/storage/cache primitives; nema direktnog BA wave assignmenta         | W4.1–W4.7 završeni                                                                        |                                 — |                   — | Platformska osnova završena; sama po sebi ne zatvara domenske BA ID-eve.                                                                                                                                                                                                     |
 | 5   | 12–16 (tickets, routing, SLA, service catalog, templates)                                                      | W5.1–W5.50 i BA-templates closeouti 01–13                                                 | 74 / 74 | 0 (0/0/0) | Svi BA nalazi i targeted E2E 16/25/32 su zatvoreni/zeleni; BA-15 full critical-flow acceptance ostaje zasebno pending.                                                                                                                                                       |
 | 6   | 17–21, 28–29 (notifications, websocket, integration queue, inbound email, on-call, announcements, status-page) | W6 paketi i [owner-directed closeout](implementation/226-val6-owner-directed-closeout.md) | 111 / 111 | 0 (0/0/0) | Svi izvorni nalazi zatvoreni; posljednjih 10 uz vlasničko prihvatanje nedokazanih scenarija. Puni CI `43430133509` ostaje failure; zasebni [WebSocket reaudit](implementation/227-websocket-reaudit-live-refresh.md) je follow-up, ne dokaz zatvaranja svih njegovih nalaza. |
@@ -41,8 +41,8 @@ iz 44 audit tabele; ručno uređivanje pada na `audit:traceability` u CI-ju i u 
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **461**
-- Otvoreno: **237** (P1 54 / P2 125 / P3 58)
+- Zatvoreno: **462**
+- Otvoreno: **236** (P1 54 / P2 125 / P3 57)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->
 
@@ -366,6 +366,14 @@ kontinuitet = backup uvijek `unverified` (dokaz je restore test izvan aplikacije
 primjene. Svaki red mjera nosi `Dokaz (status): …`, uz novu sekciju sa sažetkom, `lastVerifiedAt` po kontroli i
 upozorenjima; `unverified` kontrola nema datum. Bez migracije. Detalji:
 [473](implementation/473-w387-ba-privacy-12-processing-record-evidence.md).
+
+**Nakon `W3.89` (2026-10-29):** Val 3 stoji na **82 / 86** zatvorenih, **4 otvoreno** (P1 0 · P2 0 · P3 4). `W3.89`
+(`BA-settings-10`) uveo je **jednu centralnu granicu veličine** (`settings-value-budget.ts`): ključ 128 znakova (DTO + provjera
+prije `requireDefinition`, pa preveliki ključ daje 400 o ključu, ne 404), `text` 4.096 znakova / 8.192 bajta, `json` 65.536 /
+196.608, `pem` 32.768 / 32.768; `validateSettingValue` radi **tip → budžet → `assertValue`** prije transakcije, pa granica važi i
+za CLI, install i config-version import. `NaN`/`±Infinity`/van `MAX_SAFE_INTEGER` padaju jednim centralnim pravilom
+(`SETTING_VALUE_TOO_LARGE`, 400), a odbijena vrijednost se nikad ne vraća. Bez migracije. Detalji:
+[475](implementation/475-w389-ba-settings-10-central-value-budget.md).
 
 **Nakon `W3.88` (2026-10-29):** Val 3 stoji na **81 / 86** zatvorenih, **5 otvoreno** (P1 0 · P2 0 · P3 5). `W3.88`
 (`BA-privacy-13`) zamijenio je petominutni prozor na javnom obavještenju **validatorom**: `ETag: "pn-<16 hex>"` (digest

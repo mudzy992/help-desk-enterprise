@@ -31,6 +31,7 @@ export const securityRedactionSettings: readonly SettingDefinition[] = [
     key: settingKeys.privateSecurityRedactionPatternsJson,
     categoryId: settingCategoryIds.privateSecurity,
     valueType: 'string',
+    contentKind: 'json',
     description:
       'JSON regex pattern registry for PII and secret detection; never expose outside trusted backend use',
     isRequired: false,
