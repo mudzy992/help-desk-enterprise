@@ -3236,7 +3236,7 @@
     {
       "id": "BA-privacy-13",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.88, [474](../implementation/474-w388-ba-privacy-13-notice-cache-validator.md))",
       "source": "11-privacy.md",
       "owner": "WS-E",
       "wave": 3

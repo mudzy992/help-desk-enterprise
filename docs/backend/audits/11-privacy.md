@@ -141,7 +141,7 @@ Nedostaju stvarni fault/race dokazi: mid-erasure crash na svakoj fazi, retention
 | BA-privacy-10 | P2       | Erasure ledger nije autentičan ni crash/concurrency-safe  | zatvoreno (W3.53, [459](../implementation/459-w353-ba-privacy-10-erasure-ledger-chain.md))      |
 | BA-privacy-11 | P2       | Registar/listing površine nemaju potpunu paginaciju       | zatvoreno (W3.54, [460](../implementation/460-w354-ba-privacy-11-listing-pagination.md))        |
 | BA-privacy-12 | P3       | Processing record sadrži neattestirane sigurnosne tvrdnje | zatvoreno (W3.87, [473](../implementation/473-w387-ba-privacy-12-processing-record-evidence.md))                                                                                       |
-| BA-privacy-13 | P3       | Public notice cache nema eksplicitnu invalidaciju/version | otvoreno                                                                                       |
+| BA-privacy-13 | P3       | Public notice cache nema eksplicitnu invalidaciju/version | zatvoreno (W3.88, [474](../implementation/474-w388-ba-privacy-13-notice-cache-validator.md))                                                                                       |
 
 ## 10. Detaljni nalazi
 
@@ -350,6 +350,8 @@ Generisani zapis tvrdi HTTPS/TLS, antivirus, backup/DR i replay anonimizacije iz
 
 `Cache-Control: public,max-age=300` može pet minuta posluživati povučen tekst; response nema ETag/version/publishedAt. Dodati version/ETag i invalidaciju ili kraći/revalidation policy. **P3, S, privacy/API.**
 
+**Isporuka (W3.88):** odgovor sada nosi `ETag: "pn-<16 hex>"` (digest **serviranih bajtova** — tekst, lokacija, draft/fallback stanje; **ne** timestamp, da „sačuvaj bez izmjene" ne invalidira keš) i `X-Privacy-Notice-Version`, uz `Cache-Control: public, max-age=0, must-revalidate`. `If-None-Match` (lista, `W/`, `*`) daje **304 sa istim zaglavljima**; promjena teksta daje **200 sa novim tekstom na sljedećem zahtjevu**, pa povlačenje više nije „do pet minuta kasnije". Bez migracije i bez promjene tijela. Dokaz: `privacy-notice.controller.spec.ts` (9 testova). Detalji: [474](../implementation/474-w388-ba-privacy-13-notice-cache-validator.md).
+
 ## 11. Baseline score
 
 | Presjek                      |   Težina |      Ocjena |
@@ -363,7 +365,7 @@ Generisani zapis tvrdi HTTPS/TLS, antivirus, backup/DR i replay anonimizacije iz
 | G. Async/integracije         |       8% |        4,80 |
 | H. Testovi/dokazivost        |      10% |        5,50 |
 | I. Operativnost/perf.        |       7% |        5,80 |
-| **Ukupno**                   | **100%** | **5,61/10** |
+| **Ukupno**                   | **100%** | **5,65/10** |
 
 ## 12. Fazni plan popravki
 
