@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 # Seeds a client-like OU tree, users and role groups into the test domain.
+# Stablo prati produkcijski oblik (domena → funkcionalni OU-ovi, kao u ADUC-u):
+#   <domena>
+#   ├── Grupe                 grupe (HD-Administratori, HD-Agenti)
+#   ├── Korisnici             korisnici + OU-ovi org. jedinica (Direkcija, Podružnica …)
+#   ├── Ostali Accounti       servisni nalozi (svc-helpdesk, svc.monitoring)
+#   └── Radne stanice         računari (demo radne stanice)
 # Idempotent: existing objects are skipped. Usage (inside the container):
 #   seed.sh                 # base data set (~30 users)
 #   seed.sh --bulk 500      # plus N generated users in OU=Masovni
@@ -19,9 +25,9 @@ if [ ! -f /var/lib/samba/private/sam.ldb ]; then
   exec docker exec -i "$CONTAINER" "/usr/local/bin/$(basename "$0")" "$@"
 fi
 
-REALM="${SAMBA_REALM:-TEST.EXAMPLE.LAB}"
+REALM="${SAMBA_REALM:-SERVICEDESK.LOCAL}"
 BASE="DC=$(echo "${REALM,,}" | sed 's/\./,DC=/g')"
-MAIL_DOMAIN="${SEED_MAIL_DOMAIN:-test.example.lab}"
+MAIL_DOMAIN="${SEED_MAIL_DOMAIN:-servicedesk.local}"
 PASSWORD="${SEED_USER_PASSWORD:-Test-Lozinka-2026!}"
 BULK=0
 if [ "${1:-}" = "--bulk" ]; then BULK="${2:-0}"; fi
@@ -39,14 +45,22 @@ user() {
     --userou="$ou_rel" >/dev/null && echo "USR + $login ($ou_rel)"
 }
 
-group() { samba-tool group add "$1" --groupou="OU=Grupe,OU=HelpDesk" >/dev/null 2>&1 && echo "GRP + $1" || echo "GRP = $1"; }
+group() { samba-tool group add "$1" --groupou="OU=Grupe" >/dev/null 2>&1 && echo "GRP + $1" || echo "GRP = $1"; }
 member() { samba-tool group addmembers "$1" "$2" >/dev/null 2>&1 || true; }
 
-# ── OU tree (mirrors the production shape: Korisnici / ED / poslovnica) ──
-ou "OU=HelpDesk"
-ou "OU=Grupe,OU=HelpDesk"
-ou "OU=Servisni,OU=HelpDesk"
+computer() {
+  # computer <ime> <ou-relative> <opis>
+  local name="$1" ou_rel="$2" desc="$3"
+  if samba-tool computer show "$name" >/dev/null 2>&1; then echo "PC  = $name"; return; fi
+  samba-tool computer create "$name" --computerou="$ou_rel" --description="$desc" >/dev/null 2>&1 \
+    && echo "PC  + $name ($ou_rel)" || echo "PC  ! $name"
+}
+
+# ── OU tree: domena → funkcionalni OU-ovi (kao na slici iz produkcije) ──
+ou "OU=Grupe"
 ou "OU=Korisnici"
+ou "OU=Ostali Accounti"
+ou "OU=Radne stanice"
 for ed in "Podružnica Zenica" "Podružnica Sarajevo" "Podružnica Tuzla" "Podružnica Mostar" "Podružnica Bihać"; do
   ou "OU=${ed},OU=Korisnici"
 done
@@ -56,15 +70,23 @@ ou "OU=Ilidža,OU=Podružnica Sarajevo,OU=Korisnici"
 ou "OU=Direkcija,OU=Korisnici"
 ou "OU=IT,OU=Direkcija,OU=Korisnici"
 
-# ── Bind account for the help desk (read-only; Domain Users is enough) ──
+# ── Servisni nalozi (Ostali Accounti) ──
+# Bind nalog za help desk (read-only; Domain Users je dovoljno).
 if ! samba-tool user show svc-helpdesk >/dev/null 2>&1; then
   samba-tool user create svc-helpdesk "${SVC_BIND_PASSWORD:-Bind-Lozinka-2026!}" \
-    --userou="OU=Servisni,OU=HelpDesk" --description="Service Desk LDAPS bind" >/dev/null
+    --userou="OU=Ostali Accounti" --description="Service Desk LDAPS bind" >/dev/null
   samba-tool user setexpiry svc-helpdesk --noexpiry >/dev/null
-  echo "USR + svc-helpdesk (bind)"
+  echo "USR + svc-helpdesk (bind, Ostali Accounti)"
+fi
+# Demo servisni nalog (kao u produkciji pod "Ostali Accounti").
+if ! samba-tool user show svc.monitoring >/dev/null 2>&1; then
+  samba-tool user create svc.monitoring "$PASSWORD" \
+    --userou="OU=Ostali Accounti" --description="Demo servisni nalog" >/dev/null
+  samba-tool user setexpiry svc.monitoring --noexpiry >/dev/null
+  echo "USR + svc.monitoring (Ostali Accounti)"
 fi
 
-# ── Role groups for roleSource = ad_groups ──
+# ── Role groups for roleSource = ad_groups (u OU=Grupe) ──
 group "HD-Administratori"
 group "HD-Agenti"
 
@@ -93,6 +115,11 @@ member "HD-Agenti" mirza.ibrahimovic
 member "HD-Agenti" amar.hodzic
 member "HD-Agenti" tarik.salihovic
 
+# ── Radne stanice (demo računari, kao na slici) ──
+computer PC-VISOKO-01   "OU=Radne stanice" "Demo radna stanica — Visoko"
+computer PC-ZENICA-01   "OU=Radne stanice" "Demo radna stanica — Zenica"
+computer PC-SARAJEVO-01 "OU=Radne stanice" "Demo radna stanica — Sarajevo"
+
 # ── Edge cases the dry-run must report ──
 # 1) user without e-mail → exception NO_EMAIL
 if ! samba-tool user show bez.maila >/dev/null 2>&1; then
@@ -117,8 +144,15 @@ if [ "$BULK" -gt 0 ]; then
 fi
 
 echo
+echo "Stablo:"
+echo "  ${BASE}"
+echo "  ├── OU=Grupe                 (HD-Administratori, HD-Agenti)"
+echo "  ├── OU=Korisnici             (org. jedinice: Direkcija, Podružnica …)"
+echo "  ├── OU=Ostali Accounti       (svc-helpdesk, svc.monitoring)"
+echo "  └── OU=Radne stanice         (PC-VISOKO-01, …)"
+echo
 echo "Base DN za korisnike:  OU=Korisnici,${BASE}"
-echo "Base DN za grupe:      OU=Grupe,OU=HelpDesk,${BASE}"
-echo "Bind DN:               CN=svc-helpdesk,OU=Servisni,OU=HelpDesk,${BASE}"
-echo "Grupa ADMIN:           CN=HD-Administratori,OU=Grupe,OU=HelpDesk,${BASE}"
-echo "Grupa AGENT:           CN=HD-Agenti,OU=Grupe,OU=HelpDesk,${BASE}"
+echo "Base DN za grupe:      OU=Grupe,${BASE}"
+echo "Bind DN:               CN=svc-helpdesk,OU=Ostali Accounti,${BASE}"
+echo "Grupa ADMIN:           CN=HD-Administratori,OU=Grupe,${BASE}"
+echo "Grupa AGENT:           CN=HD-Agenti,OU=Grupe,${BASE}"

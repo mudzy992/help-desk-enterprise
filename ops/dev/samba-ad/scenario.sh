@@ -22,7 +22,7 @@ if [ ! -f /var/lib/samba/private/sam.ldb ]; then
   fi
   exec docker exec -i "$CONTAINER" "/usr/local/bin/$(basename "$0")" "$@"
 fi
-REALM="${SAMBA_REALM:-TEST.EXAMPLE.LAB}"
+REALM="${SAMBA_REALM:-SERVICEDESK.LOCAL}"
 BASE="DC=$(echo "${REALM,,}" | sed 's/\./,DC=/g')"
 
 case "${1:-}" in

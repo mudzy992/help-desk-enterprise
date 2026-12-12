@@ -42,11 +42,14 @@ fi
 if [ "${needs_ad_profile}" = "1" ]; then
     cp "${TEMPLATE_DIR}/lam.conf" "${CONF_DIR}/lam.conf"
     # "Domains" dropdown u windowsUser modulu → DNS domena iz okruženja.
-    sed -i "s|\"windowsUser_domains\": \[[^]]*\]|\"windowsUser_domains\": [\"${LDAP_DOMAIN:-test.example.lab}\"]|" \
+    sed -i "s|\"windowsUser_domains\": \[[^]]*\]|\"windowsUser_domains\": [\"${LDAP_DOMAIN:-servicedesk.local}\"]|" \
         "${CONF_DIR}/lam.conf"
     sed -i "s|\"timeZone\": \"[^\"]*\"|\"timeZone\": \"${TZ:-Europe\/Sarajevo}\"|" \
         "${CONF_DIR}/lam.conf"
-    log "lam.conf postavljen (Active Directory profil, domena ${LDAP_DOMAIN:-test.example.lab})"
+    # Default lokacija za nove računare → OU=Radne stanice (start.sh ne dira suffix_host).
+    sed -i "s|\"suffix_host\": \"[^\"]*\"|\"suffix_host\": \"OU=Radne stanice,${LDAP_BASE_DN:-dc=servicedesk,dc=local}\"|" \
+        "${CONF_DIR}/lam.conf"
+    log "lam.conf postavljen (Active Directory profil, domena ${LDAP_DOMAIN:-servicedesk.local})"
 fi
 
 # ── 3. dozvole (volumen može nositi root vlasništvo iz builda) ────────────────

@@ -18,7 +18,7 @@
 #
 # Konzistentnost (validira entrypoint.sh): SAMBA_FQDN MORA biti
 # <SAMBA_HOSTNAME>.<SAMBA_REALM mala slova> — TLS certifikat DC-a nosi to ime.
-# Primjer: SAMBA_HOSTNAME=dc1, SAMBA_REALM=TEST.EXAMPLE.LAB → SAMBA_FQDN=dc1.test.example.lab
+# Primjer: SAMBA_HOSTNAME=dc1, SAMBA_REALM=SERVICEDESK.LOCAL → SAMBA_FQDN=dc1.servicedesk.local
 # scripts/check-client-neutral.mjs zabranjuje ime i domen klijenta u praćenim
 # fajlovima — konkretan domen instalacije ide u .env / Coolify Environment.
 
@@ -28,19 +28,19 @@ services:
       context: .
       dockerfile: Dockerfile
     hostname: ${SAMBA_HOSTNAME:-dc1}
-    domainname: ${SEED_MAIL_DOMAIN:-test.example.lab}
+    domainname: ${SEED_MAIL_DOMAIN:-servicedesk.local}
     privileged: false
     cap_add:
       - SYS_ADMIN
     environment:
-      SAMBA_REALM: ${SAMBA_REALM:-TEST.EXAMPLE.LAB}
-      SAMBA_DOMAIN: ${SAMBA_DOMAIN:-TESTEXAMPLE}
+      SAMBA_REALM: ${SAMBA_REALM:-SERVICEDESK.LOCAL}
+      SAMBA_DOMAIN: ${SAMBA_DOMAIN:-SERVICEDESK}
       SAMBA_HOSTNAME: ${SAMBA_HOSTNAME:-dc1}
-      SAMBA_FQDN: ${SAMBA_FQDN:-dc1.test.example.lab}
+      SAMBA_FQDN: ${SAMBA_FQDN:-dc1.servicedesk.local}
       SAMBA_ADMIN_PASSWORD: ${SAMBA_ADMIN_PASSWORD:?SAMBA_ADMIN_PASSWORD mora biti postavljen (.env ili Coolify Environment)}
       SVC_BIND_PASSWORD: ${SVC_BIND_PASSWORD:-Bind-Lozinka-2026!}
       SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:-Test-Lozinka-2026!}
-      SEED_MAIL_DOMAIN: ${SEED_MAIL_DOMAIN:-test.example.lab}
+      SEED_MAIL_DOMAIN: ${SEED_MAIL_DOMAIN:-servicedesk.local}
     ports:
       # LDAPS SAMO na loopback hosta — nije dostupan s interneta.
       # Vanjski LDAP alati idu preko SSH tunela (README §5).
@@ -52,7 +52,7 @@ services:
     networks:
       db_net:
         aliases:
-          - ${SAMBA_FQDN:-dc1.test.example.lab}
+          - ${SAMBA_FQDN:-dc1.servicedesk.local}
     # rootDSE preko LDAPS-a dokazuje da su TLS + LDAP + strong auth u redu.
     healthcheck:
       test: ["CMD-SHELL", "LDAPTLS_REQCERT=never ldapsearch -LLL -x -H ldaps://127.0.0.1:636 -s base -b '' >/dev/null 2>&1"]
@@ -74,10 +74,10 @@ services:
       # verifikuje preko AD_LDAPS_CA_CERT_* — vidi README §6).
       LAM_DISABLE_TLS_CHECK: ${LAM_DISABLE_TLS_CHECK:-true}
       LAM_LANG: ${LAM_LANG:-en_US}
-      LDAP_DOMAIN: ${SEED_MAIL_DOMAIN:-test.example.lab}
-      LDAP_BASE_DN: ${LDAP_BASE_DN:-dc=test,dc=example,dc=lab}
-      LDAP_SERVER: ldaps://${SAMBA_FQDN:-dc1.test.example.lab}:636
-      LDAP_USER: ${LDAP_BIND_USER:-cn=Administrator,cn=Users,dc=test,dc=example,dc=lab}
+      LDAP_DOMAIN: ${SEED_MAIL_DOMAIN:-servicedesk.local}
+      LDAP_BASE_DN: ${LDAP_BASE_DN:-dc=servicedesk,dc=local}
+      LDAP_SERVER: ldaps://${SAMBA_FQDN:-dc1.servicedesk.local}:636
+      LDAP_USER: ${LDAP_BIND_USER:-cn=Administrator,cn=Users,dc=servicedesk,dc=local}
       TZ: ${TZ:-Europe/Sarajevo}
     volumes:
       - lam-config:/var/lib/ldap-account-manager/config

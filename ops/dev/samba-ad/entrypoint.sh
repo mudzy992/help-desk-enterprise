@@ -3,10 +3,10 @@
 # Pokreće se u samba-ad kontejneru (vidi Dockerfile).
 set -eu
 
-: "${SAMBA_REALM:=TEST.EXAMPLE.LAB}"
-: "${SAMBA_DOMAIN:=TESTEXAMPLE}"
+: "${SAMBA_REALM:=SERVICEDESK.LOCAL}"
+: "${SAMBA_DOMAIN:=SERVICEDESK}"
 : "${SAMBA_HOSTNAME:=dc1}"
-: "${SAMBA_FQDN:=dc1.test.example.lab}"
+: "${SAMBA_FQDN:=dc1.servicedesk.local}"
 : "${SAMBA_ADMIN_PASSWORD:?SAMBA_ADMIN_PASSWORD must be set}"
 
 SAMBA_DB="/var/lib/samba/private/sam.ldb"
@@ -117,7 +117,7 @@ echo "[samba-ad] Starting Samba AD DC..."
 echo "[samba-ad] Info:"
 echo "[samba-ad]   LDAPS URL (mreža db_net): ldaps://${SAMBA_FQDN}:636"
 echo "[samba-ad]   Base DN:    ${BASE_DN}"
-echo "[samba-ad]   Bind DN:    CN=svc-helpdesk,OU=Servisni,OU=HelpDesk,${BASE_DN} (nakon seed.sh)"
+echo "[samba-ad]   Bind DN:    CN=svc-helpdesk,OU=Ostali Accounti,${BASE_DN} (nakon seed.sh)"
 echo "[samba-ad]   CA za klijente: ${EXPORT_CA} (volume samba-export)"
 
 exec samba --interactive --no-process-group

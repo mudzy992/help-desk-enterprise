@@ -18,14 +18,14 @@ done
 env_val() { grep -E "^$1=" .env | head -1 | cut -d= -f2-; }
 SVC_BIND_PASSWORD="$(env_val SVC_BIND_PASSWORD)"
 REALM="$(env_val SAMBA_REALM)"
-REALM="${REALM:-TEST.EXAMPLE.LAB}"
+REALM="${REALM:-SERVICEDESK.LOCAL}"
 HOSTNAME_VAL="$(env_val SAMBA_HOSTNAME)"
 HOSTNAME_VAL="${HOSTNAME_VAL:-dc1}"
 FQDN_VAL="$(env_val SAMBA_FQDN)"
 BASE_DN_VAL="$(env_val LDAP_BASE_DN)"
 [ -n "$SVC_BIND_PASSWORD" ] || { echo "SVC_BIND_PASSWORD nije postavljen u .env"; exit 1; }
 
-# DC=test,DC=example,DC=lab — iz LDAP_BASE_DN (ako je postavljen) ili iz realma.
+# DC=servicedesk,DC=local — iz LDAP_BASE_DN (ako je postavljen) ili iz realma.
 if [ -n "$BASE_DN_VAL" ]; then
   BASE_DN="$BASE_DN_VAL"
 else
@@ -61,16 +61,16 @@ cat <<JSON | docker exec -i "$BACKEND_CONTAINER" node dist/src/cli/apply-setting
   --reason "Paket 1.8 — testni AD (apply-settings.sh)" "$@"
 {
   "private.auth.adLdapsUrlsCsv": "ldaps://$HOST:636",
-  "private.auth.adBindDn": "CN=svc-helpdesk,OU=Servisni,OU=HelpDesk,$BASE_DN",
+  "private.auth.adBindDn": "CN=svc-helpdesk,OU=Ostali Accounti,$BASE_DN",
   "private.auth.adBindPassword": "$(json_escape "$SVC_BIND_PASSWORD")",
   "private.auth.adRead.enabled": true,
   "private.auth.adRead.source": "ldaps",
   "private.auth.adRead.usersBaseDn": "OU=Korisnici,$BASE_DN",
-  "private.auth.adRead.groupsBaseDn": "OU=Grupe,OU=HelpDesk,$BASE_DN",
+  "private.auth.adRead.groupsBaseDn": "OU=Grupe,$BASE_DN",
   "private.auth.ouMappingStrategy": "$OU_STRATEGY",
   "private.auth.roleSource": "$ROLE_SOURCE",
-  "private.auth.adRoleGroupDnAdmin": "CN=HD-Administratori,OU=Grupe,OU=HelpDesk,$BASE_DN",
-  "private.auth.adRoleGroupDnAgent": "CN=HD-Agenti,OU=Grupe,OU=HelpDesk,$BASE_DN",
+  "private.auth.adRoleGroupDnAdmin": "CN=HD-Administratori,OU=Grupe,$BASE_DN",
+  "private.auth.adRoleGroupDnAgent": "CN=HD-Agenti,OU=Grupe,$BASE_DN",
   "private.auth.adRead.maxDeactivationPercent": 10,
   "private.auth.adRead.syncCooldownMinutes": $COOLDOWN,
   "private.auth.adRead.strategy": "$STRATEGY",

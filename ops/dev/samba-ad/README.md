@@ -40,9 +40,33 @@ Fajlovi:
 | `Dockerfile`, `entrypoint.sh` | Debian + Samba. Domen se provizionira pri prvom startu; entrypoint **validira konzistentnost** hostname/realm/FQDN i izvozi CA u `export/samba-ca.pem`. |
 | `Dockerfile.lam`, `lam-init.sh`, `templates/` | LAM sa **Active Directory profilom** (windowsUser/windowsGroup moduli, tree view, OU editor). `lam-init.sh` popravlja nepotpun config direktorij (vidi §10) i osigurava AD profil na svakom startu. |
 | `docker-compose.yml` | Servisi, env interpolacija, LDAPS na loopback, healthcheck. |
-| `seed.sh` | Demo OU stablo, korisnici (s dijakriticima), bind nalog, grupe uloga, rubni slučajevi. `--bulk N` za test paginacije. |
+| `seed.sh` | Demo stablo po uzoru na produkciju (vidi §8), korisnici s dijakriticima, bind nalog, grupe uloga, radne stanice, rubni slučajevi. `--bulk N` za test paginacije. |
 | `scenario.sh` | Izmjene za checklistu verifikacije (premještanje, deaktivacija, uloge…). |
 | `apply-settings.sh` | Upis svih AD/LDAPS postavki u helpdesk aplikaciju odjednom. |
+
+### 1.1 Oblik stabla (kao u produkciji)
+
+Domena je korijen, a ispod nje su organizacioni (funkcionalni) OU-ovi — isti oblik
+kao u *Active Directory Users and Computers*:
+
+```
+servicedesk.local                          ← domena (SAMBA_REALM)
+├── Grupe                                  ← grupe (HD-Administratori, HD-Agenti, …)
+├── Korisnici                              ← korisnici + OU-ovi org. jedinica
+│    ├── Direkcija
+│    │    └── IT
+│    ├── Podružnica Zenica
+│    │    ├── Visoko
+│    │    └── Kakanj
+│    ├── Podružnica Sarajevo (Ilidža, …)
+│    └── …
+├── Ostali Accounti                        ← servisni nalozi (svc-helpdesk, …)
+└── Radne stanice                          ← računari (PC-…)
+```
+
+Stablo je **potpuno slobodno** — `seed.sh` kreira samo gornji demo primjer; svoje
+OU-ove (npr. podružnice, pogone, službe) kreirate sami preko LAM-a (§5) ili LDAP
+alata (§6), bilo gdje ispod domene, u neograničenoj dubini.
 
 ## 2. Varijable okruženja
 
@@ -51,16 +75,16 @@ ključeve iz tabele zalijepiti u **Coolify → Environment** resursa.
 
 | Ključ | Default | Napomena |
 |---|---|---|
-| `SAMBA_REALM` | `TEST.EXAMPLE.LAB` | DNS domena AD-a (npr. `FIRMA.LOCAL`). |
-| `SAMBA_DOMAIN` | `TESTEXAMPLE` | NetBIOS ime domena (≤ 15 znakova). |
+| `SAMBA_REALM` | `SERVICEDESK.LOCAL` | DNS domena AD-a. Default je neutralan (`servicedesk`) — **nikad domena klijenta**; prilagođeni domen ide u `.env`/Coolify. |
+| `SAMBA_DOMAIN` | `SERVICEDESK` | NetBIOS ime domena (≤ 15 znakova). |
 | `SAMBA_HOSTNAME` | `dc1` | Ime DC-a. |
-| `SAMBA_FQDN` | `dc1.test.example.lab` | **MORA biti `<SAMBA_HOSTNAME>.<SAMBA_REALM u malim slovima>`** — to ime nosi TLS certifikat i DNS alias; bez toga LDAPS verifikacija pada. |
-| `LDAP_BASE_DN` | `dc=test,dc=example,dc=lab` | Oznake realma: `DC=firma,DC=local`. |
+| `SAMBA_FQDN` | `dc1.servicedesk.local` | **MORA biti `<SAMBA_HOSTNAME>.<SAMBA_REALM u malim slovima>`** — to ime nosi TLS certifikat i DNS alias; bez toga LDAPS verifikacija pada. |
+| `LDAP_BASE_DN` | `dc=servicedesk,dc=local` | Oznake realma: `DC=firma,DC=local`. |
 | `LDAP_BIND_USER` | `cn=Administrator,cn=Users,…` | Login DN za LAM (admin domena). |
 | `SAMBA_ADMIN_PASSWORD` | — | Lozinka Administratora (obavezno; min. 8, velika/mala slova, broj, znak). |
 | `SVC_BIND_PASSWORD` | `Bind-Lozinka-2026!` | Lozinka bind naloga `svc-helpdesk` (pravi ga `seed.sh`). |
 | `SEED_USER_PASSWORD` | `Test-Lozinka-2026!` | Lozinka seed korisnika. |
-| `SEED_MAIL_DOMAIN` | `test.example.lab` | Domena u e-mail adresama seed korisnika (može se razlikovati od realma). |
+| `SEED_MAIL_DOMAIN` | `servicedesk.local` | Domena u e-mail adresama seed korisnika (može se razlikovati od realma). |
 | `LAM_MASTER_PASSWORD` | `Promijeni-LAM-2026!` | LAM master lozinka (config UI). |
 | `LAM_LANG` | `en_US` | Jezik LAM-a. |
 | `LDAPS_HOST_PORT` | `636` | Port na `127.0.0.1` hosta za LDAPS (samo loopback). |
@@ -119,9 +143,9 @@ docker compose ps
 
 # brzi LDAPS test iz samba-ad kontejnera
 docker compose exec samba-ad bash -c \
-  'LDAPTLS_CACERT=/export/samba-ca.pem ldapsearch -H ldaps://dc1.test.example.lab:636 \
-   -D "CN=svc-helpdesk,OU=Servisni,OU=HelpDesk,DC=test,DC=example,DC=lab" -w "$SVC_BIND_PASSWORD" \
-   -b "OU=Korisnici,DC=test,DC=example,DC=lab" "(mail=*)" mail | grep -c ^mail:'
+  'LDAPTLS_CACERT=/export/samba-ca.pem ldapsearch -H ldaps://dc1.servicedesk.local:636 \
+   -D "CN=svc-helpdesk,OU=Ostali Accounti,DC=servicedesk,DC=local" -w "$SVC_BIND_PASSWORD" \
+   -b "OU=Korisnici,DC=servicedesk,DC=local" "(mail=*)" mail | grep -c ^mail:'
 ```
 
 (Prilagoditi DN-ove svom domenu.)
@@ -136,12 +160,14 @@ Otvorite `https://ldap.ba101.top` → preusmjerava na LAM.
 - User: `cn=Administrator,cn=Users,DC=…` (ili drugi admin DN iz `LDAP_BIND_USER`);
 - Password: `SAMBA_ADMIN_PASSWORD`.
 
-**Kreiranje OU stabla „kako želite":**
+**Kreiranje OU stabla „kako želite" (isto kao u ADUC-u — domena → OU-ovi):**
 
-1. **Tools → Tree view** — desni klik na bilo koji čvor → *Create* → tip `organisationalUnit`,
-   pa unutar njega dalje pod-OU-e, korisnike (`user` — pravi AD nalog sa
-   `sAMAccountName`), grupe (`group`) itd. Stablo je potpuno slobodno — ništa nije
-   unaprijed obavezno (seed stablo iz §8 je samo demo).
+1. **Tools → Tree view** — klik na vrh domene (npr. `dc=servicedesk,dc=local`) →
+   desni klik → *Create* → tip `organisationalUnit` (npr. `Grupe`, `Korisnici`,
+   `Ostali Accounti`, `Radne stanice` ili bilo koji svoj OU), pa unutar njega
+   dalje pod-OU-e, korisnike (`user` — pravi AD nalog sa `sAMAccountName`),
+   grupe (`group`), računare (`host`) itd. Stablo je potpuno slobodno — ništa
+   nije unaprijed obavezno (demo stablo iz §8 je samo početni primjer).
 2. **Tools → OU editor** — premještanje/preimenovanje OU-a.
 3. Kartica **Users** / **Groups** — pregled i uređivanje kroz cijelo stablo
    (`suffix_user`/`suffix_group` = `LDAP_BASE_DN`, traži se po cijelom stablu).
@@ -164,10 +190,10 @@ Studio**) koristi se SSH tunel (isti pristup kao za Redis u
    ```
 
 2. **Hosts zapis** na radnoj stanici (da ime u certifikatu odgovara — certifikat
-   nosi `<SAMBA_FQDN>`), npr. za `dc1.firma.local`:
+   nosi `<SAMBA_FQDN>`, defaultno `dc1.servicedesk.local`):
 
    ```
-   127.0.0.1 dc1.firma.local
+   127.0.0.1 dc1.servicedesk.local
    ```
 
 3. **Tunel** (držati otvorenim tokom rada):
@@ -179,11 +205,11 @@ Studio**) koristi se SSH tunel (isti pristup kao za Redis u
    (Ako je `LDAPS_HOST_PORT` drugačiji, promijeniti cilj u `127.0.0.1:<port>`.)
 
 4. **Apache Directory Studio** — nova veza:
-   - Host: `dc1.firma.local` (iz hosts zapisa), port `636`, **LDAP over SSL**;
+   - Host: `dc1.servicedesk.local` (iz hosts zapisa), port `636`, **LDAP over SSL**;
    - Trust store: uvezite `samba-ca.pem` (Connection Options → SSL/TLS);
-   - Bind DN: `cn=Administrator,cn=Users,DC=…` + `SAMBA_ADMIN_PASSWORD`
-     (ili `cn=svc-helpdesk,OU=Servisni,OU=HelpDesk,DC=…` + `SVC_BIND_PASSWORD` za
-     read-only pristup).
+   - Bind DN: `cn=Administrator,cn=Users,DC=servicedesk,DC=local` + `SAMBA_ADMIN_PASSWORD`
+     (ili `cn=svc-helpdesk,OU=Ostali Accounti,DC=servicedesk,DC=local` +
+     `SVC_BIND_PASSWORD` za read-only pristup).
 
 ## 7. CA certifikat za helpdesk backend
 
@@ -198,11 +224,14 @@ pa se CA mora dati backendu i workeru (isto kao u
 
 ## 8. Seed podaci i testni scenariji
 
-`seed.sh` je idempotentan (postojeće objekte preskače) i kreira demo sadržaj za
-verifikaciju LDAPS synca: OU stablo `Korisnici / Podružnica … / grad`, 30+
-korisnika s č/ć/š/ž/đ, `svc-helpdesk` (bind, bez isteka lozinke), grupe
-`HD-Administratori` i `HD-Agenti`, rubne slučajeve (korisnik bez e-maila,
-onemogućen nalog). Na kraju ispisuje tačne DN-ove za postavke.
+`seed.sh` je idempotentan (postojeće objekte preskače) i kreira demo sadržaj po
+uzoru na produkcijski oblik (§1.1): funkcionalne OU-ove **`Grupe`, `Korisnici`,
+`Ostali Accounti`, `Radne stanice`** ispod domene, org. jedinice ispod
+`Korisnici` (Direkcija/IT, Podružnica …/grad), 30+ korisnika s č/ć/š/ž/đ,
+servisne naloge (`svc-helpdesk` — bind bez isteka lozinke, `svc.monitoring`),
+grupe `HD-Administratori` i `HD-Agenti`, demo radne stanice (`PC-VISOKO-01`, …),
+rubne slučajeve (korisnik bez e-maila, onemogućen nalog). Na kraju ispisuje tačne
+DN-ove za postavke.
 
 ```bash
 docker compose exec samba-ad seed.sh            # osnovni skup
