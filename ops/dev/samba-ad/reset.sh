@@ -25,7 +25,7 @@ for arg in "$@"; do
 done
 
 echo "Tražim samba-ad/samba-lam volumene i kontejnere..."
-mapfile -t VOLUMES < <(docker volume ls --format '{{.Names}}' | grep -E '(^|_)(samba-data|samba-etc|samba-export|lam-config)$' || true)
+mapfile -t VOLUMES < <(docker volume ls --format '{{.Name}}' | grep -E '(^|_)(samba-data|samba-etc|samba-export|lam-config)$' || true)
 
 # Kontejneri: (1) svi koji montiraju ciljne volumene, (2) po imenu kao rezerva.
 mapfile -t CONTAINERS < <(
@@ -34,7 +34,7 @@ mapfile -t CONTAINERS < <(
       docker ps -a --filter "volume=${v}" --format '{{.ID}}'
     done
     docker ps -a --format '{{.ID}} {{.Names}}' \
-      | grep -E '(^|[-_])(samba-ad|samba-lam)([-_][0-9]+)?$' \
+      | grep -E '(^|[-_])(samba-ad|samba-lam)([-_]|$)' \
       | cut -d' ' -f1
   } | sort -u
 )

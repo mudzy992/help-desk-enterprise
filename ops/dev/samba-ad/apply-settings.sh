@@ -47,7 +47,7 @@ COOLDOWN="${COOLDOWN:-0}"
 
 if [ -z "${BACKEND_CONTAINER:-}" ]; then
   # Imena kontejnera: lokalno `backend-*`, ispod Coolify-ja `<projekt>-backend-<n>`.
-  BACKEND_CONTAINER="$(docker ps --format '{{.Names}}' | grep -E '(^|[-_])backend([-_][0-9]+)?$' | head -1 || true)"
+  BACKEND_CONTAINER="$(docker ps --format '{{.Names}}' | grep -E '(^|[-_])backend([-_]|$)' | head -1 || true)"
 fi
 [ -n "$BACKEND_CONTAINER" ] || {
   echo "Backend kontejner nije pronađen. Pogledaj 'docker ps' i pokreni: BACKEND_CONTAINER=<ime> $0"
