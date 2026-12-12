@@ -64,6 +64,7 @@ Dok se tipovi sređivali pokazalo se da je `W3.85` greškom ubacio red-polja (`a
 | `tsc --noEmit` (backend) | 0 novih grešaka |
 | `tsc --noEmit` + `vitest` (frontend, kartica) | 0 grešaka, **10/10** |
 | `db:validate` / `db:migration-policy:check` | šema validna; **154** migracije, bez destruktivnog SQL-a |
+| **stvarni Postgres 17**: `Backend PostgreSQL + Redis integration` | **✓** na `6ad4f52` (dispatch `48967851530`, `backend_integration=force`): 130 izolovanih baza, `db:migrate:release` primijenio `ALTER COLUMN … TYPE BIGINT`, `prisma migrate status` čist, integracijske suite `security-audit-webhook.*.integration.spec.ts` zelene sa BIGINT tvrdnjama |
 | findings / Val 3 | **698 — 459 zatvoreno / 239 otvoreno**; Val 3 **79/86** |
 
 Ključni test je drugi: da je vrijednost iznad 2^53 samo „velika", JSON bi je tiho pretvorio u drugi broj. Test poredi **string na žici**, ne broj u memoriji — zato hvata upravo onu klasu greške koju nalaz opisuje.
