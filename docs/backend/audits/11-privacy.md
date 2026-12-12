@@ -140,7 +140,7 @@ Nedostaju stvarni fault/race dokazi: mid-erasure crash na svakoj fazi, retention
 | BA-privacy-09 | P2       | Queue write nema transactional outbox                     | zatvoreno (W3.52, [458](../implementation/458-w352-ba-privacy-09-request-outbox.md))            |
 | BA-privacy-10 | P2       | Erasure ledger nije autentičan ni crash/concurrency-safe  | zatvoreno (W3.53, [459](../implementation/459-w353-ba-privacy-10-erasure-ledger-chain.md))      |
 | BA-privacy-11 | P2       | Registar/listing površine nemaju potpunu paginaciju       | zatvoreno (W3.54, [460](../implementation/460-w354-ba-privacy-11-listing-pagination.md))        |
-| BA-privacy-12 | P3       | Processing record sadrži neattestirane sigurnosne tvrdnje | otvoreno                                                                                       |
+| BA-privacy-12 | P3       | Processing record sadrži neattestirane sigurnosne tvrdnje | zatvoreno (W3.87, [473](../implementation/473-w387-ba-privacy-12-processing-record-evidence.md))                                                                                       |
 | BA-privacy-13 | P3       | Public notice cache nema eksplicitnu invalidaciju/version | otvoreno                                                                                       |
 
 ## 10. Detaljni nalazi
@@ -344,6 +344,8 @@ ponavljanja) i 3 nova testa u `data-subject-requests.spec`; suite `privacy`+`cli
 
 Generisani zapis tvrdi HTTPS/TLS, antivirus, backup/DR i replay anonimizacije iz statičkog teksta, ne health/config dokaza. Razdvojiti deklarisane i verificirane kontrole, dodati provenance/last-verified i upozorenja. **P3, M, privacy/compliance.**
 
+**Isporuka (W3.87):** četiri statusa (`verified` / `configured` / `failed` / `unverified`) umjesto jedne rečenice. `encryption` se dokazuje **šemom ovog zahtjeva** (`X-Forwarded-Proto` → TLS socket → `protocol`; `http` = `failed`, nepoznato = `unverified`), `attachments` **živom probom ClamAV-a** (2 s; konfigurisan a šuti = `failed`), `continuity` = backup uvijek `unverified` (dokaz je restore test izvan aplikacije) **plus** erasure ledger (čitljiv i verifikovan = `verified`, slomljen = `failed`). Svaki red mjera nosi `Dokaz (status): …`, nova sekcija „Provjereno u aplikaciji" nosi sažetak, `lastVerifiedAt` po kontroli i upozorenja; `unverified` kontrola **nema** datum. Dokaz: `processing-record-controls.spec.ts` (11 testova, uključujući „ništa opservabilno → 0 `verified`"). Detalji: [473](../implementation/473-w387-ba-privacy-12-processing-record-evidence.md).
+
 ### BA-privacy-13 — Public notice cache nema eksplicitnu invalidaciju/version
 
 `Cache-Control: public,max-age=300` može pet minuta posluživati povučen tekst; response nema ETag/version/publishedAt. Dodati version/ETag i invalidaciju ili kraći/revalidation policy. **P3, S, privacy/API.**
@@ -361,7 +363,7 @@ Generisani zapis tvrdi HTTPS/TLS, antivirus, backup/DR i replay anonimizacije iz
 | G. Async/integracije         |       8% |        4,80 |
 | H. Testovi/dokazivost        |      10% |        5,50 |
 | I. Operativnost/perf.        |       7% |        5,80 |
-| **Ukupno**                   | **100%** | **5,57/10** |
+| **Ukupno**                   | **100%** | **5,61/10** |
 
 ## 12. Fazni plan popravki
 
