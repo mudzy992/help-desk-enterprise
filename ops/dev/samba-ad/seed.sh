@@ -72,12 +72,18 @@ ou "OU=IT,OU=Direkcija,OU=Korisnici"
 
 # ── Servisni nalozi (Ostali Accounti) ──
 # Bind nalog za help desk (read-only; Domain Users je dovoljno).
+# Lozinka bind naloga se pri SVAKOM pokretanju sinhronizuje s
+# SVC_BIND_PASSWORD iz okruženja kontejnera (Coolify env): objekti su
+# idempotentni (postojeći se preskaču), ali lozinka se uvijek osvježava —
+# promjena u env + redeploy + ./seed.sh ažurira lozinku bez ručnih komandi.
 if ! samba-tool user show svc-helpdesk >/dev/null 2>&1; then
   samba-tool user create svc-helpdesk "${SVC_BIND_PASSWORD:-Bind-Lozinka-2026!}" \
     --userou="OU=Ostali Accounti" --description="Service Desk LDAPS bind" >/dev/null
   samba-tool user setexpiry svc-helpdesk --noexpiry >/dev/null
   echo "USR + svc-helpdesk (bind, Ostali Accounti)"
 fi
+samba-tool user setpassword svc-helpdesk --newpassword="${SVC_BIND_PASSWORD:-Bind-Lozinka-2026!}" >/dev/null 2>&1 \
+  && echo "PWD = svc-helpdesk (prati SVC_BIND_PASSWORD)"
 # Demo servisni nalog (kao u produkciji pod "Ostali Accounti").
 if ! samba-tool user show svc.monitoring >/dev/null 2>&1; then
   samba-tool user create svc.monitoring "$PASSWORD" \

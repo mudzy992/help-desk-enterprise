@@ -235,6 +235,12 @@ grupe `HD-Administratori` i `HD-Agenti`, demo radne stanice (`PC-VISOKO-01`, …
 rubne slučajeve (korisnik bez e-maila, onemogućen nalog). Na kraju ispisuje tačne
 DN-ove za postavke.
 
+> **Lozinka bind naloga (`svc-helpdesk`)** se pri svakom pokretanju `seed.sh`
+> sinhronizuje s `SVC_BIND_PASSWORD` iz okruženja kontejnera (Coolify env).
+> Postojeći objekti se preskaču, ali se lozinka uvijek osvježava — dakle
+> promjena u env + redeploy + `./seed.sh` je dovoljna; bez toga vrijedi
+> lozinka iz trenutka prvog kreiranja naloga (fallback: `Bind-Lozinka-2026!`).
+
 ```bash
 docker compose exec samba-ad seed.sh            # osnovni skup
 docker compose exec samba-ad seed.sh --bulk 500 # + N generisanih korisnika
