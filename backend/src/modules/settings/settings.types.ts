@@ -40,6 +40,14 @@ export type SettingCondition =
   | { readonly key: string; readonly isSet: true }
   | { readonly key: string; readonly notEmpty: true };
 
+/**
+ * W3.89 (`BA-settings-10`): what kind of text a string setting holds. It is the
+ * only thing a definition has to say to get a size budget: `text` (the default)
+ * covers names, URLs, filters and CSV lists, `json` the registries and maps that
+ * are stored as a string, `pem` a certificate chain plus private key.
+ */
+export type SettingContentKind = 'text' | 'json' | 'pem';
+
 interface SettingDefinitionCommon {
   readonly key: string;
   readonly description: string;
@@ -77,6 +85,12 @@ interface SettingDefinitionCommon {
    * them with `source: 'install' | 'system'`.
    */
   readonly writePolicy?: SettingWritePolicy;
+  /**
+   * W3.89 (`BA-settings-10`): the size class of a string value, see
+   * `SettingContentKind`. Defaults to `text`; only definitions that legitimately
+   * hold more than an ordinary text setting name one.
+   */
+  readonly contentKind?: SettingContentKind;
 }
 
 export interface PublicSettingDefinition extends SettingDefinitionCommon {

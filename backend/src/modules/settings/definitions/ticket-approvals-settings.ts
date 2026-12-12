@@ -20,6 +20,7 @@ export const ticketApprovalsSettings: readonly SettingDefinition[] = [
     key: settingKeys.privateTicketApprovalsRequiredByServiceJson,
     categoryId: settingCategoryIds.privateTicket,
     valueType: 'string',
+    contentKind: 'json',
     description:
       'JSON map of serviceId to approval policy overlay; never expose outside trusted backend use',
     isRequired: false,

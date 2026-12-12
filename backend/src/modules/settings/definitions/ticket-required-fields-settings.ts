@@ -29,6 +29,7 @@ export const ticketRequiredFieldsSettings: readonly SettingDefinition[] = [
     key: settingKeys.privateWorkflowRequiredFieldsByServiceJson,
     categoryId: settingCategoryIds.privateWorkflow,
     valueType: 'string',
+    contentKind: 'json',
     description:
       'JSON map of serviceId to extra required field keys; never expose outside trusted backend use',
     isRequired: false,

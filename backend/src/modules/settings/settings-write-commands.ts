@@ -3,6 +3,7 @@ import {
   createSettingCommandError,
 } from './settings.error';
 import { isReservedSettingValue } from './settings.redaction';
+import { assertSettingKeyBudget } from './settings-value-budget';
 import { validateSettingValue } from './settings-value';
 import type {
   SettingDefinition,
@@ -79,6 +80,11 @@ export function planSettingWrites(
       throw new Error('Batch must contain distinct keys');
     }
     seen.add(command.key);
+    // W3.89 (`BA-settings-10`): a key over the central budget is a 400 about the
+    // key, not a 404 about a key that merely does not exist. The HTTP DTO already
+    // refuses it; the CLI, the install wizard and config-version imports do not go
+    // through a DTO, and they must get the same answer.
+    assertSettingKeyBudget(command.key);
     const definition = registry.requireDefinition(command.key);
     const action = command.action ?? settingUpdateActions.replace;
     if (action === settingUpdateActions.unchanged) {

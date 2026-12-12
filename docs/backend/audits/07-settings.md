@@ -3,7 +3,7 @@
 **Status:** audit završen  
 **Datum:** 2026-10-22  
 **Modul:** `backend/src/modules/settings`  
-**Baseline ocjena:** **6,35/10**  
+**Baseline ocjena:** **6,36/10**  
 **Nalazi:** 3 P1, 6 P2, 2 P3, 10 pozitivnih zapažanja  
 **Implementacija:** nije započeta; korekcije čekaju završetak kompletnog backend audita
 
@@ -218,7 +218,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-settings-07 | P2       | Change log nema request ID korelaciju za configuration mutation                               | zatvoreno (W3.57, [463](../implementation/463-w357-ba-settings-07-settings-request-correlation.md)) | M        |
 | BA-settings-08 | P2       | Automatski dependent reset nema zaseban per-key change-log zapis                              | zatvoreno (W3.58, [464](../implementation/464-w358-ba-settings-08-dependent-reset-history.md)) | M        |
 | BA-settings-09 | P2       | Last-write-wins nema revision/ETag i može tiho izgubiti administratorsku izmjenu              | zatvoreno (W3.59, [465](../implementation/465-w359-ba-settings-09-settings-revision-etag-preview-token.md)) | M        |
-| BA-settings-10 | P3       | Key/string/JSON vrijednosti nemaju jedinstvene centralne size granice                         | otvoreno | M        |
+| BA-settings-10 | P3       | Key/string/JSON vrijednosti nemaju jedinstvene centralne size granice                         | zatvoreno (W3.89, [475](../implementation/475-w389-ba-settings-10-central-value-budget.md)) | M        |
 | BA-settings-11 | P3       | Realtime key allowlist je ručno održavana i ne prati registry metadata                        | otvoreno | S        |
 
 ## 12. Detaljni nalazi
@@ -232,7 +232,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 - **Owner:** security/platform + settings owner.
 
 **Status (W3.24, 2026-12-05): zatvoreno.** [`421`](../implementation/421-w324-ba-settings-01-secret-envelope-encryption.md).
-Tajna se šifruje **prije** `AppSetting` reda, u jednom sloju (`settings-secret-storage.ts`), kao `enc:v1:<iv>:<tag>:<ct>` (AES-256-GCM, slučajan 96-bitni IV po zapisu); `SELECT value`, dump i replica vide samo ciphertext. Ključ se uzima lancem: `SETTINGS_ENCRYPTION_KEY` (32 bajta base64 ili `base64:<bytes>`) → HKDF iz `MFA_ENCRYPTION_KEY` (label `service-desk:settings-secret:v1`) → development konstanta izvan productiona. Srednji red je ono što paket čini deploy-safe: postojeća instalacija šifruje od prvog upisa bez nove varijable, a production izvedeni ključ **uvijek** postoji jer boot bez `MFA_ENCRYPTION_KEY` ionako pada. Legacy plaintext redovi se čitaju nepromijenjeni i pretvaraju sljedećim upisom ili `secrets.js reencrypt-settings --apply` (CAS na `updatedAt`, `concurrent_skip` umjesto pregazivanja, `unreadable` se nikad ne prepisuje). Bez ijednog ključa upis tajne **pada** — nema tihog plaintext fallbacka — a neotvoriv envelope je greška, ne `undefined` (prazna tajna bi izgledala kao isključena integracija). Lista postavki ne dekriptuje uopšte (`[REDACTED]`/`isSet`). Signali: brojači `decrypts`/`failures` u procesu i audit `security.settings_secrets.reencrypted` pri rotaciji. **Nema migracije** — `value Json`, `isSecret` i `updatedAt` postoje od prve šeme. Dokaz: 27 novih unit testova (cipher 13, storage 8, rotacija 6) + PostgreSQL integracioni spec koji čita red sirovim SQL-om; instalacijski i change-log specovi podignuti sa „plaintext u redu" na „ciphertext + vrijednost se otvara ključem". KMS/secret manager i centralne size granice (`-10`) ostaju otvoreni; mjesto za KMS je `readSettingsSecretKey`.
+Tajna se šifruje **prije** `AppSetting` reda, u jednom sloju (`settings-secret-storage.ts`), kao `enc:v1:<iv>:<tag>:<ct>` (AES-256-GCM, slučajan 96-bitni IV po zapisu); `SELECT value`, dump i replica vide samo ciphertext. Ključ se uzima lancem: `SETTINGS_ENCRYPTION_KEY` (32 bajta base64 ili `base64:<bytes>`) → HKDF iz `MFA_ENCRYPTION_KEY` (label `service-desk:settings-secret:v1`) → development konstanta izvan productiona. Srednji red je ono što paket čini deploy-safe: postojeća instalacija šifruje od prvog upisa bez nove varijable, a production izvedeni ključ **uvijek** postoji jer boot bez `MFA_ENCRYPTION_KEY` ionako pada. Legacy plaintext redovi se čitaju nepromijenjeni i pretvaraju sljedećim upisom ili `secrets.js reencrypt-settings --apply` (CAS na `updatedAt`, `concurrent_skip` umjesto pregazivanja, `unreadable` se nikad ne prepisuje). Bez ijednog ključa upis tajne **pada** — nema tihog plaintext fallbacka — a neotvoriv envelope je greška, ne `undefined` (prazna tajna bi izgledala kao isključena integracija). Lista postavki ne dekriptuje uopšte (`[REDACTED]`/`isSet`). Signali: brojači `decrypts`/`failures` u procesu i audit `security.settings_secrets.reencrypted` pri rotaciji. **Nema migracije** — `value Json`, `isSecret` i `updatedAt` postoje od prve šeme. Dokaz: 27 novih unit testova (cipher 13, storage 8, rotacija 6) + PostgreSQL integracioni spec koji čita red sirovim SQL-om; instalacijski i change-log specovi podignuti sa „plaintext u redu" na „ciphertext + vrijednost se otvara ključem". KMS/secret manager ostaje otvoren (mjesto za njega je `readSettingsSecretKey`); centralne size granice su zatvorene u `W3.89` ([475](../implementation/475-w389-ba-settings-10-central-value-budget.md)).
 
 ### BA-settings-02 — Process-local konfiguracijska propagacija
 
@@ -365,6 +365,9 @@ sa izvorom u logu, admin put bez polja, 403 na obje HTTP rute, regresija obično
 - **Acceptance:** oversized key/string/PEM/JSON i non-finite broj padaju kontrolisanim 400 prije transakcije.
 - **Owner:** settings API owner.
 
+**Status (W3.89, 2026-10-29): zatvoreno.** [`475`](../implementation/475-w389-ba-settings-10-central-value-budget.md).
+Granice su sada **centralne i po vrsti sadržaja** (`settings-value-budget.ts`): `key` 128 znakova (DTO `@MaxLength` + provjera u `planSettingWrites` prije `requireDefinition`, pa preveliki ključ daje 400 o ključu, ne 404 o nepoznatom), `text` 4.096 znakova / 8.192 bajta, `json` 65.536 / 196.608 (default registry e-mail templatesa ima ~20,5 KB — zato je vrsta sadržaja, a ne veći text plafon), `pem` 32.768 / 32.768. `validateSettingValue` radi **tip → budžet → `assertValue`** prije transakcije, pa granica važi jednako za `PUT /settings`, batch, CLI, install profil i config-version import. `NaN`/`±Infinity`/van `Number.MAX_SAFE_INTEGER` padaju jednim centralnim pravilom (`SETTING_VALUE_TOO_LARGE`, 400), a odbijena vrijednost se **nikad** ne vraća u poruci — samo veličine. `contentKind` deklarira 8 definicija (7 `json`, 1 `pem`); registry-wide test čuva da budući ključ ne padne tiho na `text`. Dokaz: `settings-value-budget.spec.ts` **17 testova**, `jest src/modules/settings src/modules/config-versioning src/modules/install src/cli` **950 prošlo / 0 palo**. Bez migracije.
+
 ### BA-settings-11 — Realtime klasifikacija je paralelni ručni katalog
 
 - **Dokaz:** `shouldBroadcastSetting` koristi prefix/equality allowlist nezavisan od registry definicije. Nova setting definicija može biti runtime važna, ali bez realtime signala ako developer ne promijeni drugi fajl.
@@ -381,12 +384,12 @@ sa izvorom u logu, admin put bez polja, 403 na obje HTTP rute, regresija obično
 | API i ugovori            |      12% |   7,20 |        0,86 | typed/batch/reason ugovor; read-only/sentinel/revision praznine       |
 | AuthN/AuthZ/scope        |      15% |   7,00 |        1,05 | write permission jak; globalni private read preširok                  |
 | Poslovna pravila         |      13% |   7,30 |        0,95 | dependency engine kvalitetan, ali concurrency invariant nije zatvoren |
-| Podaci i transakcije     |      13% |   6,30 |        0,82 | atomic batch/log; plaintext secret i bez revisiona                    |
+| Podaci i transakcije     |      13% |   6,40 |        0,82 | atomic batch/log; plaintext secret i bez revisiona                    |
 | Sigurnost i privatnost   |      12% |   4,80 |        0,58 | credentiali plaintext i cluster policy inconsistency                  |
 | Async/integracije        |       8% |   4,80 |        0,38 | local-only cache/realtime bez durable propagacije                     |
 | Testovi                  |      10% |   7,00 |        0,70 | široki unit dokazi; nema ključnih cluster/concurrency/storage testova |
 | Operativnost/performance |       7% |   3,50 |        0,25 | snapshot brz, ali nema revision/lag/rotation/request trace ugovora    |
-| **Ukupno**               | **100%** |        | **6,35/10** | tri P1 nalaza ograničavaju baseline                                   |
+| **Ukupno**               | **100%** |        | **6,36/10** | tri P1 nalaza ograničavaju baseline                                   |
 
 Tačna ponderisana suma prikazanih presjeka je **6,35/10**; naslovna kanonska ocjena treba pratiti tu sumu bez ručne korekcije.
 

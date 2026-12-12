@@ -77,6 +77,7 @@ export const teamsIntegrationSettings: readonly SettingDefinition[] = [
     group: 'credentials',
     categoryId: category,
     valueType: 'string',
+    contentKind: 'pem',
     description: 'Optional certificate and private key (PEM) of the bot app registration; preferred over a secret',
     isRequired: false,
   }),

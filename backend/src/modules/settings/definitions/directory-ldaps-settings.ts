@@ -164,6 +164,7 @@ export const directoryLdapsSettings: readonly SettingDefinition[] = [
     key: settingKeys.privateAuthOuMappingOverridesJson,
     categoryId: settingCategoryIds.privateAuth,
     valueType: 'string',
+    contentKind: 'json',
     description:
       'JSON list of OU mapping overrides [{"dnSuffix"|"company"+"department", "ouPath"}]; overrides win over the strategy',
     isRequired: false,
