@@ -297,5 +297,5 @@ okruženju i prilagodite SSH tunel.
 docker compose down -v      # briše i volumene (samba-data, samba-etc, lam-config, ...)
 ```
 
-`reset.sh` radi i mimo compose projekta (nalazi kontejnere/volumene po imenu) —
-zgodno i kod promjene realma (vidi §10).
+`reset.sh` radi i mimo compose projekta — kontejnera traži preko volumena koje
+montira (Coolify ih imenuje po svojoj šemi) — zgodno i kod promjene realma (vidi §10).
