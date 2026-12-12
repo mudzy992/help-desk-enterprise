@@ -18,6 +18,16 @@ TEMPLATE_DIR="/usr/local/share/lam-templates"
 
 log() { echo "[lam-init] $*"; }
 
+# ── 0. dangling symlinkovi ────────────────────────────────────────────────────
+# U volumenu (iz baznog imagea) zna ostati npr. config.cfg → nepostojeći cilj;
+# `cp` tada odbija pisati ("not writing through dangling symlink"). Ukloni ih.
+for f in config.cfg lam.conf; do
+    if [ -L "${CONF_DIR}/${f}" ] && [ ! -e "${CONF_DIR}/${f}" ]; then
+        rm -f "${CONF_DIR}/${f}"
+        log "uklonjen beskoristan symlink: ${f}"
+    fi
+done
+
 # ── 1. config.cfg ─────────────────────────────────────────────────────────────
 if [ ! -f "${CONF_DIR}/config.cfg" ]; then
     if [ -f "${CONF_DIR}/config.cfg.sample" ]; then

@@ -264,6 +264,11 @@ može biti nepotpun (bez `config.cfg`), pa kontejner pada. `lam-init.sh` (naš i
 sloj) ga kreira iz uzorka/šablona prije starta — ako se greška i dalje javlja,
 provjerite da se koristi `Dockerfile.lam` (servis `samba-lam` mora imati `build:`).
 
+**LAM log: `cp: not writing through dangling symlink .../config.cfg`** → u volumenu
+je ostao `config.cfg` kao symlink na nepostojeći fajl. `lam-init.sh` uklanja takve
+symlinkove prije kreiranja pravog fajla — ako se greška ponavlja, provjerite da je
+novi `lam-init.sh` aktivan (redeploy).
+
 **LAM login pada s „Can't contact LDAP server"** → DC još nije spreman (prvi
 provisioning) ili `LDAP_SERVER` ne odgovara certifikatu. Provjerite
 `docker compose logs samba-ad` i konzistentnost iz §2.
@@ -273,9 +278,9 @@ je nekonzistentno; slijedite upravo vrijednosti koje ispisuje greška (§2, prav
 o malim slovima). Bez toga backend ne može verifikovati TLS certifikat.
 
 **entrypoint: `baza je provizionirana za realm ...`** → promijenjen je
-`SAMBA_REALM` nakon provizije. Nova domena zahtijeva brisanje podataka:
-`docker compose down -v` (brise `samba-data`/`samba-etc`/`lam-config`!) pa ponovni
-start i `seed.sh`.
+`SAMBA_REALM` nakon provizije. Nova domena zahtijeva brisanje starih podataka —
+na serveru pokrenite **`./reset.sh`** (ili `docker compose down -v`; briše
+`samba-data`/`samba-etc`/`samba-export`/`lam-config`!) pa ponovni start i `seed.sh`.
 
 **Port `636` je zauzet na hostu** → postavite `LDAPS_HOST_PORT` (npr. `1636`) u
 okruženju i prilagodite SSH tunel.
@@ -287,5 +292,10 @@ okruženju i prilagodite SSH tunel.
 ## 11. Uklanjanje
 
 ```bash
+./reset.sh                  # briše samba-ad/samba-lam kontejnere i SVE volumene
+# ili ručno:
 docker compose down -v      # briše i volumene (samba-data, samba-etc, lam-config, ...)
 ```
+
+`reset.sh` radi i mimo compose projekta (nalazi kontejnere/volumene po imenu) —
+zgodno i kod promjene realma (vidi §10).

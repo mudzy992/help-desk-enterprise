@@ -82,7 +82,8 @@ else
     if [ -n "${EXISTING_REALM}" ] && [ "$(lower "${EXISTING_REALM}")" != "${REALM_LOWER}" ]; then
         echo "[samba-ad] GREŠKA: baza je provizionirana za realm '${EXISTING_REALM}'," >&2
         echo "[samba-ad]   a okruženje traži '${SAMBA_REALM}'. Promjena realma zahtijeva" >&2
-        echo "[samba-ad]   novu proviziju: docker compose down -v (brisanje samba-data/samba-etc)." >&2
+        echo "[samba-ad]   novu proviziju: pokreni ./reset.sh na serveru (ili docker compose" >&2
+        echo "[samba-ad]   down -v) pa ponovni start — to briše samba-data/samba-etc." >&2
         exit 1
     fi
 fi
