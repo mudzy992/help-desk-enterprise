@@ -88,13 +88,15 @@ export class SecurityAuditWebhookPrismaStore implements AuditWebhookStore {
    * `false`, so its stale counters and cursor never reach the row.
    */
   async commitState(owner: string, delta: AuditWebhookStateDelta): Promise<boolean> {
-    const counters: Record<string, { increment: number }> = {};
-    if (delta.sent) counters.sentTotal = { increment: delta.sent };
-    if (delta.failed) counters.failedTotal = { increment: delta.failed };
-    if (delta.dropped) counters.droppedTotal = { increment: delta.dropped };
-    if (delta.quarantined) counters.quarantinedTotal = { increment: delta.quarantined };
-    if (delta.replayed) counters.replayedTotal = { increment: delta.replayed };
-    if (delta.expired) counters.expiredTotal = { increment: delta.expired };
+    // W3.86: `increment` runs on the database, so nothing here reads a counter,
+    // adds one and writes it back - the ceiling was never the only risk.
+    const counters: Record<string, { increment: bigint }> = {};
+    if (delta.sent) counters.sentTotal = { increment: BigInt(delta.sent) };
+    if (delta.failed) counters.failedTotal = { increment: BigInt(delta.failed) };
+    if (delta.dropped) counters.droppedTotal = { increment: BigInt(delta.dropped) };
+    if (delta.quarantined) counters.quarantinedTotal = { increment: BigInt(delta.quarantined) };
+    if (delta.replayed) counters.replayedTotal = { increment: BigInt(delta.replayed) };
+    if (delta.expired) counters.expiredTotal = { increment: BigInt(delta.expired) };
     const result = await this.prisma.securityAuditWebhookState.updateMany({
       where: { id: stateId, lockOwner: owner },
       data: {
@@ -120,7 +122,7 @@ export class SecurityAuditWebhookPrismaStore implements AuditWebhookStore {
             }),
         ...(delta.rangeDigest === undefined ? {} : { rangeDigest: delta.rangeDigest }),
         ...(delta.rangeDigestIncrement
-          ? { rangeDigestEvents: { increment: delta.rangeDigestIncrement } }
+          ? { rangeDigestEvents: { increment: BigInt(delta.rangeDigestIncrement) } }
           : {}),
         ...(delta.destinationFingerprint === undefined
           ? {}

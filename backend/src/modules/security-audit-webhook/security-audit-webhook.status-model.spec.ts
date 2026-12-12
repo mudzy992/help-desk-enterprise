@@ -11,22 +11,24 @@ import { buildAuditWebhookStatus } from './security-audit-webhook.status-model';
 */
 describe('buildAuditWebhookStatus', () => {
   const now = new Date('2026-10-13T10:00:00.000Z');
+  // W3.86: the row carries BIGINTs; the model turns every cumulative counter into
+  // a decimal string, so the fixture stays bigint and the expectations are strings.
   const row = {
     pendingSince: null,
-    sentTotal: 12,
-    failedTotal: 3,
-    droppedTotal: 0,
+    sentTotal: 12n,
+    failedTotal: 3n,
+    droppedTotal: 0n,
     lastSuccessAt: new Date('2026-10-13T09:58:00.000Z'),
     lastErrorCode: null,
-    quarantinedTotal: 0,
-    replayedTotal: 0,
-    expiredTotal: 0,
+    quarantinedTotal: 0n,
+    replayedTotal: 0n,
+    expiredTotal: 0n,
   };
 
   it('is disabled when the export is switched off, whatever the counters say', () => {
     expect(buildAuditWebhookStatus({ enabled: false, now, state: row })).toMatchObject({
       state: 'disabled',
-      sentTotal: 12,
+      sentTotal: '12',
       pendingSince: null,
       pendingMinutes: null,
     });
@@ -68,21 +70,21 @@ describe('buildAuditWebhookStatus', () => {
       state: 'ok',
       pendingSince: null,
       pendingMinutes: null,
-      sentTotal: 0,
-      failedTotal: 0,
-      droppedTotal: 0,
+      sentTotal: '0',
+      failedTotal: '0',
+      droppedTotal: '0',
       lastSuccessAt: null,
       lastErrorCode: null,
       quarantine: {
         pending: 0,
         expired: 0,
-        quarantinedTotal: 0,
-        replayedTotal: 0,
-        expiredTotal: 0,
+        quarantinedTotal: '0',
+        replayedTotal: '0',
+        expiredTotal: '0',
       },
       // W3.45: before the first tick records a key, the card says "unknown",
       // not "no rotation ever happened".
-      key: { id: null, rotatedAt: null, rotations: 0 },
+      key: { id: null, rotatedAt: null, rotations: '0' },
       // W3.85: no row means no heartbeat either - the card says so instead of
       // reading as a healthy export that simply has nothing to do.
       reconciliation: {
@@ -90,7 +92,7 @@ describe('buildAuditWebhookStatus', () => {
         backlog: { events: 0, oldestAt: null, lagMinutes: null },
         heartbeat: { at: null, ageMinutes: null, stale: true, outcome: null },
         lastAttempt: { at: null, reached: null },
-        coverage: { digest: null, events: 0 },
+        coverage: { digest: null, events: '0' },
         destination: { fingerprint: null },
       },
       generatedAt: '2026-10-13T10:00:00.000Z',
@@ -103,26 +105,26 @@ describe('buildAuditWebhookStatus', () => {
       buildAuditWebhookStatus({
         enabled: true,
         now,
-        state: { ...row, activeKeyId: '9f2c1a4b6d8e0f13', keyRotatedAt: rotatedAt, keyRotationsTotal: 2 },
+        state: { ...row, activeKeyId: '9f2c1a4b6d8e0f13', keyRotatedAt: rotatedAt, keyRotationsTotal: 2n },
       }),
     ).toMatchObject({
-      key: { id: '9f2c1a4b6d8e0f13', rotatedAt: rotatedAt.toISOString(), rotations: 2 },
+      key: { id: '9f2c1a4b6d8e0f13', rotatedAt: rotatedAt.toISOString(), rotations: '2' },
     });
   });
 
   it('surfaces the quarantine, because a skipped range must not be invisible (W3.22)', () => {
     const withQuarantine = {
       ...row,
-      quarantinedTotal: 4,
-      replayedTotal: 3,
-      expiredTotal: 1,
+      quarantinedTotal: 4n,
+      replayedTotal: 3n,
+      expiredTotal: 1n,
     };
     expect(
       buildAuditWebhookStatus({ enabled: true, now, state: withQuarantine, quarantine: { pending: 1, expired: 1 } }),
     ).toMatchObject({
       // The stream itself is healthy; the tile says what is still waiting.
       state: 'ok',
-      quarantine: { pending: 1, expired: 1, quarantinedTotal: 4, replayedTotal: 3, expiredTotal: 1 },
+      quarantine: { pending: 1, expired: 1, quarantinedTotal: '4', replayedTotal: '3', expiredTotal: '1' },
     });
   });
 
@@ -145,7 +147,7 @@ describe('buildAuditWebhookStatus', () => {
         lastTickAt: new Date('2026-10-13T09:59:00.000Z'),
         lastTickOutcome: 'delivered',
         rangeDigest: 'c'.repeat(64),
-        rangeDigestEvents: 500,
+        rangeDigestEvents: 500n,
         destinationFingerprint: 'd'.repeat(16),
       },
       backlog: { events: 3, oldestAt: new Date('2026-10-13T09:55:00.000Z') },
@@ -166,7 +168,7 @@ describe('buildAuditWebhookStatus', () => {
       stale: false,
       outcome: 'delivered',
     });
-    expect(status.reconciliation.coverage).toEqual({ digest: 'c'.repeat(64), events: 500 });
+    expect(status.reconciliation.coverage).toEqual({ digest: 'c'.repeat(64), events: '500' });
     expect(status.state).toBe('ok');
   });
 

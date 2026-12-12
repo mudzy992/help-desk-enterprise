@@ -96,7 +96,7 @@ describe('the reconciliation block', () => {
         lastAttemptedCreatedAt: minutes(1),
         lastAttemptedId: 'aud-520',
         rangeDigest: 'a'.repeat(64),
-        rangeDigestEvents: 500,
+        rangeDigestEvents: 500n,
         destinationFingerprint: 'f'.repeat(16),
       },
       backlogEvents: 20,
@@ -115,7 +115,7 @@ describe('the reconciliation block', () => {
       at: minutes(1).toISOString(),
       reached: { createdAt: minutes(1).toISOString(), id: 'aud-520' },
     });
-    expect(block.coverage).toEqual({ digest: 'a'.repeat(64), events: 500 });
+    expect(block.coverage).toEqual({ digest: 'a'.repeat(64), events: '500' });
     expect(block.destination.fingerprint).toBe('f'.repeat(16));
   });
 
@@ -140,7 +140,7 @@ describe('the reconciliation block', () => {
     expect(block.deliveredThrough).toBeNull();
     expect(block.heartbeat).toEqual({ at: null, ageMinutes: null, stale: true, outcome: null });
     expect(block.lastAttempt).toEqual({ at: null, reached: null });
-    expect(block.coverage).toEqual({ digest: null, events: 0 });
+    expect(block.coverage).toEqual({ digest: null, events: '0' });
     expect(block.destination.fingerprint).toBeNull();
   });
 
@@ -172,7 +172,7 @@ describe('the reconciliation block', () => {
         lastTickAt: now,
         lastTickOutcome: 'delivered',
         rangeDigest: 'a'.repeat(64),
-        rangeDigestEvents: 1,
+        rangeDigestEvents: 1n,
         destinationFingerprint: destinationFingerprint('https://hooks.example.com/secret-path'),
       },
       tickIntervalMinutes: 1,

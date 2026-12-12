@@ -134,7 +134,7 @@ Nema direktnog E2E testa sa stvarnim PostgreSQL + Redis/BullMQ + HTTP receiverom
 | BA-security-audit-webhook-08 | P2       | Batch nema byte/depth budget niti outbound redaction schema | zatvoreno (W3.46, [452](../implementation/452-w346-ba-security-audit-webhook-08-payload-budget-redaction.md)) |
 | BA-security-audit-webhook-09 | P2       | Nema storage-backed end-to-end/concurrency dokaza           | zatvoreno (W3.47, [453](../implementation/453-w347-ba-security-audit-webhook-09-exchange-matrix.md)) |
 | BA-security-audit-webhook-10 | P3       | Status/counter model je nedovoljan za reconciliation        | zatvoreno (W3.85, [471](../implementation/471-w385-ba-security-audit-webhook-10-reconciliation.md)) |
-| BA-security-audit-webhook-11 | P3       | `INTEGER` kumulativni brojači mogu overflowati              | otvoreno |
+| BA-security-audit-webhook-11 | P3       | `INTEGER` kumulativni brojači mogu overflowati              | zatvoreno (W3.86, [472](../implementation/472-w386-ba-security-audit-webhook-11-bigint-counters.md)) |
 
 ## 10. Detaljni nalazi
 
@@ -258,12 +258,13 @@ Izvoz sada ima **ugovor na izlazu** (`security-audit-webhook.payload.ts`, čist 
 
 ### BA-security-audit-webhook-11 — `INTEGER` kumulativni brojači mogu overflowati
 
-**Severity/status:** P3, otvoreno.  
+**Severity/status:** P3, zatvoreno (W3.86, [472](../implementation/472-w386-ba-security-audit-webhook-11-bigint-counters.md)).  
 **Dokaz:** `sentTotal`, `failedTotal`, `droppedTotal` su Prisma `Int`/PostgreSQL `INTEGER`.  
 **Uticaj/root cause:** dugotrajan/high-volume sistem može prekinuti state save nakon ~2,1 milijarde događaja/pokušaja.  
 **Korekcija:** `BigInt/BIGINT` ili resettable window counters uz lifetime metric; API string/safe-number ugovor.  
 **Acceptance:** migracija čuva vrijednosti, veliki increment ne overflowa, status serializacija je stabilna.  
-**Owner/veličina/zavisnosti:** webhook/data, S/M.
+**Owner/veličina/zavisnosti:** webhook/data, S/M.  
+**Isporuka (W3.86):** svih **osam** kumulativnih kolona (`sentTotal`, `failedTotal`, `droppedTotal`, `quarantinedTotal`, `replayedTotal`, `expiredTotal`, `keyRotationsTotal`, `rangeDigestEvents`) je `BIGINT` (`ALTER COLUMN … TYPE BIGINT`, bez backfilla; prag `9 223 372 036 854 775 807`), upis ide kroz `increment: BigInt(...)` na bazi, a status vraća svaki total kao **decimalni string** (`AuditWebhookCounter`), pa `JSON.stringify` nikad ne vidi `BigInt` i `Number()` se nad totalom ne poziva. Live brojevi (`quarantine.pending/expired`, `backlog.events`, `pendingMinutes`) ostaju `number`. Guard: `security-audit-webhook.counters.spec.ts` (12 testova).
 
 ## 11. Baseline score
 
@@ -273,12 +274,12 @@ Izvoz sada ima **ugovor na izlazu** (`security-audit-webhook.payload.ts`, čist 
 | B. API i ugovori             |      12% |        8,10 | verzioniran payload i status; reconciliation/epoch ugovor isporučen (W3.85) |
 | C. Auth/authz/scope          |      15% |        6,20 | naslijeđen SuperAdmin scope; egress privilege granica slaba        |
 | D. Poslovna pravila/stanje   |      13% |        4,80 | activation i 24h drop krše delivery obećanje                       |
-| E. Podaci/Prisma/transakcije |      13% |        5,20 | cursor/state bez commit sequencea, CAS-a i DLQ-a                   |
+| E. Podaci/Prisma/transakcije |      13% |        5,90 | cursor/state sa CAS-om, DLQ-om i BIGINT brojačima (W3.86) |
 | F. Sigurnost/privatnost      |      12% |        5,00 | HMAC/redaction status dobri; SSRF/HTTP/metadata rizik              |
 | G. Async/integracije         |       8% |        5,10 | retry postoji, ali drop i swallowed queue failure su ozbiljni      |
 | H. Testovi/dokazivost        |      10% |        5,20 | dobri unit scenariji, bez pravog integration dokaza                |
 | I. Operativnost/perf.        |       7% |        6,80 | alarmi, boundovi, byte budget i reconciliation (lag/heartbeat/backlog) |
-| **Ukupno**                   | **100%** | **6,05/10** | svi P1 zatvoreni; otvorena su dva P3 (W3.85 zatvorio reconciliation) |
+| **Ukupno**                   | **100%** | **6,14/10** | svi P1 zatvoreni; preostaje jedan P3 (W3.86 zatvorio brojače) |
 
 ## 12. Fazni plan popravki
 

@@ -18,7 +18,7 @@ Ovaj master plan je kanonski za **redoslijed, sadržaj valova/paketa, zbirni sta
 | 0   | reprodukcija i audit safety net                                                                                | W0.1–W0.7 završeni                                                                        |                                 — |                   — | Osnovni harness/checker je završen.                                                                                                                                                                                                                                          |
 | 1   | 44 — cross-cutting infrastruktura (container/supply chain, DB/migracije, Redis/tajne, workers)                 | W1.1–W1.4 završeni                                                                        | 18 / 32 | 14 (0/10/4) | Paketi završeni; dio dodijeljenih nalaza je još otvoren.                                                                                                                                                                                                                     |
 | 2   | 01–06, 09 (authentication, authorization, RBAC, users, OU/groups, security)                                    | W2.1–W2.8 završeni                                                                        | 65 / 65 | 0 (0/0/0) | Paketi završeni; wave scope nije zatvoren.                                                                                                                                                                                                                                   |
-| 3   | 07–08, 10–11, 30, 43 (settings, audit, webhook, privacy, config, change-log)                                   | W3.1–W3.11 završeni                                                                       | 78 / 86 | 8 (0/0/8) | Zatvoreno je svih 11 nalaza iz `08 — audit-log`; ostali dodijeljeni scopeovi ostaju otvoreni.                                                                                                                                                                                |
+| 3   | 07–08, 10–11, 30, 43 (settings, audit, webhook, privacy, config, change-log)                                   | W3.1–W3.11 završeni                                                                       | 79 / 86 | 7 (0/0/7) | Zatvoreno je svih 11 nalaza iz `08 — audit-log`; ostali dodijeljeni scopeovi ostaju otvoreni.                                                                                                                                                                                |
 | 4   | zajednički idempotency/outbox/concurrency/storage/cache primitives; nema direktnog BA wave assignmenta         | W4.1–W4.7 završeni                                                                        |                                 — |                   — | Platformska osnova završena; sama po sebi ne zatvara domenske BA ID-eve.                                                                                                                                                                                                     |
 | 5   | 12–16 (tickets, routing, SLA, service catalog, templates)                                                      | W5.1–W5.50 i BA-templates closeouti 01–13                                                 | 74 / 74 | 0 (0/0/0) | Svi BA nalazi i targeted E2E 16/25/32 su zatvoreni/zeleni; BA-15 full critical-flow acceptance ostaje zasebno pending.                                                                                                                                                       |
 | 6   | 17–21, 28–29 (notifications, websocket, integration queue, inbound email, on-call, announcements, status-page) | W6 paketi i [owner-directed closeout](implementation/226-val6-owner-directed-closeout.md) | 111 / 111 | 0 (0/0/0) | Svi izvorni nalazi zatvoreni; posljednjih 10 uz vlasničko prihvatanje nedokazanih scenarija. Puni CI `43430133509` ostaje failure; zasebni [WebSocket reaudit](implementation/227-websocket-reaudit-live-refresh.md) je follow-up, ne dokaz zatvaranja svih njegovih nalaza. |
@@ -41,8 +41,8 @@ iz 44 audit tabele; ručno uređivanje pada na `audit:traceability` u CI-ju i u 
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **698** (P1 175 · P2 371 · P3 152)
-- Zatvoreno: **458**
-- Otvoreno: **240** (P1 54 / P2 125 / P3 61)
+- Zatvoreno: **459**
+- Otvoreno: **239** (P1 54 / P2 125 / P3 60)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->
 
@@ -346,6 +346,17 @@ heartbeat ne može opisivati tick čiji je cursor odbačen. Test: 11 testova u
 `security-audit-webhook.reconciliation.spec.ts` (uključujući da serijalizovani blok ne sadrži URL, putanju ni prefiks
 tajne) + 2 u `status-model.spec.ts`; modul 167 prošlo / 0 palo. Detalji:
 [471](implementation/471-w385-ba-security-audit-webhook-10-reconciliation.md).
+
+**Nakon `W3.86` (2026-10-29):** Val 3 stoji na **79 / 86** zatvorenih, **7 otvoreno** (P1 0 · P2 0 · P3 7). `W3.86`
+(`BA-security-audit-webhook-11`) skinuo je plafon sa kumulativnih brojača: svih osam kolona (`sentTotal`, `failedTotal`,
+`droppedTotal`, `quarantinedTotal`, `replayedTotal`, `expiredTotal`, `keyRotationsTotal`, `rangeDigestEvents`) je
+**`BIGINT`** (`ALTER COLUMN … TYPE BIGINT`, bez backfilla), upis ide kroz `increment: BigInt(...)` na bazi, a status vraća
+svaki total kao **decimalni string** — `JSON.stringify` nikad ne vidi `BigInt`, a `Number()` se nad totalom ne poziva, jer
+bi iznad 2^53 tiho promijenio vrijednost. Live brojevi (`quarantine.pending/expired`, `backlog.events`, `pendingMinutes`)
+ostaju `number`. Usput je očišćen `W3.85` artefakt: red-polja su greškom bila ubačena i u javni tip
+`SecurityAuditWebhookQuarantine`. Guard: `security-audit-webhook.counters.spec.ts` (12 testova) čita šemu i migraciju s
+diska i tvrdi tačnost serijalizacije do `int8` maksimuma. Detalji:
+[472](implementation/472-w386-ba-security-audit-webhook-11-bigint-counters.md).
 
 ### Status
 

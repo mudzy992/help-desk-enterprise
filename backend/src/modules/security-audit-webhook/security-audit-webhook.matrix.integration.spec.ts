@@ -121,7 +121,7 @@ describeIfDatabase('audit webhook exchange matrix (W3.47)', () => {
         // W3.45: the key is already recorded, so a tick signs with it instead of
         // writing a rotation row into the stream this suite scans.
         activeKeyId: data.activeKeyId === undefined ? keyA : data.activeKeyId,
-        keyRotationsTotal: 1,
+        keyRotationsTotal: 1n,
       },
     });
   }
@@ -222,8 +222,8 @@ describeIfDatabase('audit webhook exchange matrix (W3.47)', () => {
 
     const state = await readState();
     expect(state.cursorId).toBe(ids[2]);
-    expect(state.sentTotal).toBe(3);
-    expect(state.failedTotal).toBe(0);
+    expect(state.sentTotal).toBe(3n);
+    expect(state.failedTotal).toBe(0n);
     expect(state.lockOwner).toBeNull();
     expect(state.activeKeyId).toBe(keyA);
 
@@ -234,8 +234,8 @@ describeIfDatabase('audit webhook exchange matrix (W3.47)', () => {
       state: await store.loadState(),
       quarantine: await store.countQuarantine(),
     });
-    expect(status).toMatchObject({ state: 'ok', sentTotal: 3, droppedTotal: 0, lastErrorCode: null });
-    expect(status.key).toMatchObject({ id: keyA, rotations: expect.any(Number) });
+    expect(status).toMatchObject({ state: 'ok', sentTotal: '3', droppedTotal: '0', lastErrorCode: null });
+    expect(status.key).toMatchObject({ id: keyA, rotations: expect.any(String) });
   });
 
   it('lets exactly one of two parallel ticks send, and takes over a dead lease', async () => {
@@ -273,7 +273,7 @@ describeIfDatabase('audit webhook exchange matrix (W3.47)', () => {
     // epoch marker, which is older than every event).
     expect(failedState.cursorId ?? '').toBe('');
     expect([...ids]).not.toContain(failedState.cursorId ?? '');
-    expect(failedState.failedTotal).toBe(1);
+    expect(failedState.failedTotal).toBe(1n);
     expect(failedState.pendingSince).not.toBeNull();
     expect(failedState.lastErrorCode).toBe('TIMEOUT');
     expect(failedState.lockOwner).toBeNull();
@@ -305,7 +305,7 @@ describeIfDatabase('audit webhook exchange matrix (W3.47)', () => {
       where: { firstEventId: ids[0] },
     });
     expect(range).toMatchObject({ state: 'PENDING', eventCount: 2, reason: 'GIVE_UP', lastErrorCode: 'HTTP_503' });
-    expect((await readState()).droppedTotal).toBe(2);
+    expect((await readState()).droppedTotal).toBe(2n);
 
     // The receiver is back: the healthy tick replays the range it skipped.
     const { post, calls } = capturingPoster();
@@ -351,7 +351,7 @@ describeIfDatabase('audit webhook exchange matrix (W3.47)', () => {
     });
 
     const state = await readState();
-    expect(state).toMatchObject({ droppedTotal: 2, quarantinedTotal: 2, failedTotal: 0 });
+    expect(state).toMatchObject({ droppedTotal: 2n, quarantinedTotal: 2n, failedTotal: 0n });
     expect(state.cursorId).toBe(last);
   });
 
@@ -406,7 +406,7 @@ describeIfDatabase('audit webhook exchange matrix (W3.47)', () => {
     expect(eventIds(calls[1].body)).toEqual([id]);
 
     const state = await readState();
-    expect(state).toMatchObject({ activeKeyId: keyB, keyRotationsTotal: 2, failedTotal: 0, sentTotal: 1 });
+    expect(state).toMatchObject({ activeKeyId: keyB, keyRotationsTotal: 2n, failedTotal: 0n, sentTotal: 1n });
     const rotation = await prisma.auditLog.findFirstOrThrow({
       where: { action: auditLogActions.securityAuditWebhookKeyRotated, entityId: keyB },
     });

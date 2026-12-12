@@ -95,25 +95,25 @@ function makeStore(
     lockUntil: null,
     activeKeyId: null,
     keyRotatedAt: null,
-    keyRotationsTotal: 0,
+    keyRotationsTotal: 0n,
     lastTickAt: null,
     lastTickOutcome: null,
     lastAttemptedAt: null,
     lastAttemptedCreatedAt: null,
     lastAttemptedId: null,
     rangeDigest: null,
-    rangeDigestEvents: 0,
+    rangeDigestEvents: 0n,
     destinationFingerprint: null,
     cursor: null,
     pendingSince: null,
-    sentTotal: 0,
-    failedTotal: 0,
-    droppedTotal: 0,
+    sentTotal: 0n,
+    failedTotal: 0n,
+    droppedTotal: 0n,
     lastSuccessAt: null,
     lastErrorCode: null,
-    quarantinedTotal: 0,
-    replayedTotal: 0,
-    expiredTotal: 0,
+    quarantinedTotal: 0n,
+    replayedTotal: 0n,
+    expiredTotal: 0n,
     ...initial,
   };
   const saves: AuditWebhookState[] = [];
@@ -135,15 +135,15 @@ function makeStore(
     lastAttemptedId:
       delta.lastAttemptedReached === undefined ? base.lastAttemptedId : (delta.lastAttemptedReached?.id ?? null),
     rangeDigest: delta.rangeDigest === undefined ? base.rangeDigest : delta.rangeDigest,
-    rangeDigestEvents: base.rangeDigestEvents + (delta.rangeDigestIncrement ?? 0),
+    rangeDigestEvents: base.rangeDigestEvents + BigInt(delta.rangeDigestIncrement ?? 0),
     destinationFingerprint:
       delta.destinationFingerprint === undefined ? base.destinationFingerprint : delta.destinationFingerprint,
-    sentTotal: base.sentTotal + (delta.sent ?? 0),
-    failedTotal: base.failedTotal + (delta.failed ?? 0),
-    droppedTotal: base.droppedTotal + (delta.dropped ?? 0),
-    quarantinedTotal: base.quarantinedTotal + (delta.quarantined ?? 0),
-    replayedTotal: base.replayedTotal + (delta.replayed ?? 0),
-    expiredTotal: base.expiredTotal + (delta.expired ?? 0),
+    sentTotal: base.sentTotal + BigInt(delta.sent ?? 0),
+    failedTotal: base.failedTotal + BigInt(delta.failed ?? 0),
+    droppedTotal: base.droppedTotal + BigInt(delta.dropped ?? 0),
+    quarantinedTotal: base.quarantinedTotal + BigInt(delta.quarantined ?? 0),
+    replayedTotal: base.replayedTotal + BigInt(delta.replayed ?? 0),
+    expiredTotal: base.expiredTotal + BigInt(delta.expired ?? 0),
   });
   const quarantine: FakeQuarantineRow[] = [];
   const isAfter = (r: AuditWebhookRow, c: { createdAt: Date; id: string }) =>
@@ -192,7 +192,7 @@ function makeStore(
         ...state,
         activeKeyId: input.keyId,
         keyRotatedAt: input.now,
-        keyRotationsTotal: state.keyRotationsTotal + 1,
+        keyRotationsTotal: state.keyRotationsTotal + 1n,
       };
     },
     newestCursor: async (before) => {
@@ -488,7 +488,7 @@ describe('audit webhook: delivery tick', () => {
     const body = JSON.parse(post.mock.calls[0][0].body);
     expect(body.events.map((e: { id: string }) => e.id)).toEqual(['row0001', 'row0002', 'row0004']);
     expect(current()).toMatchObject({
-      sentTotal: 3,
+      sentTotal: 3n,
       pendingSince: null,
       lastErrorCode: null,
     });
@@ -515,7 +515,7 @@ describe('audit webhook: delivery tick', () => {
     });
     expect(current()).toMatchObject({
       pendingSince: now,
-      failedTotal: 1,
+      failedTotal: 1n,
       lastErrorCode: 'HTTP_503',
     });
     expect(current().cursor).toEqual(auditWebhookEpochCursor);
@@ -547,9 +547,9 @@ describe('audit webhook: delivery tick', () => {
     expect(result).toEqual({ status: 'failed', code: 'TIMEOUT', dropped: 3 });
     expect(current()).toMatchObject({
       pendingSince: null,
-      droppedTotal: 3,
-      failedTotal: 1,
-      quarantinedTotal: 1,
+      droppedTotal: 3n,
+      failedTotal: 1n,
+      quarantinedTotal: 1n,
     });
     // W3.22: the range is written down; the counter is no longer the only trace.
     expect(quarantine).toHaveLength(1);
@@ -586,8 +586,8 @@ describe('audit webhook: delivery tick', () => {
     const result = await makeDelivery(enabledConfig, store, post).runTick(later);
     expect(result).toEqual({ status: 'sent', events: 3 });
     expect(quarantine[0]).toMatchObject({ state: 'REPLAYED', replayedEvents: 3, missingEvents: 0 });
-    expect(current()).toMatchObject({ replayedTotal: 1 });
-    expect(current().replayedTotal).toBe(1);
+    expect(current()).toMatchObject({ replayedTotal: 1n });
+    expect(current().replayedTotal).toBe(1n);
     // The replayed batch carries the original events, not a marker.
     const replayed = JSON.parse(post.mock.calls[post.mock.calls.length - 1][0].body);
     expect(replayed.events.map((event: { id: string }) => event.id)).toEqual(['row0001', 'row0002', 'row0003']);
@@ -629,7 +629,7 @@ describe('audit webhook: delivery tick', () => {
     await makeDelivery(enabledConfig, store, ok).runTick(muchLater);
     expect(ok).not.toHaveBeenCalled();
     expect(quarantine[0]).toMatchObject({ state: 'EXPIRED', missingEvents: 2 });
-    expect(current().expiredTotal).toBe(1);
+    expect(current().expiredTotal).toBe(1n);
   });
 
   it('expires a range whose audit rows are gone, and says how many are missing', async () => {
@@ -650,7 +650,7 @@ describe('audit webhook: delivery tick', () => {
     const later = new Date(now.getTime() + 60_000);
     await makeDelivery(enabledConfig, store, ok).runTick(later);
     expect(quarantine[0]).toMatchObject({ state: 'EXPIRED', missingEvents: 2 });
-    expect(current().expiredTotal).toBe(1);
+    expect(current().expiredTotal).toBe(1n);
   });
 
   it('stops after a failure so a broken endpoint is not hammered within one tick', async () => {
@@ -825,7 +825,7 @@ describe('audit webhook: one owning tick (W3.43)', () => {
     // The rows went out, but nothing was committed - no cursor, no counters.
     expect(post).toHaveBeenCalledTimes(1);
     expect(fake.current().cursor).toEqual(auditWebhookEpochCursor);
-    expect(fake.current().sentTotal).toBe(0);
+    expect(fake.current().sentTotal).toBe(0n);
   });
 
   it('adds the counters of two sequential ticks instead of overwriting them', async () => {
@@ -836,7 +836,7 @@ describe('audit webhook: one owning tick (W3.43)', () => {
     const second = okPost();
     await makeDelivery(enabledConfig, fake.store, second).runTick(new Date(now.getTime() + 1_000));
 
-    expect(fake.current().sentTotal).toBe(2);
+    expect(fake.current().sentTotal).toBe(2n);
     expect(fake.current().cursor).toEqual({ createdAt: rows[1].createdAt, id: rows[1].id });
   });
 
@@ -846,7 +846,7 @@ describe('audit webhook: one owning tick (W3.43)', () => {
     // epoch, re-sending everything the export had already delivered.
     const state = {
       cursor: { createdAt: new Date(now.getTime() - 120_000), id: 'row-kept' },
-      sentTotal: 5,
+      sentTotal: 5n,
     };
     const fake = makeStore([], state);
     const post = okPost();
@@ -882,10 +882,10 @@ describe('audit webhook: infrastructure failures are not swallowed (W3.44)', () 
     await expect(subject.runTick(now)).rejects.toMatchObject({ code: 'TICK_SETTINGS_ERROR' });
 
     expect(fake.current()).toMatchObject({
-      failedTotal: 1,
+      failedTotal: 1n,
       pendingSince: now,
       lastErrorCode: 'TICK_SETTINGS_ERROR',
-      sentTotal: 0,
+      sentTotal: 0n,
     });
     expect(fake.current().cursor).toEqual(auditWebhookEpochCursor);
     expect(fake.current().lockOwner).toBeNull();
@@ -909,7 +909,7 @@ describe('audit webhook: infrastructure failures are not swallowed (W3.44)', () 
 
     await expect(subject.runTick(now)).rejects.toMatchObject({ code: 'TICK_STATE_DB_ERROR' });
     expect(fake.current()).toMatchObject({
-      failedTotal: 1,
+      failedTotal: 1n,
       lastErrorCode: 'TICK_STATE_DB_ERROR',
     });
     expect(fake.current().lockOwner).toBeNull();
@@ -961,14 +961,14 @@ describe('audit webhook: key epoch and rotation grace (W3.45)', () => {
       graceKeyPresent: false,
     });
     expect(fake.current().activeKeyId).toBe(auditWebhookKeyId(enabledConfig.secret));
-    expect(fake.current().keyRotationsTotal).toBe(1);
+    expect(fake.current().keyRotationsTotal).toBe(1n);
 
     // The next tick sees the same key: nothing is recorded again.
     await makeDelivery(enabledConfig, fake.store, okPost()).runTick(
       new Date(now.getTime() + 60_000),
     );
     expect(fake.rotations).toHaveLength(1);
-    expect(fake.current().keyRotationsTotal).toBe(1);
+    expect(fake.current().keyRotationsTotal).toBe(1n);
   });
 
   it('records a rotation when the secret changes, with the id it replaced', async () => {
@@ -983,7 +983,7 @@ describe('audit webhook: key epoch and rotation grace (W3.45)', () => {
       keyId: auditWebhookKeyId('rotated-secret-value'),
       previousKeyId: auditWebhookKeyId(enabledConfig.secret),
     });
-    expect(fake.current().keyRotationsTotal).toBe(2);
+    expect(fake.current().keyRotationsTotal).toBe(2n);
     expect(fake.current().keyRotatedAt).toEqual(new Date(now.getTime() + 60_000));
   });
 
@@ -1025,8 +1025,8 @@ describe('audit webhook: key epoch and rotation grace (W3.45)', () => {
       expect(warn.mock.calls.map((call) => String(call[0])).join('\n')).toContain(
         'security_audit_webhook_key_grace_used',
       );
-      expect(fake.current().sentTotal).toBe(2);
-      expect(fake.current().failedTotal).toBe(0);
+      expect(fake.current().sentTotal).toBe(2n);
+      expect(fake.current().failedTotal).toBe(0n);
     } finally {
       warn.mockRestore();
     }
@@ -1070,7 +1070,7 @@ describe('audit webhook: key epoch and rotation grace (W3.45)', () => {
 
     expect(result).toEqual({ status: 'failed', code: 'TIMEOUT', dropped: 0 });
     expect(fake.current().cursor).toEqual(cursorBefore);
-    expect(fake.current().keyRotationsTotal).toBe(2);
+    expect(fake.current().keyRotationsTotal).toBe(2n);
   });
 });
 
@@ -1115,8 +1115,8 @@ describe('audit webhook: outbound payload contract (W3.46)', () => {
     // created.
     expect(fake.quarantine[0].state).toBe('PENDING');
     expect(fake.quarantine[0].missingEvents).toBeNull();
-    expect(fake.current().droppedTotal).toBe(1);
-    expect(fake.current().quarantinedTotal).toBe(1);
+    expect(fake.current().droppedTotal).toBe(1n);
+    expect(fake.current().quarantinedTotal).toBe(1n);
     // The cursor moved past it: only the exported rows are behind.
     expect(fake.current().cursor).toMatchObject({ id: 'row0003' });
   });
@@ -1173,6 +1173,6 @@ describe('audit webhook: outbound payload contract (W3.46)', () => {
     expect(sizes.length).toBeGreaterThan(1);
     expect(Math.max(...sizes)).toBeLessThanOrEqual(securityAuditWebhookPayloadLimits.maxBatchBytes);
     // Every row still left, across the batches.
-    expect(fake.current().sentTotal).toBe(rows.length);
+    expect(fake.current().sentTotal).toBe(BigInt(rows.length));
   });
 });

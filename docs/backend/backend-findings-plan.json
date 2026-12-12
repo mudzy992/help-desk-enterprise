@@ -3988,7 +3988,7 @@
     {
       "id": "BA-security-audit-webhook-11",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.86, [472](../implementation/472-w386-ba-security-audit-webhook-11-bigint-counters.md))",
       "source": "10-security-audit-webhook.md",
       "owner": "WS-C",
       "wave": 3

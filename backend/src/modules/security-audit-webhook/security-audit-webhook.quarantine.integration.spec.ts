@@ -166,7 +166,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
       data: {
         id: securityAuditWebhookStateId,
         activeKeyId: rotationKeyId,
-        keyRotationsTotal: 1,
+        keyRotationsTotal: 1n,
         cursorCreatedAt: new Date(now.getTime() - 150_000),
         cursorId: 'w322-before-rows',
         pendingSince: new Date(now.getTime() - 25 * 60 * 60 * 1000),
@@ -194,7 +194,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
       where: { id: securityAuditWebhookStateId },
     });
     expect(state.cursorId).toBe(ids[2]);
-    expect(state.quarantinedTotal).toBe(1);
+    expect(state.quarantinedTotal).toBe(1n);
   });
 
   it('replays the quarantined events after the receiver recovers and marks the range replayed', async () => {
@@ -203,7 +203,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
       data: {
         id: securityAuditWebhookStateId,
         activeKeyId: rotationKeyId,
-        keyRotationsTotal: 1,
+        keyRotationsTotal: 1n,
         cursorCreatedAt: new Date(now.getTime() - 120_000),
         cursorId: 'w322-before-replay-rows',
         pendingSince: new Date(now.getTime() - 25 * 60 * 60 * 1000),
@@ -236,7 +236,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     const state = await prisma.securityAuditWebhookState.findUniqueOrThrow({
       where: { id: securityAuditWebhookStateId },
     });
-    expect(state.replayedTotal).toBe(1);
+    expect(state.replayedTotal).toBe(1n);
   });
 
   it('keeps the range pending when the receiver is still down', async () => {
@@ -245,7 +245,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
       data: {
         id: securityAuditWebhookStateId,
         activeKeyId: rotationKeyId,
-        keyRotationsTotal: 1,
+        keyRotationsTotal: 1n,
         cursorCreatedAt: new Date(now.getTime() - 90_000),
         cursorId: 'w322-before-still-down',
         pendingSince: new Date(now.getTime() - 25 * 60 * 60 * 1000),
@@ -309,7 +309,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
   it('lets exactly one of two parallel ticks send (W3.43)', async () => {
     const ids = await seedRows(3, 90);
     await prisma.securityAuditWebhookState.create({
-      data: { id: securityAuditWebhookStateId, activeKeyId: rotationKeyId, keyRotationsTotal: 1 },
+      data: { id: securityAuditWebhookStateId, activeKeyId: rotationKeyId, keyRotationsTotal: 1n },
     });
 
     let release: () => void = () => undefined;
@@ -350,7 +350,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
     const finalState = await store.loadState();
     expect(finalState.lockOwner).toBeNull();
     expect(finalState.lockUntil).toBeNull();
-    expect(finalState.sentTotal).toBe(3);
+    expect(finalState.sentTotal).toBe(3n);
     expect(finalState.cursor?.id).toBe(ids[ids.length - 1]);
   });
 
@@ -458,7 +458,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
   it('records an infrastructure failure durably and releases the lease (W3.44)', async () => {
     await seedRows(2, 90);
     await prisma.securityAuditWebhookState.create({
-      data: { id: securityAuditWebhookStateId, activeKeyId: rotationKeyId, keyRotationsTotal: 1 },
+      data: { id: securityAuditWebhookStateId, activeKeyId: rotationKeyId, keyRotationsTotal: 1n },
     });
 
     const flaky = new SecurityAuditWebhookPrismaStore(prisma as unknown as PrismaService);
@@ -484,9 +484,9 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
       where: { id: securityAuditWebhookStateId },
     });
     expect(state?.lastErrorCode).toBe('TICK_STATE_DB_ERROR');
-    expect(state?.failedTotal).toBe(1);
+    expect(state?.failedTotal).toBe(1n);
     expect(state?.pendingSince).not.toBeNull();
-    expect(state?.sentTotal).toBe(0);
+    expect(state?.sentTotal).toBe(0n);
     expect(state?.lockOwner).toBeNull();
     expect(state?.lockUntil).toBeNull();
     expect(post).not.toHaveBeenCalled();
@@ -508,7 +508,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
       // These tests are about the rotation itself: start from "no key recorded".
       await prisma.securityAuditWebhookState.updateMany({
         where: { id: securityAuditWebhookStateId },
-        data: { activeKeyId: null, keyRotatedAt: null, keyRotationsTotal: 0 },
+        data: { activeKeyId: null, keyRotatedAt: null, keyRotationsTotal: 0n },
       });
     });
     afterAll(cleanRotations);
@@ -534,7 +534,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
 
       const state = await readState();
       expect(state.activeKeyId).toBe(keyId);
-      expect(state.keyRotationsTotal).toBe(1);
+      expect(state.keyRotationsTotal).toBe(1n);
       expect(state.keyRotatedAt).not.toBeNull();
 
       const audit = await prisma.auditLog.findFirstOrThrow({
@@ -555,7 +555,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
       // Same key again: no second rotation row.
       await seedRows(1, 150);
       await deliveryWith(exportConfig(first), okPoster()).runTick(now);
-      expect((await readState()).keyRotationsTotal).toBe(1);
+      expect((await readState()).keyRotationsTotal).toBe(1n);
 
       // New key: one more row, previous id kept, cursor untouched.
       const second = generateAuditWebhookSecret();
@@ -563,7 +563,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
       await deliveryWith(exportConfig(second, first), okPoster()).runTick(now);
 
       const state = await readState();
-      expect(state.keyRotationsTotal).toBe(2);
+      expect(state.keyRotationsTotal).toBe(2n);
       expect(state.activeKeyId).toBe(auditWebhookKeyId(second));
       // The cursor moved forward over the batch that was sent after the rotation;
       // it was neither reset (a replay) nor pushed to the newest row (a drop).
@@ -605,7 +605,7 @@ describeIfDatabase('audit webhook quarantine (W3.22)', () => {
       // The lease lets one tick win; the guard in `updateMany` makes the counter
       // reflect the truth even if it did not.
       expect(rows).toBe(1);
-      expect((await readState()).keyRotationsTotal).toBe(1);
+      expect((await readState()).keyRotationsTotal).toBe(1n);
     });
   });
   /*
