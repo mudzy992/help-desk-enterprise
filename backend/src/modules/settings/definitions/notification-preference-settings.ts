@@ -57,6 +57,7 @@ const category = settingCategoryIds.privateNotifications;
 export const notificationPreferenceSettings: readonly SettingDefinition[] = [
   definePrivateSetting({
     key: settingKeys.privateNotificationsPreferencesEnabled,
+    propagation: 'broadcast',
     categoryId: category,
     valueType: 'boolean',
     description: 'Users may change their personal notification preferences; off = everyone gets the defaults',
@@ -65,6 +66,7 @@ export const notificationPreferenceSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsLockedInAppTypesCsv,
+    propagation: 'broadcast',
     categoryId: category,
     valueType: 'string',
     description: 'Notification categories users cannot turn off in the application (comma-separated)',
@@ -74,6 +76,7 @@ export const notificationPreferenceSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsLockedEmailTypesCsv,
+    propagation: 'broadcast',
     categoryId: category,
     valueType: 'string',
     description: 'Notification categories whose e-mail users cannot turn off or delay (comma-separated)',
@@ -83,6 +86,7 @@ export const notificationPreferenceSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsDefaultsDigestTypesCsv,
+    propagation: 'broadcast',
     categoryId: category,
     valueType: 'string',
     description: 'Categories whose default e-mail mode is the daily digest; empty = immediate for all',
@@ -92,6 +96,7 @@ export const notificationPreferenceSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsDigestEnabled,
+    propagation: 'broadcast',
     categoryId: category,
     valueType: 'boolean',
     description: 'Daily digest available; off = digest choices are delivered immediately',
@@ -100,6 +105,7 @@ export const notificationPreferenceSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsDigestDefaultTime,
+    propagation: 'broadcast',
     categoryId: category,
     valueType: 'string',
     description: 'Default digest time (HH:MM, 15-minute steps, installation time zone)',
@@ -113,6 +119,7 @@ export const notificationPreferenceSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsDigestMaxItems,
+    propagation: 'broadcast',
     categoryId: category,
     valueType: 'number',
     description: 'Maximum tickets listed in one digest e-mail (10-200)',
@@ -131,6 +138,7 @@ export const notificationPreferenceSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsQuietHoursEnabled,
+    propagation: 'broadcast',
     categoryId: category,
     valueType: 'boolean',
     description: 'Users may set quiet hours (e-mails are held and sent as one summary afterwards)',
@@ -139,6 +147,7 @@ export const notificationPreferenceSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsQuietHoursBypassTypesCsv,
+    propagation: 'broadcast',
     categoryId: category,
     valueType: 'string',
     description: 'Categories e-mailed even during quiet hours (comma-separated)',
@@ -149,6 +158,7 @@ export const notificationPreferenceSettings: readonly SettingDefinition[] = [
   // Paket 2.2a: weekly ticket report for agents.
   definePrivateSetting({
     key: settingKeys.privateNotificationsWeeklyReportEnabled,
+    propagation: 'broadcast',
     categoryId: category,
     valueType: 'boolean',
     description: 'Weekly e-mail to agents listing their open tickets (assigned, watched, awaiting approval)',
@@ -157,6 +167,7 @@ export const notificationPreferenceSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsWeeklyReportDayOfWeek,
+    propagation: 'broadcast',
     categoryId: category,
     valueType: 'number',
     description: 'Day of the weekly ticket report (1 = Monday ... 7 = Sunday)',
@@ -166,6 +177,7 @@ export const notificationPreferenceSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsWeeklyReportTime,
+    propagation: 'broadcast',
     categoryId: category,
     valueType: 'string',
     description: 'Time of the weekly ticket report (HH:MM, 15-minute steps, installation time zone)',
@@ -179,6 +191,7 @@ export const notificationPreferenceSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsWeeklyReportMaxRows,
+    propagation: 'broadcast',
     categoryId: category,
     valueType: 'number',
     description: 'Maximum tickets listed in one weekly report (10-500); the rest is shown as a count',
@@ -188,6 +201,7 @@ export const notificationPreferenceSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsWeeklyReportSendWhenEmpty,
+    propagation: 'broadcast',
     categoryId: category,
     valueType: 'boolean',
     description: 'Also send the weekly report when the agent has no open tickets',

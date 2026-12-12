@@ -48,6 +48,26 @@ export type SettingCondition =
  */
 export type SettingContentKind = 'text' | 'json' | 'pem';
 
+/**
+ * W3.90 (`BA-settings-11`): what a change of this setting must **do** beyond
+ * updating the row.
+ *
+ * - `session` — broadcast **and** tell clients that existing sessions are no
+ *   longer trustworthy (the auth mode or the signing secret changed; a token
+ *   minted under the old one is not "slightly stale", it is invalid).
+ * - `broadcast` — push `settings.updated` to every subscriber, so a long-lived
+ *   socket and a second instance see the new value without waiting for a refresh.
+ * - `silent` — nothing. The screen refetches on navigation, which is enough for a
+ *   value nobody is watching live.
+ *
+ * The policy belongs in the definition, next to the key: before W3.90 it lived in
+ * `to-settings-realtime-payload.ts` as a prefix allowlist, so a new
+ * `private.notifications.*` key was silent by accident unless somebody remembered
+ * to edit a second file. A missing policy now fails the registry build (see
+ * `settings-propagation.ts` and `assertSettingMetadata`).
+ */
+export type SettingPropagation = 'broadcast' | 'session' | 'silent';
+
 interface SettingDefinitionCommon {
   readonly key: string;
   readonly description: string;
@@ -91,6 +111,21 @@ interface SettingDefinitionCommon {
    * hold more than an ordinary text setting name one.
    */
   readonly contentKind?: SettingContentKind;
+  /**
+   * W3.90 (`BA-settings-11`): the propagation policy, see `SettingPropagation`.
+   * A `public` setting defaults to `broadcast` (it is served to anonymous clients
+   * and a stale copy is a stale UI); every other setting defaults to `silent` and
+   * has to say otherwise when it is watched live.
+   */
+  readonly propagation?: SettingPropagation;
+  /**
+   * W3.90: a stale value of this key changes an **enforcement** decision, so it is
+   * read fresh once per request (`settings-critical-keys.ts`). This used to be a
+   * hand-maintained key list (`securityCriticalSettingKeys`) - a second catalogue
+   * next to the realtime one. It is now the same declaration the rest of the
+   * metadata uses.
+   */
+  readonly freshRead?: boolean;
 }
 
 export interface PublicSettingDefinition extends SettingDefinitionCommon {

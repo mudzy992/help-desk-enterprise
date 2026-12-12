@@ -6,6 +6,8 @@ import { settingCategoryIds } from '../setting-categories';
 export const readOnlyModeSettings: readonly SettingDefinition[] = [
   definePrivateSetting({
     key: settingKeys.privateReadOnlyModeEnabled,
+    freshRead: true,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateReadOnlyMode,
     valueType: 'boolean',
     description:
@@ -15,6 +17,8 @@ export const readOnlyModeSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateReadOnlyModeModulesCsv,
+    freshRead: true,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateReadOnlyMode,
     valueType: 'string',
     description:
@@ -25,6 +29,8 @@ export const readOnlyModeSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateReadOnlyModeActiveModulesCsv,
+    freshRead: true,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateReadOnlyMode,
     valueType: 'string',
     description:
@@ -34,6 +40,8 @@ export const readOnlyModeSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateReadOnlyModeBypassRolesCsv,
+    freshRead: true,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateReadOnlyMode,
     valueType: 'string',
     description:

@@ -16,6 +16,7 @@ export const defaultEdgeExtensionRemoteRateLimitMinutes = 10;
 export const edgeExtensionSettings: readonly SettingDefinition[] = [
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionEnabled,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateEdgeExtension,
     valueType: 'boolean',
     description: 'Enable the Edge extension companion client module',
@@ -24,6 +25,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionAllowedEmailDomain,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateEdgeExtension,
     valueType: 'string',
     description: 'Email domain allowed to use the Edge extension; empty uses the first internal e-mail domain',
@@ -32,6 +34,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionWsEnabled,
+    propagation: 'broadcast',
     group: 'transport',
     requires: [{ key: settingKeys.privateEdgeExtensionEnabled, equals: true }],
     categoryId: settingCategoryIds.privateEdgeExtension,
@@ -42,6 +45,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionWsReconnectMaxBackoffSeconds,
+    propagation: 'broadcast',
     group: 'transport',
     categoryId: settingCategoryIds.privateEdgeExtension,
     valueType: 'number',
@@ -52,6 +56,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionWsMinClientVersion,
+    propagation: 'broadcast',
     group: 'transport',
     categoryId: settingCategoryIds.privateEdgeExtension,
     valueType: 'string',
@@ -62,6 +67,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionNotificationsRedactedPreviews,
+    propagation: 'broadcast',
     group: 'notifications',
     requires: [{ key: settingKeys.privateEdgeExtensionEnabled, equals: true }],
     categoryId: settingCategoryIds.privateEdgeExtension,
@@ -73,6 +79,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionReceiptsEnabled,
+    propagation: 'broadcast',
     group: 'features',
     requires: [{ key: settingKeys.privateEdgeExtensionEnabled, equals: true }],
     categoryId: settingCategoryIds.privateEdgeExtension,
@@ -83,6 +90,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionEventsDedupEnabled,
+    propagation: 'broadcast',
     group: 'features',
     requires: [{ key: settingKeys.privateEdgeExtensionEnabled, equals: true }],
     categoryId: settingCategoryIds.privateEdgeExtension,
@@ -93,6 +101,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionKillSwitchEnabled,
+    propagation: 'broadcast',
     requires: [{ key: settingKeys.privateEdgeExtensionEnabled, equals: true }],
     categoryId: settingCategoryIds.privateEdgeExtension,
     valueType: 'boolean',
@@ -103,6 +112,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionPollingFallbackEnabled,
+    propagation: 'broadcast',
     group: 'transport',
     requires: [{ key: settingKeys.privateEdgeExtensionEnabled, equals: true }],
     categoryId: settingCategoryIds.privateEdgeExtension,
@@ -113,6 +123,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionPollingFallbackIntervalSeconds,
+    propagation: 'broadcast',
     group: 'transport',
     categoryId: settingCategoryIds.privateEdgeExtension,
     valueType: 'number',
@@ -123,6 +134,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionChatEnabled,
+    propagation: 'broadcast',
     group: 'features',
     requires: [{ key: settingKeys.privateEdgeExtensionEnabled, equals: true }],
     categoryId: settingCategoryIds.privateEdgeExtension,
@@ -133,6 +145,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionChatMaxMessagesPerTicket,
+    propagation: 'broadcast',
     group: 'features',
     categoryId: settingCategoryIds.privateEdgeExtension,
     valueType: 'number',
@@ -143,6 +156,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionAttachmentsEnabled,
+    propagation: 'broadcast',
     group: 'features',
     requires: [{ key: settingKeys.privateEdgeExtensionEnabled, equals: true }],
     categoryId: settingCategoryIds.privateEdgeExtension,
@@ -154,6 +168,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionRemoteEnabled,
+    propagation: 'broadcast',
     group: 'features',
     requires: [{ key: settingKeys.privateEdgeExtensionEnabled, equals: true }],
     categoryId: settingCategoryIds.privateEdgeExtension,
@@ -164,6 +179,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionRemoteRateLimitMinutesPerTicket,
+    propagation: 'broadcast',
     group: 'features',
     categoryId: settingCategoryIds.privateEdgeExtension,
     valueType: 'number',
@@ -175,6 +191,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   definePrivateSetting({
     key:
       settingKeys.privateEdgeExtensionRemoteRequireUserClickToOpenQuickAssist,
+    propagation: 'broadcast',
     group: 'features',
     requires: [{ key: settingKeys.privateEdgeExtensionRemoteEnabled, equals: true }],
     categoryId: settingCategoryIds.privateEdgeExtension,
@@ -186,6 +203,7 @@ export const edgeExtensionSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateEdgeExtensionRemoteAuditAcknowledge,
+    propagation: 'broadcast',
     group: 'features',
     requires: [{ key: settingKeys.privateEdgeExtensionRemoteEnabled, equals: true }],
     categoryId: settingCategoryIds.privateEdgeExtension,

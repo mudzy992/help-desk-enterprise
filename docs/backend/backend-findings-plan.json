@@ -4356,7 +4356,7 @@
     {
       "id": "BA-settings-11",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.90, [476](../implementation/476-w390-ba-settings-11-propagation-policy.md))",
       "source": "07-settings.md",
       "owner": "WS-C",
       "wave": 3
