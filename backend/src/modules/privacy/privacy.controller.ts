@@ -351,8 +351,13 @@ export class PrivacyController {
   @Get('record')
   @RequirePermissions(permissionKeys.privacyView)
   @Header('Cache-Control', 'no-store')
-  record(@Query('locale') locale?: string) {
-    return this.call(() => this.recordService.build(locale === 'en' ? 'en' : 'bs'));
+  record(@Query('locale') locale?: string, @Req() request?: PrivacyRecordRequest) {
+    // W3.87 (`BA-privacy-12`): the record asks for the transport of **this** request.
+    // It is the only TLS fact the application can observe, and a claim about HTTPS
+    // that is not tied to an observation is what the finding was about.
+    return this.call(() =>
+      this.recordService.build(locale === 'en' ? 'en' : 'bs', new Date(), readRequestScheme(request)),
+    );
   }
 
   private async call<T>(action: () => Promise<T>): Promise<T> {
@@ -364,4 +369,24 @@ export class PrivacyController {
       throw mapPrivacyError(error);
     }
   }
+}
+
+/** Only what the scheme decision needs; the header wins because the app sits behind a proxy. */
+export type PrivacyRecordRequest = {
+  readonly protocol?: string;
+  readonly headers?: Record<string, string | string[] | undefined>;
+  readonly socket?: { readonly encrypted?: boolean };
+};
+
+/**
+ * W3.87: `X-Forwarded-Proto` first (the edge terminates TLS), then the socket, then
+ * the framework's `protocol`. Anything else is `null` - an unknown transport must
+ * not be reported as HTTPS.
+ */
+export function readRequestScheme(request: PrivacyRecordRequest | undefined): string | null {
+  if (request === undefined) return null;
+  const header = request.headers?.['x-forwarded-proto'];
+  const forwarded = Array.isArray(header) ? header[0] : header;
+  const value = (forwarded ?? (request.socket?.encrypted === true ? 'https' : request.protocol) ?? '').trim();
+  return value.length === 0 ? null : value.split(',')[0].trim().toLowerCase();
 }
