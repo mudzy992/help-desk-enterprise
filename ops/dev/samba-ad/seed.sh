@@ -16,7 +16,7 @@ set -uo pipefail
 if [ ! -f /var/lib/samba/private/sam.ldb ]; then
   CONTAINER="${SAMBA_CONTAINER:-}"
   if [ -z "$CONTAINER" ]; then
-    CONTAINER="$(docker ps --format '{{.Names}}' | grep -E '(^|[-_])samba-ad([-_][0-9]+)?$' | head -1 || true)"
+    CONTAINER="$(docker ps --format '{{.Names}}' | grep -E '(^|[-_])samba-ad([-_]|$)' | head -1 || true)"
   fi
   if [ -z "$CONTAINER" ]; then
     echo "samba-ad kontejner nije pronađen (docker ps). Zadaj SAMBA_CONTAINER=<ime> pa ponovi." >&2
