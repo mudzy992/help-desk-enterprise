@@ -5,6 +5,9 @@ export const knownAuditEntityTypes = [
   "ticket_export",
   "audit_log",
   "config_version",
+  // W3.92 (`BA-config-versioning-19`): a portable package has its own identity — a
+  // refused import has no version row to point at.
+  "config_package",
   "support_bundle",
   "report_pack",
   "cli_command",

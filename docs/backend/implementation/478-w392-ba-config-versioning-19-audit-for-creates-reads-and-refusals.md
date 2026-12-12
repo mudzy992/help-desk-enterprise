@@ -59,6 +59,10 @@ Novi entity tip `config_package` (`auditLogEntityTypes.configPackage`) daje pake
 
 Odbijen import nema ni `ConfigVersion` red ni pouzdan `packageId` (on je **unutar** manifesta, a manifest je upravo ono što ne valja). `packageEntityIdOf` zato koristi `packageId` kada postoji, inače `sha256:<hex>` **bajtova fajla**: stabilan kroz retry istog fajla, a ne otkriva ništa o sadržaju. Bez fajla i bez id-a — `unknown`, jer izmišljeni identitet je gori od priznatog nedostatka.
 
+### 2.7 Ekran mora imati ime za svaki novi događaj
+
+Audit ekran ne prevodi nepoznatu akciju — prikaže sirovi `config_version.content_read`. Zato su četiri akcije ušle u `knownAuditActions`, novi entitet u `knownAuditEntityTypes`, a devet novih metadata polja (`operation`, `reason` je već postojao; `valid`, `issueCount`, `codes`, `canImport`, `blockers`, `againstVersion`, `hasReleaseNotes`, `packageId`, `signature`) u `knownAuditMetadataFields`, svaki sa labelom u `bs` i `en`. Frontend katalog i backend konstante čuva postojeći `admin-ops-i18n-coverage.spec.ts` — bez ovog koraka paket je pao na frontend testu, što je i bio prvi crveni CI.
+
 ## 3. Dokaz
 
 Novi/izmijenjeni specovi (svi kroz **stvarni** `appendAuditLog`, dakle kroz registar akcija i allowlistu metapodataka — bez mock-a pisca):
@@ -72,6 +76,8 @@ Novi/izmijenjeni specovi (svi kroz **stvarni** `appendAuditLog`, dakle kroz regi
 | `config-activation-validation-gate.spec.ts` (+1 tvrdnja) | `ROUTING_UNCOVERED` presuda ostavlja red sa `status: DRAFT` i kodom u `codes` |
 
 Registri (`audit-log`): 4 akcije u schema registru (v1, `operational`), 4 u compatibility registru (dvije primaju oba entiteta), 4 konstante + entity tip `config_package`. `jest audit-log` **96 prošlo / 0 palo**; `jest config-versioning` **343 prošlo / 0 palo**; `check-audit-policy-mocks` zelen (nijedan spec ne gasi politiku).
+
+Frontend: četiri labela akcija, `config_package` entitet i devet labela metadata polja u `bs`/`en`; `vitest run` **495 fajlova / 2033 testa prošlo** (uključujući `admin-ops-i18n-coverage.spec.ts`, 16 testova).
 
 ## 4. Šta ostaje otvoreno
 

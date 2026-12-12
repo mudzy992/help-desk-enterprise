@@ -210,6 +210,17 @@ export const knownAuditMetadataFields = [
   "role",
   "roleKey",
   "rollbackOfVersion",
+  // W3.92 (`BA-config-versioning-19`): the control plane's read/refusal/verdict
+  // metadata. Codes and counts only; no setting value ever travels in these.
+  "againstVersion",
+  "canImport",
+  "codes",
+  "hasReleaseNotes",
+  "issueCount",
+  "operation",
+  "packageId",
+  "signature",
+  "valid",
   "rootCauseCategory",
   "route",
   "rows",

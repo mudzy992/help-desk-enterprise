@@ -174,6 +174,12 @@ export const knownAuditActions = [
   "config_version.shadow",
   "config_version.export",
   "config_version.import",
+  // W3.92 (`BA-config-versioning-19`): creation, the validation verdict, a read
+  // that returns content, and a refused attempt are events now.
+  "config_version.create",
+  "config_version.validate",
+  "config_version.content_read",
+  "config_version.attempt_refused",
   "problem.created",
   "problem.status_changed",
   "problem.closed",
