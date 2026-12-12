@@ -53,22 +53,22 @@ export const securityAuditWebhookPosterToken = 'SECURITY_AUDIT_WEBHOOK_POSTER';
 export type AuditWebhookState = {
   readonly cursor: AuditWebhookCursor | null;
   readonly pendingSince: Date | null;
-  readonly sentTotal: number;
-  readonly failedTotal: number;
-  readonly droppedTotal: number;
+  readonly sentTotal: bigint;
+  readonly failedTotal: bigint;
+  readonly droppedTotal: bigint;
   readonly lastSuccessAt: Date | null;
   readonly lastErrorCode: string | null;
   /** W3.22: ranges written to the quarantine, replayed from it and terminally expired. */
-  readonly quarantinedTotal: number;
-  readonly replayedTotal: number;
-  readonly expiredTotal: number;
+  readonly quarantinedTotal: bigint;
+  readonly replayedTotal: bigint;
+  readonly expiredTotal: bigint;
   /** W3.43: who owns the row, and until when. See `security-audit-webhook.lease.ts`. */
   readonly lockOwner: string | null;
   readonly lockUntil: Date | null;
   /** W3.45: the key id the export signs with, when it changed and how often. */
   readonly activeKeyId: string | null;
   readonly keyRotatedAt: Date | null;
-  readonly keyRotationsTotal: number;
+  readonly keyRotationsTotal: bigint;
   /**
    * W3.85 (`BA-security-audit-webhook-10`): the reconciliation facts, read back so
    * the next tick can chain onto them (`rangeDigest`) instead of starting over.
@@ -79,7 +79,7 @@ export type AuditWebhookState = {
   readonly lastAttemptedCreatedAt: Date | null;
   readonly lastAttemptedId: string | null;
   readonly rangeDigest: string | null;
-  readonly rangeDigestEvents: number;
+  readonly rangeDigestEvents: bigint;
   readonly destinationFingerprint: string | null;
 };
 
@@ -450,8 +450,8 @@ export class SecurityAuditWebhookDelivery {
           ...state,
           cursor: cursorOfRow(rejected.row),
           failedTotal: state.failedTotal,
-          droppedTotal: state.droppedTotal + 1,
-          quarantinedTotal: state.quarantinedTotal + 1,
+          droppedTotal: state.droppedTotal + 1n,
+          quarantinedTotal: state.quarantinedTotal + 1n,
         };
         continue;
       }
@@ -465,7 +465,7 @@ export class SecurityAuditWebhookDelivery {
           ...state,
           cursor: cursorOfRow(last),
           pendingSince: null,
-          sentTotal: state.sentTotal + prepared.events.length,
+          sentTotal: state.sentTotal + BigInt(prepared.events.length),
           lastSuccessAt: now,
           lastErrorCode: null,
         };
@@ -482,7 +482,7 @@ export class SecurityAuditWebhookDelivery {
       }
 
       const pendingSince = state.pendingSince ?? now;
-      const failedTotal = state.failedTotal + 1;
+      const failedTotal = state.failedTotal + 1n;
       if (now.getTime() - pendingSince.getTime() >= securityAuditWebhookGiveUpMilliseconds) {
         const dropped = await this.store.countAfter(cursor, settledBefore);
         const jumpTo = (await this.store.newestCursor(settledBefore)) ?? cursor;
@@ -505,8 +505,8 @@ export class SecurityAuditWebhookDelivery {
           cursor: jumpTo,
           pendingSince: null,
           failedTotal,
-          droppedTotal: state.droppedTotal + dropped,
-          quarantinedTotal: state.quarantinedTotal + 1,
+          droppedTotal: state.droppedTotal + BigInt(dropped),
+          quarantinedTotal: state.quarantinedTotal + 1n,
           lastErrorCode: result.code,
         };
         failure = { code: result.code, dropped };
@@ -531,8 +531,8 @@ export class SecurityAuditWebhookDelivery {
       if (replay.ranges > 0 || replay.expired > 0) {
         state = {
           ...state,
-          replayedTotal: state.replayedTotal + replay.ranges,
-          expiredTotal: state.expiredTotal + replay.expired,
+          replayedTotal: state.replayedTotal + BigInt(replay.ranges),
+          expiredTotal: state.expiredTotal + BigInt(replay.expired),
         };
       }
       if (replay.expired > 0) {
@@ -563,12 +563,12 @@ export class SecurityAuditWebhookDelivery {
       // was built against, so it belongs to a delivered tick, not to a probe.
       destinationFingerprint:
         exportedIds.length > 0 ? destinationFingerprint(config.url) : undefined,
-      sent: state.sentTotal - initial.sentTotal,
-      failed: state.failedTotal - initial.failedTotal,
-      dropped: state.droppedTotal - initial.droppedTotal,
-      quarantined: state.quarantinedTotal - initial.quarantinedTotal,
-      replayed: state.replayedTotal - initial.replayedTotal,
-      expired: state.expiredTotal - initial.expiredTotal,
+      sent: Number(state.sentTotal - initial.sentTotal),
+      failed: Number(state.failedTotal - initial.failedTotal),
+      dropped: Number(state.droppedTotal - initial.droppedTotal),
+      quarantined: Number(state.quarantinedTotal - initial.quarantinedTotal),
+      replayed: Number(state.replayedTotal - initial.replayedTotal),
+      expired: Number(state.expiredTotal - initial.expiredTotal),
     };
     if (!isEmptyAuditWebhookDelta(delta)) {
       const committed = await this.store.commitState(owner, delta);

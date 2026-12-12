@@ -104,13 +104,22 @@ export function getLoginSecurityMetrics(): Promise<LoginSecurityMetricsSnapshot>
  * Paket 5.4.2 (stavka 4): the export's state for the metrics card. Counters,
  * times and the last error code only - never the address, the secret or a body.
  */
+export type AuditWebhookCounter = string;
+
 export type SecurityAuditWebhookStatus = {
   readonly state: "disabled" | "ok" | "failing";
   readonly pendingSince: string | null;
   readonly pendingMinutes: number | null;
-  readonly sentTotal: number;
-  readonly failedTotal: number;
-  readonly droppedTotal: number;
+  /**
+   * W3.86 (`BA-security-audit-webhook-11`): cumulative counters arrive as decimal
+   * **strings**. The backend keeps them in BIGINT, and a JSON number silently
+   * changes a value past 2^53 - a total that quietly reports a different number
+   * than the database holds is worse than one that overflows. Display them as-is;
+   * never `Number()` a total.
+   */
+  readonly sentTotal: AuditWebhookCounter;
+  readonly failedTotal: AuditWebhookCounter;
+  readonly droppedTotal: AuditWebhookCounter;
   readonly lastSuccessAt: string | null;
   readonly lastErrorCode: string | null;
   readonly generatedAt: string;

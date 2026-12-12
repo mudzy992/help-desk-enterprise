@@ -60,25 +60,25 @@ function emptyState(): AuditWebhookState {
     lockUntil: null,
     activeKeyId: null,
     keyRotatedAt: null,
-    keyRotationsTotal: 0,
+    keyRotationsTotal: 0n,
     lastTickAt: null,
     lastTickOutcome: null,
     lastAttemptedAt: null,
     lastAttemptedCreatedAt: null,
     lastAttemptedId: null,
     rangeDigest: null,
-    rangeDigestEvents: 0,
+    rangeDigestEvents: 0n,
     destinationFingerprint: null,
     cursor: null,
     pendingSince: null,
-    sentTotal: 0,
-    failedTotal: 0,
-    droppedTotal: 0,
+    sentTotal: 0n,
+    failedTotal: 0n,
+    droppedTotal: 0n,
     lastSuccessAt: null,
     lastErrorCode: null,
-    quarantinedTotal: 0,
-    replayedTotal: 0,
-    expiredTotal: 0,
+    quarantinedTotal: 0n,
+    replayedTotal: 0n,
+    expiredTotal: 0n,
   };
 }
 
@@ -140,17 +140,17 @@ function makeSlowStore(visible: AuditWebhookRow[], late: AuditWebhookRow): SlowS
             ? state.lastAttemptedId
             : (delta.lastAttemptedReached?.id ?? null),
         rangeDigest: delta.rangeDigest === undefined ? state.rangeDigest : delta.rangeDigest,
-        rangeDigestEvents: state.rangeDigestEvents + (delta.rangeDigestIncrement ?? 0),
+        rangeDigestEvents: state.rangeDigestEvents + BigInt(delta.rangeDigestIncrement ?? 0),
         destinationFingerprint:
           delta.destinationFingerprint === undefined
             ? state.destinationFingerprint
             : delta.destinationFingerprint,
-        sentTotal: state.sentTotal + (delta.sent ?? 0),
-        failedTotal: state.failedTotal + (delta.failed ?? 0),
-        droppedTotal: state.droppedTotal + (delta.dropped ?? 0),
-        quarantinedTotal: state.quarantinedTotal + (delta.quarantined ?? 0),
-        replayedTotal: state.replayedTotal + (delta.replayed ?? 0),
-        expiredTotal: state.expiredTotal + (delta.expired ?? 0),
+        sentTotal: state.sentTotal + BigInt(delta.sent ?? 0),
+        failedTotal: state.failedTotal + BigInt(delta.failed ?? 0),
+        droppedTotal: state.droppedTotal + BigInt(delta.dropped ?? 0),
+        quarantinedTotal: state.quarantinedTotal + BigInt(delta.quarantined ?? 0),
+        replayedTotal: state.replayedTotal + BigInt(delta.replayed ?? 0),
+        expiredTotal: state.expiredTotal + BigInt(delta.expired ?? 0),
       };
       return true;
     },
@@ -163,7 +163,7 @@ function makeSlowStore(visible: AuditWebhookRow[], late: AuditWebhookRow): SlowS
         ...state,
         activeKeyId: input.keyId,
         keyRotatedAt: input.now,
-        keyRotationsTotal: state.keyRotationsTotal + 1,
+        keyRotationsTotal: state.keyRotationsTotal + 1n,
       };
     },
     openTransactions: async () => open,

@@ -170,14 +170,19 @@ model SecurityAuditWebhookState {
   lastSuccessAt   DateTime?
   /// Short machine code of the last failure (e.g. HTTP_500, TIMEOUT); never a body.
   lastErrorCode   String?
-  sentTotal       Int    @default(0)
-  failedTotal     Int    @default(0)
+  /// W3.86 (`BA-security-audit-webhook-11`): every cumulative counter is a
+  /// BIGINT. An `INTEGER` dies at 2 147 483 647, and a 32-bit overflow on a
+  /// counter whose whole job is to never lose a number is not a wrap-around to
+  /// be repaired later - it is a false claim about the audit trail. Writes use
+  /// `increment:` on the database, so no read-modify-write can lose one either.
+  sentTotal       BigInt @default(0)
+  failedTotal     BigInt @default(0)
   /// Rows skipped by an earlier give-up, kept as replayable ranges (W3.22).
-  droppedTotal    Int    @default(0)
+  droppedTotal    BigInt @default(0)
   /// Quarantine counters (W3.22): ranges written, replayed and terminally expired.
-  quarantinedTotal Int   @default(0)
-  replayedTotal    Int   @default(0)
-  expiredTotal     Int   @default(0)
+  quarantinedTotal BigInt @default(0)
+  replayedTotal    BigInt @default(0)
+  expiredTotal     BigInt @default(0)
   /// W3.43 (`BA-security-audit-webhook-05`): the tick that owns the row.
   /// Only the owner may commit, so two ticks can never read the same cursor and
   /// write it back with one increment lost.
@@ -188,7 +193,7 @@ model SecurityAuditWebhookState {
   /// with, plus when it changed and how often. The key itself never lands here.
   activeKeyId     String?
   keyRotatedAt    DateTime?
-  keyRotationsTotal Int  @default(0)
+  keyRotationsTotal BigInt @default(0)
   /// W3.85 (`BA-security-audit-webhook-10`): reconciliation without database
   /// analysis. `ok` used to mean "the last POST returned 2xx", which proves
   /// nothing about completeness. These fields let the status card answer, and an
@@ -203,7 +208,7 @@ model SecurityAuditWebhookState {
   lastAttemptedCreatedAt DateTime?
   lastAttemptedId String?
   rangeDigest     String?
-  rangeDigestEvents Int  @default(0)
+  rangeDigestEvents BigInt  @default(0)
   destinationFingerprint String?
   updatedAt       DateTime @updatedAt
 }

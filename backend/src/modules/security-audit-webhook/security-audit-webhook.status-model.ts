@@ -18,34 +18,29 @@ export type SecurityAuditWebhookQuarantine = {
   readonly pending: number;
   /** Ranges that reached the retention boundary without being replayed. */
   readonly expired: number;
-  readonly quarantinedTotal: number;
-  readonly replayedTotal: number;
-  readonly expiredTotal: number;
-  /** W3.45: `null` until the first tick records the key it signs with. */
-  readonly activeKeyId?: string | null;
-  readonly keyRotatedAt?: Date | null;
-  readonly keyRotationsTotal?: number;
-  /** W3.85: reconciliation facts; absent on a row that predates them. */
-  readonly cursorCreatedAt?: Date | null;
-  readonly cursorId?: string | null;
-  readonly lastTickAt?: Date | null;
-  readonly lastTickOutcome?: string | null;
-  readonly lastAttemptedAt?: Date | null;
-  readonly lastAttemptedCreatedAt?: Date | null;
-  readonly lastAttemptedId?: string | null;
-  readonly rangeDigest?: string | null;
-  readonly rangeDigestEvents?: number;
-  readonly destinationFingerprint?: string | null;
+  readonly quarantinedTotal: AuditWebhookCounter;
+  readonly replayedTotal: AuditWebhookCounter;
+  readonly expiredTotal: AuditWebhookCounter;
 };
+
+/**
+ * W3.86 (`BA-security-audit-webhook-11`): a cumulative counter leaves this model as
+ * a **decimal string**. The column is a BIGINT and a JSON number cannot carry one
+ * past 2^53 without silently changing the value - and a counter that quietly reports
+ * a different number than the database holds is worse than one that overflows.
+ * Strings are exact at any size and `JSON.stringify` handles them natively; the card
+ * formats them, `Number()` is never applied to a total.
+ */
+export type AuditWebhookCounter = string;
 
 export type SecurityAuditWebhookStatus = {
   readonly state: SecurityAuditWebhookStatusState;
   /** First failed delivery of the current streak, ISO time; `null` when nothing is pending. */
   readonly pendingSince: string | null;
   readonly pendingMinutes: number | null;
-  readonly sentTotal: number;
-  readonly failedTotal: number;
-  readonly droppedTotal: number;
+  readonly sentTotal: AuditWebhookCounter;
+  readonly failedTotal: AuditWebhookCounter;
+  readonly droppedTotal: AuditWebhookCounter;
   readonly lastSuccessAt: string | null;
   /**
    * Error code of the last failed delivery, `null` after a success. W3.21 added
@@ -81,23 +76,23 @@ export type SecurityAuditWebhookStatus = {
 export type SecurityAuditWebhookKeyStatus = {
   readonly id: string | null;
   readonly rotatedAt: string | null;
-  readonly rotations: number;
+  readonly rotations: AuditWebhookCounter;
 };
 
 export type AuditWebhookStatusStateRow = {
   readonly pendingSince: Date | null;
-  readonly sentTotal: number;
-  readonly failedTotal: number;
-  readonly droppedTotal: number;
+  readonly sentTotal: bigint;
+  readonly failedTotal: bigint;
+  readonly droppedTotal: bigint;
   readonly lastSuccessAt: Date | null;
   readonly lastErrorCode: string | null;
-  readonly quarantinedTotal: number;
-  readonly replayedTotal: number;
-  readonly expiredTotal: number;
+  readonly quarantinedTotal: bigint;
+  readonly replayedTotal: bigint;
+  readonly expiredTotal: bigint;
   /** W3.45: `null` until the first tick records the key it signs with. */
   readonly activeKeyId?: string | null;
   readonly keyRotatedAt?: Date | null;
-  readonly keyRotationsTotal?: number;
+  readonly keyRotationsTotal?: bigint;
   /** W3.85: reconciliation facts; absent on a row that predates them. */
   readonly cursorCreatedAt?: Date | null;
   readonly cursorId?: string | null;
@@ -107,7 +102,7 @@ export type AuditWebhookStatusStateRow = {
   readonly lastAttemptedCreatedAt?: Date | null;
   readonly lastAttemptedId?: string | null;
   readonly rangeDigest?: string | null;
-  readonly rangeDigestEvents?: number;
+  readonly rangeDigestEvents?: bigint;
   readonly destinationFingerprint?: string | null;
 };
 
@@ -134,22 +129,22 @@ export function buildAuditWebhookStatus(input: {
     pendingSince: pendingSince === null ? null : pendingSince.toISOString(),
     pendingMinutes:
       pendingSince === null ? null : Math.max(0, Math.floor((now.getTime() - pendingSince.getTime()) / minuteMs)),
-    sentTotal: state?.sentTotal ?? 0,
-    failedTotal: state?.failedTotal ?? 0,
-    droppedTotal: state?.droppedTotal ?? 0,
+    sentTotal: String(state?.sentTotal ?? 0n),
+    failedTotal: String(state?.failedTotal ?? 0n),
+    droppedTotal: String(state?.droppedTotal ?? 0n),
     lastSuccessAt: state?.lastSuccessAt ? state.lastSuccessAt.toISOString() : null,
     lastErrorCode: state?.lastErrorCode ?? null,
     quarantine: {
       pending: input.quarantine?.pending ?? 0,
       expired: input.quarantine?.expired ?? 0,
-      quarantinedTotal: state?.quarantinedTotal ?? 0,
-      replayedTotal: state?.replayedTotal ?? 0,
-      expiredTotal: state?.expiredTotal ?? 0,
+      quarantinedTotal: String(state?.quarantinedTotal ?? 0n),
+      replayedTotal: String(state?.replayedTotal ?? 0n),
+      expiredTotal: String(state?.expiredTotal ?? 0n),
     },
     key: {
       id: state?.activeKeyId ?? null,
       rotatedAt: state?.keyRotatedAt ? state.keyRotatedAt.toISOString() : null,
-      rotations: state?.keyRotationsTotal ?? 0,
+      rotations: String(state?.keyRotationsTotal ?? 0n),
     },
     reconciliation: buildAuditWebhookReconciliation({
       now,

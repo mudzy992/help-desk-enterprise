@@ -234,8 +234,8 @@ describeIfDatabase('audit webhook exchange matrix (W3.47)', () => {
       state: await store.loadState(),
       quarantine: await store.countQuarantine(),
     });
-    expect(status).toMatchObject({ state: 'ok', sentTotal: 3, droppedTotal: 0, lastErrorCode: null });
-    expect(status.key).toMatchObject({ id: keyA, rotations: expect.any(Number) });
+    expect(status).toMatchObject({ state: 'ok', sentTotal: '3', droppedTotal: '0', lastErrorCode: null });
+    expect(status.key).toMatchObject({ id: keyA, rotations: expect.any(String) });
   });
 
   it('lets exactly one of two parallel ticks send, and takes over a dead lease', async () => {
@@ -406,7 +406,7 @@ describeIfDatabase('audit webhook exchange matrix (W3.47)', () => {
     expect(eventIds(calls[1].body)).toEqual([id]);
 
     const state = await readState();
-    expect(state).toMatchObject({ activeKeyId: keyB, keyRotationsTotal: 2, failedTotal: 0, sentTotal: 1 });
+    expect(state).toMatchObject({ activeKeyId: keyB, keyRotationsTotal: 2, failedTotal: 0n, sentTotal: 1 });
     const rotation = await prisma.auditLog.findFirstOrThrow({
       where: { action: auditLogActions.securityAuditWebhookKeyRotated, entityId: keyB },
     });

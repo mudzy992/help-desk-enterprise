@@ -95,7 +95,8 @@ export type SecurityAuditWebhookReconciliation = {
   readonly coverage: {
     /** Chained digest over the exported ids; `null` before the first delivery. */
     readonly digest: string | null;
-    readonly events: number;
+    /** Decimal string, for the same reason as every other cumulative counter (W3.86). */
+    readonly events: string;
   };
   readonly destination: {
     /** Fingerprint of the destination the cursor was built against; never the address. */
@@ -111,7 +112,7 @@ export type AuditWebhookReconciliationRow = {
   readonly lastAttemptedCreatedAt?: Date | null;
   readonly lastAttemptedId?: string | null;
   readonly rangeDigest?: string | null;
-  readonly rangeDigestEvents?: number;
+  readonly rangeDigestEvents?: bigint;
   readonly destinationFingerprint?: string | null;
 };
 
@@ -193,7 +194,8 @@ export function buildAuditWebhookReconciliation(input: {
     },
     coverage: {
       digest: state?.rangeDigest ?? null,
-      events: Math.max(0, Math.trunc(state?.rangeDigestEvents ?? 0)),
+      // W3.86: BIGINT in, decimal string out; never `Number()` on a total.
+      events: String(state?.rangeDigestEvents ?? 0n),
     },
     destination: {
       fingerprint: state?.destinationFingerprint ?? null,
