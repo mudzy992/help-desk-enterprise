@@ -99,8 +99,10 @@ test.describe('43 privacy notice editor (5.3.7)', () => {
         );
         expect(served.draft).toBe(true);
         expect(served.fallbackLocale).toBe(false);
-        // The public page is served with `Cache-Control: max-age=300`; a fresh
-        // context guarantees the UI reads the new state, not the cached one.
+        // W3.88: the public page now answers `max-age=0, must-revalidate` with an
+        // ETag, so a cached copy is revalidated on every use and the new state is
+        // visible immediately. The fresh context stays as a belt-and-braces guard:
+        // it also proves the change is not coming from this page's memory.
         const browser = page.context().browser();
         if (browser === null) throw new Error('[e2e] a browser instance is required.');
         const fresh = await browser.newContext();
