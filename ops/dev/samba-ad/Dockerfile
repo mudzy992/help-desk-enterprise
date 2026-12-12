@@ -15,7 +15,7 @@ RUN apt-get update \
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY seed.sh /usr/local/bin/seed.sh
 COPY scenario.sh /usr/local/bin/scenario.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/seed.sh /usr/local/bin/scenario.sh
 
 VOLUME ["/var/lib/samba", "/etc/samba", "/export"]
 EXPOSE 636

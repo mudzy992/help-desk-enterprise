@@ -1,0 +1,18 @@
+# LAM (LDAP Account Manager) za testni Samba AD — sa AD profilom umjesto unix.
+# Bazni image: ghcr.io/ldapaccountmanager/lam (upstream start.sh + apache).
+# lam-init.sh prije start.sh popravlja nepotpun config direktorij (nedostajući
+# config.cfg na svježem volumenu ruši upstream start.sh) i postavlja
+# windows_samba4 (Active Directory) profil: windowsUser/windowsGroup moduli,
+# tree view i OU editor za slobodno kreiranje OU stabla.
+FROM ghcr.io/ldapaccountmanager/lam:latest
+
+USER root
+COPY lam-init.sh /usr/local/bin/lam-init.sh
+COPY templates/config.cfg /usr/local/share/lam-templates/config.cfg
+COPY templates/lam.conf /usr/local/share/lam-templates/lam.conf
+RUN chmod 755 /usr/local/bin/lam-init.sh \
+    && chmod 644 /usr/local/share/lam-templates/config.cfg /usr/local/share/lam-templates/lam.conf
+USER www-data
+
+# ENTRYPOINT ostaje upstream dumb-init; CMD mijenjamo za init sloj.
+CMD ["/bin/bash", "/usr/local/bin/lam-init.sh"]
