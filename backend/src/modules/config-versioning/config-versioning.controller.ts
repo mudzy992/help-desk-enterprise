@@ -41,6 +41,9 @@ import {
   readFlag,
 } from './package/parse-import-options';
 import { mapConfigVersioningError } from './map-config-versioning-error';
+import { ConfigVersionAuditService } from './config-version-audit.service';
+import type { JsonValue } from '../change-log/change-log.types';
+import { packageEntityIdOf, readErrorCode, type RefusalContext } from './config-version-audit-context';
 
 @Controller('config-versions')
 @UseGuards(SessionAuthenticationGuard, RoleGuard)
@@ -56,6 +59,7 @@ export class ConfigVersioningController {
   constructor(
     private readonly configVersioningService: ConfigVersioningService,
     private readonly configPackageService: ConfigPackageService,
+    private readonly audit: ConfigVersionAuditService,
   ) {}
 
   /** Paket 2.9 (K4): dry run of an import — resolution report, nothing written. */
@@ -65,13 +69,33 @@ export class ConfigVersioningController {
   previewImport(
     @UploadedFile() file: { buffer: Buffer } | undefined,
     @Body() body: ImportConfigPackageDto,
+    @Req() request: AuthenticatedHttpRequest,
   ) {
-    return this.execute(async () =>
-      this.configPackageService.previewImport(parseConfigPackageFile(file), {
-        mappings: parseConfigPackageMappings(body.mappings),
-        applyEnvironmentBound: readFlag(body.applyEnvironmentBound),
-        confirmUnsigned: readFlag(body.confirmUnsigned),
-      }),
+    const actorUserId = readSettingsActorUserId(request);
+    return this.execute(
+      async () => {
+        const report = await this.configPackageService.previewImport(parseConfigPackageFile(file), {
+          mappings: parseConfigPackageMappings(body.mappings),
+          applyEnvironmentBound: readFlag(body.applyEnvironmentBound),
+          confirmUnsigned: readFlag(body.confirmUnsigned),
+        });
+        // W3.92 (`BA-config-versioning-19`): a preview renders the package's content -
+        // settings, templates, catalog entries - into an import report. It writes
+        // nothing and used to leave nothing behind either.
+        await this.audit.recordContentRead({
+          actorUserId,
+          entityType: 'config_package',
+          entityId: packageEntityIdOf(file, report.packageId),
+          metadata: {
+            operation: 'import_preview',
+            packageId: report.packageId,
+            canImport: report.canImport === true,
+            blockers: report.blockers.length,
+          },
+        });
+        return report;
+      },
+      { operation: 'import_preview', actorUserId, packageFile: file },
     );
   }
 
@@ -84,21 +108,25 @@ export class ConfigVersioningController {
     @Body() body: ImportConfigPackageDto,
     @Req() request: AuthenticatedHttpRequest,
   ) {
-    return this.execute(async () =>
-      this.configPackageService.importPackage(
-        parseConfigPackageFile(file),
-        {
-          mappings: parseConfigPackageMappings(body.mappings),
-          applyEnvironmentBound: readFlag(body.applyEnvironmentBound),
-          confirmUnsigned: readFlag(body.confirmUnsigned),
-          releaseNotes: body.releaseNotes,
-        },
-        readSettingsActorUserId(request),
-        // W3.65 (`BA-config-versioning-13`): accepting a package whose signature this
-        // installation cannot verify needs a fresh identity proof, carried the same way
-        // the export carries one - a header, never the query string or the body.
-        { code: request.headers?.['x-step-up-code'], sessionId: readSessionId(request) },
-      ),
+    return this.execute(
+      async () =>
+        this.configPackageService.importPackage(
+          parseConfigPackageFile(file),
+          {
+            mappings: parseConfigPackageMappings(body.mappings),
+            applyEnvironmentBound: readFlag(body.applyEnvironmentBound),
+            confirmUnsigned: readFlag(body.confirmUnsigned),
+            releaseNotes: body.releaseNotes,
+          },
+          readSettingsActorUserId(request),
+          // W3.65 (`BA-config-versioning-13`): accepting a package whose signature this
+          // installation cannot verify needs a fresh identity proof, carried the same way
+          // the export carries one - a header, never the query string or the body.
+          { code: request.headers?.['x-step-up-code'], sessionId: readSessionId(request) },
+        ),
+      // A refused import (blocked, replayed, unsigned, unverifiable signature) is the
+      // attempt an auditor wants to see; the accepted one is already an `import` row.
+      { operation: 'import', actorUserId: readSettingsActorUserId(request), packageFile: file },
     );
   }
 
@@ -128,7 +156,9 @@ export class ConfigVersioningController {
       response.setHeader('Content-Disposition', `attachment; filename="${result.fileName}"`);
       response.setHeader('Cache-Control', 'no-store');
       return result.body;
-    });
+    }, { operation: 'export', actorUserId: readSettingsActorUserId(request), versionId: id });
+    // A refused export (no identity proof, unretained snapshot) is a probing attempt
+    // worth recording; the successful one is a `config_version.export` row (W3.31).
   }
 
   @Post()
@@ -163,13 +193,36 @@ export class ConfigVersioningController {
 
   /** W3.28: dry run of an activation - what changes, what is deleted, what is skipped. */
   @Get(':id/apply-plan')
-  applyPlan(@Param('id') id: string) {
-    return this.execute(() => this.configVersioningService.applyPlan(id));
+  applyPlan(@Param('id') id: string, @Req() request: AuthenticatedHttpRequest) {
+    const actorUserId = readSettingsActorUserId(request);
+    return this.execute(
+      async () => {
+        const plan = await this.configVersioningService.applyPlan(id);
+        await this.recordVersionContentRead(actorUserId, id, { operation: 'apply_plan' });
+        return plan;
+      },
+      { operation: 'apply_plan', actorUserId, versionId: id },
+    );
   }
 
   @Get(':id/diff')
-  diff(@Param('id') id: string, @Query() query: DiffConfigVersionQueryDto) {
-    return this.execute(() => this.configVersioningService.diff(id, query.againstId));
+  diff(
+    @Param('id') id: string,
+    @Query() query: DiffConfigVersionQueryDto,
+    @Req() request: AuthenticatedHttpRequest,
+  ) {
+    const actorUserId = readSettingsActorUserId(request);
+    return this.execute(
+      async () => {
+        const diff = await this.configVersioningService.diff(id, query.againstId);
+        await this.recordVersionContentRead(actorUserId, id, {
+          operation: 'diff',
+          againstVersion: query.againstId ?? null,
+        });
+        return diff;
+      },
+      { operation: 'diff', actorUserId, versionId: id },
+    );
   }
 
   @Get(':id')
@@ -179,8 +232,13 @@ export class ConfigVersioningController {
 
   @Post(':id/validate')
   @RequirePermissions(permissionKeys.settingsWrite)
-  validate(@Param('id') id: string) {
-    return this.execute(() => this.configVersioningService.validate(id));
+  validate(@Param('id') id: string, @Req() request: AuthenticatedHttpRequest) {
+    // W3.92 (`BA-config-versioning-19`): the verdict carries an author.
+    const actorUserId = readSettingsActorUserId(request);
+    return this.execute(
+      () => this.configVersioningService.validate(id, actorUserId),
+      { operation: 'validate', actorUserId, versionId: id },
+    );
   }
 
   @AdminConfigDomains('routing', 'sla', 'catalog')
@@ -204,6 +262,7 @@ export class ConfigVersioningController {
           actorIsSuperAdmin: callerIsSuperAdmin(request),
         },
       ),
+      { operation: 'activate', actorUserId: readSettingsActorUserId(request), versionId: id },
     );
   }
 
@@ -222,6 +281,7 @@ export class ConfigVersioningController {
         readSettingsActorUserId(request),
         body.targetVersionId,
       ),
+      { operation: 'rollback', actorUserId: readSettingsActorUserId(request), versionId: id },
     );
   }
 
@@ -231,16 +291,50 @@ export class ConfigVersioningController {
   shadow(@Param('id') id: string, @Req() request: AuthenticatedHttpRequest) {
     // W3.64 (`BA-config-versioning-12`): a shadow run is an event with an author now,
     // so the actor is read the same way activate/rollback read theirs.
-    return this.execute(() =>
-      this.configVersioningService.shadow(id, readSettingsActorUserId(request)),
+    return this.execute(
+      () => this.configVersioningService.shadow(id, readSettingsActorUserId(request)),
+      { operation: 'shadow', actorUserId: readSettingsActorUserId(request), versionId: id },
     );
   }
 
-  private async execute<T>(operation: () => Promise<T>): Promise<T> {
+  /**
+   * W3.92 (`BA-config-versioning-19`): every route now says which operation it is, so a
+   * refusal can be recorded by name instead of disappearing into a 4xx.
+   */
+  private async execute<T>(
+    operation: () => Promise<T>,
+    refusal?: RefusalContext,
+  ): Promise<T> {
     try {
       return await operation();
     } catch (error) {
-      throw mapConfigVersioningError(error);
+      const mapped = mapConfigVersioningError(error);
+      if (refusal !== undefined) {
+        await this.audit.recordRefusal({
+          actorUserId: refusal.actorUserId,
+          entityType: refusal.versionId === undefined ? 'config_package' : 'config_version',
+          entityId:
+            refusal.versionId ?? packageEntityIdOf(refusal.packageFile, null),
+          metadata: {
+            operation: refusal.operation,
+            reason: readErrorCode(mapped),
+          },
+        });
+      }
+      throw mapped;
     }
+  }
+
+  private recordVersionContentRead(
+    actorUserId: string | null,
+    versionId: string,
+    metadata: Record<string, JsonValue>,
+  ): Promise<void> {
+    return this.audit.recordContentRead({
+      actorUserId,
+      entityType: 'config_version',
+      entityId: versionId,
+      metadata: metadata as JsonValue,
+    });
   }
 }

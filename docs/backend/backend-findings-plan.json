@@ -1116,7 +1116,7 @@
     {
       "id": "BA-config-versioning-19",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.92, [478](../implementation/478-w392-ba-config-versioning-19-audit-for-creates-reads-and-refusals.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3

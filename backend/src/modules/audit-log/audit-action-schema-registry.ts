@@ -276,6 +276,33 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
     'operational',
     2,
   ),
+  // W3.92 (BA-config-versioning-19): the four actions that were missing from the
+  // control plane's history. Every field is an id, a count, a code or a boolean -
+  // no snapshot, no setting value, no template body, no package content.
+  [auditLogActions.configVersionCreated]: schema(
+    ['hasReleaseNotes', 'rollbackOfVersion', 'status', 'version'],
+    'operational',
+    1,
+  ),
+  // The validation result: whether it passed, how many issues, and which codes -
+  // capped, because the point is "what kind of problem", not a transcript.
+  [auditLogActions.configVersionValidated]: schema(
+    ['codes', 'issueCount', 'status', 'valid', 'version'],
+    'operational',
+    1,
+  ),
+  // A content read says *which* read happened over *which* object, never the content.
+  [auditLogActions.configVersionContentRead]: schema(
+    ['againstVersion', 'blockers', 'canImport', 'operation', 'packageId', 'signature', 'version'],
+    'operational',
+    1,
+  ),
+  // A refusal names the operation and the reason code the caller was given.
+  [auditLogActions.configVersionAttemptRefused]: schema(
+    ['operation', 'packageId', 'reason', 'version'],
+    'operational',
+    1,
+  ),
   // W3.31 (BA-config-versioning-07): the export names the identity proof that
   // allowed it, so "who took a copy, and how did they prove it was them" is one row.
   // W3.65 (BA-config-versioning-13): the export names the package it produced and the

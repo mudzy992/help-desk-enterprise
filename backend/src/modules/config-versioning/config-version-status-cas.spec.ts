@@ -26,27 +26,50 @@ const configuration = {
   scopes: ['settings', 'routing', 'sla', 'service_catalog', 'service_forms', 'templates'],
 };
 
+/**
+ * W3.92 (`BA-config-versioning-19`): the verdict is audited through the **real**
+ * writer, so the action registry and the metadata allowlist are exercised here too -
+ * a field the registry refuses fails this spec, not production.
+ */
+function prismaDouble() {
+  const rows: Record<string, unknown>[] = [];
+  return {
+    rows,
+    $executeRaw: jest.fn(async () => 1),
+    auditLog: {
+      findFirst: jest.fn(async () => null),
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        rows.push(data);
+        return data;
+      }),
+    },
+  };
+}
+
 function serviceWith(input: {
   readonly status: ConfigVersionStatus;
   readonly transitioned: boolean;
   readonly statusAfter: ConfigVersionStatus;
+  /** The snapshot the row carries; the fixture is valid by default. */
+  readonly snapshot?: unknown;
 }) {
   const transitionStatus = jest.fn(async () => input.transitioned);
   const reads = [input.status, input.statusAfter];
+  const prisma = prismaDouble();
   const findById = jest.fn(async () => ({
     id: 'version-7',
     version: 7,
     status: reads.length > 1 ? reads.shift() : input.statusAfter,
-    snapshot: createConfigSnapshotFixture(),
+    snapshot: input.snapshot ?? createConfigSnapshotFixture(),
   }));
   const service = new ConfigVersioningService(
-    {} as never,
+    prisma as never,
     { findById, transitionStatus } as never,
     {} as never,
     registry,
     { load: jest.fn(async () => configuration) } as never,
   );
-  return { service, transitionStatus, findById };
+  return { service, transitionStatus, findById, auditRows: prisma.rows };
 }
 
 describe('config version status transitions (W3.32)', () => {
@@ -84,6 +107,54 @@ describe('config version status transitions (W3.32)', () => {
     await expect(service.validate('version-7')).rejects.toMatchObject({
       code: 'CONFIG_STALE',
     });
+  });
+
+  it('records the verdict and its author (W3.92)', async () => {
+    const { service, auditRows } = serviceWith({
+      status: 'DRAFT',
+      transitioned: true,
+      statusAfter: 'VALIDATED',
+    });
+
+    await service.validate('version-7', 'user-42');
+
+    expect(auditRows).toHaveLength(1);
+    expect(auditRows[0]).toMatchObject({
+      action: 'config_version.validate',
+      entityType: 'config_version',
+      entityId: 'version-7',
+      actorUserId: 'user-42',
+      metadata: { version: 7, status: 'VALIDATED', valid: true, issueCount: 0 },
+    });
+  });
+
+  it('records a failed verdict instead of staying silent about it (W3.92)', async () => {
+    const { service, auditRows } = serviceWith({
+      status: 'DRAFT',
+      transitioned: false,
+      statusAfter: 'DRAFT',
+      // A routing scope that requires coverage with no rules: the verdict is a `no`,
+      // and a `no` is exactly the verdict an auditor needs to see recorded.
+      snapshot: createConfigSnapshotFixture({
+        routing: {
+          configuration: {
+            unroutedQueueEnabled: false,
+            unroutedQueueOwnerRole: 'SUPER_ADMIN',
+            requireCoverage: true,
+          },
+          rules: [],
+        },
+      }),
+    });
+
+    const result = await service.validate('version-7', 'user-42');
+
+    expect(result.valid).toBe(false);
+    expect(auditRows).toHaveLength(1);
+    expect(auditRows[0]).toMatchObject({
+      metadata: expect.objectContaining({ valid: false, issueCount: result.errors.length }),
+    });
+    expect((auditRows[0]!.metadata as { codes: string[] }).codes.length).toBeGreaterThan(0);
   });
 
   it('does not touch the status of a version that already left DRAFT', async () => {

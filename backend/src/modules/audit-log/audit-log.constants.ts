@@ -239,6 +239,22 @@ export const auditLogActions = {
   configVersionShadowed: 'config_version.shadow',
   configVersionExported: 'config_version.export',
   configVersionImported: 'config_version.import',
+  /**
+   * W3.92 (`BA-config-versioning-19`): the control plane's own history.
+   *
+   * Before this package a version could be created, validated, read and diffed
+   * without a single audit row: "who made this candidate" was answered by
+   * `createdByUserId` on the row (a column the retention policy anonymizes), and
+   * "who looked at the configuration" was not answered at all. The four actions
+   * below close that - creation, validation result, content reads, and refused
+   * attempts - without turning every metadata GET into an audit flood.
+   */
+  configVersionCreated: 'config_version.create',
+  configVersionValidated: 'config_version.validate',
+  /** A read that returns snapshot **content** (diff, apply plan, package preview). */
+  configVersionContentRead: 'config_version.content_read',
+  /** A mutation the module refused; the reason is the error code the caller saw. */
+  configVersionAttemptRefused: 'config_version.attempt_refused',
   // Paket 3.3: problem management.
   problemCreated: 'problem.created',
   /** W7.30: the general edit and the claim are canonical audit events too. */
@@ -300,6 +316,8 @@ export const auditLogEntityTypes = {
   ticketExport: 'ticket_export',
   auditLog: 'audit_log',
   configVersion: 'config_version',
+  /** W3.92: an imported/exported package has its own identity (the anti-replay key). */
+  configPackage: 'config_package',
   supportBundle: 'support_bundle',
   reportPack: 'report_pack',
   notification: 'notification',

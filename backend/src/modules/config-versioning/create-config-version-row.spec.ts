@@ -165,6 +165,46 @@ describe('createConfigVersion', () => {
     expect($transaction).toHaveBeenCalledTimes(3);
   });
 
+  /*
+    W3.92 (`BA-config-versioning-19`): creation must not be able to leave a version
+    behind without its author. The step that writes the audit entry therefore runs
+    inside the creating transaction, after the insert — if it fails, the version does
+    not exist either.
+  */
+  it('runs the in-transaction step after the insert, inside the same transaction', async () => {
+    const { transaction, calls } = transactionDouble(2);
+    const hook = jest.fn(
+      async (_tx: unknown, created: { readonly id: string; readonly version: number }) => {
+        calls.push(`hook:${created.id}`);
+      },
+    );
+
+    const created = await createConfigVersionRow(transaction as never, {
+      snapshot,
+      releaseNotes: 'captured',
+      createdByUserId: 'user-1',
+      withinTransaction: hook,
+    });
+
+    expect(calls).toEqual(['lock', 'max', 'insert', `hook:${created.id}`]);
+    expect(hook).toHaveBeenCalledWith(transaction, { id: 'version-3', version: 3 });
+  });
+
+  it('fails the whole creation when the in-transaction step fails', async () => {
+    const { transaction } = transactionDouble(2);
+
+    await expect(
+      createConfigVersionRow(transaction as never, {
+        snapshot,
+        releaseNotes: 'captured',
+        createdByUserId: 'user-1',
+        withinTransaction: async () => {
+          throw new Error('audit unavailable');
+        },
+      }),
+    ).rejects.toThrow('audit unavailable');
+  });
+
   it('recognises only a version collision', () => {
     expect(
       isVersionNumberConflict({ code: 'P2002', meta: { target: ['version'] } }),

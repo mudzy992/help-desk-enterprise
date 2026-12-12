@@ -46,6 +46,16 @@ export async function createConfigVersionRow(
     readonly status?: ConfigVersionStatus;
     /** Import provenance (`Paket 2.9`); null for locally captured versions. */
     readonly importMeta?: Prisma.InputJsonValue | null;
+    /**
+     * W3.92 (`BA-config-versioning-19`): a step that must be stored **with** the row or
+     * not at all - the audit entry that says who created this version. It runs inside
+     * this transaction, after the insert, so a crash cannot leave an unaudited version
+     * behind and a retried race re-runs it instead of duplicating it.
+     */
+    readonly withinTransaction?: (
+      transaction: Prisma.TransactionClient,
+      created: CreatedConfigVersion,
+    ) => Promise<void>;
   },
 ): Promise<CreatedConfigVersion> {
   // W3.67 (`BA-config-versioning-15`): the size budget is enforced before the row
@@ -77,7 +87,11 @@ export async function createConfigVersionRow(
     },
     select: { id: true, version: true },
   });
-  return { id: record.id, version: record.version };
+  const created = { id: record.id, version: record.version };
+  if (input.withinTransaction !== undefined) {
+    await input.withinTransaction(transaction, created);
+  }
+  return created;
 }
 
 /**
@@ -95,6 +109,10 @@ export async function createConfigVersion(
     readonly createdByUserId: string | null;
     readonly status?: ConfigVersionStatus;
     readonly importMeta?: Prisma.InputJsonValue | null;
+    readonly withinTransaction?: (
+      transaction: Prisma.TransactionClient,
+      created: CreatedConfigVersion,
+    ) => Promise<void>;
   },
 ): Promise<CreatedConfigVersion> {
   for (let attempt = 1; ; attempt += 1) {

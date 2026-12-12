@@ -13,6 +13,8 @@ import { SETTINGS_REGISTRY } from '../settings/settings.registry-token';
 import type { SettingsRegistry } from '../settings/settings.types';
 import { collectConfigSnapshot } from './collect-config-snapshot';
 import { createConfigVersion } from './create-config-version-row';
+import { recordConfigVersionAudit } from './record-config-version-audit';
+import { auditLogActions } from '../audit-log/audit-log.constants';
 import { createConfigVersionStaleError } from './config-version-stale';
 import { configVersioningErrorCodes } from './config-versioning.constants';
 import {
@@ -93,10 +95,27 @@ export class ConfigVersioningService {
     );
     // W3.32 (`BA-config-versioning-08`): the number and the row are decided in one
     // transaction, under a lock, instead of `max+1` here and an insert there.
+    const trimmedNotes = releaseNotes?.trim() || null;
     const created = await createConfigVersion(this.prisma, {
       snapshot,
-      releaseNotes: releaseNotes?.trim() || null,
+      releaseNotes: trimmedNotes,
       createdByUserId: actorUserId,
+      // W3.92 (`BA-config-versioning-19`): creation was the one irreversible-ish step
+      // of the control plane that left no audit row - the author existed only as a
+      // column, which the retention policy is allowed to anonymize. The entry is
+      // written inside the creating transaction, so a version without its author is
+      // not a state this database can reach.
+      withinTransaction: (transaction, created) =>
+        recordConfigVersionAudit(transaction, {
+          action: auditLogActions.configVersionCreated,
+          entityId: created.id,
+          actorUserId,
+          metadata: {
+            version: created.version,
+            status: 'DRAFT',
+            hasReleaseNotes: trimmedNotes !== null,
+          },
+        }),
     });
     const record = await requireConfigVersionRecord(this.repository, created.id);
     return toConfigVersionResponse(record);
@@ -220,7 +239,11 @@ export class ConfigVersioningService {
     });
   }
 
-  async validate(id: string): Promise<{
+  async validate(
+    id: string,
+    /** W3.92 (`BA-config-versioning-19`): who asked, and therefore whose row it is. */
+    actorUserId: string | null = null,
+  ): Promise<{
     readonly valid: boolean;
     readonly errors: readonly ConfigValidationIssue[];
   }> {
@@ -230,6 +253,8 @@ export class ConfigVersioningService {
     const record = await requireConfigVersionRecord(this.repository, id);
     const snapshot = readVerifiedConfigSnapshot(record);
     const errors = validateConfigSnapshot(snapshot, this.registry, configuration);
+    // The verdict is recorded against the status the row actually has, not a guess.
+    let statusAfter = record.status;
     if (errors.length === 0 && record.status === 'DRAFT') {
       // W3.32 (`BA-config-versioning-09`): a compare-and-set, not a blind update.
       // Two operators validating the same draft used to both "succeed", and the
@@ -250,7 +275,23 @@ export class ConfigVersioningService {
           });
         }
       }
+      statusAfter = 'VALIDATED';
     }
+    // W3.92 (`BA-config-versioning-19`): a validation verdict is an opinion that gates an
+    // activation, and it was anonymous. The row records *that* it was asked for and what
+    // it answered - the codes, capped, not the messages (which quote setting values).
+    await recordConfigVersionAudit(this.prisma, {
+      action: auditLogActions.configVersionValidated,
+      entityId: record.id,
+      actorUserId,
+      metadata: {
+        version: record.version,
+        status: statusAfter,
+        valid: errors.length === 0,
+        issueCount: errors.length,
+        codes: [...new Set(errors.map((issue) => String(issue.code)))].slice(0, 10),
+      },
+    });
     return { valid: errors.length === 0, errors };
   }
 
