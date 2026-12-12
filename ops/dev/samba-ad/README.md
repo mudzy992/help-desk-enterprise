@@ -277,6 +277,14 @@ provisioning) ili `LDAP_SERVER` ne odgovara certifikatu. Provjerite
 je nekonzistentno; slijedite upravo vrijednosti koje ispisuje greška (§2, pravilo
 o malim slovima). Bez toga backend ne može verifikovati TLS certifikat.
 
+**entrypoint: `ERROR: Samba CA certificate not found`** → provizija domena je
+ranije prekinuta (npr. redeploy usred prvog starta) pa je `sam.ldb` nastao bez
+TLS certifikata. Entry-point to sada **sam liječi** (briše nepotpuno stanje i
+provizionira ponovo — vidi „UPOZORENJE: ... TLS certifikati nedostaju" u logu).
+Ako se greška ipak ponavlja, provjerite da li se provizija iznova prekida
+(ponovljeni deploy tokom prvog starta) — sačekajte da deploy završi pa
+restartujte servis.
+
 **entrypoint: `baza je provizionirana za realm ...`** → promijenjen je
 `SAMBA_REALM` nakon provizije. Nova domena zahtijeva brisanje starih podataka —
 na serveru pokrenite **`./reset.sh`** (ili `docker compose down -v`; briše

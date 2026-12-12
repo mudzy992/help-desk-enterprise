@@ -54,9 +54,23 @@ fi
 
 mkdir -p "${EXPORT_DIR}"
 
-# ── Provizija domena (samo prvi start) ────────────────────────────────────────
+# ── Provizija domena ─────────────────────────────────────────────────────────
+# Self-heal: sam.ldb bez TLS certifikata znači da je provizija ranije prekinuta
+# (npr. redeploy usred prvog starta) — takvo stanje je neupotrebljivo za LDAPS,
+# pa se čisti i provizionira ponovo (sadržaj testnog AD-a se u tom slučaju gubi).
+NEED_PROVISION=0
 if [ ! -f "${SAMBA_DB}" ]; then
-    echo "[samba-ad] No existing AD database found."
+    NEED_PROVISION=1
+elif [ ! -s "${SAMBA_CA}" ] || [ ! -s /var/lib/samba/private/tls/cert.pem ] || [ ! -s /var/lib/samba/private/tls/key.pem ]; then
+    echo "[samba-ad] UPOZORENJE: AD baza postoji, ali TLS certifikati nedostaju —"
+    echo "[samba-ad]   provizija je ranije prekinuta (npr. redeploy usred prvog starta)."
+    echo "[samba-ad]   Brišem nepotpuno stanje i provizioniram domen ponovo (sadržaj AD-a se gubi)."
+    rm -rf /var/lib/samba/* /etc/samba/smb.conf
+    NEED_PROVISION=1
+fi
+
+if [ "${NEED_PROVISION}" = "1" ]; then
+    echo "[samba-ad] No complete AD database found."
     echo "[samba-ad] Provisioning domain ${SAMBA_REALM}..."
 
     samba-tool domain provision \
