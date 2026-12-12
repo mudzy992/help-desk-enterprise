@@ -23,6 +23,13 @@ import { settingKeys } from './setting-keys';
  * it stays on the ordinary TTL - putting it here cost one extra query on every
  * request in the application (`perf_query_budget 3.04` against a `2.1` gate) for
  * a guarantee that the latch cannot use.
+ *
+ * W3.90 (`BA-settings-11`): the policy now lives on the definition as
+ * `freshRead: true`, next to the key it describes - the same place the realtime
+ * policy lives. This list stays as a flat `Set` for the read path (importing the
+ * whole registry here would close an import cycle through
+ * `security-session-settings.ts`), and `settings-propagation.spec.ts` fails if the
+ * two sets ever differ. Drift is therefore a red test instead of a stale policy.
  */
 export const securityCriticalSettingKeys: readonly string[] = [
   settingKeys.privateReadOnlyModeEnabled,
