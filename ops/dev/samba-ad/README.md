@@ -1,0 +1,301 @@
+# Testni Active Directory (Samba AD) + LAM
+
+Samba 4 AD DC u Dockeru + **LAM** (LDAP Account Manager) web UI — testno LDAP/AD
+okruženje za verifikaciju konekcija helpdesk aplikacije (LDAPS sync) i slobodno
+upravljanje OU stablima, korisnicima i grupama.
+
+> Samo za testno okruženje. Nikad ne povezivati s produkcijskim domenom.
+
+Sadržaj:
+
+1. [Servisi i mreža](#1-servisi-i-mreža)
+2. [Varijable okruženja](#2-varijable-okruženja)
+3. [Deploy (Coolify)](#3-deploy-coolify)
+4. [Prvi start i verifikacija](#4-prvi-start-i-verifikacija)
+5. [Upravljanje OU stablima (LAM)](#5-upravljanje-ou-stablima-lam)
+6. [Vanjski LDAP alat preko SSH tunela](#6-vanjski-ldap-alat-preko-ssh-tunela)
+7. [CA certifikat za helpdesk backend](#7-ca-certifikat-za-helpdesk-backend)
+8. [Seed podaci i testni scenariji](#8-seed-podaci-i-testni-scenariji)
+9. [Povezivanje helpdesk aplikacije](#9-povezivanje-helpdesk-aplikacije)
+10. [Rješavanje problema](#10-rješavanje-problema)
+11. [Uklanjanje](#11-uklanjanje)
+
+---
+
+## 1. Servisi i mreža
+
+| Servis | Šta je | Pristup |
+|---|---|---|
+| `samba-ad` | Samba 4 AD DC (LDAP + LDAPS + Kerberos + interni DNS) | `ldaps://<SAMBA_FQDN>:636` sa mreže `db_net`; sa hosta preko `127.0.0.1:<LDAPS_HOST_PORT>` (loopback, **nije javno**) |
+| `samba-lam` | LAM web UI (LDAP Account Manager) | preko Coolify FQDN-a (npr. `https://ldap.ba101.top`) |
+
+Mreže: `db_net` (eksterna, dijele je backend/worker helpdesk aplikacije) i
+`default` (za Coolify proxy). Trajni podaci su u named volumenima `samba-data`,
+`samba-etc`, `samba-export` i `lam-config` — redeploy ih ne briše.
+
+Fajlovi:
+
+| Fajl | Namjena |
+|---|---|
+| `Dockerfile`, `entrypoint.sh` | Debian + Samba. Domen se provizionira pri prvom startu; entrypoint **validira konzistentnost** hostname/realm/FQDN i izvozi CA u `export/samba-ca.pem`. |
+| `Dockerfile.lam`, `lam-init.sh`, `templates/` | LAM sa **Active Directory profilom** (windowsUser/windowsGroup moduli, tree view, OU editor). `lam-init.sh` popravlja nepotpun config direktorij (vidi §10) i osigurava AD profil na svakom startu. |
+| `docker-compose.yml` | Servisi, env interpolacija, LDAPS na loopback, healthcheck. |
+| `seed.sh` | Demo stablo po uzoru na produkciju (vidi §8), korisnici s dijakriticima, bind nalog, grupe uloga, radne stanice, rubni slučajevi. `--bulk N` za test paginacije. |
+| `scenario.sh` | Izmjene za checklistu verifikacije (premještanje, deaktivacija, uloge…). |
+| `apply-settings.sh` | Upis svih AD/LDAPS postavki u helpdesk aplikaciju odjednom. |
+
+### 1.1 Oblik stabla (kao u produkciji)
+
+Domena je korijen, a ispod nje su organizacioni (funkcionalni) OU-ovi — isti oblik
+kao u *Active Directory Users and Computers*:
+
+```
+servicedesk.local                          ← domena (SAMBA_REALM)
+├── Grupe                                  ← grupe (HD-Administratori, HD-Agenti, …)
+├── Korisnici                              ← korisnici + OU-ovi org. jedinica
+│    ├── Direkcija
+│    │    └── IT
+│    ├── Podružnica Zenica
+│    │    ├── Visoko
+│    │    └── Kakanj
+│    ├── Podružnica Sarajevo (Ilidža, …)
+│    └── …
+├── Ostali Accounti                        ← servisni nalozi (svc-helpdesk, …)
+└── Radne stanice                          ← računari (PC-…)
+```
+
+Stablo je **potpuno slobodno** — `seed.sh` kreira samo gornji demo primjer; svoje
+OU-ove (npr. podružnice, pogone, službe) kreirate sami preko LAM-a (§5) ili LDAP
+alata (§6), bilo gdje ispod domene, u neograničenoj dubini.
+
+## 2. Varijable okruženja
+
+Lokalno: `cp .env.example .env` pa urediti (`.env` nije u gitu). Na serveru: sve
+ključeve iz tabele zalijepiti u **Coolify → Environment** resursa.
+
+| Ključ | Default | Napomena |
+|---|---|---|
+| `SAMBA_REALM` | `SERVICEDESK.LOCAL` | DNS domena AD-a. Default je neutralan (`servicedesk`) — **nikad domena klijenta**; prilagođeni domen ide u `.env`/Coolify. |
+| `SAMBA_DOMAIN` | `SERVICEDESK` | NetBIOS ime domena (≤ 15 znakova). |
+| `SAMBA_HOSTNAME` | `dc1` | Ime DC-a. |
+| `SAMBA_FQDN` | `dc1.servicedesk.local` | **MORA biti `<SAMBA_HOSTNAME>.<SAMBA_REALM u malim slovima>`** — to ime nosi TLS certifikat i DNS alias; bez toga LDAPS verifikacija pada. |
+| `LDAP_BASE_DN` | `dc=servicedesk,dc=local` | Oznake realma: `DC=firma,DC=local`. |
+| `LDAP_BIND_USER` | `cn=Administrator,cn=Users,…` | Login DN za LAM (admin domena). |
+| `SAMBA_ADMIN_PASSWORD` | — | Lozinka Administratora (obavezno; min. 8, velika/mala slova, broj, znak). |
+| `SVC_BIND_PASSWORD` | `Bind-Lozinka-2026!` | Lozinka bind naloga `svc-helpdesk` (pravi ga `seed.sh`). |
+| `SEED_USER_PASSWORD` | `Test-Lozinka-2026!` | Lozinka seed korisnika. |
+| `SEED_MAIL_DOMAIN` | `servicedesk.local` | Domena u e-mail adresama seed korisnika (može se razlikovati od realma). |
+| `LAM_MASTER_PASSWORD` | `Promijeni-LAM-2026!` | LAM master lozinka (config UI). |
+| `LAM_LANG` | `en_US` | Jezik LAM-a. |
+| `LDAPS_HOST_PORT` | `636` | Port na `127.0.0.1` hosta za LDAPS (samo loopback). |
+
+Primjer za prilagođeni domen `FIRMA.LOCAL`:
+
+```bash
+SAMBA_REALM=FIRMA.LOCAL
+SAMBA_DOMAIN=FIRMA
+SAMBA_HOSTNAME=dc1
+SAMBA_FQDN=dc1.firma.local        # mala slova!
+LDAP_BASE_DN=DC=firma,DC=local
+LDAP_BIND_USER=cn=Administrator,cn=Users,DC=firma,DC=local
+SEED_MAIL_DOMAIN=firma.local
+```
+
+## 3. Deploy (Coolify)
+
+Svaki push na granu resursa pokreće redeploy (auto-deploy). Postavke resursa:
+
+1. **Build pack:** Docker Compose.
+2. **Base Directory:** `/ops/dev/samba-ad` ← obavezno (compose odatle gradi slike
+   i od tamo traži `.env`).
+3. **Docker Compose Location:** `/docker-compose.yml`.
+4. **Environment:** svi ključevi iz §2 (Coolify ih prosljeđuje kao `.env` za
+   interpolaciju — compose ih čita preko `environment:` mapiranja).
+5. **Domains:** na servisu `samba-lam` → `https://ldap.ba101.top` (Coolify/Traefik
+   radi TLS). Servis `samba-ad` **nema** javni FQDN.
+6. Mreža `db_net` mora postojati na serveru (dijeli je glavni helpdesk stack).
+
+> Historijska napomena: ranija verzija je tražila `env_file: .env` pored
+> compose-a, što je ostavljalo `samba-ad` bez lozinki (restart loop) jer Coolify
+> svoj `.env` piše u radni direktorij resursa. Sada se okruženje čita isključivo
+> preko `${...}` interpolacije — radi i lokalno (compose sam čita `.env`) i pod
+> Coolify-jem.
+
+Lokalno (bez Coolify-ja):
+
+```bash
+cd ops/dev/samba-ad
+cp .env.example .env        # promijeniti lozinke
+docker compose up -d --build
+docker compose exec samba-ad seed.sh
+```
+
+## 4. Prvi start i verifikacija
+
+Prvi start provizionira domen (traje 30–60 s). Kontrola:
+
+```bash
+# logovi — traži "CA certificate successfully exported" i "Starting Samba AD DC"
+docker compose logs samba-ad
+
+# zdravlje (healthcheck radi ldapsearch preko LDAPS-a)
+docker compose ps
+
+# brzi LDAPS test iz samba-ad kontejnera
+docker compose exec samba-ad bash -c \
+  'LDAPTLS_CACERT=/export/samba-ca.pem ldapsearch -H ldaps://dc1.servicedesk.local:636 \
+   -D "CN=svc-helpdesk,OU=Ostali Accounti,DC=servicedesk,DC=local" -w "$SVC_BIND_PASSWORD" \
+   -b "OU=Korisnici,DC=servicedesk,DC=local" "(mail=*)" mail | grep -c ^mail:'
+```
+
+(Prilagoditi DN-ove svom domenu.)
+
+## 5. Upravljanje OU stablima (LAM)
+
+Otvorite `https://ldap.ba101.top` → preusmjerava na LAM.
+
+**Prijava** (ekran *LAM login*):
+
+- Server: `lam` (već podešen — ServerURL, baze i admin DN dolaze iz okruženja);
+- User: `cn=Administrator,cn=Users,DC=…` (ili drugi admin DN iz `LDAP_BIND_USER`);
+- Password: `SAMBA_ADMIN_PASSWORD`.
+
+**Kreiranje OU stabla „kako želite" (isto kao u ADUC-u — domena → OU-ovi):**
+
+1. **Tools → Tree view** — klik na vrh domene (npr. `dc=servicedesk,dc=local`) →
+   desni klik → *Create* → tip `organisationalUnit` (npr. `Grupe`, `Korisnici`,
+   `Ostali Accounti`, `Radne stanice` ili bilo koji svoj OU), pa unutar njega
+   dalje pod-OU-e, korisnike (`user` — pravi AD nalog sa `sAMAccountName`),
+   grupe (`group`), računare (`host`) itd. Stablo je potpuno slobodno — ništa
+   nije unaprijed obavezno (demo stablo iz §8 je samo početni primjer).
+2. **Tools → OU editor** — premještanje/preimenovanje OU-a.
+3. Kartica **Users** / **Groups** — pregled i uređivanje kroz cijelo stablo
+   (`suffix_user`/`suffix_group` = `LDAP_BASE_DN`, traži se po cijelom stablu).
+
+Profil je **Active Directory** (moduli `windowsUser`, `windowsGroup`, `windowsHost`),
+pa su polja i atributi pravi AD (givenName/sn, mail, company, department,
+userAccountControl…) — što LDAPS sync helpdesk aplikacije i očekuje.
+
+## 6. Vanjski LDAP alat preko SSH tunela
+
+LDAPS nije javno izložen. Za alate s radne stanice (npr. **Apache Directory
+Studio**) koristi se SSH tunel (isti pristup kao za Redis u
+`ops/uputstvo-verifikacije.md`):
+
+1. **CA certifikat** (za verifikaciju TLS-a) preuzmite na radnu stanicu:
+
+   ```bash
+   # iz kloniranog repoa na serveru; ili: docker exec <samba-ad kontejner> cat /export/samba-ca.pem
+   docker compose exec samba-ad cat /export/samba-ca.pem > samba-ca.pem
+   ```
+
+2. **Hosts zapis** na radnoj stanici (da ime u certifikatu odgovara — certifikat
+   nosi `<SAMBA_FQDN>`, defaultno `dc1.servicedesk.local`):
+
+   ```
+   127.0.0.1 dc1.servicedesk.local
+   ```
+
+3. **Tunel** (držati otvorenim tokom rada):
+
+   ```bash
+   ssh -N -L 636:127.0.0.1:636 administrator@sql.ba101.top -p 2222
+   ```
+
+   (Ako je `LDAPS_HOST_PORT` drugačiji, promijeniti cilj u `127.0.0.1:<port>`.)
+
+4. **Apache Directory Studio** — nova veza:
+   - Host: `dc1.servicedesk.local` (iz hosts zapisa), port `636`, **LDAP over SSL**;
+   - Trust store: uvezite `samba-ca.pem` (Connection Options → SSL/TLS);
+   - Bind DN: `cn=Administrator,cn=Users,DC=servicedesk,DC=local` + `SAMBA_ADMIN_PASSWORD`
+     (ili `cn=svc-helpdesk,OU=Ostali Accounti,DC=servicedesk,DC=local` +
+     `SVC_BIND_PASSWORD` za read-only pristup).
+
+## 7. CA certifikat za helpdesk backend
+
+Samba koristi vlastiti (self-signed) CA. Aplikacija uvijek verifikuje certifikat,
+pa se CA mora dati backendu i workeru (isto kao u
+`docs/ops/test-okruzenje-1.8.md` §1.2):
+
+1. Na serveru: `base64 -w0 ops/dev/samba-ad/export/samba-ca.pem` (fajl je na
+   `samba-export` volumenu; pristupa mu se i preko `docker compose exec samba-ad cat /export/samba-ca.pem`).
+2. U Coolify Environment za **backend i worker**: `AD_LDAPS_CA_CERT_BASE64=<ispis>`
+   (`AD_LDAPS_CA_CERT_PATH` ostaje prazan), pa redeploy.
+
+## 8. Seed podaci i testni scenariji
+
+`seed.sh` je idempotentan (postojeće objekte preskače) i kreira demo sadržaj po
+uzoru na produkcijski oblik (§1.1): funkcionalne OU-ove **`Grupe`, `Korisnici`,
+`Ostali Accounti`, `Radne stanice`** ispod domene, org. jedinice ispod
+`Korisnici` (Direkcija/IT, Podružnica …/grad), 30+ korisnika s č/ć/š/ž/đ,
+servisne naloge (`svc-helpdesk` — bind bez isteka lozinke, `svc.monitoring`),
+grupe `HD-Administratori` i `HD-Agenti`, demo radne stanice (`PC-VISOKO-01`, …),
+rubne slučajeve (korisnik bez e-maila, onemogućen nalog). Na kraju ispisuje tačne
+DN-ove za postavke.
+
+```bash
+docker compose exec samba-ad seed.sh            # osnovni skup
+docker compose exec samba-ad seed.sh --bulk 500 # + N generisanih korisnika
+./seed.sh                                       # i s hosta (auto-pronalazi kontejner)
+```
+
+`scenario.sh` (move/disable/enable/rename/role/safeguard/restore) — vidi
+checklistu u `docs/ops/test-okruzenje-1.8.md` §2.1.
+
+## 9. Povezivanje helpdesk aplikacije
+
+Sve postavke odjednom (s servera, iz ovog direktorija):
+
+```bash
+./apply-settings.sh --dry-run   # validacija
+./apply-settings.sh             # upis kroz istu validaciju i change log kao UI
+```
+
+Skripta čita `.env` (SVC_BIND_PASSWORD, SAMBA_FQDN/SAMBA_HOSTNAME/SAMBA_REALM,
+LDAP_BASE_DN) i upisuje `private.auth.*` ključeve preko
+`node dist/src/cli/apply-settings.js` u backend kontejner (auto-detekcija radi i
+za Coolify imena kontejnera; `BACKEND_CONTAINER=<ime>` za ručni izbor).
+
+## 10. Rješavanje problema
+
+**LAM log: `sed: can't read .../config.cfg: No such file or directory`** → poznat
+problem baznog imagea: upstream `start.sh` očekuje `config.cfg`, a config volumen
+može biti nepotpun (bez `config.cfg`), pa kontejner pada. `lam-init.sh` (naš init
+sloj) ga kreira iz uzorka/šablona prije starta — ako se greška i dalje javlja,
+provjerite da se koristi `Dockerfile.lam` (servis `samba-lam` mora imati `build:`).
+
+**LAM log: `cp: not writing through dangling symlink .../config.cfg`** → u volumenu
+je ostao `config.cfg` kao symlink na nepostojeći fajl. `lam-init.sh` uklanja takve
+symlinkove prije kreiranja pravog fajla — ako se greška ponavlja, provjerite da je
+novi `lam-init.sh` aktivan (redeploy).
+
+**LAM login pada s „Can't contact LDAP server"** → DC još nije spreman (prvi
+provisioning) ili `LDAP_SERVER` ne odgovara certifikatu. Provjerite
+`docker compose logs samba-ad` i konzistentnost iz §2.
+
+**entrypoint: `GREŠKA: SAMBA_FQDN ... nije u skladu s hostname+realm`** → okruženje
+je nekonzistentno; slijedite upravo vrijednosti koje ispisuje greška (§2, pravilo
+o malim slovima). Bez toga backend ne može verifikovati TLS certifikat.
+
+**entrypoint: `baza je provizionirana za realm ...`** → promijenjen je
+`SAMBA_REALM` nakon provizije. Nova domena zahtijeva brisanje starih podataka —
+na serveru pokrenite **`./reset.sh`** (ili `docker compose down -v`; briše
+`samba-data`/`samba-etc`/`samba-export`/`lam-config`!) pa ponovni start i `seed.sh`.
+
+**Port `636` je zauzet na hostu** → postavite `LDAPS_HOST_PORT` (npr. `1636`) u
+okruženju i prilagodite SSH tunel.
+
+**Backend „Test veze" pada iako LAM radi** → LAM ne verifikuje certifikat
+(`LAM_DISABLE_TLS_CHECK=true`), backend verifikuje. Provjerite `SAMBA_FQDN` (§2) i
+`AD_LDAPS_CA_CERT_BASE64` (§7).
+
+## 11. Uklanjanje
+
+```bash
+./reset.sh                  # briše samba-ad/samba-lam kontejnere i SVE volumene
+# ili ručno:
+docker compose down -v      # briše i volumene (samba-data, samba-etc, lam-config, ...)
+```
+
+`reset.sh` radi i mimo compose projekta (nalazi kontejnere/volumene po imenu) —
+zgodno i kod promjene realma (vidi §10).

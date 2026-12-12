@@ -9,11 +9,20 @@
 #   scenario.sh restore    — poništava 'safeguard'
 set -euo pipefail
 # Pokrenuto na hostu → proslijedi u kontejner (samba-tool radi samo nad bazom DC-a).
-if [ ! -f /var/lib/samba/private/sam.ldb ] && [ -f "$(dirname "$0")/docker-compose.yml" ]; then
-  cd "$(dirname "$0")"
-  exec docker compose exec -T samba-ad "$(basename "$0")" "$@"
+# Kontejner se traži preko imena (radi i kad Coolify koristi vlastito ime compose
+# projekta); ime se može zadati i preko SAMBA_CONTAINER=<ime>.
+if [ ! -f /var/lib/samba/private/sam.ldb ]; then
+  CONTAINER="${SAMBA_CONTAINER:-}"
+  if [ -z "$CONTAINER" ]; then
+    CONTAINER="$(docker ps --format '{{.Names}}' | grep -E '(^|[-_])samba-ad([-_][0-9]+)?$' | head -1 || true)"
+  fi
+  if [ -z "$CONTAINER" ]; then
+    echo "samba-ad kontejner nije pronađen (docker ps). Zadaj SAMBA_CONTAINER=<ime> pa ponovi." >&2
+    exit 1
+  fi
+  exec docker exec -i "$CONTAINER" "/usr/local/bin/$(basename "$0")" "$@"
 fi
-REALM="${SAMBA_REALM:-TEST.EXAMPLE.LAB}"
+REALM="${SAMBA_REALM:-SERVICEDESK.LOCAL}"
 BASE="DC=$(echo "${REALM,,}" | sed 's/\./,DC=/g')"
 
 case "${1:-}" in
