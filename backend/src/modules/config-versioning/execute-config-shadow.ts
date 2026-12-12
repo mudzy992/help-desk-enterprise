@@ -1,5 +1,8 @@
 import type { PrismaService } from '../../common/prisma/prisma.service';
-import { configVersioningShadowSampleSize } from './config-versioning.constants';
+import {
+  configVersioningShadowSampleSize,
+  configVersioningShadowWindowSize,
+} from './config-versioning.constants';
 import type { ConfigVersioningRepository } from './config-versioning.repository';
 import type {
   ConfigShadowEvidence,
@@ -10,6 +13,10 @@ import { readVerifiedConfigSnapshot } from './config-snapshot-integrity';
 import { assertConfigSnapshotRetained } from './config-snapshot-redaction';
 import { collectConfigSnapshot } from './collect-config-snapshot';
 import { computeShadowDiff } from './compute-shadow-diff';
+import {
+  measureShadowCoverage,
+  selectStratifiedShadowSample,
+} from './shadow-sample';
 import { evaluateShadowAcceptance } from './shadow-acceptance-policy';
 import {
   assertConfigVersionShadowable,
@@ -62,15 +69,23 @@ export async function executeConfigShadow(input: {
           input.configuration.scopes,
         )
       : readVerifiedConfigSnapshot(active);
-  const tickets = await input.prisma.ticket.findMany({
-    orderBy: { createdAt: 'desc' },
-    take: configVersioningShadowSampleSize,
+  // W3.91 (`BA-config-versioning-18`): the window is what the run *looks at*; the
+  // sample is what it *judges*, and it is stratified so a scarce combination is not
+  // drowned by a busy one. `id` is the tie-break: `createdAt` alone is not a total
+  // order, and a stored run has to be reproducible from the same rows.
+  const window = await input.prisma.ticket.findMany({
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: configVersioningShadowWindowSize,
     select: { originUnitId: true, serviceId: true, priority: true },
   });
+  const tickets = selectStratifiedShadowSample(window, configVersioningShadowSampleSize);
+  const coverage = measureShadowCoverage(window, tickets);
   const diff = computeShadowDiff(baseline, candidate, tickets);
   const evidence = evaluateShadowAcceptance({
     diff,
+    coverage,
     maxMismatchRatio: input.configuration.shadowMaxMismatchRatio,
+    minCoverageRatio: input.configuration.shadowMinCoverageRatio,
     runAt: new Date(),
     actorUserId: input.actorUserId,
   });

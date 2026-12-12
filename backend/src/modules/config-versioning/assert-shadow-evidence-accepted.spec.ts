@@ -22,6 +22,7 @@ function configuration(
     shadowModeEnabled: true,
     shadowRequireAcceptedRun: true,
     shadowMaxMismatchRatio: 0.1,
+    shadowMinCoverageRatio: 0,
     scopes: ['settings'],
     ...overrides,
   };
@@ -35,7 +36,19 @@ function evidence(overrides: Partial<ConfigShadowEvidence> = {}): ConfigShadowEv
     ticketsWithMismatch: 4,
     mismatchRatio: 0.02,
     maxMismatchRatio: 0.1,
-    policyVersion: 1,
+    policyVersion: 2,
+    coverage: {
+      windowSize: 200,
+      strata: 1,
+      coveredStrata: 1,
+      ratio: 1,
+      dimensions: {
+        originUnit: { strata: 1, covered: 1, ratio: 1 },
+        service: { strata: 1, covered: 1, ratio: 1 },
+        priority: { strata: 1, covered: 1, ratio: 1 },
+      },
+    },
+    minCoverageRatio: 0,
     accepted: true,
     reason: 'accepted',
     runAt: '2026-12-07T09:00:00.000Z',
@@ -98,6 +111,63 @@ describe('assertShadowEvidenceAccepted (BA-config-versioning-12)', () => {
       mismatchRatio: 0.3,
       maxMismatchRatio: 0.1,
     });
+  });
+
+  // W3.91 (`BA-config-versioning-18`): with a coverage threshold on, "unknown
+  // coverage" is not a pass - a run recorded before stratification cannot testify
+  // that it reached configurations it never selected.
+  it('refuses a run without coverage when the operator asked for coverage', () => {
+    const failure = capture(() =>
+      assertShadowEvidenceAccepted(
+        { version: 11, shadowResult: { ...evidence(), coverage: undefined } },
+        configuration({ shadowMinCoverageRatio: 0.5 }),
+      ),
+    );
+
+    expect(failure.code).toBe(configVersioningErrorCodes.shadowThresholdNotMet);
+    expect(failure.context).toMatchObject({
+      reason: 'coverage',
+      version: 11,
+      coverageRatio: null,
+      minCoverageRatio: 0.5,
+    });
+  });
+
+  it('refuses a run that covered too little of the window', () => {
+    const failure = capture(() =>
+      assertShadowEvidenceAccepted(
+        {
+          version: 12,
+          shadowResult: evidence({
+            coverage: {
+              windowSize: 400,
+              strata: 10,
+              coveredStrata: 3,
+              ratio: 0.3,
+              dimensions: {
+                originUnit: { strata: 1, covered: 1, ratio: 1 },
+                service: { strata: 10, covered: 3, ratio: 0.3 },
+                priority: { strata: 4, covered: 4, ratio: 1 },
+              },
+            },
+          }),
+        },
+        configuration({ shadowMinCoverageRatio: 0.5 }),
+      ),
+    );
+
+    expect(failure.context).toMatchObject({ reason: 'coverage', coverageRatio: 0.3, minCoverageRatio: 0.5 });
+  });
+
+  it('does not ask for coverage while the threshold is zero', () => {
+    expect(
+      capture(() =>
+        assertShadowEvidenceAccepted(
+          { version: 13, shadowResult: { ...evidence(), coverage: undefined } },
+          configuration({ shadowMinCoverageRatio: 0 }),
+        ),
+      ),
+    ).toEqual({});
   });
 
   it('lets an accepted run through', () => {

@@ -16,6 +16,7 @@ function input(overrides: Record<string, unknown> = {}) {
     shadowModeEnabled: true,
     shadowRequireAcceptedRun: false,
     shadowMaxMismatchRatio: 0.1,
+    shadowMinCoverageRatio: 0,
     scopesCsv: 'settings,routing',
     ...overrides,
   };

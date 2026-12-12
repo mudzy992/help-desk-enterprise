@@ -22,6 +22,7 @@ const configuration = {
   shadowModeEnabled: true,
   shadowRequireAcceptedRun: false,
   shadowMaxMismatchRatio: 0.1,
+  shadowMinCoverageRatio: 0,
   scopes: ['settings', 'routing', 'sla', 'service_catalog', 'service_forms', 'templates'],
 };
 

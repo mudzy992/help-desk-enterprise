@@ -28,7 +28,19 @@ const evidence: ConfigShadowEvidence = {
   ticketsWithMismatch: 4,
   mismatchRatio: 0.02,
   maxMismatchRatio: 0.1,
-  policyVersion: 1,
+  policyVersion: 2,
+coverage: {
+  windowSize: 200,
+  strata: 1,
+  coveredStrata: 1,
+  ratio: 1,
+  dimensions: {
+    originUnit: { strata: 1, covered: 1, ratio: 1 },
+    service: { strata: 1, covered: 1, ratio: 1 },
+    priority: { strata: 1, covered: 1, ratio: 1 },
+  },
+},
+minCoverageRatio: 0,
   accepted: true,
   reason: 'accepted',
   runAt: '2026-12-07T09:00:00.000Z',
@@ -82,12 +94,20 @@ describeIfDatabase('config version shadow evidence (W3.64)', () => {
     const row = await prisma.configVersion.findUniqueOrThrow({ where: { id } });
     expect(row.status).toBe('SHADOW');
     expect(row.shadowedAt?.toISOString()).toBe('2026-12-07T09:00:00.000Z');
-    expect(row.shadowResult).toMatchObject({ accepted: true, mismatchRatio: 0.02, policyVersion: 1 });
+    expect(row.shadowResult).toMatchObject({ accepted: true, mismatchRatio: 0.02, policyVersion: 2 });
     const audit = await prisma.auditLog.findMany({
       where: { entityType: 'config_version', entityId: id, action: 'config_version.shadow' },
     });
     expect(audit).toHaveLength(1);
-    expect(audit[0]?.metadata).toMatchObject({ accepted: true, sampleSize: 200, policyVersion: 1 });
+    expect(audit[0]?.metadata).toMatchObject({
+      accepted: true,
+      sampleSize: 200,
+      policyVersion: 2,
+      // W3.91: coverage is part of the audited verdict, counts only.
+      coverageRatio: 1,
+      coveredStrata: 1,
+      strata: 1,
+    });
   });
 
   it('refuses evidence on a version whose decision has already been taken', async () => {

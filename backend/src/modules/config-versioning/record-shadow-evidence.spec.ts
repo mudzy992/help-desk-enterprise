@@ -22,7 +22,19 @@ function evidence(overrides: Partial<ConfigShadowEvidence> = {}): ConfigShadowEv
     ticketsWithMismatch: 4,
     mismatchRatio: 0.02,
     maxMismatchRatio: 0.1,
-    policyVersion: 1,
+    policyVersion: 2,
+    coverage: {
+      windowSize: 200,
+      strata: 1,
+      coveredStrata: 1,
+      ratio: 1,
+      dimensions: {
+        originUnit: { strata: 1, covered: 1, ratio: 1 },
+        service: { strata: 1, covered: 1, ratio: 1 },
+        priority: { strata: 1, covered: 1, ratio: 1 },
+      },
+    },
+    minCoverageRatio: 0,
     accepted: true,
     reason: 'accepted',
     runAt: '2026-12-07T09:00:00.000Z',
@@ -80,7 +92,19 @@ describe('recordShadowEvidence (BA-config-versioning-12)', () => {
     expect((double.updateMany[0]?.data as Record<string, unknown>).shadowResult).toMatchObject({
       accepted: true,
       mismatchRatio: 0.02,
-      policyVersion: 1,
+      policyVersion: 2,
+    coverage: {
+      windowSize: 200,
+      strata: 1,
+      coveredStrata: 1,
+      ratio: 1,
+      dimensions: {
+        originUnit: { strata: 1, covered: 1, ratio: 1 },
+        service: { strata: 1, covered: 1, ratio: 1 },
+        priority: { strata: 1, covered: 1, ratio: 1 },
+      },
+    },
+    minCoverageRatio: 0,
     });
   });
 
@@ -122,7 +146,11 @@ describe('recordShadowEvidence (BA-config-versioning-12)', () => {
           mismatchRatio: 0.02,
           maxMismatchRatio: 0.1,
           accepted: true,
-          policyVersion: 1,
+          policyVersion: 2,
+          // W3.91: coverage is part of the recorded verdict - counts, never tickets.
+          coverageRatio: 1,
+          coveredStrata: 1,
+          strata: 1,
         },
       },
     });

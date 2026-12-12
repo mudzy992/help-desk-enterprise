@@ -1108,7 +1108,7 @@
     {
       "id": "BA-config-versioning-18",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.91, [477](../implementation/477-w391-ba-config-versioning-18-stratified-shadow-sample.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3

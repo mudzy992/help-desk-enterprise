@@ -13,8 +13,9 @@ import type { ConfigVersioningConfiguration } from './config-versioning.types';
  * shadow mode is on.
  *
  * When it is on, activation must carry evidence that
- * 1. exists at all (`no-run`), and
- * 2. was judged **accepted** (`mismatch-ratio`).
+ * 1. exists at all (`no-run`),
+ * 2. reached the configuration space the operator asked for (`coverage`, W3.91), and
+ * 3. was judged **accepted** (`mismatch-ratio`).
  *
  * The evidence cannot be stale with respect to the snapshot: a version's snapshot is
  * written once and never updated, and only a shadow run writes the evidence. What the
@@ -41,6 +42,27 @@ export function assertShadowEvidenceAccepted(
         maxMismatchRatio: configuration.shadowMaxMismatchRatio,
       },
     );
+  }
+  // W3.91 (`BA-config-versioning-18`): a run that predates stratification has no
+  // coverage to show. With a coverage threshold switched on, "unknown coverage" is
+  // not "good enough" - the operator asked for proof that the sample reached the
+  // configuration space, and that proof is exactly what is missing.
+  if (configuration.shadowMinCoverageRatio > 0) {
+    const coverage = evidence.coverageRatio;
+    if (coverage === null || coverage < configuration.shadowMinCoverageRatio) {
+      throw new ConfigVersioningError(
+        configVersioningErrorCodes.shadowThresholdNotMet,
+        undefined,
+        {
+          reason: 'coverage',
+          version: candidate.version,
+          sampleSize: evidence.sampleSize,
+          coverageRatio: coverage,
+          minCoverageRatio: configuration.shadowMinCoverageRatio,
+          runAt: evidence.runAt,
+        },
+      );
+    }
   }
   if (!evidence.accepted) {
     throw new ConfigVersioningError(
@@ -71,6 +93,8 @@ export function readShadowEvidence(value: unknown): {
   readonly mismatchRatio: number;
   readonly maxMismatchRatio: number;
   readonly runAt: string;
+  /** W3.91: `null` for a run recorded before coverage existed (policy version 1). */
+  readonly coverageRatio: number | null;
 } | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
@@ -84,6 +108,11 @@ export function readShadowEvidence(value: unknown): {
   ) {
     return null;
   }
+  const coverage = row.coverage;
+  const coverageRatio =
+    coverage !== null && typeof coverage === 'object' && !Array.isArray(coverage)
+      ? readRatio((coverage as Record<string, unknown>).ratio)
+      : null;
   return {
     accepted: row.accepted,
     sampleSize: row.sampleSize,
@@ -91,5 +120,10 @@ export function readShadowEvidence(value: unknown): {
     mismatchRatio: row.mismatchRatio,
     maxMismatchRatio: row.maxMismatchRatio,
     runAt: row.runAt,
+    coverageRatio,
   };
+}
+
+function readRatio(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }

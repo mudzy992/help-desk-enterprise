@@ -26,6 +26,7 @@ const configuration = (overrides: Partial<ConfigVersioningConfiguration> = {}): 
   shadowModeEnabled: true,
   shadowRequireAcceptedRun: false,
   shadowMaxMismatchRatio: 0.1,
+  shadowMinCoverageRatio: 0,
   scopes: [configVersioningScopes.routing],
   ...overrides,
 });

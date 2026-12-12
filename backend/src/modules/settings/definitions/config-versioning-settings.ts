@@ -85,6 +85,27 @@ export const configVersioningSettings: readonly SettingDefinition[] = [
       }
     },
   }),
+  // W3.91 (`BA-config-versioning-18`): the sample is stratified, and this says how
+  // much of the configuration space it has to reach before its "nothing changed" means
+  // anything. Default 0: coverage is reported on every run, but only an operator who
+  // turns it on makes it a gate - the same reasoning as `requireAcceptedRun`.
+  definePrivateSetting({
+    key: settingKeys.privateConfigVersioningShadowMinCoverageRatio,
+    requires: [
+      { key: settingKeys.privateConfigVersioningShadowModeEnabled, equals: true },
+    ],
+    categoryId: settingCategoryIds.privateConfigVersioning,
+    valueType: 'number',
+    description:
+      'Share of distinct origin unit/service/priority combinations a shadow sample must reach for the run to pass (0-1, default 0: reported, not enforced)',
+    isRequired: true,
+    defaultValue: 0,
+    assertValue: (value) => {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+        throw new SettingsError('Shadow coverage ratio must be a number between 0 and 1');
+      }
+    },
+  }),
   definePrivateSetting({
     key: settingKeys.privateConfigVersioningScopesCsv,
     categoryId: settingCategoryIds.privateConfigVersioning,

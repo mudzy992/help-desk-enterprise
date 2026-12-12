@@ -30,6 +30,9 @@ const bumpedSchemaVersions = new Map<string, number>([
   // the key that vouched for it; the import becomes v2 for the same reason.
   [auditLogActions.configVersionExported, 3],
   [auditLogActions.configVersionImported, 2],
+  // W3.91 (BA-config-versioning-18): schema v2 - the shadow verdict carries coverage
+  // (covered strata and their share of the window), counts only.
+  [auditLogActions.configVersionShadowed, 2],
 ]);
 
 describe('closed audit action/entity/schema compatibility registry', () => {

@@ -36,6 +36,9 @@ export class ConfigVersioningConfigurationLoader {
         shadowMaxMismatchRatio: await this.settingsService.getSetting(
           settingKeys.privateConfigVersioningShadowMaxMismatchRatio,
         ),
+        shadowMinCoverageRatio: await this.settingsService.getSetting(
+          settingKeys.privateConfigVersioningShadowMinCoverageRatio,
+        ),
         scopesCsv: await this.settingsService.getSetting(
           settingKeys.privateConfigVersioningScopesCsv,
         ),

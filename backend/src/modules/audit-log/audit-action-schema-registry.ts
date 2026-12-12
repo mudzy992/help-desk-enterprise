@@ -257,19 +257,24 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
   ),
   // W3.64 (BA-config-versioning-12): the shadow entry carries the verdict and the
   // threshold it was judged by - counts and ratios only, never ticket ids or content.
+  // W3.91 (BA-config-versioning-18): the coverage numbers join it (schema version 2),
+  // so "the sample reached 12 of 14 combinations" is auditable, not just on screen.
   [auditLogActions.configVersionShadowed]: schema(
     [
       'accepted',
+      'coveredStrata',
+      'coverageRatio',
       'maxMismatchRatio',
       'mismatchRatio',
       'policyVersion',
       'routingGroupMismatches',
       'sampleSize',
       'slaRuleMismatches',
+      'strata',
       'version',
     ],
     'operational',
-    1,
+    2,
   ),
   // W3.31 (BA-config-versioning-07): the export names the identity proof that
   // allowed it, so "who took a copy, and how did they prove it was them" is one row.

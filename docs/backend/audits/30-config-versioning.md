@@ -3,7 +3,7 @@
 **Status:** audit završen  
 **Datum:** 2026-10-23  
 **Rizik modula:** kritičan  
-**Baseline ocjena:** **3,55/10**  
+**Baseline ocjena:** **3,59/10**  
 **Nalazi:** 7 P1, 10 P2, 3 P3
 
 ## 1. Executive summary
@@ -183,7 +183,7 @@ E2E 09 pokriva create, validate, shadow, UI, activate i rollback happy path. Ne 
 | BA-config-versioning-15    | P2       | List/get/diff su nepaginirani i snapshotovi nemaju size/hash/corruption budget              | zatvoreno (W3.67, [434](../implementation/434-w367-ba-config-versioning-15-snapshot-integrity-and-pagination.md)) |
 | BA-config-versioning-16    | P2       | Privatni snapshot se duplicira u ConfigVersion/change-log/importMeta bez retention matrice  | zatvoreno (W3.68, [435](../implementation/435-w368-ba-config-versioning-16-retention-matrix.md)) |
 | BA-config-versioning-17    | P2       | Cache invalidation tokom apply transakcije nema dokaz cross-instance post-commit koherencije | zatvoreno (W3.69, [436](../implementation/436-w369-ba-config-versioning-17-post-commit-invalidation.md)) |
-| BA-config-versioning-18    | P3       | Shadow sample zadnjih 200 tiketa nije stratifikovan ni coverage-mjeren                      | otvoreno |
+| BA-config-versioning-18    | P3       | Shadow sample zadnjih 200 tiketa nije stratifikovan ni coverage-mjeren                      | zatvoreno (W3.91, [477](../implementation/477-w391-ba-config-versioning-18-stratified-shadow-sample.md)) |
 | BA-config-versioning-19    | P3       | Create/validate/shadow/failure i read/export audit politika nije potpuna                    | otvoreno |
 | BA-config-versioning-20    | P3       | Tri od četiri suitea compile-blockirana; nema concurrency/fault/parity test matrice         | otvoreno |
 
@@ -199,6 +199,11 @@ E2E 09 pokriva create, validate, shadow, UI, activate i rollback happy path. Ne 
 - **17:** isključivo post-commit cross-instance cache invalidation.
 - **19–20:** kompletan security audit i regenerisan Prisma/real DB concurrency/failure/E2E dokaz.
 
+## 14a. Isporuka `BA-config-versioning-18` (W3.91)
+
+**Status: zatvoreno.** [`477`](../implementation/477-w391-ba-config-versioning-18-stratified-shadow-sample.md).
+Uzorak više nije „zadnjih 200 tiketa" nego **stratifikovan izbor** od 200 iz prozora od 400 (`originUnitId | serviceId | priority` — tačno ulazi oba resolvera), round-robin po stratumima pa noviji prvo unutar njih, deterministički uz `id` kao tie-break. Pokrivenost je dio dokaza: `windowSize`, `strata`, `coveredStrata`, `ratio` i po-dimenzionalni omjeri (`ConfigShadowCoverage`), samo brojevi, nikad sadržaj tiketa. Novi prag `private.configVersioning.shadowMode.minCoverageRatio` (0–1, default **0** = bilježi, ne blokira) daje `reason: 'coverage'`; kapija ga primjenjuje i pri aktivaciji (409 `CONFIG_SHADOW_THRESHOLD_NOT_MET`), jer run iz starije verzije nema pokrivenost. Redoslijed razloga: `no-sample` → `coverage` → `mismatch-ratio`. Audit `config_version.shadow` prelazi na schema **v2** (`coverageRatio`, `coveredStrata`, `strata`). Bez migracije (`shadowResult` je JSON od `W3.64`). Dokaz: `shadow-sample.spec.ts` 10 + politika 4 nova + kapija 3 nova + run 2 nova; `jest config-versioning/audit-log/settings` **727 prošlo / 0 palo**, frontend 13/13 + prettier čist.
+
 ## 15. Baseline score
 
 | Presjek                      | Težina | Ocjena |
@@ -206,15 +211,15 @@ E2E 09 pokriva create, validate, shadow, UI, activate i rollback happy path. Ne 
 | A. Arhitektura i granice     |    10% |   5,00 |
 | B. API i ugovori             |    12% |   4,20 |
 | C. Auth/authz/scope          |    15% |   2,80 |
-| D. Poslovna pravila/stanje   |    13% |   3,60 |
+| D. Poslovna pravila/stanje   |    13% |   3,80 |
 | E. Podaci/Prisma/transakcije |    13% |   3,40 |
 | F. Sigurnost/privatnost      |    12% |   3,20 |
 | G. Async/integracije         |     8% |   3,20 |
-| H. Testovi/dokazivost        |    10% |   3,00 |
+| H. Testovi/dokazivost        |    10% |   3,10 |
 | I. Operativnost/perf.        |     7% |   4,00 |
-| **Ukupno**                   | **100%** | **3,55/10** |
+| **Ukupno**                   | **100%** | **3,59/10** |
 
-Ponderisani zbir je 3,554, zaokružen na **3,55/10**. Otvoreni P1 nalazi ograničavaju maksimum na 7,49.
+Ponderisani zbir je 3,590, zaokružen na **3,59/10**. Otvoreni P1 nalazi ograničavaju maksimum na 7,49.
 
 ## 16. Fazni plan
 

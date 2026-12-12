@@ -116,12 +116,14 @@ describe("settings registry translations (5.3.4)", () => {
     // W3.65 adds the package import source allowlist and its age limit;
     // W3.45 adds the previous webhook secret (the rotation grace key);
     // W3.51 adds the export build budget (rows, content bytes, build minutes).
-    expect(allKeys).toHaveLength(532);
+    expect(allKeys).toHaveLength(533);
     expect(allKeys).toContain("private.security.auditWebhook.allowedTargets");
     expect(allKeys).toContain("private.security.auditWebhook.allowInsecureHttp");
     expect(allKeys).toContain("private.privacy.retention.assetTransfersDays");
     expect(allKeys).toContain("private.ticket.sla.enabled");
     expect(allKeys).toContain("private.addons.email");
+    // W3.91: coverage threshold for the stratified shadow sample.
+    expect(allKeys).toContain("private.configVersioning.shadowMode.minCoverageRatio");
     // Nine pairs ship today: SMTP, Edge extension and Teams each have three.
     expect(declaredGroups.length).toBeGreaterThanOrEqual(9);
     expect(declaredGroups).toContainEqual({ categoryId: "private.smtp", group: "connection" });

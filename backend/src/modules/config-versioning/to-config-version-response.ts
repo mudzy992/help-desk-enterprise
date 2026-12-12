@@ -53,7 +53,60 @@ function readRecordedShadow(record: ConfigVersionRecord): ConfigShadowEvidence |
     maxMismatchRatio: evidence.maxMismatchRatio,
     policyVersion: typeof raw.policyVersion === 'number' ? raw.policyVersion : 0,
     accepted: evidence.accepted,
-    reason: raw.reason === 'no-sample' || raw.reason === 'mismatch-ratio' ? raw.reason : 'accepted',
+    reason:
+      raw.reason === 'no-sample' || raw.reason === 'mismatch-ratio' || raw.reason === 'coverage'
+        ? raw.reason
+        : 'accepted',
+    // W3.91 (`BA-config-versioning-18`): a run recorded before coverage existed reports
+    // **zero** coverage rather than an invented one - it proves nothing about the
+    // configuration space, and `policyVersion` 1 says why.
+    coverage: readRecordedCoverage(raw.coverage, evidence.sampleSize),
+    minCoverageRatio:
+      typeof raw.minCoverageRatio === 'number' && Number.isFinite(raw.minCoverageRatio)
+        ? raw.minCoverageRatio
+        : 0,
+  };
+}
+
+function readRecordedCoverage(value: unknown, sampleSize: number): ConfigShadowEvidence['coverage'] {
+  const zero = { strata: 0, covered: 0, ratio: 0 };
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return {
+      windowSize: sampleSize,
+      strata: 0,
+      coveredStrata: 0,
+      ratio: 0,
+      dimensions: { originUnit: zero, service: zero, priority: zero },
+    };
+  }
+  const row = value as Record<string, unknown>;
+  const readDimension = (
+    dimension: unknown,
+  ): ConfigShadowEvidence['coverage']['dimensions']['priority'] => {
+    if (dimension === null || typeof dimension !== 'object' || Array.isArray(dimension)) {
+      return zero;
+    }
+    const entry = dimension as Record<string, unknown>;
+    return {
+      strata: typeof entry.strata === 'number' ? entry.strata : 0,
+      covered: typeof entry.covered === 'number' ? entry.covered : 0,
+      ratio: typeof entry.ratio === 'number' ? entry.ratio : 0,
+    };
+  };
+  const dimensions =
+    row.dimensions !== null && typeof row.dimensions === 'object' && !Array.isArray(row.dimensions)
+      ? (row.dimensions as Record<string, unknown>)
+      : {};
+  return {
+    windowSize: typeof row.windowSize === 'number' ? row.windowSize : sampleSize,
+    strata: typeof row.strata === 'number' ? row.strata : 0,
+    coveredStrata: typeof row.coveredStrata === 'number' ? row.coveredStrata : 0,
+    ratio: typeof row.ratio === 'number' ? row.ratio : 0,
+    dimensions: {
+      originUnit: readDimension(dimensions.originUnit),
+      service: readDimension(dimensions.service),
+      priority: readDimension(dimensions.priority),
+    },
   };
 }
 

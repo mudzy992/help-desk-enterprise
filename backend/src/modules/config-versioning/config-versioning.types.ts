@@ -22,6 +22,12 @@ export type ConfigVersioningConfiguration = {
   readonly shadowRequireAcceptedRun: boolean;
   /** Fraction of sampled tickets that may resolve differently (0..1). */
   readonly shadowMaxMismatchRatio: number;
+  /**
+   * W3.91 (`BA-config-versioning-18'`): share of the window's distinct
+   * `originUnit|service|priority` combinations the sample must reach for a run to
+   * count as evidence. `0` reports coverage without gating on it (default).
+   */
+  readonly shadowMinCoverageRatio: number;
   readonly scopes: readonly string[];
 };
 
@@ -274,6 +280,43 @@ export type ConfigShadowDiff = {
 };
 
 /**
+ * W3.91 (`BA-config-versioning-18`): what the sample actually covered.
+ *
+ * "The last 200 tickets" was bounded and honest, but it said nothing about *which*
+ * configurations it exercised: a routing rule for a service nobody opened in that
+ * window was never looked at, and the run still reported "0 mismatches". Coverage
+ * makes that visible - how many distinct combinations the window contained, how many
+ * of them the sample reached, and the same count per dimension.
+ *
+ * Counts only, never ticket content: the audit policy for this module is that no
+ * ticket field leaves the run.
+ */
+export type ConfigShadowCoverageDimension = {
+  /** Distinct values of this dimension in the window. */
+  readonly strata: number;
+  /** Distinct values of this dimension that the sample actually contains. */
+  readonly covered: number;
+  /** `covered / strata`, rounded to four decimals; 0 when the window is empty. */
+  readonly ratio: number;
+};
+
+export type ConfigShadowCoverage = {
+  /** Tickets the run looked at before selecting (`configVersioningShadowWindowSize`). */
+  readonly windowSize: number;
+  /** Distinct `originUnitId|serviceId|priority` combinations in the window. */
+  readonly strata: number;
+  /** Those combinations the sample contains. */
+  readonly coveredStrata: number;
+  /** `coveredStrata / strata`, rounded to four decimals; 0 when there are none. */
+  readonly ratio: number;
+  readonly dimensions: {
+    readonly originUnit: ConfigShadowCoverageDimension;
+    readonly service: ConfigShadowCoverageDimension;
+    readonly priority: ConfigShadowCoverageDimension;
+  };
+};
+
+/**
  * W3.64 (`BA-config-versioning-12`): the shadow verdict as it is stored and returned.
  *
  * `accepted` is a statement about a threshold, so the threshold travels with it - an
@@ -287,8 +330,20 @@ export type ConfigShadowEvidence = ConfigShadowDiff & {
   readonly maxMismatchRatio: number;
   readonly policyVersion: number;
   readonly accepted: boolean;
-  /** `accepted` for the ratio, `no-sample` when there was nothing to sample. */
-  readonly reason: 'accepted' | 'mismatch-ratio' | 'no-sample';
+  /**
+   * `no-sample` when there was nothing to sample, `coverage` when the sample did not
+   * reach enough distinct configurations (W3.91), `mismatch-ratio` when too many
+   * tickets resolve differently, `accepted` otherwise.
+   */
+  readonly reason: 'accepted' | 'mismatch-ratio' | 'no-sample' | 'coverage';
+  /** W3.91: how stratified the sample was, and how much of the window it reached. */
+  readonly coverage: ConfigShadowCoverage;
+  /**
+   * W3.91: the coverage threshold this run was judged by (0 = not a gate). Travels
+   * with the evidence for the same reason `maxMismatchRatio` does - a run judged by
+   * an older policy must not be read as a run judged by today's.
+   */
+  readonly minCoverageRatio: number;
 };
 
 export type ConfigShadowResult = ConfigShadowEvidence;
