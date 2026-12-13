@@ -539,6 +539,8 @@ export const settingKeys = {
     'private.configVersioning.shadowMode.requireAcceptedRun',
   privateConfigVersioningShadowMaxMismatchRatio:
     'private.configVersioning.shadowMode.maxMismatchRatio',
+  privateConfigVersioningShadowMinCoverageRatio:
+    'private.configVersioning.shadowMode.minCoverageRatio',
   privateConfigVersioningShadowModeEnabled:
     'private.configVersioning.shadowMode.enabled',
   privateConfigVersioningScopesCsv: 'private.configVersioning.scopesCsv',

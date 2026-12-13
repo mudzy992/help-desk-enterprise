@@ -94,6 +94,7 @@ export const foundationalSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateInstallCompletedAt,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateInstall,
     valueType: 'string',
     description:
@@ -112,6 +113,8 @@ export const foundationalSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateAuthMode,
+    freshRead: true,
+    propagation: 'session',
     categoryId: settingCategoryIds.privateAuth,
     valueType: 'string',
     description: 'Authentication provider mode selected at install',
@@ -121,6 +124,7 @@ export const foundationalSettings: readonly SettingDefinition[] = [
   }),
   defineSecretSetting({
     key: settingKeys.privateAuthJwtSigningSecret,
+    propagation: 'session',
     categoryId: settingCategoryIds.privateAuth,
     valueType: 'string',
     description:

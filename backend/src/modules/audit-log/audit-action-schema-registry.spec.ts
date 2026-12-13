@@ -37,6 +37,9 @@ const bumpedSchemaVersions = new Map<string, number>([
   // W3.65 (BA-config-versioning-13): the import carries the package identity, the key
   // that verified it, and - for an unverifiable file - the proof of who accepted it.
   [auditLogActions.configVersionImported, 2],
+  // W3.91 (BA-config-versioning-18): schema v2 - the shadow verdict carries coverage
+  // (covered strata and their share of the window), counts only.
+  [auditLogActions.configVersionShadowed, 2],
 ]);
 
 describe('audit action schema registry', () => {

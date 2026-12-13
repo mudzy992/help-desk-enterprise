@@ -26,6 +26,7 @@ function configuration(
     shadowModeEnabled: true,
     shadowRequireAcceptedRun: false,
     shadowMaxMismatchRatio: 0.1,
+    shadowMinCoverageRatio: 0,
     scopes: ['settings', 'routing', 'sla', 'service_catalog', 'service_forms', 'templates'],
     ...overrides,
   };
@@ -119,7 +120,7 @@ describe('executeConfigShadow (BA-config-versioning-12)', () => {
       ticketsWithMismatch: 0,
       mismatchRatio: 0,
       maxMismatchRatio: 0.1,
-      policyVersion: 1,
+      policyVersion: 2,
       accepted: true,
       reason: 'accepted',
       actorUserId: 'user-1',
@@ -166,6 +167,58 @@ describe('executeConfigShadow (BA-config-versioning-12)', () => {
     await expect(shadow(double)).rejects.toMatchObject({
       code: configVersioningErrorCodes.stale,
     });
+  });
+
+  // W3.91 (`BA-config-versioning-18`): the run reads a window and judges a stratified
+  // sample of it, so a scarce combination is not drowned by a busy one - and the
+  // coverage it achieved is part of the evidence.
+  it('samples the window by stratum instead of taking the newest rows', async () => {
+    const double = createDouble();
+    const busy = { originUnitId: 'ou-root', serviceId: 'service-vpn', priority: 'HIGH' };
+    double.prisma.ticket.findMany = jest.fn(async () => [
+      ...Array.from({ length: 250 }, () => ({ ...busy })),
+      { originUnitId: 'ou-branch', serviceId: 'service-vpn', priority: 'LOW' },
+    ]);
+
+    const result = await shadow(double);
+
+    expect(double.prisma.ticket.findMany).toHaveBeenCalledWith({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 400,
+      select: { originUnitId: true, serviceId: true, priority: true },
+    });
+    expect(result.sampleSize).toBe(200);
+    expect(result.coverage.windowSize).toBe(251);
+    expect(result.coverage.strata).toBe(2);
+    // Both combinations were reached, even though one of them appeared once.
+    expect(result.coverage.coveredStrata).toBe(2);
+    expect(result.coverage.dimensions.service).toEqual({ strata: 1, covered: 1, ratio: 1 });
+    expect(result.coverage.dimensions.originUnit).toEqual({ strata: 2, covered: 2, ratio: 1 });
+  });
+
+  it('records low coverage and refuses the run when the threshold cannot be met', async () => {
+    const double = createDouble();
+    // 250 tickets, every one of them a different combination: a 200-ticket sample can
+    // reach at most 200 of the 250 strata, so the run *must* fail a 0.9 threshold.
+    double.prisma.ticket.findMany = jest.fn(async () =>
+      Array.from({ length: 250 }, (_, index) => ({
+        originUnitId: 'ou-root',
+        serviceId: `service-${index}`,
+        priority: 'HIGH',
+      })),
+    );
+
+    const result = await shadow(double, { shadowMinCoverageRatio: 0.9 });
+
+    expect(result.coverage.strata).toBe(250);
+    expect(result.coverage.coveredStrata).toBe(200);
+    expect(result.coverage.ratio).toBe(0.8);
+    expect(result.minCoverageRatio).toBe(0.9);
+    expect(result.accepted).toBe(false);
+    expect(result.reason).toBe('coverage');
+    // The run is still recorded and the version still moves: "we could not prove it"
+    // is evidence, and the activation gate is what refuses the promotion.
+    expect(double.updates).toHaveLength(1);
   });
 
   it('falls back to the live configuration when nothing is active yet', async () => {

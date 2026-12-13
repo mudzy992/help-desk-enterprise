@@ -22,6 +22,7 @@ import type { SettingDefinition } from '../settings.types';
 export const securityCaptchaSettings: readonly SettingDefinition[] = [
   definePrivateSetting({
     key: settingKeys.privateSecurityCaptchaProvider,
+    freshRead: true,
     categoryId: settingCategoryIds.privateSecurity,
     valueType: 'string',
     description:
@@ -45,6 +46,7 @@ export const securityCaptchaSettings: readonly SettingDefinition[] = [
   }),
   defineSecretSetting({
     key: settingKeys.privateSecurityCaptchaSecretKey,
+    freshRead: true,
     categoryId: settingCategoryIds.privateSecurity,
     valueType: 'string',
     description:

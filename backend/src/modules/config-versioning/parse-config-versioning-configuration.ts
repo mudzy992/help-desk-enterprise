@@ -14,6 +14,7 @@ export function parseConfigVersioningConfiguration(input: {
   readonly shadowModeEnabled: unknown;
   readonly shadowRequireAcceptedRun: unknown;
   readonly shadowMaxMismatchRatio: unknown;
+  readonly shadowMinCoverageRatio: unknown;
   readonly scopesCsv: unknown;
 }): ConfigVersioningConfiguration {
   if (
@@ -27,6 +28,10 @@ export function parseConfigVersioningConfiguration(input: {
     !Number.isFinite(input.shadowMaxMismatchRatio) ||
     input.shadowMaxMismatchRatio < 0 ||
     input.shadowMaxMismatchRatio > 1 ||
+    typeof input.shadowMinCoverageRatio !== 'number' ||
+    !Number.isFinite(input.shadowMinCoverageRatio) ||
+    input.shadowMinCoverageRatio < 0 ||
+    input.shadowMinCoverageRatio > 1 ||
     typeof input.scopesCsv !== 'string'
   ) {
     throw new ConfigVersioningError(configVersioningErrorCodes.disabled);
@@ -39,6 +44,7 @@ export function parseConfigVersioningConfiguration(input: {
     shadowModeEnabled: input.shadowModeEnabled,
     shadowRequireAcceptedRun: input.shadowRequireAcceptedRun,
     shadowMaxMismatchRatio: input.shadowMaxMismatchRatio,
+    shadowMinCoverageRatio: input.shadowMinCoverageRatio,
     scopes: parseScopes(input.scopesCsv),
   };
 }

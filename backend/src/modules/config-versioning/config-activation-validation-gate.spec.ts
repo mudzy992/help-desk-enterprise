@@ -26,6 +26,7 @@ const configuration = (overrides: Partial<ConfigVersioningConfiguration> = {}): 
   shadowModeEnabled: true,
   shadowRequireAcceptedRun: false,
   shadowMaxMismatchRatio: 0.1,
+  shadowMinCoverageRatio: 0,
   scopes: [configVersioningScopes.routing],
   ...overrides,
 });
@@ -128,10 +129,30 @@ describe('config activation validation gate (W3.30)', () => {
 });
 
 describe('ConfigVersioningService.validate (W3.30)', () => {
+  /*
+    W3.92 (`BA-config-versioning-19`) added the audit row, so this path needs a client
+    the **real** writer can run against - the registry and the allowlist stay in play.
+  */
+  function auditClient() {
+    const rows: Record<string, unknown>[] = [];
+    return {
+      rows,
+      $executeRaw: jest.fn(async () => 1),
+      auditLog: {
+        findFirst: jest.fn(async () => null),
+        create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          rows.push(data);
+          return data;
+        }),
+      },
+    };
+  }
+
   it('leaves the DRAFT in DRAFT when the snapshot has issues, whatever the switch says', async () => {
     const updateStatus = jest.fn().mockResolvedValue(undefined);
+    const client = auditClient();
     const service = new ConfigVersioningService(
-      {} as never,
+      client as never,
       {
         findById: jest.fn().mockResolvedValue({
           id: 'version-1',
@@ -154,5 +175,15 @@ describe('ConfigVersioningService.validate (W3.30)', () => {
     expect(result.errors).toContainEqual(expect.objectContaining({ code: 'ROUTING_UNCOVERED' }));
     // The whole point: no promotion.
     expect(updateStatus).not.toHaveBeenCalled();
+    // W3.92: and the `no` is on the record, with the code that caused it.
+    expect(client.rows).toHaveLength(1);
+    expect(client.rows[0]).toMatchObject({
+      action: 'config_version.validate',
+      entityId: 'version-1',
+      metadata: { valid: false, status: 'DRAFT', version: 1 },
+    });
+    expect((client.rows[0]!.metadata as { codes: string[] }).codes).toContain(
+      'ROUTING_UNCOVERED',
+    );
   });
 });

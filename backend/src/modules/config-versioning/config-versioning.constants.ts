@@ -17,6 +17,14 @@ export const configVersioningScopeValues = Object.values(
 export const configVersioningShadowSampleSize = 200;
 
 /**
+ * W3.91 (`BA-config-versioning-18`): how many recent tickets the run **looks at**
+ * before it selects the sample. The window is twice the sample so that a stratified
+ * pick can reach every stratum in it instead of only the newest one; it stays bounded
+ * for the same reason the sample always was.
+ */
+export const configVersioningShadowWindowSize = 400;
+
+/**
  * W3.67 (`BA-config-versioning-15`): what a stored snapshot may weigh and what a page
  * of versions may return.
  *

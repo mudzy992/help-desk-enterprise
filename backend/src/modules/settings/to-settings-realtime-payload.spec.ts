@@ -1,22 +1,31 @@
+import { applicationSettings } from './definitions/application-settings';
 import { settingCategoryIds } from './setting-categories';
 import { settingKeys } from './setting-keys';
 import {
   shouldBroadcastSetting,
   toSettingsRealtimePayload,
 } from './to-settings-realtime-payload';
+import type { SettingDefinition } from './settings.types';
+
+/** W3.90: the policy is the definition's, so the registry is the source here too. */
+const definitionOf = (key: string): SettingDefinition => {
+  const definition = applicationSettings.find((entry) => entry.key === key);
+  if (definition === undefined) throw new Error(`unknown key ${key}`);
+  return definition;
+};
 
 describe('settings realtime broadcast filter', () => {
   it('broadcasts session and notification settings without values', () => {
-    expect(shouldBroadcastSetting(settingKeys.privateNotificationsEmailEnabled)).toBe(
+    expect(shouldBroadcastSetting(definitionOf(settingKeys.privateNotificationsEmailEnabled))).toBe(
       true,
     );
     expect(
-      shouldBroadcastSetting(settingKeys.privateEdgeExtensionKillSwitchEnabled),
+      shouldBroadcastSetting(definitionOf(settingKeys.privateEdgeExtensionKillSwitchEnabled)),
     ).toBe(true);
-    expect(shouldBroadcastSetting(settingKeys.privateAuthJwtSigningSecret)).toBe(
+    expect(shouldBroadcastSetting(definitionOf(settingKeys.privateAuthJwtSigningSecret))).toBe(
       true,
     );
-    expect(shouldBroadcastSetting(settingKeys.privateSmtpPassword)).toBe(false);
+    expect(shouldBroadcastSetting(definitionOf(settingKeys.privateSmtpPassword))).toBe(false);
     const payload = toSettingsRealtimePayload({
       key: settingKeys.privateAuthJwtSigningSecret,
       categoryId: settingCategoryIds.privateAuth,
@@ -24,6 +33,8 @@ describe('settings realtime broadcast filter', () => {
       description: 'JWT signing secret',
       isRequired: true,
       valueType: 'string',
+      // W3.90: the policy travels with the definition, not with a file elsewhere.
+      propagation: 'session',
     });
     expect(payload).toEqual({
       key: settingKeys.privateAuthJwtSigningSecret,
@@ -46,6 +57,7 @@ describe('settings realtime broadcast filter', () => {
         description: 'JWT signing secret',
         isRequired: true,
         valueType: 'string',
+        propagation: 'session',
       },
       'req-5d2',
     );

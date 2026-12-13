@@ -1,4 +1,9 @@
 import { SettingsError } from '../settings.error';
+import {
+  definitionPropagation,
+  isSettingPropagation,
+  propagationRequiresDeclaration,
+} from '../settings-propagation';
 import type {
   SettingCondition,
   SettingDefinition,
@@ -26,7 +31,56 @@ export function assertSettingMetadata(
   assertNoConditionCycles(definitions, byKey);
 }
 
+/**
+ * W3.90 (`BA-settings-11`): the propagation policy is metadata, so it is checked
+ * while the registry is built (boot) instead of being discovered as "the UI never
+ * updated". Three rules, each one a mistake that has actually happened:
+ *
+ * 1. a value outside the three policies is rejected (a typo would otherwise be a
+ *    silent fourth policy);
+ * 2. a `public` setting cannot declare `silent` - it is served to anonymous
+ *    clients, and a change nobody is told about is a banner that stays wrong;
+ * 3. a key in a family that is watched live must declare its policy explicitly.
+ *    This is the rule that closes the audit's failure mode: adding a
+ *    `private.notifications.*` definition without a policy now fails at boot.
+ */
+function assertPropagationMetadata(definition: SettingDefinition): void {
+  if (definition.propagation !== undefined) {
+    if (!isSettingPropagation(definition.propagation)) {
+      throw new SettingsError(
+        `Setting ${definition.key} declares an unknown propagation policy: ${String(definition.propagation)}`,
+      );
+    }
+    if (definition.visibility === 'public' && definition.propagation === 'silent') {
+      throw new SettingsError(
+        `Setting ${definition.key} is public and cannot declare a silent propagation policy`,
+      );
+    }
+  }
+  if (
+    definition.propagation === undefined &&
+    propagationRequiresDeclaration(definition.key)
+  ) {
+    throw new SettingsError(
+      `Setting ${definition.key} is watched live but declares no propagation policy; add propagation: 'broadcast' | 'session' | 'silent'`,
+    );
+  }
+  if (definition.freshRead !== undefined && typeof definition.freshRead !== 'boolean') {
+    throw new SettingsError(
+      `Setting ${definition.key} declares a freshRead flag that is not a boolean`,
+    );
+  }
+  // `session` is a promise about tokens, so it must also be a broadcast: a client
+  // that is never told cannot re-authenticate.
+  if (definitionPropagation(definition) === 'session' && definition.visibility === 'public') {
+    throw new SettingsError(
+      `Setting ${definition.key} is public and cannot invalidate sessions`,
+    );
+  }
+}
+
 function assertLocalMetadata(definition: SettingDefinition): void {
+  assertPropagationMetadata(definition);
   for (const [field, value] of [
     ['titleKey', definition.titleKey],
     ['helpKey', definition.helpKey],

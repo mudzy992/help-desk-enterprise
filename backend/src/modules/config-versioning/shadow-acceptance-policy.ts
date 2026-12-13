@@ -1,4 +1,5 @@
 import type {
+  ConfigShadowCoverage,
   ConfigShadowDiff,
   ConfigShadowEvidence,
 } from './config-versioning.types';
@@ -12,12 +13,22 @@ import type {
  * no code ever wrote.
  *
  * The policy is deliberately one line: **how much of the sample is allowed to resolve
- * differently.** It is recorded in the evidence (`policyVersion`, `maxMismatchRatio`)
+ * differently** - plus, since W3.91, **how much of the configuration space the sample
+ * must have reached** before its "nothing changed" is allowed to mean anything. It is recorded in the evidence (`policyVersion`, `maxMismatchRatio`)
  * so a run judged by an older, looser threshold cannot be mistaken for a run judged by
  * today's, and it is a *ratio of tickets*, not a sum of the two counters: a single
  * ticket that changes both group and SLA is one ticket whose handling changed.
  */
-export const configShadowAcceptancePolicyVersion = 1;
+/**
+ * W3.91 (`BA-config-versioning-18`): version 2 adds **coverage** to the verdict.
+ *
+ * A version-1 run judged a flat "last 200 tickets" sample against one ratio. Its
+ * verdict is still readable (the fields it wrote are unchanged), but it cannot claim
+ * to have covered configurations it never selected - which is why the threshold that
+ * reads coverage (`minCoverageRatio`) treats a run without coverage as unusable
+ * rather than as a pass.
+ */
+export const configShadowAcceptancePolicyVersion = 2;
 
 /**
  * Evaluates a diff against a threshold in `[0, 1]`.
@@ -29,7 +40,10 @@ export const configShadowAcceptancePolicyVersion = 1;
  */
 export function evaluateShadowAcceptance(input: {
   readonly diff: ConfigShadowDiff;
+  readonly coverage: ConfigShadowCoverage;
   readonly maxMismatchRatio: number;
+  /** W3.91: 0 means "coverage is reported, not enforced". */
+  readonly minCoverageRatio: number;
   readonly runAt: Date;
   readonly actorUserId: string | null;
 }): ConfigShadowEvidence {
@@ -37,14 +51,20 @@ export function evaluateShadowAcceptance(input: {
     input.diff.sampleSize === 0
       ? 0
       : input.diff.ticketsWithMismatch / input.diff.sampleSize;
+  // Order matters: "we sampled nothing" is a stronger statement than "we sampled too
+  // narrowly", and both are stronger than "we sampled enough and it moved".
   const reason: ConfigShadowEvidence['reason'] =
     input.diff.sampleSize === 0
       ? 'no-sample'
-      : ratio <= input.maxMismatchRatio
-        ? 'accepted'
-        : 'mismatch-ratio';
+      : input.coverage.ratio < input.minCoverageRatio
+        ? 'coverage'
+        : ratio <= input.maxMismatchRatio
+          ? 'accepted'
+          : 'mismatch-ratio';
   return {
     ...input.diff,
+    coverage: input.coverage,
+    minCoverageRatio: input.minCoverageRatio,
     runAt: input.runAt.toISOString(),
     actorUserId: input.actorUserId,
     // Rounded to four decimals: the stored ratio is meant to be read on a screen, and

@@ -3,7 +3,7 @@
 **Status:** audit završen  
 **Datum:** 2026-10-22  
 **Modul:** `backend/src/modules/settings`  
-**Baseline ocjena:** **6,36/10**  
+**Baseline ocjena:** **6,39/10**  
 **Nalazi:** 3 P1, 6 P2, 2 P3, 10 pozitivnih zapažanja  
 **Implementacija:** nije započeta; korekcije čekaju završetak kompletnog backend audita
 
@@ -219,7 +219,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-settings-08 | P2       | Automatski dependent reset nema zaseban per-key change-log zapis                              | zatvoreno (W3.58, [464](../implementation/464-w358-ba-settings-08-dependent-reset-history.md)) | M        |
 | BA-settings-09 | P2       | Last-write-wins nema revision/ETag i može tiho izgubiti administratorsku izmjenu              | zatvoreno (W3.59, [465](../implementation/465-w359-ba-settings-09-settings-revision-etag-preview-token.md)) | M        |
 | BA-settings-10 | P3       | Key/string/JSON vrijednosti nemaju jedinstvene centralne size granice                         | zatvoreno (W3.89, [475](../implementation/475-w389-ba-settings-10-central-value-budget.md)) | M        |
-| BA-settings-11 | P3       | Realtime key allowlist je ručno održavana i ne prati registry metadata                        | otvoreno | S        |
+| BA-settings-11 | P3       | Realtime key allowlist je ručno održavana i ne prati registry metadata                        | zatvoreno (W3.90, [476](../implementation/476-w390-ba-settings-11-propagation-policy.md)) | S        |
 | BA-settings-12 | P3       | Snapshot read put ne otvara secret envelope, pa HTTP čitanje vraća šifrat umjesto dešifrovane tajne | otvoreno | S        |
 
 ## 12. Detaljni nalazi
@@ -346,6 +346,9 @@ sa izvorom u logu, admin put bez polja, 403 na obje HTTP rute, regresija obično
 - **Korekcija:** global/domain revision i ETag; preview token veže expected revision, keys, values, reset plan i actor; CAS u transakciji.
 - **Acceptance:** drugi write sa starim ETagom pada bez value/log/realtime promjene; stale preview ne izvršava drugi reset plan.
 - **Owner:** settings owner.
+
+**Status (W3.90, 2026-10-29): zatvoreno.** [`476`](../implementation/476-w390-ba-settings-11-propagation-policy.md).
+Politika je sada **metapodatak definicije**: `propagation: 'broadcast' | 'session' | 'silent'` (65 definicija; `public` se izvodi iz `visibility`), a `sessionInvalidatingKeys` i `securityCriticalSettingKeys` su isti obrazac (`propagation: 'session'`, `freshRead: true`) umjesto zasebnih spiskova. `assertSettingMetadata` pri **izgradnji registra** odbija nepoznatu politiku, `public` + `silent`/`session`, i ključ u praćenoj familiji (`notifications`, `edgeExtension`, `addons`, `readOnlyMode`, `auth.mode`, `auth.jwtSigningSecret`, `install.completedAt`) **bez** deklaracije — dakle nova critical definicija ruši boot, ne prolazi tiho. Broadcast se **nije promijenio**: istih 78 ključeva (13 public + 65 deklariranih) u istih 8 familija. Svježe čitanje i broadcast ostaju odvojene ose (CAPTCHA par je `freshRead` ali `silent`, kao i prije). Dokaz: `settings-propagation.spec.ts` **13 testova**, `jest settings/install/notifications/edge-extension/config-versioning/cli` **1269 prošlo / 0 palo**. Bez migracije.
 - **Status (W3.59, 2027-02-03):** zatvoreno. [`465`](../implementation/465-w359-ba-settings-09-settings-revision-etag-preview-token.md).
   `GET /settings` nosi `ETag: W/"settings-<rev>"` (+ `no-store`); `GET /settings/revision` daje
   `{revision, etag}` za klijente bez zaglavlja; `PUT /settings` i `PUT /settings/batch` primaju `If-Match`
@@ -393,14 +396,14 @@ Granice su sada **centralne i po vrsti sadržaja** (`settings-value-budget.ts`):
 | API i ugovori            |      12% |   7,20 |        0,86 | typed/batch/reason ugovor; read-only/sentinel/revision praznine       |
 | AuthN/AuthZ/scope        |      15% |   7,00 |        1,05 | write permission jak; globalni private read preširok                  |
 | Poslovna pravila         |      13% |   7,30 |        0,95 | dependency engine kvalitetan, ali concurrency invariant nije zatvoren |
-| Podaci i transakcije     |      13% |   6,40 |        0,82 | atomic batch/log; plaintext secret i bez revisiona                    |
+| Podaci i transakcije     |      13% |   6,40 |        0,83 | atomic batch/log; plaintext secret i bez revisiona                    |
 | Sigurnost i privatnost   |      12% |   4,80 |        0,58 | credentiali plaintext i cluster policy inconsistency                  |
-| Async/integracije        |       8% |   4,80 |        0,38 | local-only cache/realtime bez durable propagacije                     |
+| Async/integracije        |       8% |   5,20 |        0,42 | local-only cache/realtime bez durable propagacije                     |
 | Testovi                  |      10% |   7,00 |        0,70 | široki unit dokazi; nema ključnih cluster/concurrency/storage testova |
 | Operativnost/performance |       7% |   3,50 |        0,25 | snapshot brz, ali nema revision/lag/rotation/request trace ugovora    |
-| **Ukupno**               | **100%** |        | **6,36/10** | tri P1 nalaza ograničavaju baseline                                   |
+| **Ukupno**               | **100%** |        | **6,39/10** | tri P1 nalaza ograničavaju baseline                                   |
 
-Tačna ponderisana suma prikazanih presjeka je **6,35/10**; naslovna kanonska ocjena treba pratiti tu sumu bez ručne korekcije.
+Tačna ponderisana suma prikazanih presjeka je **6,39/10**; naslovna kanonska ocjena treba pratiti tu sumu bez ručne korekcije.
 
 ## 14. Fazni plan popravki
 

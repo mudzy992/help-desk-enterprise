@@ -141,6 +141,7 @@ function shadowConfiguration(
     shadowModeEnabled: true,
     shadowRequireAcceptedRun: false,
     shadowMaxMismatchRatio: 0.1,
+    shadowMinCoverageRatio: 0,
     scopes: ['settings'],
     ...overrides,
   };

@@ -177,7 +177,22 @@ export const auditActionCompatibilityRegistry: Readonly<Record<string, AuditActi
   // `validationBypass`, so the compatibility pin moves with the metadata schema.
   [auditLogActions.configVersionActivated]: compatibility([auditLogEntityTypes.configVersion], 3),
   [auditLogActions.configVersionRolledBack]: compatibility([auditLogEntityTypes.configVersion], 2),
-  [auditLogActions.configVersionShadowed]: compatibility([auditLogEntityTypes.configVersion]),
+  // W3.91 (`BA-config-versioning-18`): schema 2 adds the coverage numbers to the
+  // shadow verdict; a reader of version 1 rows still sees every field it knew.
+  [auditLogActions.configVersionShadowed]: compatibility([auditLogEntityTypes.configVersion], 2),
+  // W3.92 (BA-config-versioning-19): creation and validation describe a version row;
+  // a content read or a refusal can name either the version or the package it was
+  // about, which is why those two accept both entity types.
+  [auditLogActions.configVersionCreated]: compatibility([auditLogEntityTypes.configVersion]),
+  [auditLogActions.configVersionValidated]: compatibility([auditLogEntityTypes.configVersion]),
+  [auditLogActions.configVersionContentRead]: compatibility([
+    auditLogEntityTypes.configVersion,
+    auditLogEntityTypes.configPackage,
+  ]),
+  [auditLogActions.configVersionAttemptRefused]: compatibility([
+    auditLogEntityTypes.configVersion,
+    auditLogEntityTypes.configPackage,
+  ]),
   // W3.31 (BA-config-versioning-07): schema v2 — the export carries `stepUp`.
   // W3.65 (BA-config-versioning-13): schema v3 — it also names the package and the key.
   [auditLogActions.configVersionExported]: compatibility([auditLogEntityTypes.configVersion], 3),

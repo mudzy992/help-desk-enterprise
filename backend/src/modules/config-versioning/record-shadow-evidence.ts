@@ -65,6 +65,11 @@ export async function recordShadowEvidence(
         maxMismatchRatio: input.evidence.maxMismatchRatio,
         accepted: input.evidence.accepted,
         policyVersion: input.evidence.policyVersion,
+        // W3.91: how much of the configuration space the sample reached - counts
+        // only, never a ticket field.
+        coverageRatio: input.evidence.coverage.ratio,
+        coveredStrata: input.evidence.coverage.coveredStrata,
+        strata: input.evidence.coverage.strata,
       },
     });
   });

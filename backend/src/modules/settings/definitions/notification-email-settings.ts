@@ -14,6 +14,7 @@ const emailAddressPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const notificationEmailSettings: readonly SettingDefinition[] = [
   definePrivateSetting({
     key: settingKeys.privateNotificationsEdgeEnabled,
+    propagation: 'broadcast',
     requires: [{ key: settingKeys.privateEdgeExtensionEnabled, equals: true }],
     categoryId: settingCategoryIds.privateNotifications,
     valueType: 'boolean',
@@ -23,6 +24,7 @@ export const notificationEmailSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsEmailEnabled,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateNotifications,
     valueType: 'boolean',
     description:
@@ -32,6 +34,7 @@ export const notificationEmailSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsTemplatesEnabled,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateNotifications,
     valueType: 'boolean',
     description:
@@ -41,6 +44,7 @@ export const notificationEmailSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsEmailInternalOnly,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateNotifications,
     valueType: 'boolean',
     description:
@@ -50,6 +54,7 @@ export const notificationEmailSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsEmailInternalDomainsCsv,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateNotifications,
     valueType: 'string',
     description:
@@ -59,6 +64,7 @@ export const notificationEmailSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsEmailAllowedExternalDomainsCsv,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateNotifications,
     valueType: 'string',
     description:
@@ -68,6 +74,7 @@ export const notificationEmailSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsEmailAllowedExternalEmailsCsv,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateNotifications,
     valueType: 'string',
     description:
@@ -77,6 +84,7 @@ export const notificationEmailSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsTemplatesRegistryJson,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateNotifications,
     valueType: 'string',
     contentKind: 'json',
@@ -92,6 +100,7 @@ export const notificationEmailSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsEmailIncludeMessageExcerpt,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateNotifications,
     valueType: 'boolean',
     description:
@@ -101,6 +110,7 @@ export const notificationEmailSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsEmailReplyMode,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateNotifications,
     valueType: 'string',
     description:
@@ -111,6 +121,7 @@ export const notificationEmailSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsEmailReplyToAddress,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateNotifications,
     valueType: 'string',
     description: 'Shared mailbox address used as Reply-To in shared_mailbox mode',
@@ -124,6 +135,7 @@ export const notificationEmailSettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateNotificationsEmailAccentColor,
+    propagation: 'broadcast',
     categoryId: settingCategoryIds.privateNotifications,
     valueType: 'string',
     description: 'Accent colour of e-mails (#rrggbb)',

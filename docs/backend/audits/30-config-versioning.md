@@ -3,7 +3,7 @@
 **Status:** audit završen  
 **Datum:** 2026-10-23  
 **Rizik modula:** kritičan  
-**Baseline ocjena:** **3,55/10**  
+**Baseline ocjena:** **3,59/10**  
 **Nalazi:** 7 P1, 10 P2, 3 P3
 
 ## 1. Executive summary
@@ -134,6 +134,9 @@ Matrica je sada eksplicitna i izvršna. Nova retention kategorija **`configConte
 **Status (W3.69, 2026-12-21): `-17` zatvoren.** [`436`](../implementation/436-w369-ba-config-versioning-17-post-commit-invalidation.md).
 Invalidation je sada **dug, ne pokušaj**. `activate`/`rollback` zakazuju `configuration.apply` u **istoj transakciji** koja piše konfiguraciju (`CacheInvalidationService.schedule`, dedupe `revision:sha256('applied')`, `maxAttempts 20`), pa rollback primjene ne ostavlja obavijest, a commit je čini trajnom i poslije restarta. `persistActivatedConfigVersion` sada bumpuje jednu reviziju (`ConfigRevision`) za primjene koje ne pišu `AppSetting` (routing/SLA/katalog/šabloni), a `settings` domenu ne bumpuje dvaput; revizija ulazi u audit metadata kao `configurationRevision` (aditivno). `ConfigurationInvalidationDispatcher` (interval 3 s, 25/tick, throw ⇒ outbox retry ⇒ dead-letter) čita reviziju **iz baze u trenutku dostave**, isprazni lokalne keševe **prije** objave i objavljuje `servicedesk:configuration:invalidated` (`{ version, originId, revision }` — bez sadržaja konfiguracije); neuspješna objava je neuspješna dostava, ne "poslano". Prijem ide kroz zajednički `subscribeRedisChannel` (fail-open, retry 30 s), odbija nepoznatu verziju poruke i ignoriše vlastiti `originId`. Kanal je brza staza; istina je outbox red + `ConfigRevision`, a TTL listinga (5 s) je posljednja linija. Dokaz: 34 nova unit testa + 4 integraciona na stvarnoj bazi (rollback ne ostavlja red, commit dostiže **drugu** instancu, neuspješna objava se vraća u retry); lokalno 88 suite / 525 testa zeleno.
 
+**Status (W3.92, 2026-10-29): `-19` zatvoren.** [`478`](../implementation/478-w392-ba-config-versioning-19-audit-for-creates-reads-and-refusals.md).
+Audit politika control planea je sada eksplicitna i izvršna. Četiri nove akcije: **`config_version.create`** (u **istoj** transakciji koja upisuje red, kroz `withinTransaction` hook — nema verzije bez autora), **`config_version.validate`** (presuda sa `valid`, `issueCount`, `status` i do 10 **kodova**, nikad poruka koje citiraju vrijednosti), **`config_version.content_read`** (`diff`, `apply_plan`, `import_preview` — sve što vraća sadržaj) i **`config_version.attempt_refused`** (`operation` + `reason` = kod koji je pozivalac dobio, za activate/rollback/shadow/validate/import/preview/export). Novi entity tip **`config_package`** daje paketu vlastiti identitet, jer odbijen import nema `ConfigVersion` red; bez `packageId` koristi se `sha256:` digest bajtova fajla. **Politika:** čitanje **sadržaja** je fail-closed (nema zapisa ⇒ nema konfiguracije), **odbijanje** je best-effort (pozivalac je već odbijen; pad zapisa se loguje, odgovor ostaje tačan 4xx), a **metadata čitanja** (`list`, `get`) se namjerno **ne** auditiraju — vraćaju činjenice o redu, ne vrijednosti, i njihov audit bi na pollingu zakopao zanimljive redove. Export i shadow ostaju pokriveni `W3.31`/`W3.64`. Dokaz: 5 novih testova u `config-version-audit.service.spec.ts` + 5 u `config-version-audit-context.spec.ts` + po 2 u `create-config-version-row.spec.ts` i `config-version-status-cas.spec.ts`, svi kroz **stvarni** `appendAuditLog` (registar + allowlista se izvršavaju u testu). Sljedeći po planu: **`-20`** (`W3.93`, test matrica).
+
 ## 11. Testovi i E2E
 
 Pokrenuto:
@@ -183,8 +186,8 @@ E2E 09 pokriva create, validate, shadow, UI, activate i rollback happy path. Ne 
 | BA-config-versioning-15    | P2       | List/get/diff su nepaginirani i snapshotovi nemaju size/hash/corruption budget              | zatvoreno (W3.67, [434](../implementation/434-w367-ba-config-versioning-15-snapshot-integrity-and-pagination.md)) |
 | BA-config-versioning-16    | P2       | Privatni snapshot se duplicira u ConfigVersion/change-log/importMeta bez retention matrice  | zatvoreno (W3.68, [435](../implementation/435-w368-ba-config-versioning-16-retention-matrix.md)) |
 | BA-config-versioning-17    | P2       | Cache invalidation tokom apply transakcije nema dokaz cross-instance post-commit koherencije | zatvoreno (W3.69, [436](../implementation/436-w369-ba-config-versioning-17-post-commit-invalidation.md)) |
-| BA-config-versioning-18    | P3       | Shadow sample zadnjih 200 tiketa nije stratifikovan ni coverage-mjeren                      | otvoreno |
-| BA-config-versioning-19    | P3       | Create/validate/shadow/failure i read/export audit politika nije potpuna                    | otvoreno |
+| BA-config-versioning-18    | P3       | Shadow sample zadnjih 200 tiketa nije stratifikovan ni coverage-mjeren                      | zatvoreno (W3.91, [477](../implementation/477-w391-ba-config-versioning-18-stratified-shadow-sample.md)) |
+| BA-config-versioning-19    | P3       | Create/validate/shadow/failure i read/export audit politika nije potpuna                    | zatvoreno (W3.92, [478](../implementation/478-w392-ba-config-versioning-19-audit-for-creates-reads-and-refusals.md)) |
 | BA-config-versioning-20    | P3       | Tri od četiri suitea compile-blockirana; nema concurrency/fault/parity test matrice         | otvoreno |
 
 ## 14. Ključne korekcije
@@ -199,6 +202,16 @@ E2E 09 pokriva create, validate, shadow, UI, activate i rollback happy path. Ne 
 - **17:** isključivo post-commit cross-instance cache invalidation.
 - **19–20:** kompletan security audit i regenerisan Prisma/real DB concurrency/failure/E2E dokaz.
 
+## 14a. Isporuka `BA-config-versioning-18` (W3.91)
+
+**Status: zatvoreno.** [`477`](../implementation/477-w391-ba-config-versioning-18-stratified-shadow-sample.md).
+Uzorak više nije „zadnjih 200 tiketa" nego **stratifikovan izbor** od 200 iz prozora od 400 (`originUnitId | serviceId | priority` — tačno ulazi oba resolvera), round-robin po stratumima pa noviji prvo unutar njih, deterministički uz `id` kao tie-break. Pokrivenost je dio dokaza: `windowSize`, `strata`, `coveredStrata`, `ratio` i po-dimenzionalni omjeri (`ConfigShadowCoverage`), samo brojevi, nikad sadržaj tiketa. Novi prag `private.configVersioning.shadowMode.minCoverageRatio` (0–1, default **0** = bilježi, ne blokira) daje `reason: 'coverage'`; kapija ga primjenjuje i pri aktivaciji (409 `CONFIG_SHADOW_THRESHOLD_NOT_MET`), jer run iz starije verzije nema pokrivenost. Redoslijed razloga: `no-sample` → `coverage` → `mismatch-ratio`. Audit `config_version.shadow` prelazi na schema **v2** (`coverageRatio`, `coveredStrata`, `strata`). Bez migracije (`shadowResult` je JSON od `W3.64`). Dokaz: `shadow-sample.spec.ts` 10 + politika 4 nova + kapija 3 nova + run 2 nova; `jest config-versioning/audit-log/settings` **727 prošlo / 0 palo**, frontend 13/13 + prettier čist.
+
+## 14b. Isporuka `BA-config-versioning-19` (W3.92)
+
+**Status: zatvoreno.** [`478`](../implementation/478-w392-ba-config-versioning-19-audit-for-creates-reads-and-refusals.md).
+Create i validate više nisu nevidljivi: kreiranje piše `config_version.create` unutar transakcije koja upisuje red (`withinTransaction` hook u `createConfigVersionRow`, pa retry numeracije ponavlja hook umjesto da duplira zapis), a `validate(id, actorUserId)` piše `config_version.validate` i kada je presuda **ne**. Čitanje sadržaja (`diff`, `apply_plan`, `import_preview`) piše `config_version.content_read`, a svaka odbijena mutacija `config_version.attempt_refused` sa kodom koji je pozivalac dobio. Entitet je `config_version` ili novi `config_package`; paket bez `packageId` dobija `sha256:` digest bajtova. Čitanje sadržaja je **fail-closed**, odbijanje **best-effort** (log + tačan 4xx), metadata čitanja se **ne** auditiraju. Nema migracije.
+
 ## 15. Baseline score
 
 | Presjek                      | Težina | Ocjena |
@@ -206,15 +219,15 @@ E2E 09 pokriva create, validate, shadow, UI, activate i rollback happy path. Ne 
 | A. Arhitektura i granice     |    10% |   5,00 |
 | B. API i ugovori             |    12% |   4,20 |
 | C. Auth/authz/scope          |    15% |   2,80 |
-| D. Poslovna pravila/stanje   |    13% |   3,60 |
+| D. Poslovna pravila/stanje   |    13% |   3,80 |
 | E. Podaci/Prisma/transakcije |    13% |   3,40 |
 | F. Sigurnost/privatnost      |    12% |   3,20 |
 | G. Async/integracije         |     8% |   3,20 |
-| H. Testovi/dokazivost        |    10% |   3,00 |
+| H. Testovi/dokazivost        |    10% |   3,10 |
 | I. Operativnost/perf.        |     7% |   4,00 |
-| **Ukupno**                   | **100%** | **3,55/10** |
+| **Ukupno**                   | **100%** | **3,59/10** |
 
-Ponderisani zbir je 3,554, zaokružen na **3,55/10**. Otvoreni P1 nalazi ograničavaju maksimum na 7,49.
+Ponderisani zbir je 3,590, zaokružen na **3,59/10**. Otvoreni P1 nalazi ograničavaju maksimum na 7,49.
 
 ## 16. Fazni plan
 
