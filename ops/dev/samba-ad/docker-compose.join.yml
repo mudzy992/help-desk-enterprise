@@ -51,6 +51,9 @@ services:
       SEED_MAIL_DOMAIN: ${SEED_MAIL_DOMAIN:-servicedesk.local}
       # Dinamički RPC opseg — entrypoint ga upisuje u smb.conf (domain join, §12).
       AD_RPC_PORT_RANGE: ${AD_RPC_PORT_RANGE:-49152-49252}
+      # Fiksni IP (mora pratiti ipv4_address ispod) — DNS heal ga upisuje kao
+      # jedini A zapis za DC i čisti stare zapise pri svakom startu.
+      SAMBA_IP: ${SAMBA_IP:-172.22.0.10}
     ports:
       # LDAPS SAMO na loopback hosta — nije dostupan s interneta.
       # Vanjski LDAP alati idu preko SSH tunela (README §5).
