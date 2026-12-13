@@ -60,6 +60,11 @@ services:
       db_net:
         aliases:
           - ${SAMBA_FQDN:-dc1.servicedesk.local}
+        # Fiksni IP — bez njega svaki redeploy mijenja IP kontejnera, a Samba
+        # DNS nagomilava STARE A zapise za DC (nikad ih ne briše) pa klijenti
+        # (Windows join) spajaju na mrtve IP-ove. Mora biti unutar podmreže
+        # db_net mreže i slobodan u trenutku deploya.
+        ipv4_address: ${SAMBA_IP:-172.22.0.10}
     # rootDSE preko LDAPS-a dokazuje da su TLS + LDAP + strong auth u redu.
     healthcheck:
       test: ["CMD-SHELL", "LDAPTLS_REQCERT=never ldapsearch -LLL -x -H ldaps://127.0.0.1:636 -s base -b '' >/dev/null 2>&1"]
