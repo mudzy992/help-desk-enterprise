@@ -79,6 +79,21 @@ Registri (`audit-log`): 4 akcije u schema registru (v1, `operational`), 4 u comp
 
 Frontend: četiri labela akcija, `config_package` entitet i devet labela metadata polja u `bs`/`en`; `vitest run` **495 fajlova / 2033 testa prošlo** (uključujući `admin-ops-i18n-coverage.spec.ts`, 16 testova).
 
+## 3a. CI dokaz
+
+| run | šta je mjereno | ishod |
+| --- | --- | --- |
+| PR [#185](https://github.com/mudzy992/help-desk-enterprise/pull/185) `49036685715` (`ab5c5af`) | Backend build + test | ✓ 6m28s |
+| | Backend PostgreSQL + Redis integration | ✓ 29m34s |
+| | Backend container + supply chain | ✓ 3m15s |
+| | Frontend build + test | ✓ 3m33s (prvi put **pao** — nedostajali labeli u `bs`/`en`) |
+| | Docs guard | ✓ 9s |
+| | k6 `49036685710` | ✓ 8m14s |
+| | E2E critical flows | ✗ prvi prolaz (`15-workflow-unrouted-realtime`, stack outage u 23:01:00 UTC) → **rerun ✓ 11m33s** |
+| merge-commit `49040915354` | sve | ✓ Backend 7m24s, PG+Redis 28m58s, container 3m40s, frontend 3m22s, Docs 10s, E2E 11m16s, k6 `49040915357` 8m31s |
+| master `49046337961` (`76d5475`) | Backend build + test, container, frontend, Docs | ✓ |
+| | E2E critical flows | ✗ „Wait for the merged revision to be deployed" — nema `results.json`, nijedan spec nije pokrenut; PG+Redis preskočen scope-om. Infra, ne paket |
+
 ## 4. Šta ostaje otvoreno
 
 - `BA-config-versionning-20` (test matrica: concurrency/fault/parity) ostaje sljedeći paket `W3.93`.
