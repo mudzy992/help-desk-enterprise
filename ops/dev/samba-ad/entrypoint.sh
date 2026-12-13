@@ -103,6 +103,18 @@ else
     fi
 fi
 
+# ── RPC dinamički portovi (domain join Windows mašina) ─────────────────────────────────
+# Windows klijenti za domain join/RSAT koriste ncacn_ip_tcp RPC (netlogon/samr)
+# na dinamičkim portovima — sužavamo ih na opseg koji kompozicija objavljuje
+# (AD_RPC_PORT_RANGE) da se kroz docker-proxy ne otvara ~16k portova.
+# Vidi README §12.
+RPC_PORT_RANGE="${AD_RPC_PORT_RANGE:-49152-49252}"
+if grep -qE '^[[:space:]]*rpc server dynamic port range[[:space:]]*=' /etc/samba/smb.conf; then
+    sed -i -E "s|^[[:space:]]*rpc server dynamic port range[[:space:]]*=.*|rpc server dynamic port range = ${RPC_PORT_RANGE}|" /etc/samba/smb.conf
+else
+    sed -i "/^\[global\]/a rpc server dynamic port range = ${RPC_PORT_RANGE}" /etc/samba/smb.conf
+fi
+
 # ── TLS certifikati ──────────────────────────────────────────────────────────
 # Samba pri proviziji kreira SAMO private/tls direktorij — certifikate ne
 # generiše, pa ih pravimo ovdje: self-signed CA + server cert potpisan od CA.
