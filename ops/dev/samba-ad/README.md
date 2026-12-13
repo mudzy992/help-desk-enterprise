@@ -545,6 +545,15 @@ w32tm /stripchart /computer:dc1.servicedesk.local /samples:5 /dataonly
   WireGuard kernel modula javi grešku (moderni Linux ga ima u kernelu).
 - **`ping 172.22.0.10` radi, `nslookup` ne** — u `.conf` fajlu nedostaje
   `DNS = 172.22.0.10` ili `AllowedIPs` nema `172.22.0.0/16` (§12.1 korak 3).
+- **Join javlja „An AD DC for the domain ... could not be contacted" iako je
+  tunel aktivan** — Windows ima dva DNS-a: LAN/router vraća NXDOMAIN za domenu
+  i pobjeđuje u trci odgovora. Provjera: `nslookup dc1.servicedesk.local
+  172.22.0.10` mora raditi, a `nslookup dc1.servicedesk.local` (bez servera)
+  pokazuje `Server:` — ako je router, to je uzrok (u Details >> greške:
+  `0x0000232B` = DNS NXDOMAIN). Rješenje tokom joina: isključi LAN adapter
+  (Network Connections → Disable) ili spusti metric WG adaptera
+  (`Set-NetIPInterface -InterfaceAlias peer_win10 -InterfaceMetric 5`), pa
+  `ipconfig /flushdns` i ponovi join.
 - **`Endpoint` u konfigu je IP, ne hostname** — `VPN_SERVER_URL` nije bio
   postavljen pri generisanju konfiga (§12.1 korak 3).
 - **Radi samo dok javni IP ostane isti** — opet je Endpoint IP umjesto DDNS
