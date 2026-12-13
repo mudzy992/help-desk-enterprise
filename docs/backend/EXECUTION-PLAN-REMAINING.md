@@ -3,7 +3,7 @@
 **Osnova:** `master` @ `3b7dc57` (PR #163; posljednji kodni paket `W3.59`)<br>
 **Datum:** 2026-11-24 · **ažurirano:** nakon `W3.94` (2026-10-29)<br>
 **Izvor brojeva:** `docs/backend/backend-findings-plan.json` + `npm run audit:traceability` — 699 nalaza, **467 zatvoreno / 232 otvoreno** (P1 175 · P2 371 · P3 153; **otvoreno** P1 54 · P2 125 · P3 53)<br>
-**Stanje:** Val 3 (87 nalaza) je **zatvoren — 87/0**. Sljedeći paket je **`W1.8` `BA-xcut-13`** (§6, Faza 4 — Val 1, ostatak).
+**Stanje:** Val 3 (87 nalaza) je **zatvoren — 87/0**. Kapija za Val 4 (full E2E) **položena**: dispatch `49158631460` na `master` (`ef6bc231`), **133 passed / 0 failed / 0 flaky / 2 skipped** (`18-reports-schedules` send-test je opt-in preko `E2E_ALLOW_EMAIL_SEND=1` zbog Gmail kvote, `38-users-groups-rbac` SuperAdmin race traži izolovanu instalaciju sa jednim aktivnim lokalnim SuperAdminom) — oba skipa prijavljena u summary, nijedan pad. Sljedeći paket je **`W1.8` `BA-xcut-13`** (§6, Faza 4 — Val 1, ostatak).
 
 **Pravilo za pakete sa migracijom (od 2026-10-29):** grana se pripremi i pusha, pa se **korisnik pita** da uradi merge na `master` i primijeni migraciju; tek poslije toga post-merge run ima smisla, jer aplikacija odbija start bez `expectedSchemaMigration` (W3.85/W3.86 su pali tačno na tome: `/health` 503 jer backend nije podignut).<br>
 **Status plana:** **aktivan ugovor** — ovo je redoslijed rada, ne želja. Mijenja se samo po §1.6.
