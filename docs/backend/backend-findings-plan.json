@@ -4364,7 +4364,7 @@
     {
       "id": "BA-settings-12",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.94, [480](../implementation/480-w394-ba-settings-12-snapshot-secret-read.md))",
       "source": "07-settings.md",
       "owner": "WS-C",
       "wave": 3

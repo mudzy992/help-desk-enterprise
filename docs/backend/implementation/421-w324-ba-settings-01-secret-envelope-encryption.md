@@ -41,7 +41,7 @@ Red 2 je ono što ovaj paket čini **deploy-safe**: postojeća instalacija poči
 ### Granice čitanja i pisanja
 
 - **write** (`persistSettingValue`, `upsertInstallSetting`): validirana vrijednost se šifruje; prazna tajna ostaje prazna (nema informacije, a „isključeno" mora ostati razlikovno od „nema ključa").
-- **read** (`SettingsService.resolveValue` → `readStoredSettingValue`): envelope se otvara, plaintext ide dalje u validaciju, change-log diff i interne loadere. Legacy plaintext red se **čita nepromijenjen** — upgrade ne traži downtime, a sljedeći upis ili `reencrypt-settings --apply` ga pretvara.
+- **read** (`SettingsService.resolveValue` → `readStoredSettingValue`): envelope se otvara, plaintext ide dalje u validaciju, change-log diff i interne loadere. *(W3.94: snapshot grana je ovaj ugovor kršila — v. [480](480-w394-ba-settings-12-snapshot-secret-read.md).)* Legacy plaintext red se **čita nepromijenjen** — upgrade ne traži downtime, a sljedeći upis ili `reencrypt-settings --apply` ga pretvara.
 - **lista postavki** (`listSettingsRegistry`) tajne ne dekriptuje uopšte: `value: "[REDACTED]"`, `isSet: true`.
 - **bez ključa**: upis tajne **pada** (`SettingsSecretKeyMissingError`), nikad tihi plaintext fallback; čitanje legacy reda i dalje radi, pa se polupodeśena instalacija može podići i popraviti.
 - **neotvoriv envelope**: greška, ne `undefined`. Prazna vrijednost bi izgledala kao „tajna nije postavljena" i tiho isključila integraciju.
