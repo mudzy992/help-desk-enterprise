@@ -5444,7 +5444,7 @@
     {
       "id": "BA-xcut-13",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W1.8, [481](../implementation/481-w18-ba-xcut-13-migration-lifecycle.md))",
       "source": "44-cross-cutting-infrastructure.md",
       "owner": "WS-G",
       "wave": 1

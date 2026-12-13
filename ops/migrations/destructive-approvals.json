@@ -12,6 +12,11 @@
       "approval": "legacy-baseline-reviewed-2026-10-24"
     },
     {
+      "migration": "20260911140000_ticket_attachment_uploader",
+      "sha256": "f07d574a346e22f369a8bd37fbde096ee962629de1317b3df8850c5b0b5ad905",
+      "approval": "W1.8 legacy baseline 2026-10-29: uploadedByUserId je postao obavezan; backfill je prvo dodijelio postojece priloge prvom korisniku, a redovi bez ijednog korisnika (nijedan u praksi) su obrisani prije SET NOT NULL — skopiran DELETE, nikad TRUNCATE"
+    },
+    {
       "migration": "20260911180000_knowledge_article_lifecycle",
       "sha256": "af5a1eae0bba4f33fa481d19538282c9c46a39423962b0cb4ef2e580d9618159",
       "approval": "legacy-baseline-reviewed-2026-10-24"
@@ -57,9 +62,19 @@
       "approval": "legacy-baseline-reviewed-2026-10-24"
     },
     {
+      "migration": "20270314090000_mfa_recovery_code_hmac",
+      "sha256": "c9a45960ad3669a9d53f84019039325ce8a3302b4afedddecfaf405f46e944ab",
+      "approval": "W1.8 legacy baseline 2026-10-29: legacy nekeyed SHA-256 recovery kodovi se ne mogu pretvoriti u HMAC bez plaintexta, pa su svjesno invalidirani; TOTP enrollment ostaje, korisnici izdaju nove kodove. DELETE FROM bez WHERE je namjeran i pokriven ovim odobrenjem"
+    },
+    {
       "migration": "20271024120000_audit_immutable_identity_hash_envelope",
       "sha256": "1eb19ec29bee5ce01e6f57343a6ff66ea0b8c589ea592690257367690aa18649",
       "approval": "W3.2: preserve immutable historical actor and OU identifiers by intentionally removing mutating SetNull foreign keys"
+    },
+    {
+      "migration": "20271026030000_break_glass_atomic_boundary",
+      "sha256": "7cd4da363f8a8c9fb5e781890e4550262c3b09d100354e7e2a22265cf0d66daf",
+      "approval": "W1.8 legacy baseline 2026-10-29: correlationId je deterministicki izveden iz id-a dogadjaja (md5), pa SET NOT NULL ne moze pasti na postojece redove; nista se ne brise"
     },
     {
       "migration": "20271026140000_routing_change_log_scope",
