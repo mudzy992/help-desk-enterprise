@@ -171,6 +171,47 @@ izlaz ne sadrži vrijednost tajne — samo ključ, stanje i brojeve.
 - **Otvoreno, svjesno:** `SettingsService.resolveValue` i dalje ima tri grane; spajanje u jedan put sa
   eksplicitnim `secret` argumentom je refaktor, ne nalaz — nije rađen u P3 paketu.
 
+## 9. Stanje u e2e bazi (2026-10-29)
+
+Prvi stvarni prolaz alata, preko `gh`: `workflow_dispatch` `ci.yml` na `master` sa
+`settings_secret_inventory=true` + `confirm_e2e_database_read_only=true` (run `49144322526`, posao
+`Settings secret inventory`, check-run `Settings secret inventory summary`). Izlaz je objavljen kao
+check-run summary jer Actions log blob storage nije dostupan iz analitičkog sandboxa — REST API jeste.
+
+```
+settings-secret-inventory: 7 secret row(s) · key_id=b32d995169d9 · key_source=mfa-derived · apply=no
+private.auth.adBindDn                          plaintext     2026-12-13T00:23:54.110Z
+private.auth.adBindPassword                    plaintext     2026-12-13T00:23:54.185Z
+private.auth.jwtSigningSecret                  plaintext     2026-10-17T06:53:55.092Z
+private.inbound.imap.password                  plaintext     2026-10-21T18:10:46.427Z
+private.smtp.password                          plaintext     2026-10-21T18:10:05.545Z
+private.security.auditWebhook.secret           ok            2026-12-07T09:08:26.549Z
+private.assets.reminders.recipients            empty         2026-10-30T06:52:49.428Z
+counts: unreadable=0 malformed=0 non-string=0 previous-key=0 plaintext=5 ok=1 empty=1
+```
+
+Šta to znači:
+
+- **nijedan red nije neotvoriv** (`unreadable=0`, `malformed=0`) — aplikacija danas čita svih 7, pa fix
+  ništa ne kvari, a i korisnikov `private.auth.adBindPassword` je i dalje plaintext i i dalje radi;
+- jedini envelopovani red (`private.security.auditWebhook.secret`, `ok`) **otvara se ključem koji koristi
+  i CI**, što je nezavisna potvrda da je `key_source=mfa-derived` ključ isti onaj pod kojim aplikacija piše
+  (MFA-derived, bez `SETTINGS_ENCRYPTION_KEY`);
+- pet plaintext redova je **higijena, ne kvar** — `W3.24` ih čita nepromijenjene, a `--apply` ih envelopuje.
+
+**Popravka nije izvršena u ovom paketu, svjesno.** `--apply` bi zamijenio plaintext LDAPS red envelopeom;
+ako se u trenutku izvršenja na stacku vrti build stariji od ovog paketa, taj isti red bi se čitao kao šifrat
+i bind bi pao — tačno kvar koji korisnik zabranjuje. Redoslijed je zato: potvrdi da je `master` (`077a9b3c`
+ili noviji) deployan, pa pusti popravku (isti posao, `settings_secret_inventory_apply=true`):
+
+```
+node dist/src/cli/settings-secret-inventory.js --apply --confirm-key-id b32d995169d9 --reason "W3.24 backfill"
+```
+
+Komanda odbija upis sa drugim `key_id`, odbija `key_source=development` bez `--allow-development-key`, i
+svaki prepisani red provjerava čitanjem nazad (plaintext prije == poslije). Ako ijedan ne prođe, izlaz je 1
+i `failed` imenuje ključ — ništa se ne „popravlja u tišini".
+
 ## 8. Traceability
 
 - nalaz: `BA-settings-12` → ovaj dokument; audit [07](../audits/07-settings.md) §11 (status) i §14d (isporuka);
