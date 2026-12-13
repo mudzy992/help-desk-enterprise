@@ -119,6 +119,8 @@ services:
       PEERDNS: ${VPN_PEER_DNS:-172.22.0.10}
       INTERNAL_SUBNET: 10.13.13.0
       # Klijent rutira kroz tunel: WG podmreža + docker mreža (DC = 172.22.0.10).
+      # Napomena: neke verzije slike ovo ignorišu i generišu 0.0.0.0/0 (full
+      # tunnel) — popravi u conf-u prije importa (README §12.1).
       PEER_ALLOWED_IPS: ${VPN_PEER_ALLOWED_IPS:-10.13.13.0/24,172.22.0.0/16}
     ports:
       - "${VPN_BIND:-0.0.0.0}:${VPN_PORT:-51820}:${VPN_PORT:-51820}/udp"

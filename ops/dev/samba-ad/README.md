@@ -383,8 +383,10 @@ LDAPS (636) nije potreban za join ni na jednom putu i ostaje interni.
    - `Endpoint = <DDNS hostname>:51820` — ako piše IP, `VPN_SERVER_URL` nije
      bio postavljen pri generisanju: postavi ga pa za svjež konfig promijeni
      `VPN_PEERS` (npr. `win102`) i redeploy — novi peer dobija novi konfig;
-   - `AllowedIPs` mora sadržavati **`10.13.13.0/24, 172.22.0.0/16`** — ako
-     nedostaje docker mreža, dodaj je ručno prije importa;
+   - `AllowedIPs` — ako piše `0.0.0.0/0, ::/0` (full tunnel — sav saobraćaj
+     VM-a ide kroz server), za split tunnel promijeni u
+     **`10.13.13.0/24, 172.22.0.0/16`** prije importa (internet ide direktno);
+     oba oblika rade za join;
    - `DNS = 172.22.0.10`.
 
 ### 12.2 A — WireGuard: klijent na Windows VM
