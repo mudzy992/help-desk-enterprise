@@ -15,6 +15,8 @@
 # db_net (ista eksterna mreža kao u glavnom docker-compose.yml). Javno NIJE
 # izložen — port 636 sluša samo na 127.0.0.1 hosta (SSH tunel za vanjske
 # alate, vidi README). LAM (web UI) je servis `samba-lam` (ldap.ba101.top).
+# Windows domain-join portovi (53/88/389/445/...) su u varijanti
+# `docker-compose.join.yml` — README §12.
 #
 # Konzistentnost (validira entrypoint.sh): SAMBA_FQDN MORA biti
 # <SAMBA_HOSTNAME>.<SAMBA_REALM mala slova> — TLS certifikat DC-a nosi to ime.
@@ -41,10 +43,15 @@ services:
       SVC_BIND_PASSWORD: ${SVC_BIND_PASSWORD:-Bind-Lozinka-2026!}
       SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:-Test-Lozinka-2026!}
       SEED_MAIL_DOMAIN: ${SEED_MAIL_DOMAIN:-servicedesk.local}
+      # Dinamički RPC opseg — entrypoint ga upisuje u smb.conf (domain join, §12).
+      AD_RPC_PORT_RANGE: ${AD_RPC_PORT_RANGE:-49152-49252}
     ports:
       # LDAPS SAMO na loopback hosta — nije dostupan s interneta.
       # Vanjski LDAP alati idu preko SSH tunela (README §5).
       - "127.0.0.1:${LDAPS_HOST_PORT:-636}:636"
+      # Windows domain-join portovi (DNS/Kerberos/LDAP/SMB/RPC) NISU ovdje —
+      # host često drži 445/53 i onda cijeli deploy pada (address already in
+      # use). Za join se koristi varijanta docker-compose.join.yml (README §12).
     volumes:
       - samba-data:/var/lib/samba
       - samba-etc:/etc/samba
@@ -88,11 +95,47 @@ services:
       - default
     restart: unless-stopped
 
+  # WireGuard VPN — PREPORUČENI put za Windows domain join (README §12).
+  # Windows VM se tunelira u docker mrežu: vidi DC kao 172.22.0.10 (stabilno,
+  # radi i iza dinamičkog javnog IP-a), bez objavljivanja AD portova i bez
+  # hosts fajla. Jedini host port: UDP 51820 (VPN_PORT).
+  samba-ad-vpn:
+    image: lscr.io/linuxserver/wireguard:latest
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"
+      net.ipv4.ip_forward: "1"
+    environment:
+      TZ: ${TZ:-Europe/Sarajevo}
+      # Endpoint u klijent konfigu — OBAVEZNO DDNS hostname (VPN_SERVER_URL),
+      # nikad IP: kad se javni IP promijeni, konfig mora ostati važeći.
+      SERVERURL: ${VPN_SERVER_URL:-auto}
+      SERVERPORT: ${VPN_PORT:-51820}
+      # Ime klijenta → /config/peer_win10/peer_win10.conf (više: zarezom).
+      PEERS: ${VPN_PEERS:-win10}
+      # DNS klijenta = Samba interni DNS → resolv domena bez hosts fajla.
+      PEERDNS: ${VPN_PEER_DNS:-172.22.0.10}
+      INTERNAL_SUBNET: 10.13.13.0
+      # Klijent rutira kroz tunel: WG podmreža + docker mreža (DC = 172.22.0.10).
+      # Napomena: neke verzije slike ovo ignorišu i generišu 0.0.0.0/0 (full
+      # tunnel) — popravi u conf-u prije importa (README §12.1).
+      PEER_ALLOWED_IPS: ${VPN_PEER_ALLOWED_IPS:-10.13.13.0/24,172.22.0.0/16}
+    ports:
+      - "${VPN_BIND:-0.0.0.0}:${VPN_PORT:-51820}:${VPN_PORT:-51820}/udp"
+    volumes:
+      - wg-config:/config
+    networks:
+      - db_net
+    restart: unless-stopped
+
 volumes:
   samba-data:
   samba-etc:
   samba-export:
   lam-config:
+  wg-config:
 
 networks:
   db_net:
