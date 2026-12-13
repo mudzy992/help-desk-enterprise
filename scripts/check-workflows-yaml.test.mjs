@@ -128,7 +128,10 @@ test("CI E2E radi na PR-u, scheduleu, dispatchu i na push u master — uz provje
       "needs.changes.outputs.code == 'true') || " +
       "github.event_name == 'schedule' || " +
       "(github.event_name == 'workflow_dispatch' && inputs.install_spec == '' && " +
-      "inputs.service_form_pattern_audit != true) ) && " +
+      // W3.94: a settings-inventory dispatch is a database read, not a browser
+      // pass — the same exclusion the service-form inventory already has.
+      "inputs.service_form_pattern_audit != true && " +
+      "inputs.settings_secret_inventory != true) ) && " +
       "( inputs.skip_gates == true || " +
       "(needs.backend.result == 'success' && needs.frontend.result == 'success') )",
   );
