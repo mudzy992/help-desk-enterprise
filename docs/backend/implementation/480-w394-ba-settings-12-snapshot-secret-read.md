@@ -212,6 +212,46 @@ Komanda odbija upis sa drugim `key_id`, odbija `key_source=development` bez `--a
 svaki prepisani red provjerava čitanjem nazad (plaintext prije == poslije). Ako ijedan ne prođe, izlaz je 1
 i `failed` imenuje ključ — ništa se ne „popravlja u tišini".
 
+## 10. Prvi `--apply` na živom stacku (2026-10-29) i popravka audit ugovora
+
+Operater je pustio popravku na svom stacku (`node dist/src/cli/settings-secret-inventory.js --apply
+--confirm-key-id b32d995169d9 --reason "W3.24 backfill"`, `key_source=mfa-derived`):
+
+```
+repair: repaired=5 verified=5 concurrent_skip=0 failed=0 untouched=0
+settings-secret-inventory failed: AUDIT_METADATA_FIELD_NOT_ALLOWED:security.settings_secrets.reencrypted:keyId
+```
+
+**Redovi su zdravi, ispis je bio preuranjen — i to je bio pravi defekt.** Popravka je prošla u cjelini
+(5/5 prepisano i pročitano nazad, 0 preskočenih, 0 palih; `empty` red se s pravom ne dira), ali je
+`recordAuditEntry` odbio zapis jer je schema akcije dozvoljavala samo
+`alreadyCurrent|concurrentSkip|reason|reencrypted|unreadable|via`, a CLI je pisao i `keyId`, `keySource`,
+`repaired`, `verified`, `untouched`, `failed`. Gora polovina: zapis se pisao **samo ako je nešto
+prepravljeno**, pa je ponovni `--apply` (koji nema šta da popravi) bio jedini put do zapisa — a taj put je
+tada takođe mogao ostati bez zapisa. Tajna prepisana bez traga u auditu nije prihvatljiv ishod.
+
+Popravka (`W3.94a`):
+
+- schema `security.settings_secrets.reencrypted` proširena na **11 dozvoljenih polja**
+  (`alreadyCurrent, concurrentSkip, failed, keyId, keySource, reason, reencrypted, untouched, unreadable,
+  verified, via`) — sve brojevi ili zatvoren vokabular; `keyId` je 12-hex fingerprint ključa, nikad
+  materijal, i tako je i zapisano u komentaru registra;
+- audit zapis se piše na **svaki** `--apply` (kao `secrets.js reencrypt-settings`), ne samo kad je
+  `repaired > 0` — no-op prolaz je i dalje operaterova radnja nad ključem i sada može da zatvori zapis;
+- metadata se sklapa u izvezenoj `repairAuditMetadata(...)`, da bi spec mogao da je provjeri **protiv
+  stvarnog `prepareAuditEntry`**, a ne protiv ručno prepisane liste;
+- ako zapis i dalje padne, CLI kaže tačno šta je stanje („redovi su popravljeni i verifikovani,
+  `repaired=N verified=N`, zapis odbijen: …") i vraća **1** — ne tvrdi više „failed" za redove, ne krije
+  uzrok.
+
+Dokaz: `src/cli/settings-secret-inventory.cli.spec.ts` 7/7 (novi test prolazi kroz `prepareAuditEntry`),
+`audit-action-schema-registry.spec.ts` + `audit-event-policy.spec.ts` 27/27, `settings-secret-inventory`
+7/7, `settings-secret-snapshot-read` 5/5, `change-log-mutation-coverage` 12/12; `tsc --noEmit` čist.
+
+**Za operatera:** stanje baze je već uredno — pet redova je envelopovano istim (MFA-derived) ključem i
+pročitano nazad, `unreadable=0`, LDAPS bind radi. Preostaje samo da se, na buildu sa ovom popravkom, pusti
+`--apply` još jednom: sada je to no-op nad redovima i upisuje nedostajući audit zapis.
+
 ## 8. Traceability
 
 - nalaz: `BA-settings-12` → ovaj dokument; audit [07](../audits/07-settings.md) §11 (status) i §14d (isporuka);

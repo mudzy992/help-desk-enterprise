@@ -173,7 +173,24 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
   // numbers the run committed and `outcome` separates start from completion.
   [auditLogActions.cliCommandExecuted]: schema(['command', 'confirmation', 'counts', 'environment', 'mode', 'outcome', 'reason', 'targetFingerprint']),
   [auditLogActions.securityMfaSecretsReencrypted]: schema(['alreadyCurrent', 'concurrentSkip', 'reason', 'reencrypted', 'unreadable', 'via']),
-  [auditLogActions.securitySettingsSecretsReencrypted]: schema(['alreadyCurrent', 'concurrentSkip', 'reason', 'reencrypted', 'unreadable', 'via']),
+  // W3.94a: the inventory repair reports what the 2026-10-29 run needed and never
+  // had — which key did it (`keyId`, a hash prefix, never key material), where that
+  // key came from (`keySource`), and, per class, what was written and proven by
+  // reading the row back (`reencrypted`, `verified`, `untouched`, `failed`). All of
+  // them are counts or a closed vocabulary; no value is ever carried.
+  [auditLogActions.securitySettingsSecretsReencrypted]: schema([
+    'alreadyCurrent',
+    'concurrentSkip',
+    'failed',
+    'keyId',
+    'keySource',
+    'reason',
+    'reencrypted',
+    'unreadable',
+    'untouched',
+    'verified',
+    'via',
+  ]),
   [auditLogActions.securityAuditWebhookKeyRotated]: schema(['keyId', 'previousKeyId', 'rotatedAt', 'graceKeyPresent']),
   [auditLogActions.auditRetentionPurged]: schema(['purged', 'purgedTotal', 'throughCreatedAt', 'throughHash', 'throughId']),
   [auditLogActions.opsAlertAcknowledged]: schema(['key', 'severity']),

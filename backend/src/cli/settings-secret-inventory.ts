@@ -128,6 +128,35 @@ const stateOrder: readonly SettingsSecretInventoryState[] = [
   'empty',
 ];
 
+/**
+ * The audit metadata of one repair. Exported so the spec can assert it against the
+ * real audit policy instead of trusting that the two lists stay in step — the
+ * `AUDIT_METADATA_FIELD_NOT_ALLOWED` failure of 2026-10-29 was exactly that drift.
+ */
+export function repairAuditMetadata(input: {
+  readonly inventory: { readonly keyId: string | null; readonly keySource: string };
+  readonly repair: {
+    readonly repaired: readonly string[];
+    readonly verified: number;
+    readonly skippedConcurrentChange: readonly string[];
+    readonly failed: readonly string[];
+    readonly untouched: readonly unknown[];
+  };
+  readonly reason: string | null;
+}): Record<string, unknown> {
+  return {
+    reason: input.reason,
+    via: 'server',
+    keyId: input.inventory.keyId,
+    keySource: input.inventory.keySource,
+    reencrypted: input.repair.repaired.length,
+    verified: input.repair.verified,
+    untouched: input.repair.untouched.length,
+    concurrentSkip: input.repair.skippedConcurrentChange.length,
+    failed: input.repair.failed.length,
+  };
+}
+
 export async function main(
   argv: readonly string[] = process.argv.slice(2),
   env: NodeJS.ProcessEnv = process.env,
@@ -196,24 +225,37 @@ export async function main(
         console.log(`untouched key=${key.key} state=${key.state}`);
       }
       for (const key of repair.failed) console.log(`FAILED key=${key}`);
-      if (repair.repaired.length > 0) {
+      /*
+        W3.94a: audited on **every** `--apply`, exactly like `secrets.js
+        reencrypt-settings` — a run that found nothing to rewrite is still an
+        operator action on the key, and skipping the entry would leave a repair
+        that crashed *after* writing its rows unaudited (which is what happened on
+        2026-10-29: the entry was rejected and there was no second chance, because a
+        re-run has nothing left to repair).
+      */
+      try {
         await recordAuditEntry(prisma as unknown as PrismaService, {
           action: auditLogActions.securitySettingsSecretsReencrypted,
           entityType: auditLogEntityTypes.securityKey,
           entityId: 'SETTINGS_ENCRYPTION_KEY',
           actorUserId: null,
-          metadata: {
+          metadata: repairAuditMetadata({
+            inventory,
+            repair,
             reason: command.reason,
-            via: 'server',
-            keyId: inventory.keyId,
-            keySource: inventory.keySource,
-            repaired: repair.repaired.length,
-            verified: repair.verified,
-            untouched: repair.untouched.length,
-            concurrentSkip: repair.skippedConcurrentChange.length,
-            failed: repair.failed.length,
-          } as never,
+          }) as never,
         });
+      } catch (error) {
+        // The rows are already rewritten and verified; say exactly that, and fail,
+        // because a secret rewrite nobody recorded is not an acceptable outcome.
+        console.error(
+          `The repair itself is verified (repaired=${repair.repaired.length} verified=${repair.verified}), ` +
+            `but the audit entry was rejected: ${(error as Error).message}`,
+        );
+        console.error(
+          'Rows are fine; the record is not. Fix the audit schema and re-run --apply (a no-op run records the entry).',
+        );
+        return 1;
       }
       const clean =
         repair.failed.length === 0 &&

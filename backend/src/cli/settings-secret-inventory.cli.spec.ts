@@ -1,4 +1,10 @@
-import { main, parseSettingsSecretInventoryArgs } from './settings-secret-inventory';
+import { auditLogActions, auditLogEntityTypes } from '../modules/audit-log/audit-log.constants';
+import { prepareAuditEntry } from '../modules/audit-log/audit-event-policy';
+import {
+  main,
+  parseSettingsSecretInventoryArgs,
+  repairAuditMetadata,
+} from './settings-secret-inventory';
 
 /**
  * W3.94 (`BA-settings-12`): the CLI's guard rails are part of the answer — a
@@ -104,5 +110,42 @@ describe('settings-secret-inventory CLI', () => {
       spy.mockRestore();
       if (previous !== undefined) process.env.DATABASE_URL = previous;
     }
+  });
+
+  /*
+    Live run 2026-10-29 (the operator's own stack): the repair wrote and verified all
+    five rows, then died with
+    `AUDIT_METADATA_FIELD_NOT_ALLOWED:security.settings_secrets.reencrypted:keyId`.
+    A secret rewrite without an audit entry is not acceptable, and a re-run has
+    nothing left to repair — so the metadata and the action schema are checked here,
+    against the real policy, instead of by hand.
+  */
+  it('every field the repair records is allowed by the audit action schema', () => {
+    const metadata = repairAuditMetadata({
+      inventory: { keyId: 'b32d995169d9', keySource: 'mfa-derived' },
+      repair: {
+        repaired: ['private.auth.adBindPassword'],
+        verified: 1,
+        skippedConcurrentChange: [],
+        failed: [],
+        untouched: [],
+      },
+      reason: 'W3.24 backfill',
+    });
+
+    const prepared = prepareAuditEntry({
+      action: auditLogActions.securitySettingsSecretsReencrypted,
+      entityType: auditLogEntityTypes.securityKey,
+      entityId: 'SETTINGS_ENCRYPTION_KEY',
+      actorUserId: null,
+      metadata: metadata as never,
+    });
+
+    expect(Object.keys(prepared.metadata as Record<string, unknown>).sort()).toEqual(
+      ['concurrentSkip', 'failed', 'keyId', 'keySource', 'reason', 'reencrypted', 'untouched', 'verified', 'via'],
+    );
+    // The key id is a fingerprint, not key material: nothing in the entry can be
+    // turned back into a secret.
+    expect(JSON.stringify(prepared.metadata)).not.toContain('enc:v1:');
   });
 });
