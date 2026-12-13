@@ -48,24 +48,38 @@ export const settingsSecretInventoryUsage =
 export function parseSettingsSecretInventoryArgs(
   argv: readonly string[],
 ): SettingsSecretInventoryCommand | null {
-  const read = (name: string): string | null => {
-    const index = argv.indexOf(`--${name}`);
-    if (index === -1) return null;
+  const booleanFlags = new Set(['--apply', '--allow-development-key']);
+  const valueFlags = new Set(['--confirm-key-id', '--reason']);
+  const seen = new Set<string>();
+  let apply = false;
+  let allowDevelopmentKey = false;
+  let confirmKeyId: string | null = null;
+  let reason: string | null = null;
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const flag = argv[index];
+    if (flag === undefined || !flag.startsWith('--')) return null;
+    // A flag repeated twice is a typo, not a stronger instruction.
+    if (seen.has(flag)) return null;
+    seen.add(flag);
+    if (booleanFlags.has(flag)) {
+      if (flag === '--apply') apply = true;
+      else allowDevelopmentKey = true;
+      continue;
+    }
+    if (!valueFlags.has(flag)) return null;
     const value = argv[index + 1];
-    return value === undefined || value.startsWith('--') ? null : value;
-  };
-  const apply = argv.includes('--apply');
-  const allowDevelopmentKey = argv.includes('--allow-development-key');
-  const confirmKeyId = read('confirm-key-id');
-  const reason = read('reason');
+    if (value === undefined || value.startsWith('--')) return null;
+    index += 1;
+    if (flag === '--confirm-key-id') confirmKeyId = value;
+    else reason = value;
+  }
+
   if (!apply) {
+    // Read-only mode takes no repair arguments at all: silently ignoring one
+    // would let an operator believe a repair ran.
     if (confirmKeyId !== null || reason !== null || allowDevelopmentKey) return null;
-    return {
-      apply: false,
-      confirmKeyId: null,
-      reason: null,
-      allowDevelopmentKey: false,
-    };
+    return { apply: false, confirmKeyId: null, reason: null, allowDevelopmentKey: false };
   }
   if (confirmKeyId === null || reason === null || reason.trim().length < 5) {
     return null;

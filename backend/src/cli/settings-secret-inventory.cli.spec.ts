@@ -67,7 +67,27 @@ describe('settings-secret-inventory CLI', () => {
   });
 
   it('exits 2 on an unknown argument, before opening a database', async () => {
-    await expect(main(['--bogus'])).resolves.toBe(2);
+    /*
+      The regression this catches (CI, 2026-10-29): an unknown flag used to be
+      ignored, so the command instead ran a real dry run — and in a job that has
+      `DATABASE_URL` set it tried to connect. The URL here is deliberately
+      unreachable, so accepting `--bogus` fails the test instead of passing
+      quietly.
+    */
+    const previous = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = 'postgresql://nobody@127.0.0.1:1/nothing';
+    const errors: string[] = [];
+    const spy = jest.spyOn(console, 'error').mockImplementation((line: string) => {
+      errors.push(line);
+    });
+    try {
+      await expect(main(['--bogus'])).resolves.toBe(2);
+      expect(errors.join('\n')).toContain('Usage:');
+    } finally {
+      spy.mockRestore();
+      if (previous === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previous;
+    }
   });
 
   it('exits 2 without DATABASE_URL, and says so', async () => {

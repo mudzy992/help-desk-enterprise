@@ -173,6 +173,7 @@ describe('settings secret reads inside a request (W3.94, BA-settings-12)', () =>
     );
 
     const previous = process.env.SETTINGS_ENCRYPTION_KEY;
+    const previousFallback = process.env.SETTINGS_ENCRYPTION_KEY_PREVIOUS;
     const rotated = randomBytes(32).toString('base64');
     process.env.SETTINGS_ENCRYPTION_KEY = rotated;
     delete process.env.SETTINGS_ENCRYPTION_KEY_PREVIOUS;
@@ -189,6 +190,11 @@ describe('settings secret reads inside a request (W3.94, BA-settings-12)', () =>
       ).rejects.toThrow();
     } finally {
       process.env.SETTINGS_ENCRYPTION_KEY = previous;
+      if (previousFallback === undefined) {
+        delete process.env.SETTINGS_ENCRYPTION_KEY_PREVIOUS;
+      } else {
+        process.env.SETTINGS_ENCRYPTION_KEY_PREVIOUS = previousFallback;
+      }
     }
   });
 });
