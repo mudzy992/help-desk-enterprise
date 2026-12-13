@@ -29,10 +29,12 @@ Sadržaj:
 |---|---|---|
 | `samba-ad` | Samba 4 AD DC (LDAP + LDAPS + Kerberos + interni DNS) | `ldaps://<SAMBA_FQDN>:636` sa mreže `db_net`; sa hosta preko `127.0.0.1:<LDAPS_HOST_PORT>` (loopback, **nije javno**) |
 | `samba-lam` | LAM web UI (LDAP Account Manager) | preko Coolify FQDN-a (npr. `https://ldap.ba101.top`) |
+| `samba-ad-vpn` | WireGuard VPN za Windows domain join (§12) | `UDP 51820` (`VPN_PORT`); tunel vidi docker mrežu — AD portovi ostaju interni |
 
 Mreže: `db_net` (eksterna, dijele je backend/worker helpdesk aplikacije) i
 `default` (za Coolify proxy). Trajni podaci su u named volumenima `samba-data`,
-`samba-etc`, `samba-export` i `lam-config` — redeploy ih ne briše.
+`samba-etc`, `samba-export`, `lam-config` i `wg-config` (WireGuard ključevi) —
+redeploy ih ne briše.
 
 Fajlovi:
 
@@ -40,7 +42,8 @@ Fajlovi:
 |---|---|
 | `Dockerfile`, `entrypoint.sh` | Debian + Samba. Domen se provizionira pri prvom startu; entrypoint **validira konzistentnost** hostname/realm/FQDN i izvozi CA u `export/samba-ca.pem`. |
 | `Dockerfile.lam`, `lam-init.sh`, `templates/` | LAM sa **Active Directory profilom** (windowsUser/windowsGroup moduli, tree view, OU editor). `lam-init.sh` popravlja nepotpun config direktorij (vidi §10) i osigurava AD profil na svakom startu. |
-| `docker-compose.yml` | Servisi, env interpolacija, LDAPS na loopback, healthcheck. |
+| `docker-compose.yml` | Servisi (AD + LAM + WireGuard), env interpolacija, LDAPS na loopback, healthcheck. |
+| `docker-compose.join.yml` | Varijanta s AD join portovima za Windows domenu — put B (§12.3). |
 | `seed.sh` | Demo stablo po uzoru na produkciju (vidi §8), korisnici s dijakriticima, bind nalog, grupe uloga, radne stanice, rubni slučajevi. `--bulk N` za test paginacije. |
 | `scenario.sh` | Izmjene za checklistu verifikacije (premještanje, deaktivacija, uloge…). |
 | `apply-settings.sh` | Upis svih AD/LDAPS postavki u helpdesk aplikaciju odjednom. |
@@ -91,6 +94,10 @@ ključeve iz tabele zalijepiti u **Coolify → Environment** resursa.
 | `LDAPS_HOST_PORT` | `636` | Port na `127.0.0.1` hosta za LDAPS (samo loopback). |
 | `AD_JOIN_BIND` | `127.0.0.1` | Bind adresa za domain-join portove (53/88/464/389/445/135/RPC/3268). `127.0.0.1` = zatvoreno; za Windows join postavi na IP servera (§12) + firewall. |
 | `AD_RPC_PORT_RANGE` | `49152-49252` | Dinamički RPC opseg (entrypoint ga upisuje u smb.conf, kompozicija objavljuje). Za RSAT/ADUC proširiti (§12). |
+| `VPN_SERVER_URL` | `auto` | WireGuard endpoint u klijent konfigu — **postavi na DDNS hostname** (npr. `sql.ba101.top`), nikad IP (§12.1). |
+| `VPN_PORT` | `51820` | UDP port WireGuarda (host + klijent konfig). |
+| `VPN_PEERS` | `win10` | Imena peer-ova (zarezom) → `/config/peer_<ime>/peer_<ime>.conf`. |
+| `VPN_PEER_DNS` | `172.22.0.10` | DNS klijenta kroz tunel (Samba interni DNS). |
 
 Primjer za prilagođeni domen `FIRMA.LOCAL`:
 
@@ -339,10 +346,67 @@ montira (Coolify ih imenuje po svojoj šemi) — zgodno i kod promjene realma (v
 ## 12. Domain join Windows mašine
 
 Windows 10/11 se joina na testnu domenu (`SERVICEDESK.LOCAL`) isto kao na pravi
-Active Directory — Samba 4 AD DC je puni domenski kontroler. LDAPS (636) za join
-nije potreban i ostaje interni; join koristi standardne AD portove.
+Active Directory — Samba 4 AD DC je puni domenski kontroler. Dva puta:
 
-### 12.1 Priprema servera
+| Put | Kada koristiti | Šta treba |
+|---|---|---|
+| **A. WireGuard VPN (preporučeno)** | radi uvijek — i iza dinamičkog javnog IP-a, i kad ISP blokira AD portove, i kad host drži 445 | jedan UDP port; WireGuard aplikacija na VM-u |
+| **B. Direktni AD portovi (alternativa)** | host ima slobodne AD portove i stabilnu putanju do VM-a | `AD_JOIN_BIND`, port-forward za 8+ portova, hosts fajl |
+
+LDAPS (636) nije potreban za join ni na jednom putu i ostaje interni.
+
+### 12.1 A — WireGuard: priprema servera
+
+1. **Coolify → Environment** (pa redeploy):
+
+   ```bash
+   VPN_SERVER_URL=<DDNS hostname servera>     # npr. sql.ba101.top — NE IP!
+   ```
+
+   Endpoint u klijent konfigu mora biti **hostname** (DDNS) — kad se javni IP
+   promijeni, konfig ostaje važeći. Ostalo ima defaulte: `VPN_PORT=51820`,
+   `VPN_PEERS=win10`, `VPN_PEER_DNS=172.22.0.10`. Servis `samba-ad-vpn` diže
+   se uz ostatak kompozicije (iz `docker-compose.yml` — bez prebacivanja
+   Docker Compose Location).
+
+2. **Ruter** (ako je server iza NAT-a): port-forward **UDP `VPN_PORT` (51820)**
+   → LAN IP servera. Može ostati i potpuno otvoren — bez kriptografskog ključa
+   je port beskoristan.
+
+3. **Uzmi klijent konfig** (Coolify terminal na servisu, ili `docker exec`):
+
+   ```bash
+   docker compose exec samba-ad-vpn cat /config/peer_win10/peer_win10.conf
+   ```
+
+   U fajlu provjeri prije importa:
+   - `Endpoint = <DDNS hostname>:51820` — ako piše IP, `VPN_SERVER_URL` nije
+     bio postavljen pri generisanju: postavi ga pa za svjež konfig promijeni
+     `VPN_PEERS` (npr. `win102`) i redeploy — novi peer dobija novi konfig;
+   - `AllowedIPs` mora sadržavati **`10.13.13.0/24, 172.22.0.0/16`** — ako
+     nedostaje docker mreža, dodaj je ručno prije importa;
+   - `DNS = 172.22.0.10`.
+
+### 12.2 A — WireGuard: klijent na Windows VM
+
+1. Instaliraj **WireGuard for Windows** (wireguard.com/install).
+2. *Import tunnel(s) from file* → odaberi preuzeti `.conf` → **Activate**.
+3. Provjera (CMD):
+
+   ```cmd
+   ping 172.22.0.10
+   nslookup dc1.servicedesk.local
+   ```
+
+   Oba moraju raditi — **bez hosts fajla** i bez dodatnih mrežnih postavki.
+
+Napomene: dok je tunel aktivan, DNS klijenta je Samba interni DNS (internet
+radi preko forwardera); tunel mora biti aktivan za join i domenske operacije
+(Windows kasnije pamti logon i bez njega, ali sync/GPO rade samo kroz tunel).
+Kroz tunel VM vidi cijelu docker mrežu `172.22.0.0/16` (bonus: i helpdesk
+backend za debug).
+
+### 12.3 B — Direktni AD portovi (alternativa)
 
 1. Provjeri da li su AD portovi slobodni na hostu (445 je često zauzet — npr.
    smbd/ksmbd ili zaostali kontejner):
@@ -361,9 +425,8 @@ nije potreban i ostaje interni; join koristi standardne AD portove.
      sudo systemctl disable --now smbd      # ili: ksmbd, nmbd
      sudo ss -lntp | grep 445               # mora biti prazno
      ```
-   - **servis koji mora ostati** (npr. smbd kojeg koristiš): direktna objava
-     portova ne može raditi (host port može imati samo jednog vlasnika) —
-     javi se da dogovorimo VPN pristup (WireGuard) umjesto direktne objave.
+   - **servis koji mora ostati**: direktna objava portova ne može raditi
+     (host port može imati samo jednog vlasnika) — koristi put A (WireGuard).
 
 2. U **Coolify → General → Docker Compose Location** promijeni na
    `/docker-compose.join.yml` (ista kompozicija + AD join portovi; nazad na
@@ -372,15 +435,16 @@ nije potreban i ostaje interni; join koristi standardne AD portove.
 3. U **Coolify → Environment** postavi bind adresu za AD portove:
 
    ```bash
-   AD_JOIN_BIND=<IP servera do kojeg Windows mašina rutira>
+   AD_JOIN_BIND=0.0.0.0
    ```
 
-   Default je `127.0.0.1` (loopback). Postavljanjem na IP servera (npr. onaj
-   na koji ide SSH) objavljuju se AD portovi ispod. **Firewall-om ograniči
-   pristup na svoju IP** — izložen AD DC bez ograničenja je meta čak i kao
-   testni.
+   `0.0.0.0` = sluša na svim lokalnim interfejsima (javni IP se može mijenjati
+   — ne utiče). Iza rutera: port-forward za portove ispod → LAN IP servera.
+   **Firewall-om ograniči pristup gdje možeš** — izložen AD DC je meta čak i
+   kao testni.
 
-4. Firewall (host + eventualni provider) — dozvoli ka IP-u Windows mašine/VM-a:
+4. Firewall/forward (ruter + host + eventualni provider) — ka IP-u Windows
+   mašine/VM-a:
 
    | Port | Protokol | Zašto |
    |---|---|---|
@@ -393,31 +457,28 @@ nije potreban i ostaje interni; join koristi standardne AD portove.
    | `49152–49252` | TCP | dinamički RPC (`AD_RPC_PORT_RANGE`) |
    | `3268` | TCP | Global Catalog |
 
-5. Provjera sa Windows mašine (CMD):
+   Napomena: neki ISP-i blokiraju dolazni 88/445 — u tom slučaju ovaj put ne
+   može proći i ostaje put A.
 
-   ```cmd
-   nslookup dc1.servicedesk.local <IP-servera>
-   nslookup servicedesk.local <IP-servera>
+5. **Hosts fajl na VM-u (bez njega ne radi)** — Samba DNS za
+   `dc1.servicedesk.local` vraća IP docker mreže (`172.22.0.10`) koji nije
+   rutabilan van hosta. U `C:\Windows\System32\drivers\etc\hosts` (Notepad
+   kao Admin):
+
+   ```
+   <javni IP servera>    dc1.servicedesk.local
    ```
 
-   Mora vratiti IP DC-a. Ako nslookup ide ka routeru/DHCP resolveru — to je
-   pogrešan DNS: domena postoji samo na našem DNS-u (Samba interni DNS).
+   **Pri svakoj promjeni javnog IP-a ovaj red (i DNS ispod) treba ažurirati**
+   — glavni razlog zašto je put A bolji iza dinamičkog IP-a.
 
-### 12.2 Hosts fajl na Windows mašini (VAŽNO)
+6. DNS na VM = `<javni IP servera>` (samo njega) + provjera:
 
-Samba DNS za `dc1.servicedesk.local` vraća IP **docker mreže** (npr.
-`172.22.0.10`) koji nije rutabilan izvan hosta. Zato na Windows mašini u
-`C:\Windows\System32\drivers\etc\hosts` (Notepad kao Administrator) dodaj:
+   ```cmd
+   nslookup dc1.servicedesk.local <javni IP servera>
+   ```
 
-```
-<IP-servera>    dc1.servicedesk.local
-```
-
-SRV zapisi domene idu preko pravog DNS-a; samo A zapis DC-a se preklapa ovim
-redom. (Alternativa: VM na istom serveru sa NIC-om na docker bridge mreži —
-tada je `172.22.0.10` direktan i hosts red nije potreban.)
-
-### 12.3 Vrijeme
+### 12.4 Vrijeme (oba puta)
 
 Kerberos traži razliku satova < 5 min. Neka oba sistema budu NTP-sinhronizovana;
 ako nisu, podesi sat na VM-u prije joina. Provjera:
@@ -426,9 +487,10 @@ ako nisu, podesi sat na VM-u prije joina. Provjera:
 w32tm /stripchart /computer:dc1.servicedesk.local /samples:5 /dataonly
 ```
 
-### 12.4 Join korak-po-korak
+### 12.5 Join korak-po-korak (oba puta)
 
-1. Na VM: DNS server = `<IP-servera>` (samo njega — kućni router ne rješava domenu).
+1. Mreža VM-a spremna: **put A** — tunel aktivan (§12.2); **put B** — hosts
+   red + DNS kao u §12.3.
 2. (Preporuka) pre-kreiraj computer računar u `OU=Radne stanice` i postavi
    hostname VM-a na to ime prije joina (inače objekat završi u `CN=Computers`,
    ne u našem OU):
@@ -451,15 +513,25 @@ w32tm /stripchart /computer:dc1.servicedesk.local /samples:5 /dataonly
    korisnici (`SEED_USER_PASSWORD`, §8) ili novi preko LAM-a (§5). Neka se
    vrijeme sinkronizuje s domenom: `w32tm /config /syncfromflags:domhier /update`.
 
-### 12.5 Problemi
+### 12.6 Problemi
 
+**Put A (WireGuard):**
+- **Tunel se ne diže** — `docker compose logs samba-ad-vpn`; na hostu bez
+  WireGuard kernel modula javi grešku (moderni Linux ga ima u kernelu).
+- **`ping 172.22.0.10` radi, `nslookup` ne** — u `.conf` fajlu nedostaje
+  `DNS = 172.22.0.10` ili `AllowedIPs` nema `172.22.0.0/16` (§12.1 korak 3).
+- **`Endpoint` u konfigu je IP, ne hostname** — `VPN_SERVER_URL` nije bio
+  postavljen pri generisanju konfiga (§12.1 korak 3).
+- **Radi samo dok javni IP ostane isti** — opet je Endpoint IP umjesto DDNS
+  hostnama (gornja stavka).
+
+**Put B (direktni portovi):**
 - **"Domain controller ... could not be contacted"** — provjeri `nslookup
-  dc1.servicedesk.local <IP-servera>`, hosts fajl (§12.2) i prolaz UDP 53/389.
-- **"clock skew too great" / `KRB_AP_ERR_SKEW`** — satovi (§12.3).
+  dc1.servicedesk.local <IP>`, hosts fajl (§12.3 korak 5) i prolaz UDP 53/389.
+- **"clock skew too great" / `KRB_AP_ERR_SKEW`** — satovi (§12.4).
 - **`failed to bind host port ...: address already in use`** pri deployu —
-  nešto na hostu drži taj port (npr. 445: smbd ili zaostali kontejner); vidi
-  §12.1 korak 1. Za brzi povratak na zeleno: vrati Docker Compose Location na
-  `/docker-compose.yml` (bez join portova).
+  nešto na hostu drži taj port (§12.3 korak 1); za brzi povratak na zeleno:
+  vrati Docker Compose Location na `/docker-compose.yml`.
 - **ADUC/RSAT ne otvara OU-e (RPC greške)** — proširi `AD_RPC_PORT_RANGE` na
   `49152-65535` (entrypoint sam usklađuje smb.conf) pa redeploy; napomena:
   docker-proxy tada pravi po jedan proces po portu.
