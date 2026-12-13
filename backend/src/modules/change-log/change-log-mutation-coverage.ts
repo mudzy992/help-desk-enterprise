@@ -228,6 +228,13 @@ export const changeLogMutationDispositions: readonly ChangeLogMutationDispositio
     reason: 'Rotacija tajni je ops radnja iz runbooka; svaki upis zapisuje AuditLog kroz recordAuditEntry.',
   },
   {
+    module: 'cli/settings-secret-inventory.ts',
+    entityTypes: [changeLogEntityTypes.setting],
+    category: 'audit-log-owner',
+    reason:
+      'W3.94 inventar/popravka secret redova je ops radnja iz runbooka; svaki upis zapisuje AuditLog kroz recordAuditEntry.',
+  },
+  {
     module: 'modules/config-versioning/apply-routing-snapshot.ts',
     entityTypes: [changeLogEntityTypes.routingRule],
     category: 'config-snapshot',
