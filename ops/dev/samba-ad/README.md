@@ -344,18 +344,36 @@ nije potreban i ostaje interni; join koristi standardne AD portove.
 
 ### 12.1 Priprema servera
 
-1. U **Coolify → Environment** postavi bind adresu za AD portove i redeploy-aj:
+1. Provjeri da li su AD portovi slobodni na hostu (445 je često zauzet — npr.
+   smbd/ksmbd ili zaostali kontejner):
+
+   ```bash
+   sudo ss -lntp | grep -E ':(53|88|389|445|135|3268) '
+   docker ps --format '{{.Names}}  {{.Ports}}' | grep -E '445|636'
+   ```
+
+   - **zaostali kontejner** (npr. `samba-ad-...` starog datuma): `docker rm -f <ime>` pa nastavi;
+   - **servis koji ti ne treba** (npr. smbd kojeg ne koristiš): zaustavi ga;
+   - **servis koji mora ostati** (npr. smbd kojeg koristiš): direktna objava
+     portova ne može raditi (host port može imati samo jednog vlasnika) —
+     javi se da dogovorimo VPN pristup (WireGuard) umjesto direktne objave.
+
+2. U **Coolify → General → Docker Compose Location** promijeni na
+   `/docker-compose.join.yml` (ista kompozicija + AD join portovi; nazad na
+   `/docker-compose.yml` kad ti join više ne treba) pa redeploy-aj.
+
+3. U **Coolify → Environment** postavi bind adresu za AD portove:
 
    ```bash
    AD_JOIN_BIND=<IP servera do kojeg Windows mašina rutira>
    ```
 
-   Default je `127.0.0.1` (sve zatvoreno, kao i do sada). Postavljanjem na IP
-   servera (npr. onaj na koji ide SSH) objavljuju se AD portovi ispod.
-   **Firewall-om ograniči pristup na svoju IP** — izložen AD DC bez ograničenja
-   je meta čak i kao testni.
+   Default je `127.0.0.1` (loopback). Postavljanjem na IP servera (npr. onaj
+   na koji ide SSH) objavljuju se AD portovi ispod. **Firewall-om ograniči
+   pristup na svoju IP** — izložen AD DC bez ograničenja je meta čak i kao
+   testni.
 
-2. Firewall (host + eventualni provider) — dozvoli ka IP-u Windows mašine/VM-a:
+4. Firewall (host + eventualni provider) — dozvoli ka IP-u Windows mašine/VM-a:
 
    | Port | Protokol | Zašto |
    |---|---|---|
@@ -368,7 +386,7 @@ nije potreban i ostaje interni; join koristi standardne AD portove.
    | `49152–49252` | TCP | dinamički RPC (`AD_RPC_PORT_RANGE`) |
    | `3268` | TCP | Global Catalog |
 
-3. Provjera sa Windows mašine (CMD):
+5. Provjera sa Windows mašine (CMD):
 
    ```cmd
    nslookup dc1.servicedesk.local <IP-servera>
@@ -431,8 +449,10 @@ w32tm /stripchart /computer:dc1.servicedesk.local /samples:5 /dataonly
 - **"Domain controller ... could not be contacted"** — provjeri `nslookup
   dc1.servicedesk.local <IP-servera>`, hosts fajl (§12.2) i prolaz UDP 53/389.
 - **"clock skew too great" / `KRB_AP_ERR_SKEW`** — satovi (§12.3).
-- **`bind ... 53: address already in use`** pri startu kontejnera — host već
-  drži port 53; postavi `AD_JOIN_BIND` na konkretan IP (ne `0.0.0.0`) i ponovi.
+- **`failed to bind host port ...: address already in use`** pri deployu —
+  nešto na hostu drži taj port (npr. 445: smbd ili zaostali kontejner); vidi
+  §12.1 korak 1. Za brzi povratak na zeleno: vrati Docker Compose Location na
+  `/docker-compose.yml` (bez join portova).
 - **ADUC/RSAT ne otvara OU-e (RPC greške)** — proširi `AD_RPC_PORT_RANGE` na
   `49152-65535` (entrypoint sam usklađuje smb.conf) pa redeploy; napomena:
   docker-proxy tada pravi po jedan proces po portu.

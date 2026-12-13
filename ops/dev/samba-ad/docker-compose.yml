@@ -15,6 +15,8 @@
 # db_net (ista eksterna mreža kao u glavnom docker-compose.yml). Javno NIJE
 # izložen — port 636 sluša samo na 127.0.0.1 hosta (SSH tunel za vanjske
 # alate, vidi README). LAM (web UI) je servis `samba-lam` (ldap.ba101.top).
+# Windows domain-join portovi (53/88/389/445/...) su u varijanti
+# `docker-compose.join.yml` — README §12.
 #
 # Konzistentnost (validira entrypoint.sh): SAMBA_FQDN MORA biti
 # <SAMBA_HOSTNAME>.<SAMBA_REALM mala slova> — TLS certifikat DC-a nosi to ime.
@@ -47,23 +49,9 @@ services:
       # LDAPS SAMO na loopback hosta — nije dostupan s interneta.
       # Vanjski LDAP alati idu preko SSH tunela (README §5).
       - "127.0.0.1:${LDAPS_HOST_PORT:-636}:636"
-      # ── Domain-join portovi za Windows mašine (README §12) ──────────────
-      # DNS/Kerberos/LDAP/CLDAP/SMB/RPC — bez njih Windows join ne može
-      # pronaći domenu. Default 127.0.0.1 = zatvoreno (kao i do sada); za
-      # join postavi AD_JOIN_BIND na IP servera i firewall-om ograniči na
-      # svoju IP. LDAPS iznad ostaje uvijek samo loopback.
-      - "${AD_JOIN_BIND:-127.0.0.1}:53:53/udp"     # DNS (Windows MORA koristiti DC kao DNS)
-      - "${AD_JOIN_BIND:-127.0.0.1}:53:53/tcp"
-      - "${AD_JOIN_BIND:-127.0.0.1}:88:88/udp"     # Kerberos
-      - "${AD_JOIN_BIND:-127.0.0.1}:88:88/tcp"
-      - "${AD_JOIN_BIND:-127.0.0.1}:464:464/udp"   # kpasswd (promjena lozinke)
-      - "${AD_JOIN_BIND:-127.0.0.1}:464:464/tcp"
-      - "${AD_JOIN_BIND:-127.0.0.1}:389:389/udp"   # CLDAP — DC locator; bez njega join pada
-      - "${AD_JOIN_BIND:-127.0.0.1}:389:389/tcp"
-      - "${AD_JOIN_BIND:-127.0.0.1}:445:445/tcp"   # SMB (SYSVOL, netlogon)
-      - "${AD_JOIN_BIND:-127.0.0.1}:135:135/tcp"   # RPC endpoint mapper
-      - "${AD_JOIN_BIND:-127.0.0.1}:${AD_RPC_PORT_RANGE:-49152-49252}:${AD_RPC_PORT_RANGE:-49152-49252}"  # dinamički RPC (netlogon/samr)
-      - "${AD_JOIN_BIND:-127.0.0.1}:3268:3268/tcp" # Global Catalog
+      # Windows domain-join portovi (DNS/Kerberos/LDAP/SMB/RPC) NISU ovdje —
+      # host često drži 445/53 i onda cijeli deploy pada (address already in
+      # use). Za join se koristi varijanta docker-compose.join.yml (README §12).
     volumes:
       - samba-data:/var/lib/samba
       - samba-etc:/etc/samba
