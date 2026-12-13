@@ -90,6 +90,18 @@ Sloj je u **naslovu testa** (`raised:` / `mapped:`), pa se iz izlaza vidi šta j
 | `jest src/modules/config-versioning` | **53 suite / 386 testova prošlo**, 6 integracionih preskočeno bez Postgresa |
 | `check-audit-policy-mocks`, `check-route-test-coverage`, `wiring:check`, ESLint | zeleni |
 
+## 3a. CI dokaz
+
+| run | šta je mjereno | ishod |
+| --- | --- | --- |
+| PR [#187](https://github.com/mudzy992/help-desk-enterprise/pull/187) `49102286329` (`777b5955`) | Backend build + test | ✓ 6m21s |
+| | Backend container + supply chain | ✓ 3m54s |
+| | Frontend build + test | ✓ 3m23s |
+| | Docs guard | ✓ 10s |
+| | Backend PostgreSQL + Redis integration (integracioni specovi modula) | ✓ 18m2s |
+| | k6 `49102286303` | ✓ 8m34s |
+| | E2E critical flows | ✗ prvi prolaz 3m25s (`09-config-ops`, timeout na `#session-email` — nijedna asercija o konfiguraciji nije izvršena) → **rerun ✓ 1m42s**, 1 spec / 1 passed |
+
 ## 4. Šta ostaje otvoreno (i zašto nije u ovom paketu)
 
 - **E2E 09** i dalje ne pokriva sve iz §11 (dupli E2E, realtime, UI tokove). Matrica dokazuje šta modul može dokazati unit/integration slojem; E2E pokrivenost je zaseban posao i nije P3 nalaz ovog modula.
