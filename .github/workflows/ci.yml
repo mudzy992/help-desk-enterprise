@@ -888,6 +888,9 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      # The report is published as a check-run summary: Actions log blobs are not
+      # reachable from the analysis sandbox that consumes these runs, the REST API is.
+      checks: write
     defaults:
       run:
         working-directory: backend
@@ -980,11 +983,13 @@ jobs:
             node dist/src/cli/settings-secret-inventory.js "$@" || code=$?
             return "$code"
           }
+          REPORT="$RUNNER_TEMP/settings-secret-inventory.txt"
+          : > "$REPORT"
           set +e
           DRY_OUTPUT=$(run_inventory)
           DRY_CODE=$?
           set -e
-          printf '%s\n' "$DRY_OUTPUT"
+          printf '%s\n' "$DRY_OUTPUT" | tee -a "$REPORT"
           KEY_ID=$(printf '%s\n' "$DRY_OUTPUT" | sed -n 's/.*key_id=\([0-9a-f]\{12\}\).*/\1/p' | head -n 1)
           if [ "$APPLY" != "true" ]; then
             if [ "$DRY_CODE" -ne 0 ]; then
@@ -1014,15 +1019,37 @@ jobs:
           fi
           set +e
           # shellcheck disable=SC2086 # the flag is a fixed literal, never user text
-          run_inventory --apply --confirm-key-id "$KEY_ID" --reason "CI settings secret repair (run ${GITHUB_RUN_ID})" $EXTRA_FLAGS
+          run_inventory --apply --confirm-key-id "$KEY_ID" --reason "CI settings secret repair (run ${GITHUB_RUN_ID})" $EXTRA_FLAGS | tee -a "$REPORT"
           APPLY_CODE=$?
           set -e
           if [ "$APPLY_CODE" -ne 0 ]; then
             echo "::error title=Settings secret repair failed::A written row did not read back to the same plaintext, or rows remain. Nothing was silently overwritten; inspect the log above."
             exit "$APPLY_CODE"
           fi
-          node dist/src/cli/settings-secret-inventory.js
+          node dist/src/cli/settings-secret-inventory.js | tee -a "$REPORT"
           echo "Repair complete and verified: every secret row holds an envelope the current key opens."
+
+      - name: Publish the inventory summary as a check run
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          REPORT="$RUNNER_TEMP/settings-secret-inventory.txt"
+          if [ ! -s "$REPORT" ]; then
+            echo "No inventory output was produced; nothing to publish."
+            exit 0
+          fi
+          # Key names, states and counts only — the CLI never prints a setting value.
+          jq -Rs --arg sha "$GITHUB_SHA" --arg conclusion "$([ "$OUTCOME" = "success" ] && echo success || echo failure)" \
+            '{name: "Settings secret inventory summary", head_sha: $sha, status: "completed",
+              conclusion: $conclusion,
+              output: {title: "Settings secret inventory (E2E_DATABASE_URL)", summary: .}}' \
+            "$REPORT" > "$RUNNER_TEMP/settings-secret-inventory-check-run.json"
+          gh api "repos/${GITHUB_REPOSITORY}/check-runs" --method POST \
+            --input "$RUNNER_TEMP/settings-secret-inventory-check-run.json" > /dev/null
+          echo "Summary published as the check run \"Settings secret inventory summary\"."
 
   e2e:
     name: E2E critical flows
@@ -1061,7 +1088,8 @@ jobs:
           needs.changes.outputs.code == 'true') ||
         github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && inputs.install_spec == '' &&
-          inputs.service_form_pattern_audit != true)
+          inputs.service_form_pattern_audit != true &&
+          inputs.settings_secret_inventory != true)
       ) &&
       (
         inputs.skip_gates == true ||
