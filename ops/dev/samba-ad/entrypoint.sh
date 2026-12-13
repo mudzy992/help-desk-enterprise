@@ -10,7 +10,8 @@ set -eu
 : "${SAMBA_ADMIN_PASSWORD:?SAMBA_ADMIN_PASSWORD must be set}"
 
 SAMBA_DB="/var/lib/samba/private/sam.ldb"
-SAMBA_CA="/var/lib/samba/private/tls/ca.pem"
+TLS_DIR="/var/lib/samba/private/tls"
+SAMBA_CA="${TLS_DIR}/ca.pem"
 EXPORT_DIR="/export"
 EXPORT_CA="${EXPORT_DIR}/samba-ca.pem"
 
@@ -55,15 +56,15 @@ fi
 mkdir -p "${EXPORT_DIR}"
 
 # ── Provizija domena ─────────────────────────────────────────────────────────
-# Self-heal: sam.ldb bez TLS certifikata znači da je provizija ranije prekinuta
-# (npr. redeploy usred prvog starta) — takvo stanje je neupotrebljivo za LDAPS,
-# pa se čisti i provizionira ponovo (sadržaj testnog AD-a se u tom slučaju gubi).
+# Self-heal: sam.ldb bez private/krb5.conf znači da je provizija prekinuta prije
+# kraja (krb5.conf nastaje na samom kraju provizije) — takvo stanje se čisti i
+# provizionira ponovo (sadržaj testnog AD-a se u tom slučaju gubi).
 NEED_PROVISION=0
 if [ ! -f "${SAMBA_DB}" ]; then
     NEED_PROVISION=1
-elif [ ! -s "${SAMBA_CA}" ] || [ ! -s /var/lib/samba/private/tls/cert.pem ] || [ ! -s /var/lib/samba/private/tls/key.pem ]; then
-    echo "[samba-ad] UPOZORENJE: AD baza postoji, ali TLS certifikati nedostaju —"
-    echo "[samba-ad]   provizija je ranije prekinuta (npr. redeploy usred prvog starta)."
+elif [ ! -f /var/lib/samba/private/krb5.conf ]; then
+    echo "[samba-ad] UPOZORENJE: AD baza postoji, ali provizija nije završena (nema krb5.conf) —"
+    echo "[samba-ad]   vjerovatno je prekinuta (npr. redeploy usred prvog starta)."
     echo "[samba-ad]   Brišem nepotpuno stanje i provizioniram domen ponovo (sadržaj AD-a se gubi)."
     rm -rf /var/lib/samba/* /etc/samba/smb.conf
     NEED_PROVISION=1
@@ -100,6 +101,39 @@ else
         echo "[samba-ad]   down -v) pa ponovni start — to briše samba-data/samba-etc." >&2
         exit 1
     fi
+fi
+
+# ── TLS certifikati ──────────────────────────────────────────────────────────
+# Samba pri proviziji kreira SAMO private/tls direktorij — certifikate ne
+# generiše, pa ih pravimo ovdje: self-signed CA + server cert potpisan od CA.
+# Putanje tls/ca.pem|cert.pem|key.pem su Samba defaulti (relativno uz private
+# dir) i smb.conf ih ne mora navoditi. SAN pokriva FQDN (DNS alias), hostname,
+# localhost i 127.0.0.1 (tunel/alati).
+if [ ! -s "${SAMBA_CA}" ] || [ ! -s "${TLS_DIR}/cert.pem" ] || [ ! -s "${TLS_DIR}/key.pem" ]; then
+    echo "[samba-ad] TLS certifikati ne postoje — generišem self-signed CA + server cert..."
+    mkdir -p "${TLS_DIR}"
+    openssl genrsa -out "${TLS_DIR}/ca.key" 2048
+    openssl req -x509 -new -nodes -key "${TLS_DIR}/ca.key" -sha256 -days 3650 \
+        -subj "/CN=${EXPECTED_FQDN} CA" \
+        -addext "basicConstraints=critical,CA:TRUE" \
+        -addext "keyUsage=critical,keyCertSign,cRLSign" \
+        -out "${TLS_DIR}/ca.pem"
+    openssl genrsa -out "${TLS_DIR}/key.pem" 2048
+    openssl req -new -key "${TLS_DIR}/key.pem" -subj "/CN=${EXPECTED_FQDN}" -out "${TLS_DIR}/cert.csr"
+    cat > /tmp/tls-san.cnf <<EOF
+[server_cert]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:${EXPECTED_FQDN},DNS:${HOST_LOWER},DNS:localhost,IP:127.0.0.1
+EOF
+    openssl x509 -req -in "${TLS_DIR}/cert.csr" -CA "${SAMBA_CA}" -CAkey "${TLS_DIR}/ca.key" \
+        -CAcreateserial -days 3650 -sha256 \
+        -extfile /tmp/tls-san.cnf -extensions server_cert -out "${TLS_DIR}/cert.pem"
+    rm -f "${TLS_DIR}/cert.csr" /tmp/tls-san.cnf
+    chmod 600 "${TLS_DIR}/key.pem" "${TLS_DIR}/ca.key"
+    chmod 644 "${SAMBA_CA}" "${TLS_DIR}/cert.pem"
+    echo "[samba-ad] TLS certifikati generisani (3650 dana, SAN: ${EXPECTED_FQDN}, ${HOST_LOWER}, localhost, 127.0.0.1)."
 fi
 
 # ── CA certifikat: provjera + izvoz za klijente (helpdesk backend, alati) ─────
