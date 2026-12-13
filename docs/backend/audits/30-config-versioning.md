@@ -137,6 +137,9 @@ Invalidation je sada **dug, ne pokušaj**. `activate`/`rollback` zakazuju `confi
 **Status (W3.92, 2026-10-29): `-19` zatvoren.** [`478`](../implementation/478-w392-ba-config-versioning-19-audit-for-creates-reads-and-refusals.md).
 Audit politika control planea je sada eksplicitna i izvršna. Četiri nove akcije: **`config_version.create`** (u **istoj** transakciji koja upisuje red, kroz `withinTransaction` hook — nema verzije bez autora), **`config_version.validate`** (presuda sa `valid`, `issueCount`, `status` i do 10 **kodova**, nikad poruka koje citiraju vrijednosti), **`config_version.content_read`** (`diff`, `apply_plan`, `import_preview` — sve što vraća sadržaj) i **`config_version.attempt_refused`** (`operation` + `reason` = kod koji je pozivalac dobio, za activate/rollback/shadow/validate/import/preview/export). Novi entity tip **`config_package`** daje paketu vlastiti identitet, jer odbijen import nema `ConfigVersion` red; bez `packageId` koristi se `sha256:` digest bajtova fajla. **Politika:** čitanje **sadržaja** je fail-closed (nema zapisa ⇒ nema konfiguracije), **odbijanje** je best-effort (pozivalac je već odbijen; pad zapisa se loguje, odgovor ostaje tačan 4xx), a **metadata čitanja** (`list`, `get`) se namjerno **ne** auditiraju — vraćaju činjenice o redu, ne vrijednosti, i njihov audit bi na pollingu zakopao zanimljive redove. Export i shadow ostaju pokriveni `W3.31`/`W3.64`. Dokaz: 5 novih testova u `config-version-audit.service.spec.ts` + 5 u `config-version-audit-context.spec.ts` + po 2 u `create-config-version-row.spec.ts` i `config-version-status-cas.spec.ts`, svi kroz **stvarni** `appendAuditLog` (registar + allowlista se izvršavaju u testu). Sljedeći po planu: **`-20`** (`W3.93`, test matrica).
 
+**Status (W3.93, 2026-10-29): `-20` zatvoren.** [`479`](../implementation/479-w393-ba-config-versioning-20-test-matrix.md).
+Compile-blokade su nestale u `W3.32`/`W3.33`; drugi dio nalaza je ostao tačan i pogoršao se — **59 spec fajlova** i nigdje zapisano koji dokazuje koju tvrdnju, a **19 od 36** kodova odbijanja nije bilo imenovano ni u jednom specu. Sada je dokaz **tabela koja se provjerava**: `config-versioning-test-matrix.ts` nosi **19 fraza** (10 iz §11 + `concurrency`/`fault`/`parity` + audit, odbijanja, matrica, API, retention) i **19 redova** sa `claim`, `specs` i **tačnim naslovom testa**; `config-versioning-test-matrix.spec.ts` čita fajlove s diska i pada na pet načina (obrisan spec, preimenovan test, spec-siroče, nemapirana fraza, neimenovan kod), sa sintetičkim testom za svaki. `config-versioning-refusals.spec.ts` imenuje **svih 36** kodova — 15 „raised" na funkciji koja odbija, 4 „mapped" na API granici (i to piše u naslovu testa). `config-versioning-authorization.spec.ts` zatvara „scoped/global auth" iz §11 čitanjem iste metadata koju čita guard. Dokaz: 53 suite / **386 testova** zeleno, 6 integracionih preskočeno bez Postgresa.
+
 ## 11. Testovi i E2E
 
 Pokrenuto:
@@ -188,7 +191,7 @@ E2E 09 pokriva create, validate, shadow, UI, activate i rollback happy path. Ne 
 | BA-config-versioning-17    | P2       | Cache invalidation tokom apply transakcije nema dokaz cross-instance post-commit koherencije | zatvoreno (W3.69, [436](../implementation/436-w369-ba-config-versioning-17-post-commit-invalidation.md)) |
 | BA-config-versioning-18    | P3       | Shadow sample zadnjih 200 tiketa nije stratifikovan ni coverage-mjeren                      | zatvoreno (W3.91, [477](../implementation/477-w391-ba-config-versioning-18-stratified-shadow-sample.md)) |
 | BA-config-versioning-19    | P3       | Create/validate/shadow/failure i read/export audit politika nije potpuna                    | zatvoreno (W3.92, [478](../implementation/478-w392-ba-config-versioning-19-audit-for-creates-reads-and-refusals.md)) |
-| BA-config-versioning-20    | P3       | Tri od četiri suitea compile-blockirana; nema concurrency/fault/parity test matrice         | otvoreno |
+| BA-config-versioning-20    | P3       | Tri od četiri suitea compile-blockirana; nema concurrency/fault/parity test matrice         | zatvoreno (W3.93, [479](../implementation/479-w393-ba-config-versioning-20-test-matrix.md)) |
 
 ## 14. Ključne korekcije
 
@@ -211,6 +214,11 @@ Uzorak više nije „zadnjih 200 tiketa" nego **stratifikovan izbor** od 200 iz 
 
 **Status: zatvoreno.** [`478`](../implementation/478-w392-ba-config-versioning-19-audit-for-creates-reads-and-refusals.md).
 Create i validate više nisu nevidljivi: kreiranje piše `config_version.create` unutar transakcije koja upisuje red (`withinTransaction` hook u `createConfigVersionRow`, pa retry numeracije ponavlja hook umjesto da duplira zapis), a `validate(id, actorUserId)` piše `config_version.validate` i kada je presuda **ne**. Čitanje sadržaja (`diff`, `apply_plan`, `import_preview`) piše `config_version.content_read`, a svaka odbijena mutacija `config_version.attempt_refused` sa kodom koji je pozivalac dobio. Entitet je `config_version` ili novi `config_package`; paket bez `packageId` dobija `sha256:` digest bajtova. Čitanje sadržaja je **fail-closed**, odbijanje **best-effort** (log + tačan 4xx), metadata čitanja se **ne** auditiraju. Nema migracije.
+
+## 14c. Isporuka `BA-config-versioning-20` (W3.93)
+
+**Status: zatvoreno.** [`479`](../implementation/479-w393-ba-config-versioning-20-test-matrix.md).
+Matrica dokaza je kod, ne rečenica: 19 redova × 19 fraza, svaki red pokazuje na specove i na **tačan naslov testa**, a guard (`config-versioning-test-matrix.spec.ts`, 9 testova, 8 sintetičkih) pada kad dokaz nestane, kad se preimenuje, kad spec ostane siroče, kad fraza ostane nemapirana i kad kod odbijanja nije imenovan. `config-versioning-refusals.spec.ts` (19 testova) imenuje svih 36 kodova — 15 podignutih na funkciji, 4 mapirana na API granici (400/400/400/503, sloj u naslovu testa). `config-versioning-authorization.spec.ts` (15 testova) tvrdi klasnu read politiku, nasljeđivanje pet read ruta i override osam mutirajućih. Bez promjene produkcijskog koda i bez migracije.
 
 ## 15. Baseline score
 
