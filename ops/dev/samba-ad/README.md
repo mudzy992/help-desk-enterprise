@@ -302,6 +302,17 @@ testnog AD-a se u tom slučaju gubi). Izbjegavajte deploy/restart dok prvi start
 na serveru pokrenite **`./reset.sh`** (ili `docker compose down -v`; briše
 `samba-data`/`samba-etc`/`samba-export`/`lam-config`!) pa ponovni start i `seed.sh`.
 
+**`ldapwhoami` javlja „Extended Operation(1.3.6.1.4.1.4203.1.11.3) not supported"**
+→ nije greška autentikacije: Samba AD ne podržava OpenLDAP „Whoami" produženu
+operaciju koju `ldapwhoami` alat šalje nakon binda — bind je zapravo prošao.
+Za verifikaciju kredencijala koristite `ldapsearch`, npr.:
+
+```bash
+LDAPTLS_REQCERT=never ldapsearch -LLL -x -H ldaps://127.0.0.1:636 \
+  -D 'CN=svc-helpdesk,OU=Ostali Accounti,DC=servicedesk,DC=local' \
+  -w '<lozinka>' -s base -b 'DC=servicedesk,DC=local' dn
+```
+
 **Port `636` je zauzet na hostu** → postavite `LDAPS_HOST_PORT` (npr. `1636`) u
 okruženju i prilagodite SSH tunel.
 
