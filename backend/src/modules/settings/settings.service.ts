@@ -366,11 +366,10 @@ export class SettingsService {
         definition.key,
       );
       if (fresh.listed) {
-        const value =
-          fresh.value === undefined || fresh.value === null
-            ? null
-            : readStoredSettingValue(definition, fresh.value);
-        return this.validateStoredValue(definition, value);
+        return this.validateStoredValue(
+          definition,
+          this.openStoredValue(definition, fresh.value),
+        );
       }
       return this.validateStoredValue(
         definition,
@@ -384,7 +383,33 @@ export class SettingsService {
       key: definition.key,
       readOne: () => this.readStoredValue(definition),
     });
-    return this.validateStoredValue(definition, stored);
+    /*
+      W3.94 (`BA-settings-12`): the snapshot branch used to hand the raw column to
+      validation, so a `secret` row answered with its `enc:v1:` envelope inside a
+      request while the same key answered with plaintext outside one. Every branch
+      now opens the value through the same boundary as `readStoredValue`.
+    */
+    return this.validateStoredValue(
+      definition,
+      this.openStoredValue(definition, stored),
+    );
+  }
+
+  /**
+   * The secret boundary, applied to a value that did **not** come from
+   * `readStoredValue`: a row read from the per-request listing, or the critical
+   * read's fresh row. A snapshot may hold either representation — the listing
+   * holds what the column holds (ciphertext for a secret), while
+   * `rememberAfterWrite` / `rememberCriticalSettingValue` keep the plaintext of
+   * the write that just happened — and `readStoredSettingValue` is the function
+   * that accepts both without guessing.
+   */
+  private openStoredValue(
+    definition: SettingDefinition,
+    stored: unknown,
+  ): unknown {
+    if (stored === null || stored === undefined) return null;
+    return readStoredSettingValue(definition, stored) ?? null;
   }
 
   /**

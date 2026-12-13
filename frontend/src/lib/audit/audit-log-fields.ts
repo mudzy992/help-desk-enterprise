@@ -3,10 +3,18 @@ export const knownAuditMetadataFields = [
   "aaguid",
   "credentialFingerprint",
   "deviceName",
+  // W3.94: settings secret inventory repair — rows that did not read back.
+  "failed",
   "ip",
+  // W3.94: which settings key performed the repair (never the key material).
+  "keyId",
+  // W3.94: explicit | mfa-derived | development — where that key came from.
+  "keySource",
   "presentedCounter",
   "remainingPasskeys",
   "removed",
+  // W3.94: rows the settings secret repair re-wrapped.
+  "repaired",
   "storedCounter",
   // W2.22 (`BA-users-03`): the credential-boundary cut of an account transition.
   "cutoffAt",
@@ -52,6 +60,9 @@ export const knownAuditMetadataFields = [
   "resolution",
   "rootCause",
   "title",
+  "untouched",
+  // W3.94: rows read back and decrypted to the same plaintext after the repair.
+  "verified",
   "workaround",
   "channel",
   "channels",

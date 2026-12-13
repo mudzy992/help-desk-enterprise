@@ -220,7 +220,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-settings-09 | P2       | Last-write-wins nema revision/ETag i može tiho izgubiti administratorsku izmjenu              | zatvoreno (W3.59, [465](../implementation/465-w359-ba-settings-09-settings-revision-etag-preview-token.md)) | M        |
 | BA-settings-10 | P3       | Key/string/JSON vrijednosti nemaju jedinstvene centralne size granice                         | zatvoreno (W3.89, [475](../implementation/475-w389-ba-settings-10-central-value-budget.md)) | M        |
 | BA-settings-11 | P3       | Realtime key allowlist je ručno održavana i ne prati registry metadata                        | zatvoreno (W3.90, [476](../implementation/476-w390-ba-settings-11-propagation-policy.md)) | S        |
-| BA-settings-12 | P3       | Snapshot read put ne otvara secret envelope, pa HTTP čitanje vraća šifrat umjesto dešifrovane tajne | otvoreno | S        |
+| BA-settings-12 | P3       | Snapshot read put ne otvara secret envelope, pa HTTP čitanje vraća šifrat umjesto dešifrovane tajne | zatvoreno (W3.94, [480](../implementation/480-w394-ba-settings-12-snapshot-secret-read.md)) | S        |
 
 ## 12. Detaljni nalazi
 
@@ -461,6 +461,10 @@ Tačna ponderisana suma prikazanih presjeka je **6,39/10**; naslovna kanonska oc
 - PostgreSQL serializable/concurrency matrica;
 - multi-instance Redis/broker fault test;
 - secret migration/rotation/rollback rehearsal i security review.
+
+### 14d. Isporuka `BA-settings-12` (W3.94)
+
+**Status: zatvoreno.** [`480`](../implementation/480-w394-ba-settings-12-snapshot-secret-read.md). Snapshot grana `resolveValue` više ne vraća sirovu kolonu: vrijednost iz listinga (i svježi red iz critical čitanja) ide kroz `readStoredSettingValue` prije validacije, pa `inside == outside` za svaki ključ. Od 21 `secret` definicije pogođeno je bilo 20 (`private.security.captcha.secretKey` čitan je kroz critical granu i nije bio pogođen); tabela po ključu i čitaocu je u članku §4. Regresija: `settings-secret-snapshot-read.spec.ts` (5) — **4 padaju bez popravke**. Uz paket ide `settings-secret-inventory` CLI (klasifikacija po redu, `--apply` sa `--confirm-key-id`/`--allow-development-key`, provjera čitanjem nazad, `concurrent_skip` umjesto pregazivanja) i istoimeni `workflow_dispatch` posao u `ci.yml` preko `E2E_DATABASE_URL`. Bez migracije; plaintext LDAPS bind red i dalje radi i prije i poslije popravke.
 
 ## 15. Rizik, rollback i acceptance
 

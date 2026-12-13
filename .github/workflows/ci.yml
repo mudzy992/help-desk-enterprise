@@ -110,6 +110,31 @@ on:
         required: false
         type: boolean
         default: false
+      settings_secret_inventory:
+        description: >-
+          W3.94: run only the settings secret inventory against E2E_DATABASE_URL — reads every
+          `isSecret` row and prints its state per key (ok / plaintext / previous-key / unreadable /
+          malformed). Read-only unless settings_secret_inventory_apply is also true.
+        required: false
+        type: boolean
+        default: false
+      settings_secret_inventory_apply:
+        description: >-
+          W3.94: with settings_secret_inventory, encrypt legacy plaintext secret rows (including the
+          hand-entered LDAPS bind password) and re-wrap previous-key envelopes. Needs
+          SETTINGS_ENCRYPTION_KEY (or MFA_ENCRYPTION_KEY) for the E2E stack, the read-only
+          confirmation, and is verified by reading every written row back.
+        required: false
+        type: boolean
+        default: false
+      settings_secret_inventory_allow_development_key:
+        description: >-
+          W3.94: acknowledge that the E2E stack boots WITHOUT SETTINGS_ENCRYPTION_KEY/MFA_ENCRYPTION_KEY,
+          so its envelopes are written with the non-production development key. Only then may a repair
+          run without those repository secrets. Wrong for any other stack.
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -845,6 +870,159 @@ jobs:
             console.log('Rollout gate: no unsafe ACTIVE patterns. Unsafe DRAFT/RETIRED patterns, if any, are non-executable under backend enforcement.');
           }
           NODE
+
+  # W3.94 (BA-settings-12): the fix moved where a secret envelope is opened, not
+  # what the table holds, so the question an operator can still ask is "does every
+  # `isSecret` row hold a value this installation can read?". This job answers it
+  # per key against E2E_DATABASE_URL, and optionally repairs the two states a repair
+  # understands (legacy plaintext, previous-key). The repair is proven, not assumed:
+  # every written row is read back and decrypted to the same plaintext, which is also
+  # what keeps a hand-entered LDAPS bind password working afterwards.
+  settings-secret-inventory:
+    name: Settings secret inventory
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.settings_secret_inventory == true
+    needs: [changes]
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Require explicit production-equivalent confirmation
+        env:
+          CONFIRMED: ${{ inputs.confirm_e2e_database_read_only }}
+        run: |
+          if [ "$CONFIRMED" != "true" ]; then
+            echo "::error title=Inventory not confirmed::Set confirm_e2e_database_read_only=true. No database connection was attempted."
+            exit 1
+          fi
+      - name: Generate Prisma Client without a database connection
+        env:
+          DATABASE_URL: postgresql://settings-inventory-generator:unused@127.0.0.1:5432/unused
+        run: npm run db:generate
+      - run: npm run build
+      - name: Detect optional E2E SSH tunnel configuration
+        id: e2e-ssh
+        env:
+          E2E_SSH_PRIVATE_KEY: ${{ secrets.E2E_SSH_PRIVATE_KEY }}
+          E2E_SSH_HOST: ${{ secrets.E2E_SSH_HOST }}
+        run: |
+          if [ -n "${E2E_SSH_PRIVATE_KEY:-}" ] && [ -n "${E2E_SSH_HOST:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Open optional SSH tunnel to the inventory database
+        if: steps.e2e-ssh.outputs.enabled == 'true'
+        env:
+          E2E_SSH_PRIVATE_KEY: ${{ secrets.E2E_SSH_PRIVATE_KEY }}
+          E2E_SSH_HOST: ${{ secrets.E2E_SSH_HOST }}
+          E2E_SSH_PORT: ${{ secrets.E2E_SSH_PORT }}
+          E2E_SSH_USER: ${{ secrets.E2E_SSH_USER }}
+          E2E_SSH_DB_PORT: ${{ secrets.E2E_SSH_DB_PORT }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "$E2E_SSH_PRIVATE_KEY" > ~/.ssh/settings-secret-inventory
+          chmod 600 ~/.ssh/settings-secret-inventory
+          if ! ssh -o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes -f -N \
+            -i ~/.ssh/settings-secret-inventory -p "${E2E_SSH_PORT:-22}" \
+            -L "15432:127.0.0.1:${E2E_SSH_DB_PORT:-5432}" \
+            "${E2E_SSH_USER:-root}@${E2E_SSH_HOST}" > "$RUNNER_TEMP/settings-secret-inventory-tunnel.log" 2>&1; then
+            echo "::error title=Settings secret inventory tunnel failed::Tunnel setup failed; connection details were suppressed."
+            exit 1
+          fi
+      - name: Inventory, and repair only when asked
+        env:
+          DATABASE_URL: ${{ secrets.E2E_DATABASE_URL }}
+          SSH_TUNNEL_ENABLED: ${{ steps.e2e-ssh.outputs.enabled }}
+          APPLY: ${{ inputs.settings_secret_inventory_apply }}
+          ALLOW_DEVELOPMENT_KEY: ${{ inputs.settings_secret_inventory_allow_development_key }}
+          SETTINGS_ENCRYPTION_KEY: ${{ secrets.SETTINGS_ENCRYPTION_KEY }}
+          SETTINGS_ENCRYPTION_KEY_PREVIOUS: ${{ secrets.SETTINGS_ENCRYPTION_KEY_PREVIOUS }}
+          MFA_ENCRYPTION_KEY: ${{ secrets.MFA_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "::error title=Settings secret inventory unavailable::E2E_DATABASE_URL is not configured; no database query was attempted."
+            exit 1
+          fi
+          # Same refusal as the service-form inventory: with a tunnel configured,
+          # the URL must point at it, so a mis-set secret cannot reach another host.
+          if [ "$SSH_TUNNEL_ENABLED" = "true" ] && ! node <<'NODE'
+          try {
+            const url = new URL(process.env.DATABASE_URL);
+            if (!['127.0.0.1', 'localhost'].includes(url.hostname) || url.port !== '15432') process.exit(1);
+          } catch {
+            process.exit(1);
+          }
+          NODE
+          then
+            echo "::error title=Settings secret inventory refused::The SSH tunnel is configured but E2E_DATABASE_URL does not target the local tunnel."
+            exit 1
+          fi
+          if [ -z "${SETTINGS_ENCRYPTION_KEY:-}${MFA_ENCRYPTION_KEY:-}" ]; then
+            echo "::warning title=No settings key configured::SETTINGS_ENCRYPTION_KEY/MFA_ENCRYPTION_KEY are not in repository secrets, so the inventory can only classify by envelope shape and cannot repair."
+          fi
+          run_inventory() {
+            local code=0
+            node dist/src/cli/settings-secret-inventory.js "$@" || code=$?
+            return "$code"
+          }
+          set +e
+          DRY_OUTPUT=$(run_inventory)
+          DRY_CODE=$?
+          set -e
+          printf '%s\n' "$DRY_OUTPUT"
+          KEY_ID=$(printf '%s\n' "$DRY_OUTPUT" | sed -n 's/.*key_id=\([0-9a-f]\{12\}\).*/\1/p' | head -n 1)
+          if [ "$APPLY" != "true" ]; then
+            if [ "$DRY_CODE" -ne 0 ]; then
+              echo "::error title=Settings secret rows need attention::The inventory reported a state the application cannot read. Details are in the log above (values are never printed)."
+              exit "$DRY_CODE"
+            fi
+            echo "Inventory only: every secret row is readable as stored."
+            exit 0
+          fi
+          if [ -z "${KEY_ID:-}" ]; then
+            echo "::error title=Repair needs the settings key::No key id was printed, which means this environment has no settings encryption key. Nothing was written."
+            exit 1
+          fi
+          # The only way this repair can break a working installation is wrapping the
+          # operator's secrets under a key the application cannot open. Without an
+          # explicit key secret that would be the non-production development key, so a
+          # write then needs the deliberate acknowledgement — and even with it, every
+          # row is read back before the step claims success.
+          EXTRA_FLAGS=""
+          if [ -z "${SETTINGS_ENCRYPTION_KEY:-}${MFA_ENCRYPTION_KEY:-}" ]; then
+            if [ "$ALLOW_DEVELOPMENT_KEY" != "true" ]; then
+              echo "::error title=Repair refused::No SETTINGS_ENCRYPTION_KEY/MFA_ENCRYPTION_KEY secret is configured, so the repair would write envelopes with the development key. Nothing was written. Set the key secret, or acknowledge with settings_secret_inventory_allow_development_key=true if the E2E stack really boots without one."
+              exit 1
+            fi
+            EXTRA_FLAGS="--allow-development-key"
+            echo "::warning title=Repair uses the development key::Acknowledged: the E2E stack boots without an explicit settings key."
+          fi
+          set +e
+          # shellcheck disable=SC2086 # the flag is a fixed literal, never user text
+          run_inventory --apply --confirm-key-id "$KEY_ID" --reason "CI settings secret repair (run ${GITHUB_RUN_ID})" $EXTRA_FLAGS
+          APPLY_CODE=$?
+          set -e
+          if [ "$APPLY_CODE" -ne 0 ]; then
+            echo "::error title=Settings secret repair failed::A written row did not read back to the same plaintext, or rows remain. Nothing was silently overwritten; inspect the log above."
+            exit "$APPLY_CODE"
+          fi
+          node dist/src/cli/settings-secret-inventory.js
+          echo "Repair complete and verified: every secret row holds an envelope the current key opens."
 
   e2e:
     name: E2E critical flows
