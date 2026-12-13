@@ -1124,7 +1124,7 @@
     {
       "id": "BA-config-versioning-20",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W3.93, [479](../implementation/479-w393-ba-config-versioning-20-test-matrix.md))",
       "source": "30-config-versioning.md",
       "owner": "WS-C",
       "wave": 3
