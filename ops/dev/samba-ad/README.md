@@ -98,6 +98,7 @@ ključeve iz tabele zalijepiti u **Coolify → Environment** resursa.
 | `VPN_PORT` | `51820` | UDP port WireGuarda (host + klijent konfig). |
 | `VPN_PEERS` | `win10` | Imena peer-ova (zarezom) → `/config/peer_<ime>/peer_<ime>.conf`. |
 | `VPN_PEER_DNS` | `172.22.0.10` | DNS klijenta kroz tunel (Samba interni DNS). |
+| `VPN_ALLOWED_IPS` | `10.13.13.0/24,172.22.0.0/16` | AllowedIPs u peer konfigu (split tunnel). |
 
 Primjer za prilagođeni domen `FIRMA.LOCAL`:
 
@@ -139,6 +140,20 @@ cp .env.example .env        # promijeniti lozinke
 docker compose up -d --build
 docker compose exec samba-ad seed.sh
 ```
+
+> **Napomena — imena kontejnera kod Coolifyja:** Coolify pokreće compose pod
+> svojim project imenom i imenuje kontejnere `servis-<uuid>-<vrijeme>` (npr.
+> `samba-ad-w4xg...-20261213T193341`). `docker compose exec` iz klona repoa
+> zato ne nalazi servise ("is not running") — koristi `docker exec` sa imenom
+> kontejnera:
+>
+> ```bash
+> docker ps --format '{{.Names}}\t{{.Status}}' | grep samba    # vidi kontejnere
+> docker exec "$(docker ps --format '{{.Names}}' | grep '^samba-ad-' | grep -v -- '-vpn-')" <komanda>
+> ```
+>
+> Komande u ostatku README-a pišu `docker compose exec <servis>` (lokalni
+> compose) — kod Coolifyja ih zamijeni gornjim oblikom (detalji u §12).
 
 ## 4. Prvi start i verifikacija
 
@@ -373,20 +388,27 @@ LDAPS (636) nije potreban za join ni na jednom putu i ostaje interni.
    → LAN IP servera. Može ostati i potpuno otvoren — bez kriptografskog ključa
    je port beskoristan.
 
-3. **Uzmi klijent konfig** (Coolify terminal na servisu, ili `docker exec`):
+3. **Uzmi klijent konfig** — na serveru koristi `docker exec` sa imenom
+   kontejnera (Coolify imenuje kontejnere `servis-<uuid>-<vrijeme>`; obični
+   `docker compose exec` iz klona gleda drugi projekat i javlja
+   "is not running"):
 
    ```bash
-   docker compose exec samba-ad-vpn cat /config/peer_win10/peer_win10.conf
+   docker exec "$(docker ps --format '{{.Names}}' | grep '^samba-ad-vpn-')" \
+       cat /config/peer_win10/peer_win10.conf
    ```
+
+   (Lokalno, bez Coolify-a: `docker compose exec samba-ad-vpn cat ...`;
+   QR kod: `docker exec <kontejner> /app/show-peer win10`.)
 
    U fajlu provjeri prije importa:
    - `Endpoint = <DDNS hostname>:51820` — ako piše IP, `VPN_SERVER_URL` nije
      bio postavljen pri generisanju: postavi ga pa za svjež konfig promijeni
      `VPN_PEERS` (npr. `win102`) i redeploy — novi peer dobija novi konfig;
-   - `AllowedIPs` — ako piše `0.0.0.0/0, ::/0` (full tunnel — sav saobraćaj
-     VM-a ide kroz server), za split tunnel promijeni u
-     **`10.13.13.0/24, 172.22.0.0/16`** prije importa (internet ide direktno);
-     oba oblika rade za join;
+   - `AllowedIPs = 10.13.13.0/24, 172.22.0.0/16` (split tunnel) — postavlja
+     ga `ALLOWEDIPS` env pri regeneraciji konfa. Ako još piše
+     `0.0.0.0/0, ::/0` (full tunnel — sav saobraćaj VM-a ide kroz server),
+     promijeni ručno u navedeno; oba oblika rade za join, split je bolji;
    - `DNS = 172.22.0.10`.
 
 ### 12.2 A — WireGuard: klijent na Windows VM
@@ -498,7 +520,8 @@ w32tm /stripchart /computer:dc1.servicedesk.local /samples:5 /dataonly
    ne u našem OU):
 
    ```bash
-   docker compose exec samba-ad samba-tool computer create WIN10-VM \
+   docker exec "$(docker ps --format '{{.Names}}' | grep '^samba-ad-' | grep -v -- '-vpn-')" \
+       samba-tool computer create WIN10-VM \
        --computerou="OU=Radne stanice" --description="Test VM"
    ```
 
