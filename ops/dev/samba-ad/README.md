@@ -19,6 +19,7 @@ Sadržaj:
 9. [Povezivanje helpdesk aplikacije](#9-povezivanje-helpdesk-aplikacije)
 10. [Rješavanje problema](#10-rješavanje-problema)
 11. [Uklanjanje](#11-uklanjanje)
+12. [Domain join Windows mašine](#12-domain-join-windows-mašine)
 
 ---
 
@@ -88,6 +89,8 @@ ključeve iz tabele zalijepiti u **Coolify → Environment** resursa.
 | `LAM_MASTER_PASSWORD` | `Promijeni-LAM-2026!` | LAM master lozinka (config UI). |
 | `LAM_LANG` | `en_US` | Jezik LAM-a. |
 | `LDAPS_HOST_PORT` | `636` | Port na `127.0.0.1` hosta za LDAPS (samo loopback). |
+| `AD_JOIN_BIND` | `127.0.0.1` | Bind adresa za domain-join portove (53/88/464/389/445/135/RPC/3268). `127.0.0.1` = zatvoreno; za Windows join postavi na IP servera (§12) + firewall. |
+| `AD_RPC_PORT_RANGE` | `49152-49252` | Dinamički RPC opseg (entrypoint ga upisuje u smb.conf, kompozicija objavljuje). Za RSAT/ADUC proširiti (§12). |
 
 Primjer za prilagođeni domen `FIRMA.LOCAL`:
 
@@ -330,3 +333,108 @@ docker compose down -v      # briše i volumene (samba-data, samba-etc, lam-conf
 
 `reset.sh` radi i mimo compose projekta — kontejnera traži preko volumena koje
 montira (Coolify ih imenuje po svojoj šemi) — zgodno i kod promjene realma (vidi §10).
+
+---
+
+## 12. Domain join Windows mašine
+
+Windows 10/11 se joina na testnu domenu (`SERVICEDESK.LOCAL`) isto kao na pravi
+Active Directory — Samba 4 AD DC je puni domenski kontroler. LDAPS (636) za join
+nije potreban i ostaje interni; join koristi standardne AD portove.
+
+### 12.1 Priprema servera
+
+1. U **Coolify → Environment** postavi bind adresu za AD portove i redeploy-aj:
+
+   ```bash
+   AD_JOIN_BIND=<IP servera do kojeg Windows mašina rutira>
+   ```
+
+   Default je `127.0.0.1` (sve zatvoreno, kao i do sada). Postavljanjem na IP
+   servera (npr. onaj na koji ide SSH) objavljuju se AD portovi ispod.
+   **Firewall-om ograniči pristup na svoju IP** — izložen AD DC bez ograničenja
+   je meta čak i kao testni.
+
+2. Firewall (host + eventualni provider) — dozvoli ka IP-u Windows mašine/VM-a:
+
+   | Port | Protokol | Zašto |
+   |---|---|---|
+   | `53` | TCP + UDP | DNS — Windows **mora** koristiti DC kao DNS server |
+   | `88` | TCP + UDP | Kerberos |
+   | `464` | TCP + UDP | promjena lozinke |
+   | `389` | TCP + UDP | LDAP + **CLDAP (UDP 389 = DC locator — bez njega join pada)** |
+   | `445` | TCP | SMB (SYSVOL, netlogon) |
+   | `135` | TCP | RPC endpoint mapper |
+   | `49152–49252` | TCP | dinamički RPC (`AD_RPC_PORT_RANGE`) |
+   | `3268` | TCP | Global Catalog |
+
+3. Provjera sa Windows mašine (CMD):
+
+   ```cmd
+   nslookup dc1.servicedesk.local <IP-servera>
+   nslookup servicedesk.local <IP-servera>
+   ```
+
+   Mora vratiti IP DC-a. Ako nslookup ide ka routeru/DHCP resolveru — to je
+   pogrešan DNS: domena postoji samo na našem DNS-u (Samba interni DNS).
+
+### 12.2 Hosts fajl na Windows mašini (VAŽNO)
+
+Samba DNS za `dc1.servicedesk.local` vraća IP **docker mreže** (npr.
+`172.22.0.10`) koji nije rutabilan izvan hosta. Zato na Windows mašini u
+`C:\Windows\System32\drivers\etc\hosts` (Notepad kao Administrator) dodaj:
+
+```
+<IP-servera>    dc1.servicedesk.local
+```
+
+SRV zapisi domene idu preko pravog DNS-a; samo A zapis DC-a se preklapa ovim
+redom. (Alternativa: VM na istom serveru sa NIC-om na docker bridge mreži —
+tada je `172.22.0.10` direktan i hosts red nije potreban.)
+
+### 12.3 Vrijeme
+
+Kerberos traži razliku satova < 5 min. Neka oba sistema budu NTP-sinhronizovana;
+ako nisu, podesi sat na VM-u prije joina. Provjera:
+
+```cmd
+w32tm /stripchart /computer:dc1.servicedesk.local /samples:5 /dataonly
+```
+
+### 12.4 Join korak-po-korak
+
+1. Na VM: DNS server = `<IP-servera>` (samo njega — kućni router ne rješava domenu).
+2. (Preporuka) pre-kreiraj computer računar u `OU=Radne stanice` i postavi
+   hostname VM-a na to ime prije joina (inače objekat završi u `CN=Computers`,
+   ne u našem OU):
+
+   ```bash
+   docker compose exec samba-ad samba-tool computer create WIN10-VM \
+       --computerou="OU=Radne stanice" --description="Test VM"
+   ```
+
+3. System Properties → Computer name → Change → Domain: `servicedesk.local`
+   → credentials `SERVICEDESK\administrator` + `SAMBA_ADMIN_PASSWORD` → restart.
+
+   Ili PowerShell (Admin):
+
+   ```powershell
+   Add-Computer -DomainName servicedesk.local -Credential (Get-Credential) -Restart
+   ```
+
+4. Poslije restarta: login sa `SERVICEDESK\<korisnik>` — seedovani demo
+   korisnici (`SEED_USER_PASSWORD`, §8) ili novi preko LAM-a (§5). Neka se
+   vrijeme sinkronizuje s domenom: `w32tm /config /syncfromflags:domhier /update`.
+
+### 12.5 Problemi
+
+- **"Domain controller ... could not be contacted"** — provjeri `nslookup
+  dc1.servicedesk.local <IP-servera>`, hosts fajl (§12.2) i prolaz UDP 53/389.
+- **"clock skew too great" / `KRB_AP_ERR_SKEW`** — satovi (§12.3).
+- **`bind ... 53: address already in use`** pri startu kontejnera — host već
+  drži port 53; postavi `AD_JOIN_BIND` na konkretan IP (ne `0.0.0.0`) i ponovi.
+- **ADUC/RSAT ne otvara OU-e (RPC greške)** — proširi `AD_RPC_PORT_RANGE` na
+  `49152-65535` (entrypoint sam usklađuje smb.conf) pa redeploy; napomena:
+  docker-proxy tada pravi po jedan proces po portu.
+- **`nslookup` radi a spajanje ne** — Windows mDNS za `.local`; koristi FQDN
+  ili dodaj domenu u DNS suffix listu.
