@@ -83,6 +83,7 @@ ključeve iz tabele zalijepiti u **Coolify → Environment** resursa.
 | `SAMBA_DOMAIN` | `SERVICEDESK` | NetBIOS ime domena (≤ 15 znakova). |
 | `SAMBA_HOSTNAME` | `dc1` | Ime DC-a. |
 | `SAMBA_FQDN` | `dc1.servicedesk.local` | **MORA biti `<SAMBA_HOSTNAME>.<SAMBA_REALM u malim slovima>`** — to ime nosi TLS certifikat i DNS alias; bez toga LDAPS verifikacija pada. |
+| `SAMBA_IP` | `172.22.0.10` | Fiksni IP u `db_net` mreži — bez njega svaki redeploy mijenja IP, a Samba DNS nagomilava stare A zapise za DC (Windows join pada, §12.6). |
 | `LDAP_BASE_DN` | `dc=servicedesk,dc=local` | Oznake realma: `DC=firma,DC=local`. |
 | `LDAP_BIND_USER` | `cn=Administrator,cn=Users,…` | Login DN za LAM (admin domena). |
 | `SAMBA_ADMIN_PASSWORD` | — | Lozinka Administratora (obavezno; min. 8, velika/mala slova, broj, znak). |
@@ -545,6 +546,23 @@ w32tm /stripchart /computer:dc1.servicedesk.local /samples:5 /dataonly
   WireGuard kernel modula javi grešku (moderni Linux ga ima u kernelu).
 - **`ping 172.22.0.10` radi, `nslookup` ne** — u `.conf` fajlu nedostaje
   `DNS = 172.22.0.10` ili `AllowedIPs` nema `172.22.0.0/16` (§12.1 korak 3).
+- **Join javlja „An AD DC for the domain ... could not be contacted" iako je
+  tunel aktivan** — Windows ima dva DNS-a: LAN/router vraća NXDOMAIN za domenu
+  i pobjeđuje u trci odgovora. Provjera: `nslookup dc1.servicedesk.local
+  172.22.0.10` mora raditi, a `nslookup dc1.servicedesk.local` (bez servera)
+  pokazuje `Server:` — ako je router, to je uzrok (u Details >> greške:
+  `0x0000232B` = DNS NXDOMAIN). Rješenje tokom joina: isključi LAN adapter
+  (Network Connections → Disable) ili spusti metric WG adaptera
+  (`Set-NetIPInterface -InterfaceAlias peer_win10 -InterfaceMetric 5`), pa
+  `ipconfig /flushdns` i ponovi join.
+- **Join javlja „could not be contacted" jer `dc1.servicedesk.local` vraća
+  stare IP-ove** — Samba DNS nagomilava A zapise iz prošlih deployeva (IP
+  kontejnera se mijenjao; sada ga fiksira `SAMBA_IP`, §2). Provjera:
+  `nslookup dc1.servicedesk.local 172.22.0.10` mora vratiti tačno IP iz
+  `docker inspect`. Popravak: obrisi stare zapise
+  (`docker exec <samba-ad> bash -c 'samba-tool dns delete dc1 servicedesk.local
+  dc1 A <stari-ip> -Uadministrator%"$SAMBA_ADMIN_PASSWORD"'`) → redeploy →
+  `ipconfig /flushdns` na VM → ponovi join.
 - **`Endpoint` u konfigu je IP, ne hostname** — `VPN_SERVER_URL` nije bio
   postavljen pri generisanju konfiga (§12.1 korak 3).
 - **Radi samo dok javni IP ostane isti** — opet je Endpoint IP umjesto DDNS
