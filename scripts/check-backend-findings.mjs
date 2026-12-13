@@ -255,9 +255,11 @@ export function validateFindingsPlan(plan) {
   // guard prošao: `BA-users-10` (P1, W2.10b, 2026-10-29) je novi nalaz — DI
   // zavisnost uvezena kao `import type` tiho je isključila OU scope liste;
   // `BA-authentication-09` (P3, W2.15a, 2026-10-29) je novi nalaz — 401 guarda
-  // nije brisao mrtav `helpdesk_session` cookie.
-  if (plan.total !== 698) errors.push(`total=${plan.total}, očekivano 698`);
-  for (const [level, expected] of Object.entries({ P1: 175, P2: 371, P3: 152 })) {
+  // nije brisao mrtav `helpdesk_session` cookie;
+  // `BA-settings-12` (P3, W3.94, 2026-12-12) je novi nalaz — snapshot read put
+  // nije otvarao secret envelope u HTTP zahtjevima (LDAPS bind dobijao `enc:v1`).
+  if (plan.total !== 699) errors.push(`total=${plan.total}, očekivano 699`);
+  for (const [level, expected] of Object.entries({ P1: 175, P2: 371, P3: 153 })) {
     if (plan.severity[level] !== expected) errors.push(`${level}=${plan.severity[level]}, očekivano ${expected}`);
   }
   const missingPlan = plan.findings.filter(

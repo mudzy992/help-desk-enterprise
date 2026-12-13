@@ -220,6 +220,7 @@ Ovo nije zeleni gate. Blokada je isti checkout reproducibility problem evidentir
 | BA-settings-09 | P2       | Last-write-wins nema revision/ETag i može tiho izgubiti administratorsku izmjenu              | zatvoreno (W3.59, [465](../implementation/465-w359-ba-settings-09-settings-revision-etag-preview-token.md)) | M        |
 | BA-settings-10 | P3       | Key/string/JSON vrijednosti nemaju jedinstvene centralne size granice                         | zatvoreno (W3.89, [475](../implementation/475-w389-ba-settings-10-central-value-budget.md)) | M        |
 | BA-settings-11 | P3       | Realtime key allowlist je ručno održavana i ne prati registry metadata                        | otvoreno | S        |
+| BA-settings-12 | P3       | Snapshot read put ne otvara secret envelope, pa HTTP čitanje vraća šifrat umjesto dešifrovane tajne | otvoreno | S        |
 
 ## 12. Detaljni nalazi
 
@@ -376,6 +377,14 @@ Granice su sada **centralne i po vrsti sadržaja** (`settings-value-budget.ts`):
 - **Acceptance:** dodavanje critical definicije bez propagation metadata ruši registry test/startup.
 - **Owner:** settings owner.
 
+### BA-settings-12 — Snapshot read put ne otvara secret envelope
+
+- **Dokaz:** `SettingsService.resolveValue` u HTTP zahtjevu odgovara iz `readSettingWithSnapshot` (sirovi `AppSetting.value` iz listinga cijele tabele) i ne provlači vrijednost kroz `readStoredSettingValue`; `validateStoredValue` samo validira tip. Za secret red u `enc:v1` formatu (W3.24) loaderi (npr. `LdapsSyncConfigurationLoader`) dobijaju envelope kao vrijednost — potvrđeno 2026-12-12: LDAPS „Test veze" vraća `INVALID_BIND_CREDENTIALS` uz tačne vrijednosti u bazi i ispravan TLS, a prolazi čim je red u bazi plaintext. Legacy plaintext redovi (prije W3.24) i `rememberSettingValue` (upisuje plaintext u istom zahtjevu) maskiraju defekt.
+- **Uticaj:** svaki secret čitan u HTTP kontekstu nosi šifrat dalje — npr. LDAPS bind lozinka i DN; isti obrazac vrijedi za ostale non-critical secret-e čitane kroz request snapshot. Implementacija odstupa od vlastitog ugovora W3.24 („envelope se otvara, plaintext ide dalje" — [421](../implementation/421-w324-ba-settings-01-secret-envelope-encryption.md) §read).
+- **Korekcija:** snapshot granu u `resolveValue` provući kroz `readStoredSettingValue` (kao readOne/critical grana); regresioni test — čitanje enkriptovanog secret reda u request kontekstu vraća plaintext. Bez migracije.
+- **Acceptance:** enkriptovan secret red čitan preko `getSetting`/`getSecretForInternalUse` u HTTP zahtjevu daje dešifrovanu vrijednost; test pada bez popravke.
+- **Owner:** settings owner.
+
 ## 13. Baseline score
 
 | Presjek                  |   Težina | Ocjena | Ponderisano | Obrazloženje                                                          |
@@ -491,6 +500,7 @@ Secret encryption migracija je najosjetljivija: pogrešan key management može o
 | BA-settings-09 | `settings-etag.ts` + `settings-preview-token.ts` | stale ETag/preview       | 0–5   |
 | BA-settings-10 | DTO/value validator/schema                  | size/range boundaries          | 0–5   |
 | BA-settings-11 | realtime prefix allowlist                   | critical metadata startup gate | 0–5   |
+| BA-settings-12 | `settings-snapshot.ts` read put             | secret envelope decryption boundary | 0–5   |
 
 ## 17. Otvorene pretpostavke
 
