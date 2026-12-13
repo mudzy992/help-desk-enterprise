@@ -52,7 +52,7 @@ Tri migracije bez odobrenja dobile su unos u `destructive-approvals.json` **sa o
 
 ## 3. CI
 
-Novi korak u `.github/workflows/ci.yml` (job `Backend build + test`, odmah poslije politike odobrenja):
+Novi korak u `.github/workflows/ci.yml` (job `backend-integration`, odnosno „Backend PostgreSQL + Redis integration", odmah poslije politike odobrenja — tu već teče `db:migrate:release` replay, pa linter i replay dolaze iz istog joba):
 
 ```yaml
 - name: Enforce expand / backfill / contract migration lifecycle
