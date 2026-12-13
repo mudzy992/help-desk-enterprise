@@ -353,7 +353,14 @@ nije potreban i ostaje interni; join koristi standardne AD portove.
    ```
 
    - **zaostali kontejner** (npr. `samba-ad-...` starog datuma): `docker rm -f <ime>` pa nastavi;
-   - **servis koji ti ne treba** (npr. smbd kojeg ne koristiš): zaustavi ga;
+   - **servis koji ti ne treba** (obično `smbd`/`ksmbd` koji dođu uz Linux
+     server): zaustavi ga i spriječi start pri bootu:
+
+     ```bash
+     sudo ss -lntp | grep 445               # vidi koji proces drži port
+     sudo systemctl disable --now smbd      # ili: ksmbd, nmbd
+     sudo ss -lntp | grep 445               # mora biti prazno
+     ```
    - **servis koji mora ostati** (npr. smbd kojeg koristiš): direktna objava
      portova ne može raditi (host port može imati samo jednog vlasnika) —
      javi se da dogovorimo VPN pristup (WireGuard) umjesto direktne objave.
