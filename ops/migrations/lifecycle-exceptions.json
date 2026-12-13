@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "exceptions": [
+    {
+      "migration": "20260910120000_organizational_unit_integrity",
+      "sha256": "93a68f0c2e63626ec67509410c5ddd39e3bff1b6a0082abbb05afcd14afadcc4",
+      "codes": [
+        "mijesane-faze-bez-izuzetka"
+      ],
+      "approval": "W1.8 legacy baseline 2026-10-29: izvrsena prije nego je expand/backfill/contract gate postojao; fazni redoslijed unutar jednog fajla prihvacen jer se migracija izvrsava kao one-shot release prije rollouta, ne uporedo sa starom aplikacijom"
+    },
+    {
+      "migration": "20260911080000_routing_rule_unique_origin_service",
+      "sha256": "27143a47b54d2d3c6e02cefa19a2211631e505e5534a7262793ce130cd0bb8b6",
+      "codes": [
+        "mijesane-faze-bez-izuzetka"
+      ],
+      "approval": "W1.8 legacy baseline 2026-10-29: izvrsena prije nego je expand/backfill/contract gate postojao; fazni redoslijed unutar jednog fajla prihvacen jer se migracija izvrsava kao one-shot release prije rollouta, ne uporedo sa starom aplikacijom"
+    },
+    {
+      "migration": "20260911140000_ticket_attachment_uploader",
+      "sha256": "f07d574a346e22f369a8bd37fbde096ee962629de1317b3df8850c5b0b5ad905",
+      "codes": [
+        "mijesane-faze-bez-izuzetka"
+      ],
+      "approval": "W1.8 legacy baseline 2026-10-29: izvrsena prije nego je expand/backfill/contract gate postojao; fazni redoslijed unutar jednog fajla prihvacen jer se migracija izvrsava kao one-shot release prije rollouta, ne uporedo sa starom aplikacijom"
+    },
+    {
+      "migration": "20260911180000_knowledge_article_lifecycle",
+      "sha256": "af5a1eae0bba4f33fa481d19538282c9c46a39423962b0cb4ef2e580d9618159",
+      "codes": [
+        "mijesane-faze-bez-izuzetka"
+      ],
+      "approval": "W1.8 legacy baseline 2026-10-29: izvrsena prije nego je expand/backfill/contract gate postojao; fazni redoslijed unutar jednog fajla prihvacen jer se migracija izvrsava kao one-shot release prije rollouta, ne uporedo sa starom aplikacijom"
+    },
+    {
+      "migration": "20260913090000_notification_inbox",
+      "sha256": "cce3ee335f18ee9b00fc82f087b5499815a32d9be4d10e3692040534ba7cdc38",
+      "codes": [
+        "mijesane-faze-bez-izuzetka"
+      ],
+      "approval": "W1.8 legacy baseline 2026-10-29: izvrsena prije nego je expand/backfill/contract gate postojao; fazni redoslijed unutar jednog fajla prihvacen jer se migracija izvrsava kao one-shot release prije rollouta, ne uporedo sa starom aplikacijom"
+    },
+    {
+      "migration": "20260924180000_group_notifications",
+      "sha256": "4c6c4fa812f8c99d7639c631f947700df8744e7f99fec67eaa658599b5aa8bbc",
+      "codes": [
+        "mijesane-faze-bez-izuzetka"
+      ],
+      "approval": "W1.8 legacy baseline 2026-10-29: izvrsena prije nego je expand/backfill/contract gate postojao; fazni redoslijed unutar jednog fajla prihvacen jer se migracija izvrsava kao one-shot release prije rollouta, ne uporedo sa starom aplikacijom"
+    },
+    {
+      "migration": "20270305090000_remove_teams_stub",
+      "sha256": "328670c7843d1294e755fd3cdc9e7de5f2076276fb238e8de8612ce373c40028",
+      "codes": [
+        "mijesane-faze-bez-izuzetka"
+      ],
+      "approval": "W1.8 legacy baseline 2026-10-29: izvrsena prije nego je expand/backfill/contract gate postojao; fazni redoslijed unutar jednog fajla prihvacen jer se migracija izvrsava kao one-shot release prije rollouta, ne uporedo sa starom aplikacijom"
+    },
+    {
+      "migration": "20270314090000_mfa_recovery_code_hmac",
+      "sha256": "c9a45960ad3669a9d53f84019039325ce8a3302b4afedddecfaf405f46e944ab",
+      "codes": [
+        "mijesane-faze-bez-izuzetka"
+      ],
+      "approval": "W1.8 legacy baseline 2026-10-29: izvrsena prije nego je expand/backfill/contract gate postojao; fazni redoslijed unutar jednog fajla prihvacen jer se migracija izvrsava kao one-shot release prije rollouta, ne uporedo sa starom aplikacijom"
+    },
+    {
+      "migration": "20271024120000_audit_immutable_identity_hash_envelope",
+      "sha256": "1eb19ec29bee5ce01e6f57343a6ff66ea0b8c589ea592690257367690aa18649",
+      "codes": [
+        "mijesane-faze-bez-izuzetka"
+      ],
+      "approval": "W1.8 legacy baseline 2026-10-29: izvrsena prije nego je expand/backfill/contract gate postojao; fazni redoslijed unutar jednog fajla prihvacen jer se migracija izvrsava kao one-shot release prije rollouta, ne uporedo sa starom aplikacijom"
+    },
+    {
+      "migration": "20271026030000_break_glass_atomic_boundary",
+      "sha256": "7cd4da363f8a8c9fb5e781890e4550262c3b09d100354e7e2a22265cf0d66daf",
+      "codes": [
+        "mijesane-faze-bez-izuzetka"
+      ],
+      "approval": "W1.8 legacy baseline 2026-10-29: izvrsena prije nego je expand/backfill/contract gate postojao; fazni redoslijed unutar jednog fajla prihvacen jer se migracija izvrsava kao one-shot release prije rollouta, ne uporedo sa starom aplikacijom"
+    },
+    {
+      "migration": "20271201170000_report_schedule_run_tombstone",
+      "sha256": "7acd144bf81cb17401ba3b82625ce161f7edf02bd1607cd3cbb06f123753990e",
+      "codes": [
+        "mijesane-faze-bez-izuzetka"
+      ],
+      "approval": "W1.8 legacy baseline 2026-10-29: izvrsena prije nego je expand/backfill/contract gate postojao; fazni redoslijed unutar jednog fajla prihvacen jer se migracija izvrsava kao one-shot release prije rollouta, ne uporedo sa starom aplikacijom"
+    }
+  ]
+}

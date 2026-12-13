@@ -428,6 +428,13 @@ jobs:
         run: npm run db:generate && npm run check:prisma-generated
       - name: Enforce destructive migration approval policy
         run: npm run db:migration-policy:check && npm run db:migration-policy:test && npm run db:migrate:release:test
+      # W1.8 (`BA-xcut-13`): the policy above answers "is this destruction
+      # approved?" with one regex over the whole file. This answers the question
+      # that actually breaks a rolling deploy — "was the column written before it
+      # became mandatory, and is the file one phase or two?" — on comment-stripped
+      # SQL, with the exceptions in `ops/migrations/lifecycle-exceptions.json`.
+      - name: Enforce expand / backfill / contract migration lifecycle
+        run: npm run db:migration-lifecycle:check && npm run db:migration-lifecycle:test
       - name: Provision distinct migrator and restricted runtime roles
         run: npm run db:roles:provision
       - name: Replay every migration through the single-owner release migrator

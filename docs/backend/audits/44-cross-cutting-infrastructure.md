@@ -191,6 +191,10 @@ Pozitivno je što nekoliko CLI-ja ima dry-run, explicit `--apply`, reason i audi
 
 Granica: zajednički framework za **sve** CLI-jeve (target fingerprint svuda, checkpoint/statement budžet, transaction safety), kao i produkcijska zabrana za `ensure-e2e-actors` koja ne zavisi od allowliste, ostaju `BA-xcut-25` (W1.17); seed client kroz common pool/metrics ostaje `BA-xcut-32` (W1.21). Ovdje je isporučen guard modul i njegova primjena na komandu iz nalaza.
 
+### Implementacijski dodatak — W1.8, 2026-10-29
+
+`BA-xcut-13` je zatvoren u [`481-w18-ba-xcut-13-migration-lifecycle.md`](../implementation/481-w18-ba-xcut-13-migration-lifecycle.md). Destruktivni approval manifest iz `W1.2` ostaje, a iznad njega sada stoji **fazni linter** (`backend/scripts/migration-lifecycle.mjs`): komentari i string literali se uklanjaju prije pravila (stari regex je čitao `-- DROP COLUMN` kao izvršni SQL i tako lažno prijavljivao četiri migracije), `ALTER TABLE` se čita **po klauzulama**, `SET NOT NULL` bez prethodnog upisa u tabelu je nalaz, contract SQL traži hashovano odobrenje, a fajl koji u jednom prolazu radi više faza traži **izuzetak sa tačnim SHA-256**. Na korpusu od 154 migracije: 1175 expand / 74 backfill / 27 contract, 11 miješanih faza (sve izuzete i obrazložene), 0 `set-not-null-bez-backfill`; tri istorijske contract migracije dobile su odobrenje sa obrazloženjem umjesto da ostanu nevidljive. CI korak `db:migration-lifecycle:check` + `…:test` (15 testova, uključujući negativni dokaz na stvarnom korpusu). Granica: linter je statički i ne dokazuje da je backfill pokrio sve redove niti mjeri lock trajanje — to ostaje real-PostgreSQL replay u istom jobu.
+
 ## 12. Test rezultat i granice dokaza
 
 Pokrenuto je 27 common specova i 4 root/lifecycle/wiring speca:
@@ -224,7 +228,7 @@ Nisu izvršeni realni Postgres/Redis integration testovi, migration rehearsal, m
 | BA-xcut-10 | P2 | Pool nema deployment-wide connection budget ni admission check |zatvoreno |
 | BA-xcut-11 | P2 | DB timeout/instrumentation ne pokriva kompletno lock/transaction/dedicated-client ponašanje | otvoreno |
 | BA-xcut-12 | P2 | Readiness ne dokazuje schema kompatibilnost, write capability ni queue flow | otvoreno |
-| BA-xcut-13 | P2 | Migracije nemaju expand/backfill/contract linter i destruction approval manifest | otvoreno |
+| BA-xcut-13 | P2 | Migracije nemaju expand/backfill/contract linter i destruction approval manifest | zatvoreno (W1.8, [481](../implementation/481-w18-ba-xcut-13-migration-lifecycle.md)) |
 | BA-xcut-14 | P2 | Budući migration timestampi do 2027-10 ruše pouzdanu chronology disciplinu | otvoreno |
 | BA-xcut-15 | P2 | Redis reconnect/offline queue/circuit-breaker i namespace contract nisu potpuni | otvoreno |
 | BA-xcut-16 | P2 | Admin realtime je process-local i gubi cross-replica događaje | otvoreno |
