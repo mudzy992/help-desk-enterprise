@@ -71,6 +71,19 @@ describeIfDatabase('change log append-only and chain (W3.72)', () => {
         entityId: true,
         reason: true,
         actorUserId: true,
+        /*
+          W1.10 (`BA-xcut-12`): this projection used to stop at the v1/v2 columns. From
+          v3 on the hash covers the correlation ids and from v2 the actor snapshot, so
+          handing the verifier a row whose `select` dropped them makes it re-hash with
+          `null`s and report HASH_MISMATCH — a break that exists only in the query.
+          Everything the envelope hashes must be selected.
+        */
+        actorType: true,
+        actorSubject: true,
+        actorLabel: true,
+        requestId: true,
+        causationId: true,
+        idempotencyKey: true,
         diff: true,
         createdAt: true,
         hashVersion: true,

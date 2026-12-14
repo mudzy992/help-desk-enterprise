@@ -145,6 +145,16 @@ Proizvod već ima **jedina propisana vrata** za to — `deleteChangeLogRows`, ko
 
 Novi statički guard u `run-isolated-integration.test.mjs` provjerava sve integration specove: ako neki sirovo mutira `ChangeLog` (`deleteMany|delete|update|updateMany`) a ne očekuje odbijanje (`CHANGELOG_APPEND_ONLY` / `toThrow` / `rejects`), test pada. Nema troška i pada na review-u, a ne poslije 27 minuta baze. **28/28**.
 
+### 6.5 Šesti nalaz: `select` bez kolona koje hash pokriva
+
+`change-log-append-only.integration.spec.ts` je nakon uključivanja padalo sa `{ ok: false, checked: 0 }` — `HASH_MISMATCH` na prvom redu. Uzrok nije u lancu: **projekcija**. `select` je nabrajao kolone iz v1/v2 ere, a od v2 hash pokriva actor snapshot (`actorType`, `actorSubject`, `actorLabel`), a od v3 correlation id-jeve (`requestId`, `causationId`, `idempotencyKey`). Verifikator je dobijao red sa `null` na tim mjestima i re-hashirao ga — pa je „prekid" postojao samo u upitu.
+
+Popravka: `select` uključuje **sve što envelope hashira**. To je i opšte pravilo koje ovaj paket ostavlja za sobom: projekcija za verifikator nije stvar ukusa.
+
+### 6.6 Stanje nakon ispravki
+
+Run `49268481877`: **152/153 prošlo, 1 pao** (`change-log-append-only`, gore opisano i popravljeno). Svih sedam ranije uspavanih specova se sada stvarno izvršava. Popravke su bile isključivo u **testovima i runneru** — nijedan produkcijski put nije mijenjan, osim preimenovanja `credentialFingerprint` → `passkeyFingerprint` (§6.1), koje je ispravljalo stvarni gubitak podatka u auditu.
+
 ## 5. Granica
 
 - `queue` provjera postoji u **API** procesu; worker nema `HealthModule` i to je namjerno (worker ima vlastiti `/health/worker` heartbeat ugovor).
