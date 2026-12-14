@@ -75,6 +75,26 @@ Testovi pokrivaju baš nalaz:
 
 Real-PostgreSQL suite (`database-write-probe.integration.spec.ts`, `PRIVACY_IT_DATABASE_URL`): probe prolazi, **ne ostavlja `__health_write_probe__` red**, ponovljiv je, a transakcija postavljena na `READ ONLY` **pada** — to je read-only replika iz nalaza.
 
+## 6. Nusnalaz: sedam real-DB suiteova nikad nije izvršeno
+
+Prvi pokušaj ovog paketa je napisao `database-write-probe.integration.spec.ts`, pustio ga kroz CI — i **PG+Redis je bio zelen** iako se taj spec **nije izvršio**. Razlog: `scripts/run-isolated-integration.mjs` izvršava **samo** ono što je na `integrationSpecs` listi; `jest.config.cjs` ima `testRegex: .*\.spec\.ts$`, ali izolovani job ne pokreće cijeli `src/`, nego tu listu. Postojeći guard (`W2.22`) pokrivao je **samo** `src/modules/users` i `src/modules/security`.
+
+Guard je proširen na **cijelo `src/`** i odmah je našao **sedam** specova koji su napisani, commitovani i **nikad izvršeni**:
+
+```
+src/modules/authentication/passkey-clone-revocation.integration.spec.ts
+src/modules/change-log/change-log-actor.integration.spec.ts
+src/modules/change-log/change-log-append-only.integration.spec.ts
+src/modules/change-log/change-log-correlation.integration.spec.ts
+src/modules/settings/settings-dependent-reset-history.integration.spec.ts
+src/modules/settings/settings-request-correlation.integration.spec.ts
+src/modules/sla/sla-admin-read-scope.integration.spec.ts
+```
+
+Svi su **registrovani** u ovom paketu (lista je izvor istine za izvršavanje), a guard sada pada u **oba** pravca: spec koji postoji a nije na listi (`dormant`) i unos koji pokazuje na nepostojeći fajl (`dangling`). To je ista klasa greške kao nalaz: **zeleno bez dokaza**.
+
+Njihova sadržina i da li svaki od njih zaista prolazi na realnoj bazi je posao paketa koji ih je napisao — ovdje je ispravljena **izvršivost**, ne njihove tvrdnje. Prvi realni run će pokazati stanje; ako neki padne, to je stvarni nalaz za taj modul, ne za ovaj paket.
+
 ## 5. Granica
 
 - `queue` provjera postoji u **API** procesu; worker nema `HealthModule` i to je namjerno (worker ima vlastiti `/health/worker` heartbeat ugovor).

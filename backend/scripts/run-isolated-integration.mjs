@@ -187,6 +187,20 @@ export const integrationSpecs = Object.freeze([
   "src/modules/reports/schedules/report-schedule-delivery-crash-window.integration.spec.ts",
   // W1.5 (BA-xcut-08): the destructive demo CLI — operator audit, retained referenced assets, no completion row on rollback.
   "src/cli/cli-demo-inventory.integration.spec.ts",
+  // W1.10 (BA-xcut-12): /health/ready must prove a write, not a SELECT — the probe
+  // writes, reads back and rolls back against the real table, leaves no row, and a
+  // READ ONLY transaction (the read-only replica from the finding) fails it.
+  "src/modules/health/database-write-probe.integration.spec.ts",
+  // W1.10 found these seven already dormant: written, committed, and never executed
+  // because this runner only runs what is listed here. They are registered as-is —
+  // making each one's proof real is the package that owns it, not this list.
+  "src/modules/authentication/passkey-clone-revocation.integration.spec.ts",
+  "src/modules/change-log/change-log-actor.integration.spec.ts",
+  "src/modules/change-log/change-log-append-only.integration.spec.ts",
+  "src/modules/change-log/change-log-correlation.integration.spec.ts",
+  "src/modules/settings/settings-dependent-reset-history.integration.spec.ts",
+  "src/modules/settings/settings-request-correlation.integration.spec.ts",
+  "src/modules/sla/sla-admin-read-scope.integration.spec.ts",
   // W7.106 (BA-reports-16): one „send now” command, one run — the unique command key under a concurrent burst.
   "src/modules/reports/schedules/report-schedule-run-now-idempotency.integration.spec.ts",
   // W2.22 (BA-users-03): a deactivation/link/unlink commits its cutoff and its

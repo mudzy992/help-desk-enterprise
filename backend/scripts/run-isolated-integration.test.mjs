@@ -359,6 +359,26 @@ test("svaki users/security PostgreSQL integration spec je registrovan za CI (W2.
   }
 });
 
+test("svaki real-DB suite u src/ je registrovan za CI — nijedan se ne preskace tiho", () => {
+  /*
+    W1.10 (`BA-xcut-12`) slip this catches: a new `*.integration.spec.ts` was written,
+    the pull request was green (PG+Redis passed), and the spec had **never run** —
+    because this runner only executes what `integrationSpecs` lists, and `testRegex:
+    .*\\.spec\\.ts$` does not make the isolated job run it either. A package can
+    therefore look proven while its only real-database proof is dormant.
+
+    The guard is deliberately the whole `src/` tree, not a hand-picked list of
+    directories (the W2.22 guard covered `users`/`security` only, so the same slip
+    happened again outside them).
+  */
+  const discovered = discoverIntegrationSpecs(path.join(backendRoot, "src")).sort();
+  const registered = [...integrationSpecs].sort();
+  const dormant = discovered.filter((spec) => !registered.includes(spec));
+  const dangling = registered.filter((spec) => !discovered.includes(spec));
+  assert.deepEqual(dormant, [], "integration spec postoji ali nije na listi, pa se nikad ne izvršava");
+  assert.deepEqual(dangling, [], "lista izvršava spec koji ne postoji");
+});
+
 test("mijenja samo database pathname u URL-u", () => {
   const result = new URL(withDatabaseName(
     "postgresql://user:pass@127.0.0.1:5432/template?schema=public",
