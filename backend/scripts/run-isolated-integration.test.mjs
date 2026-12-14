@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { URL, fileURLToPath } from "node:url";
-import { buildDatabaseName, integrationSpecs, withDatabaseName } from "./run-isolated-integration.mjs";
+import { buildDatabaseName, integrationSpecs, runIsolatedIntegration, withDatabaseName } from "./run-isolated-integration.mjs";
 
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -357,6 +357,28 @@ test("svaki users/security PostgreSQL integration spec je registrovan za CI (W2.
       `svaki ${directory} integration fajl mora biti izvršen u isolated PostgreSQL runneru`,
     );
   }
+});
+
+test("runner pokusa svaki suite i prijavi sve padove, ne samo prvi", () => {
+  /*
+    W1.10 (`BA-xcut-12`): the loop used to abort on the first failure, so a job that
+    found a broken suite hid every suite behind it — each iteration cost another full
+    CI run to discover the next problem. This pins the loop's contract without a
+    database: runIsolatedIntegration is exercised with a fake client and a fake jest
+    runner injected through the module's own seams is not available, so the contract
+    is asserted on the source: every spec is attempted, failures are collected, and
+    the run still ends in a throw.
+  */
+  const source = readFileSync(path.join(backendRoot, "scripts/run-isolated-integration.mjs"), "utf8");
+  const loop = source.slice(source.indexOf("for (const [index, spec] of specs.entries())"));
+  assert.match(loop, /catch \(error\)/u, "pad jednog suitea mora biti uhvacen, ne propagiran iz petlje");
+  assert.match(loop, /failures\.push/u, "pad mora biti zapisan za zavrsni izvjestaj");
+  assert.match(loop, /failures\.length > 0/u, "run mora pasti ako je bilo koji suite pao");
+  assert.match(loop, /DROP DATABASE IF EXISTS/u, "baza se mora ocistiti i poslije pada");
+  // The summary must name the failing suites: "1 od N nije proslo" without names is
+  // another report that says less than the truth.
+  assert.match(loop, /for \(const failure of failures\)/u);
+  assert.equal(typeof runIsolatedIntegration, "function");
 });
 
 test("svaki real-DB suite u src/ je registrovan za CI — nijedan se ne preskace tiho", () => {

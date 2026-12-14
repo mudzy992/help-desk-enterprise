@@ -115,6 +115,24 @@ Novi regresijski test u `audit-event-policy.spec.ts` čuva **obje** strane: `pas
 
 Ovo je drugi put da je isti guard našao stvarni kvar: prvo u **ovom** paketu (`SettingScope`), sada u **tuđem** modulu, koji je godinama bio „zelen" jer se nikad nije izvršio.
 
+### 6.2 Treći i četvrti nalaz: `change-log-actor` (dvije odvojene greške)
+
+**a) Zastarjela verzija heša.** Spec je tvrdio `hashVersion === 2` (verzija koju je W3.73 isporučio). Zapisivač je od tada prešao na v3 (W3.78, correlation id-jevi) i v4 (W3.81, code-point diff digest) — pa je svaki red koji proizvede izgledao kao neusklađen sa brojem koji je spec hardkodirao. Popravka: tvrdnja je „v2 ili novije", jer ono što ovaj suite dokazuje (**actor je pokriven lancem**) važi od v2 nadalje; pinovanje trenutne konstante zapisivača samo bi pomjerilo datum isteka.
+
+**b) Brisanje korisnika van maintenance sesije.** `prisma.user.delete()` na realnoj bazi pada:
+
+```
+42501 CHANGELOG_APPEND_ONLY:UPDATE is not allowed on ChangeLog
+```
+
+`ChangeLog.actorUserId` je `onDelete: SetNull`, pa brisanje korisnika tjera PostgreSQL da izvrši **UPDATE nad append-only tabelom**, a trigger ga odbija. **To nije bug u proizvodu**: `delete-user.ts` nikad ne briše sa root klijenta — zove `preserveChangeLogActorSubject` i delete **u istoj transakciji**, pa je maintenance sesija još na snazi kada se FK aktivira. Spec je zvao bazu direktno i time testirao put kojim proizvod ne ide.
+
+Spec sada radi isto što i proizvod, istim redom, u istoj transakciji (`deleteUserLikeProduction`). Time je i dalje dokazao ono zbog čega postoji — da atribucija nadživi brisanje — ali kroz stvarni put.
+
+### 6.3 Runner: jedan pad više ne skriva ostale
+
+`runIsolatedIntegration` je prekidao na prvom padu, pa je svaki naredni uspavani spec koštao **novih ~27 minuta CI-ja** i skrivao sve iza sebe. Sada se svaki suite pokuša u vlastitoj bazi, padovi se skupljaju i ispisuju zajedno na kraju, a run i dalje pada ako je bilo koji pao (exit code je ugovor). Test u `run-isolated-integration.test.mjs` pinuje taj kontrakt — uhvati pad, zapiši ga, očisti bazu, prijavi imenom, i dalje padni.
+
 ## 5. Granica
 
 - `queue` provjera postoji u **API** procesu; worker nema `HealthModule` i to je namjerno (worker ima vlastiti `/health/worker` heartbeat ugovor).

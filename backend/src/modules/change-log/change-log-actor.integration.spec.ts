@@ -7,6 +7,7 @@ import { withChangeLog } from './change-log-transaction';
 import { listChangeLogPage } from './list-change-logs';
 import { deleteChangeLogRows } from './delete-change-log-rows';
 import { preserveChangeLogActorSubject } from './preserve-change-log-actor';
+import { changeLogHashVersions } from './compute-change-log-hash';
 import { verifyChangeLogChain } from './verify-change-log-chain';
 
 /*
@@ -54,6 +55,29 @@ describeIfDatabase('change log actor snapshot (W3.73)', () => {
     return page.items[0];
   };
 
+  /*
+    W1.10 (`BA-xcut-12`): this suite used to call `prisma.user.delete()` directly, and
+    against a real database it fails — `ChangeLog.actorUserId` is `onDelete: SetNull`,
+    so the delete makes PostgreSQL issue an UPDATE on an append-only table, and the
+    trigger refuses it (`42501 CHANGELOG_APPEND_ONLY:UPDATE`).
+
+    That is not a product bug: production never deletes from the root client. It calls
+    `preserveChangeLogActorSubject` and the delete **in one transaction**, so the
+    maintenance session it opens is still in force when the foreign key fires. The
+    spec now does the same thing the product does, in the same order, in the same
+    transaction — otherwise it proves nothing about the path that actually runs.
+  */
+  const deleteUserLikeProduction = async (userId: string, reason?: string) =>
+    prisma.$transaction(async (transaction) => {
+      const copied = await preserveChangeLogActorSubject(
+        transaction as never,
+        userId,
+        reason,
+      );
+      await transaction.user.delete({ where: { id: userId } });
+      return copied;
+    });
+
   const writeRow = async (actorUserId: string | null, entityId: string) =>
     withChangeLog(prisma, async (transaction) => {
       await recordChangeLog(transaction, {
@@ -99,7 +123,7 @@ describeIfDatabase('change log actor snapshot (W3.73)', () => {
     const before = await prisma.changeLog.findFirstOrThrow({ where: { entityId } });
 
     // The foreign key is the live link; the delete clears it and must not clear the row.
-    await prisma.user.delete({ where: { id: user.id } });
+    await deleteUserLikeProduction(user.id);
 
     const after = await prisma.changeLog.findFirstOrThrow({ where: { entityId } });
     const entry = await firstEntry(entityId);
@@ -131,12 +155,10 @@ describeIfDatabase('change log actor snapshot (W3.73)', () => {
       },
     });
 
-    const copied = await preserveChangeLogActorSubject(
-      prisma as never,
+    const copied = await deleteUserLikeProduction(
       user.id,
       'integration test: legacy actor copy',
     );
-    await prisma.user.delete({ where: { id: user.id } });
 
     const after = await prisma.changeLog.findFirstOrThrow({ where: { entityId } });
     const entry = await firstEntry(entityId);
@@ -188,6 +210,16 @@ describeIfDatabase('change log actor snapshot (W3.73)', () => {
 
     expect(result).toMatchObject({ ok: true, checked: 2, legacy: 1 });
     expect(rows.filter((row) => row.hash === null).every((row) => row.hashVersion === 0)).toBe(true);
-    expect(hashed.every((row) => row.hashVersion === 2)).toBe(true);
+    /*
+      W1.10 (`BA-xcut-12`): this assertion used to pin `v2`, the version W3.73 shipped,
+      and it was wrong for as long as it was dormant — the writer moved on to v3
+      (W3.78, correlation ids) and then v4 (W3.81, code-point diff digest), so every
+      row it produced was reported as a mismatch against a number the spec hardcoded.
+      What this suite is about is *the actor being covered by the chain*, which is
+      true of every version from v2 on; pinning the writer's current constant instead
+      would only move the expiry date. So: the rows are v2-or-later, and the verifier
+      — which re-hashes each row under its own version — says the chain is intact.
+    */
+    expect(hashed.every((row) => row.hashVersion >= changeLogHashVersions.v2)).toBe(true);
   });
 });
