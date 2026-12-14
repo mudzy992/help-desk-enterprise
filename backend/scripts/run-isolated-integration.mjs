@@ -201,6 +201,11 @@ export const integrationSpecs = Object.freeze([
   "src/modules/settings/settings-dependent-reset-history.integration.spec.ts",
   "src/modules/settings/settings-request-correlation.integration.spec.ts",
   "src/modules/sla/sla-admin-read-scope.integration.spec.ts",
+  // W1.12 (BA-xcut-16): an admin config change committed on one instance must reach a
+  // socket connected to another — two Socket.IO servers plus the real Redis adapter
+  // and the real pub/sub channel. Unit specs can prove the message format; only two
+  // live instances can prove it crosses the process boundary.
+  "src/common/admin-realtime/admin-config-realtime.cross-instance.integration.spec.ts",
   // W7.106 (BA-reports-16): one „send now” command, one run — the unique command key under a concurrent burst.
   "src/modules/reports/schedules/report-schedule-run-now-idempotency.integration.spec.ts",
   // W2.22 (BA-users-03): a deactivation/link/unlink commits its cutoff and its

@@ -1,16 +1,25 @@
 import {
   CallHandler,
   ExecutionContext,
+  Inject,
   Injectable,
   Logger,
   NestInterceptor,
+  Optional,
 } from '@nestjs/common';
+import type Redis from 'ioredis';
 import { Reflector } from '@nestjs/core';
 import { Observable, tap } from 'rxjs';
 import type { AuthenticatedHttpRequest } from '../../modules/authentication/authenticated-request';
 import { readAuthenticatedPrincipal } from '../../modules/authentication/authenticated-request';
 import { PrismaService } from '../prisma/prisma.service';
+import { redisTokens } from '../redis/redis.tokens';
 import { AdminConfigRealtimeHub } from './admin-config-realtime.hub';
+import {
+  buildAdminConfigRealtimeMessage,
+  publishAdminConfigRealtime,
+  type AdminConfigRealtimePublisher,
+} from './admin-config-realtime.bridge';
 import { adminConfigDomainsMetadataKey } from './admin-config-domain.metadata';
 import { isAdminConfigRequestUnchanged } from './admin-config-request-outcome';
 import type {
@@ -35,6 +44,12 @@ export class AdminConfigChangeInterceptor implements NestInterceptor {
     private readonly reflector: Reflector,
     private readonly hub: AdminConfigRealtimeHub,
     private readonly prisma: PrismaService,
+    /*
+      W1.12 (`BA-xcut-16`): optional and last, so every existing construction — unit
+      tests, older module graphs — keeps working. Without it the hub still publishes
+      locally; the change just does not leave this process, exactly as before.
+    */
+    @Optional() @Inject(redisTokens.client) private readonly redis?: Redis,
   ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
@@ -83,9 +98,26 @@ export class AdminConfigChangeInterceptor implements NestInterceptor {
       this.logger.warn('admin_config_actor_lookup_failed');
     }
     const occurredAt = new Date().toISOString();
-    for (const domain of domains) {
-      this.hub.publish({ domain, action, actorUserId, actorName, occurredAt });
+    const payloads = domains.map((domain) => ({
+      domain,
+      action,
+      actorUserId,
+      actorName,
+      occurredAt,
+    }));
+    for (const payload of payloads) {
+      this.hub.publish(payload);
     }
+    /*
+      W1.12 (`BA-xcut-16`): the local sockets above are only this instance. The bridge
+      tells the others, and they rebroadcast the same payload to their own sockets.
+      Fire-and-forget by design — the response is already on its way, and Redis being
+      down must never fail an admin's mutation.
+    */
+    void publishAdminConfigRealtime(
+      this.redis as AdminConfigRealtimePublisher | undefined,
+      buildAdminConfigRealtimeMessage(payloads),
+    ).catch(() => undefined);
   }
 }
 
