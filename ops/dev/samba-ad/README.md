@@ -556,13 +556,14 @@ w32tm /stripchart /computer:dc1.servicedesk.local /samples:5 /dataonly
   (`Set-NetIPInterface -InterfaceAlias peer_win10 -InterfaceMetric 5`), pa
   `ipconfig /flushdns` i ponovi join.
 - **Join javlja „could not be contacted" jer `dc1.servicedesk.local` vraća
-  stare IP-ove** — Samba DNS nagomilava A zapise iz prošlih deployeva (IP
-  kontejnera se mijenjao; sada ga fiksira `SAMBA_IP`, §2). Provjera:
-  `nslookup dc1.servicedesk.local 172.22.0.10` mora vratiti tačno IP iz
-  `docker inspect`. Popravak: obrisi stare zapise
-  (`docker exec <samba-ad> bash -c 'samba-tool dns delete dc1 servicedesk.local
-  dc1 A <stari-ip> -Uadministrator%"$SAMBA_ADMIN_PASSWORD"'`) → redeploy →
-  `ipconfig /flushdns` na VM → ponovi join.
+  stare IP-ove** — Samba pri svakom startu registrira A zapise za sve
+  interfejse kontejnera (uklj. Coolify mrežu `10.0.22.x`) i ne briše stare;
+  Windows je spajao na mrtve IP-ove. Entrypoint to sada **sam rješava**
+  (dns-heal: A zapisi = `SAMBA_IP`, §2) — redeploy + `ipconfig /flushdns` na
+  VM + ponovi join. Provjera: `nslookup dc1.servicedesk.local 172.22.0.10`
+  mora vratiti tačno `SAMBA_IP`. Ručno (ako treba): `docker exec <samba-ad>
+  bash -c 'samba-tool dns delete dc1 servicedesk.local dc1 A <stari-ip>
+  -Uadministrator%"$SAMBA_ADMIN_PASSWORD"'`.
 - **`Endpoint` u konfigu je IP, ne hostname** — `VPN_SERVER_URL` nije bio
   postavljen pri generisanju konfiga (§12.1 korak 3).
 - **Radi samo dok javni IP ostane isti** — opet je Endpoint IP umjesto DDNS
