@@ -45,7 +45,14 @@ Implementacijske klase nisu mijenjale HTTP odluke. Global modul sada instancira 
 
 ## 4. CI, PR i closeout
 
-CI/PR/merge run IDs i završni traceability brojevi biće upisani u ovom odjeljku nakon standardnog PR → zeleni CI → merge procesa. Paket je bez migracije i ne mijenja pragove/gateove.
+- PR [#207](https://github.com/mudzy992/help-desk-enterprise/pull/207) je **merged** u `master` kroz merge commit [`469b55d41d0a9a79f87ba9965394a3e0607bc833`](https://github.com/mudzy992/help-desk-enterprise/commit/469b55d41d0a9a79f87ba9965394a3e0607bc833).
+- Pre-merge CI run [49389556114](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49389556114) je prošao nakon rerun-a neuspjelih jobova: backend build/test, frontend build/test, PostgreSQL + Redis integration, container/supply-chain, docs guard i CI gate su zeleni; mapirani critical-flow E2E subset je prošao. Prvi pokušaj je pao na jednoj realtime assertion provjeri; dijagnostika je zabilježila i jedan oporavljeni `/health` probe timeout, bez dokaza da je taj timeout uzrokovao assertion pad.
+- Perf smoke run [49389556223](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49389556223) prošao je sve CI pragove.
+- Post-merge CI run [49397509071](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49397509071) prošao je; backend/frontend, container/supply-chain, docs, CI gate i mapirani critical-flow E2E su zeleni. PostgreSQL + Redis job je u tom post-merge runu bio skipped; pre-merge integration job je prošao.
+- Traceability ostaje **700/700**, sa **475 zatvorenih / 225 otvorenih** nalaza (P1 54, P2 118, P3 53 otvorenih).
+- Full E2E suite nije pokrenut ručno; CI je izvršio samo mapirani critical-flow subset. Full E2E ostaje odgođen do kraja vala.
+
+Paket je bez migracije i ne mijenja gate pragove.
 
 ## 5. Granice
 
