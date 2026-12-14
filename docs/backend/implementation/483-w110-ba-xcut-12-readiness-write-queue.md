@@ -98,6 +98,23 @@ Svi su **registrovani** u ovom paketu (lista je izvor istine za izvršavanje), a
 
 Njihova sadržina i da li svaki od njih zaista prolazi na realnoj bazi je posao paketa koji ih je napisao — ovdje je ispravljena **izvršivost**, ne njihove tvrdnje. Prvi realni run će pokazati stanje; ako neki padne, to je stvarni nalaz za taj modul, ne za ovaj paket.
 
+### 6.1 Drugi ustanovljeni slučaj: `credentialFingerprint` je stizao kao `[REDACTED]`
+
+Prvi realni run `passkey-clone-revocation.integration.spec.ts` (jedan od sedam registrovanih) pao je na:
+
+```
+Expected: "547890360921d55a"
+Received: "[REDACTED]"
+```
+
+Nije greška u specu — **spec je bio u pravu cijelo vrijeme**. `PasskeyCredentialService` je pisao audit polje `credentialFingerprint`, a dijeljeni rječnik tajni (W3.20) matchuje `credential`, pa je redakcija zamijenila vrijednost **prije upisa**. Incident `auth.mfa_passkey_clone_detected` je tako gubio jedini podatak koji postoji da kaže **koji je uređaj uklonjen**.
+
+Popravka je **preimenovanje**, ne izuzetak: `passkeyFingerprint`. Izuzimanje riječi `credential` oslabilo bi redakciju za svaki budući `credential*` ključ, a vrijednost je prvih 16 hex znakova `sha256(credentialId)` — hash, nikad sam kredencijal. Usklađeno: producer, audit schema allowlist, unit + integracioni spec, i18n labele (bs/en), frontend `knownAuditMetadataFields`, članci 355 i audit 01.
+
+Novi regresijski test u `audit-event-policy.spec.ts` čuva **obje** strane: `passkeyFingerprint` prolazi, a staro ime bude **odbijeno** — allowlist ga odbija već prije redakcije (`AUDIT_METADATA_FIELD_NOT_ALLOWED`), pa ga producent ne može vratiti.
+
+Ovo je drugi put da je isti guard našao stvarni kvar: prvo u **ovom** paketu (`SettingScope`), sada u **tuđem** modulu, koji je godinama bio „zelen" jer se nikad nije izvršio.
+
 ## 5. Granica
 
 - `queue` provjera postoji u **API** procesu; worker nema `HealthModule` i to je namjerno (worker ima vlastiti `/health/worker` heartbeat ugovor).

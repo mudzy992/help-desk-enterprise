@@ -328,7 +328,7 @@ Detalj isporuke: `docs/backend/implementation/349-w215-ba-authentication-02-dura
   `deleteMany({ where: { id, userId } })` (`passkey-credential.service.ts`, `revokeClonedCredential`). Uslov
   `id` u predikatu štiti paralelnu re-registraciju istog `credentialId` od brisanja novog reda.
 - Incident se čuva: nova akcija `auth.mfa_passkey_clone_detected` (kompatibilnost `user`, senzitivnost
-  `restricted`, allowlist ključeva u schema registru) nosi `aaguid`, `credentialFingerprint`
+  `restricted`, allowlist ključeva u schema registru) nosi `aaguid`, `passkeyFingerprint`
   (`sha256(credentialId)[0:16]`), `deviceName`, `ip`, `presentedCounter`, `storedCounter`,
   `remainingPasskeys`, `removed`. Vlasnik dobija `account.passkeyCloneDetected` (always-on kategorija
   `account.security`) sa nazivom uređaja koji treba ponovo registrovati; `warn` log nosi isti incident.

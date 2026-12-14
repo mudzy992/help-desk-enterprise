@@ -117,7 +117,7 @@ describeIfDatabase('passkey clone revocation (integration)', () => {
     });
     // Fingerprint only — the raw credential id must not leak into the audit log.
     const expectedFingerprint = createHash('sha256').update(clonedId).digest('hex').slice(0, 16);
-    expect(metadata.credentialFingerprint).toBe(expectedFingerprint);
+    expect(metadata.passkeyFingerprint).toBe(expectedFingerprint);
     expect(JSON.stringify(metadata)).not.toContain(clonedId);
 
     // The owner is told which device has to be re-registered.

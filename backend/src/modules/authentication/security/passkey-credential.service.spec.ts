@@ -611,8 +611,8 @@ describe('PasskeyCredentialService — login and step-up assertions (5.4.0-f)', 
       removed: 1,
     });
     // A fingerprint, never the credential id itself.
-    expect(typeof metadata.credentialFingerprint).toBe('string');
-    expect(String(metadata.credentialFingerprint)).toHaveLength(16);
+    expect(typeof metadata.passkeyFingerprint).toBe('string');
+    expect(String(metadata.passkeyFingerprint)).toHaveLength(16);
     expect(JSON.stringify(metadata)).not.toContain('cred-1');
 
     const [notifiedUser, type, body, dedupeKey] = notifier.notify.mock.calls[0] as unknown as [
