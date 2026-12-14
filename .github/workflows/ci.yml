@@ -329,6 +329,11 @@ jobs:
         run: npx jest src/modules/authentication --ci --coverage=false
       - name: Verify API/worker/scheduler/shutdown wiring
         run: npm run test:wiring
+      # W1.11 (`BA-xcut-15`): guard that the Redis reconnect contract is wired into CI
+      # and that its policy is imported from the build. It lives in the unit job (no
+      # Redis needed) so a missing wiring fails in minutes, not after the database job.
+      - name: Guard the Redis client contract wiring
+        run: npm run test:redis-contract
       - name: Run executable SLA failure/concurrency/scope/DST matrix
         run: npm run test:sla:matrix
       - run: npm test -- --ci --coverage=false
@@ -461,6 +466,12 @@ jobs:
         run: npx prisma migrate status
       - name: Verify deployment-wide connection budget
         run: npm run build && DB_MAX_CONNECTIONS=120 API_REPLICAS=2 DB_POOL_MAX=40 WORKER_REPLICAS=1 WORKER_DB_POOL_MAX=10 npm run db:budget:check
+      # W1.11 (`BA-xcut-15`): the Redis client contract is measured on a real server,
+      # not asserted in a mock — the finding was about behaviour nobody had measured
+      # (a command on a dead connection took ~10.5 s with ioredis defaults, which was
+      # the wait every fail-open branch paid before taking its fallback). 254 ms now.
+      - name: Prove Redis reconnect, bounded wait and circuit breaker
+        run: npm run redis:reconnect-contract
       - name: Prove disposable backup/restore RPO and RTO
         run: |
           set +e

@@ -5468,7 +5468,7 @@
     {
       "id": "BA-xcut-15",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W1.11, [484](../implementation/484-w111-ba-xcut-15-redis-reconnect-contract.md))",
       "source": "44-cross-cutting-infrastructure.md",
       "owner": "WS-G",
       "wave": 1

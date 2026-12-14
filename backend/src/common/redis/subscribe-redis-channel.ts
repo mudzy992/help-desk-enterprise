@@ -42,7 +42,15 @@ export async function subscribeRedisChannel(options: {
   const retryDelayMs = options.retryDelayMs ?? redisChannelRetryDelayMs;
   let subscriber: Redis;
   try {
-    subscriber = options.source.duplicate();
+    /*
+      W1.11 (`BA-xcut-15`): `duplicate()` copies the shared client's options, which now
+      include a per-command ceiling. A subscriber is the one client where that ceiling
+      would be wrong: it holds a connection open and its commands are not
+      request-scoped — a `SUBSCRIBE` that takes longer than the ceiling would be
+      rejected and the bridge would silently never come up. The reconnect schedule is
+      still inherited; only the per-command ceiling is dropped here.
+    */
+    subscriber = options.source.duplicate({ commandTimeout: undefined });
   } catch (error) {
     options.logger.warn(
       `${options.label}_redis_unavailable reason=${describeError(error)}`,

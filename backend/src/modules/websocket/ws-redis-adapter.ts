@@ -86,9 +86,9 @@ export function createWebsocketRedisAdapter(
   let publishClient: Redis | undefined;
   let subscribeClient: Redis | undefined;
   try {
-    const activePublishClient = createRedisClient(configuration);
+    const activePublishClient = createRedisClient(configuration, { forRealtimeAdapter: true });
     publishClient = activePublishClient;
-    const activeSubscribeClient = createRedisClient(configuration);
+    const activeSubscribeClient = createRedisClient(configuration, { forRealtimeAdapter: true });
     subscribeClient = activeSubscribeClient;
     let activeHealthMonitor: RealtimeAdapterHealthMonitor | null = null;
     const reportFailure: WebsocketAdapterFailureListener = (reason) => {

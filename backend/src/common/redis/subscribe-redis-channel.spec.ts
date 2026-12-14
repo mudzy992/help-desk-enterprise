@@ -31,6 +31,25 @@ function createSubscriber() {
 }
 
 describe('subscribeRedisChannel (Val 3, nalaz iz incidenta)', () => {
+  it('W1.11: duplikat ne nasljedjuje per-command ceiling — subscriber nije request-scoped', async () => {
+    /*
+      Nalaz `BA-xcut-15`: dijeljeni klijent sada ima `commandTimeout` (ograniceno
+      cekanje na palom Redis-u). `duplicate()` kopira opcije, pa bi subscriber dobio
+      isti ceiling — a SUBSCRIBE koji traje duze od njega bio bi odbijen i most se
+      nikad ne bi digao. Vraca se reconnect schedule, ali ne i per-command ceiling.
+    */
+    const { subscriber } = createSubscriber();
+    const duplicate = jest.fn(() => subscriber);
+    await subscribeRedisChannel({
+      source: { duplicate } as unknown as Redis,
+      channel: 'tickets:realtime-bridge',
+      label: 'ticket_realtime_bridge',
+      logger: { warn: jest.fn(), log: jest.fn() },
+      onMessage: jest.fn(),
+    });
+    expect(duplicate).toHaveBeenCalledWith({ commandTimeout: undefined });
+  });
+
   it('subscribes, forwards only its own channel and closes cleanly', async () => {
     const { subscriber, emit } = createSubscriber();
     const source = { duplicate: jest.fn(() => subscriber) };
