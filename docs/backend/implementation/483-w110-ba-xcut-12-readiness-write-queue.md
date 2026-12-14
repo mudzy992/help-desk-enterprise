@@ -93,6 +93,9 @@ src/modules/sla/sla-admin-read-scope.integration.spec.ts
 
 Svi su **registrovani** u ovom paketu (lista je izvor istine za izvršavanje), a guard sada pada u **oba** pravca: spec koji postoji a nije na listi (`dormant`) i unos koji pokazuje na nepostojeći fajl (`dangling`). To je ista klasa greške kao nalaz: **zeleno bez dokaza**.
 
+
+**Isti guard je odmah uhvatio grešku u ovom paketu.** Prvi realni run `database-write-probe` speca pao je na `22P02: invalid input value for enum "SettingScope": "GLOBAL"` — `SettingScope` ima samo `PUBLIC | PRIVATE`, a unit test je to propustio jer je provjeravao samo da SQL sadrži `INSERT INTO "AppSetting"`. Popravka: `PUBLIC`, plus tvrdnja u unit testu da SQL sadrži vrijednost koju kolona **prihvata**. Bez realne baze probe bi tvrdio „baza ne može pisati" na bazi koja može — što je tačno suprotan nalaz od onog koji treba dokazati.
+
 Njihova sadržina i da li svaki od njih zaista prolazi na realnoj bazi je posao paketa koji ih je napisao — ovdje je ispravljena **izvršivost**, ne njihove tvrdnje. Prvi realni run će pokazati stanje; ako neki padne, to je stvarni nalaz za taj modul, ne za ovaj paket.
 
 ## 5. Granica

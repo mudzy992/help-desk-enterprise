@@ -51,6 +51,9 @@ describe('database write probe', () => {
     expect(tx.$executeRawUnsafe).toHaveBeenCalledTimes(1);
     const [sql, key] = tx.$executeRawUnsafe.mock.calls[0] as [string, string];
     expect(sql).toContain('INSERT INTO "AppSetting"');
+    // The real enum is PUBLIC | PRIVATE — a value the column does not accept would
+    // make the probe report "cannot write" on a perfectly writable database.
+    expect(sql).toContain("\'PUBLIC\'");
     expect(key).toContain('__health_write_probe__');
     expect(tx.$queryRawUnsafe).toHaveBeenCalledTimes(1);
   });

@@ -37,7 +37,9 @@ export async function probeDatabaseWrite(prisma: ReadinessWriteClient, runId: st
     async (tx) => {
       await tx.$executeRawUnsafe(
         'INSERT INTO "AppSetting" ("id", "key", "value", "scope", "isSecret", "description", "createdAt", "updatedAt") ' +
-          `VALUES ($1, $2, $3::jsonb, 'GLOBAL', false, 'readiness write probe', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+          // `SettingScope` is PUBLIC | PRIVATE; the probe row is never read by any
+          // caller (it is rolled back), so PUBLIC is the harmless side.
+          `VALUES ($1, $2, $3::jsonb, 'PUBLIC', false, 'readiness write probe', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
         key,
         key,
         JSON.stringify({ probe: runId }),
