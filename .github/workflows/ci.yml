@@ -435,6 +435,11 @@ jobs:
       # SQL, with the exceptions in `ops/migrations/lifecycle-exceptions.json`.
       - name: Enforce expand / backfill / contract migration lifecycle
         run: npm run db:migration-lifecycle:check && npm run db:migration-lifecycle:test
+      # W1.9 (`BA-xcut-14`): the 14-digit prefix is the release order Prisma uses, so
+      # it is frozen (an applied migration cannot be relabelled), bounded (no new
+      # future-dated prefixes) and checked against a recorded order file.
+      - name: Enforce migration chronology discipline
+        run: npm run db:migration-timeline:check && npm run db:migration-timeline:test
       - name: Provision distinct migrator and restricted runtime roles
         run: npm run db:roles:provision
       - name: Replay every migration through the single-owner release migrator
