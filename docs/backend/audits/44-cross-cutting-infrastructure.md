@@ -44,9 +44,9 @@ Nedostaci:
 - request ID prihvata proizvoljan nonempty client string bez max dužine, charseta ili regeneracije na vanjskom trust boundaryju; može povećati log/metric payload i unijeti kontrolne znakove;
 - `enableShutdownHooks()` se poziva dvaput;
 - nema globalnog HTTP rate-limitera; Teams inbound koristi process-local mapu koja se resetuje po replici/restartu i lako se zaobilazi horizontalnim skaliranjem;
-- globalni exception filter dolazi iz `ObservabilityModule`, globalni read-only interceptor iz `AuthorizationModule`, a setup guard iz `InstallModule`; sigurnosni wiring zavisi od feature import grafa umjesto malog root infrastructure modula i wiring contract testa koji dokazuje redoslijed.
+- **Baseline 2026-10-23:** globalni exception filter dolazio je iz `ObservabilityModule`, read-only interceptor iz `AuthorizationModule`, a setup guard iz `InstallModule`; vlasništvo je zavisilo od feature import grafa i nije postojala provjera centralnog redoslijeda. `W1.14` zatvara taj wiring nalaz zasebnim `GlobalHttpPolicyModule` manifestom i negativnim AST/DI testovima.
 
-Privacy notice je namjerno javna, a Teams inbound ima vlastiti JWT/HMAC ugovor; odsustvo session guarda na ta dva controllera nije samo po sebi nalaz. Međutim repository-wide route manifest koji dokazuje da su sve ostale rute auth/scoping pokrivene ne postoji.
+Privacy notice je namjerno javna, a Teams inbound ima vlastiti JWT/HMAC ugovor; odsustvo session guarda na ta dva controllera nije samo po sebi nalaz. Route/root manifest je dodat kroz safety-net paket 0.4, ali samo popis ruta i root importa nije dokaz vlasništva globalnih providera niti njihovog redoslijeda; taj zasebni dokaz je dio W1.14. Manifest i dalje ne tvrdi da je svaka semantička auth/scoping odluka ispravna.
 
 ## 4. Environment i startup validacija
 
@@ -242,7 +242,7 @@ Nisu izvršeni realni Postgres/Redis integration testovi, migration rehearsal, m
 | BA-xcut-16 | P2 | Admin realtime je process-local i gubi cross-replica događaje | zatvoreno (W1.12, [485](../implementation/485-w112-ba-xcut-16-admin-realtime-cross-instance.md)) |
 | BA-xcut-17 | P2 | Worker nema readiness/drain/deadline/forced shutdown i telemetry flush ugovor | zatvoreno |
 | BA-xcut-18 | P2 | Request ID je neograničen untrusted input u logovima/envelopeu | zatvoreno (W1.6, [338](../implementation/338-w16-request-id-input-policy.md)) |
-| BA-xcut-19 | P2 | Globalni guard/filter/interceptor wiring zavisi od feature modula bez centralnog manifest testa | otvoreno |
+| BA-xcut-19 | P2 | Globalni guard/filter/interceptor wiring zavisi od feature modula bez centralnog manifest testa | zatvoreno (W1.14, [487](../implementation/487-w114-ba-xcut-19-central-global-http-policy.md)) |
 | BA-xcut-20 | P2 | Nema centralnog structured log redaction i exception sanitizer ugovora | zatvoreno (W1.7, [339](../implementation/339-w17-log-redaction-exception-contract.md)) |
 | BA-xcut-21 | P2 | Metric cardinality i distributed trace propagation nisu dokazani | otvoreno |
 | BA-xcut-22 | P2 | Nema globalnog/distribuiranog inbound rate limit ugovora | otvoreno |
@@ -287,4 +287,21 @@ Ocjena nije umanjena zato što infrastruktura nema mnogo koda, nego zato što se
 
 ## 16. Zaključak
 
-Cross-cutting sloj ima korisne temelje, posebno HTTP validaciju, error envelope, eksplicitni pool i testirane male helper-e. Ali trenutni production ugovor ostavlja kritične granice deployment platformi i operator disciplini. Jedinica je auditirana, ne popravljena. Svi nalazi ulaze u konsolidovani backend plan; implementacija ostaje zabranjena do završetka jedinice 45.
+Cross-cutting sloj ima korisne temelje, posebno HTTP validaciju, error envelope, eksplicitni pool i testirane male helper-e. Ovaj zaključak opisuje audit baseline od 2026-10-23; pojedinačni finding closeouti su naknadno evidentirani u nastavcima ispod, dok preostali otvoreni nalazi i dalje važe.
+
+## 17. Implementacijski dodatak — W1.14 `BA-xcut-19` (2026-10-29)
+
+Globalni enhancer-i više nisu registrovani u `InstallModule`, `AuthorizationModule` ili `ObservabilityModule`. Novi `GlobalHttpPolicyModule`, uvezen samo u API `AppModule`, centralno instancira `InstallSetupGuard`, `AdminReadOnlyInterceptor` i `HttpRequestExceptionFilter`, a `APP_GUARD` / `APP_INTERCEPTOR` / `APP_FILTER` veže sa `useExisting`. Redoslijed manifest registracije je guard → interceptor → filter; Nest zadržava vlastiti dispatch red po enhancer kategoriji.
+
+`InstallModule` izvozi `InstallSetupService`, a `AuthorizationModule` izvozi `AuthorizationContextLoader` i `ReadOnlyModeConfigurationLoader`, pa centralni modul dobija eksplicitne DI granice umjesto skrivenog oslanjanja na root import red. Postojeće implementacijske klase, HTTP pravila i worker root ponašanje nisu mijenjani; `WorkerModule` ne uvozi HTTP policy.
+
+Dokaz obuhvata:
+
+- TypeScript AST gate u `npm run wiring:check` i schema-v3 `backend-wiring-manifest.json`, sa tačnim centralnim vlasnikom, provider klasama i redoslijedom;
+- Node manifest testove koji odbijaju nedostajući, dupliran, preuređen ili pogrešno implementiran provider, APP token u feature modulu i HTTP policy u worker rootu;
+- Jest test stvarnog Nest `@Module` metadata ugovora, `useExisting` veza, export granica i pozitivnih/negativnih manifest slučajeva;
+- API/worker wiring compile testove i postojeće guard/interceptor/filter behavior testove.
+
+Lokalno: `nest build` prošao; `wiring:check` inventariše 99 controllera / 641 rutu i 3 globalna providera; `wiring:test` **13/13**; `test:wiring` **5 suite / 13 testa**; ciljane implementacijske suiteove **6 / 22 testa**; `audit:traceability` **700/700, 475 zatvoreno / 225 otvoreno** — zeleni. ESLint nad izmijenjenim fajlovima: **0 warninga**. Repozitorijski `eslint --max-warnings=0` nije zelen zbog 13 postojećih warninga u nepovezanim suiteovima; nijedan nije mijenjan. Nema DB/Redis promjene ni migracije, pa zaseban integration test nije primjenjiv. Full E2E ostaje odgođen do kraja vala prema planu.
+
+CI/PR/merge dokaz i finalni traceability brojevi dopunjuju se nakon standardnog PR gatea. Ostali globalni infrastrukturalni nalazi iz audita 44 ostaju otvoreni; W1.14 ne mijenja APP_PIPE, middleware, route auth semantiku ni test pragove.

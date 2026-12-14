@@ -1,8 +1,6 @@
 import { Module } from '@nestjs/common';
-import { APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthenticationModule } from '../authentication/authentication.module';
 import { SettingsModule } from '../settings/settings.module';
-import { AdminReadOnlyInterceptor } from './admin-read-only.interceptor';
 import { AuthorizationContextLoader } from './authorization-context.loader';
 import { AuthorizationService } from './authorization.service';
 import { CurrentSessionController } from './current-session.controller';
@@ -21,11 +19,6 @@ import { ShadowAuthorizationService } from './shadow-authorization.service';
     RoleGuard,
     OuAccessGuard,
     ReadOnlyModeConfigurationLoader,
-    AdminReadOnlyInterceptor,
-    {
-      provide: APP_INTERCEPTOR,
-      useExisting: AdminReadOnlyInterceptor,
-    },
   ],
   exports: [
     AuthorizationContextLoader,
@@ -33,6 +26,8 @@ import { ShadowAuthorizationService } from './shadow-authorization.service';
     ShadowAuthorizationService,
     RoleGuard,
     OuAccessGuard,
+    // W1.14: GlobalHttpPolicyModule owns AdminReadOnlyInterceptor.
+    ReadOnlyModeConfigurationLoader,
   ],
 })
 export class AuthorizationModule {}

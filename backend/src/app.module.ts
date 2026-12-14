@@ -4,6 +4,7 @@ import { ConfigModule } from '@nestjs/config';
 import { validateRuntimeEnvironment } from './common/config/validate-runtime-environment';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { RedisModule } from './common/redis/redis.module';
+import { GlobalHttpPolicyModule } from './common/global-http-policy/global-http-policy.module';
 import { AuthenticationModule } from './modules/authentication/authentication.module';
 import { SecurityModule } from './modules/security/security.module';
 import { AuthorizationModule } from './modules/authorization/authorization.module';
@@ -58,6 +59,8 @@ import { WebsocketModule } from './modules/websocket/websocket.module';
     PrismaModule,
     AdminRealtimeModule,
     RedisModule,
+    // W1.14: the API root owns the one global HTTP policy manifest.
+    GlobalHttpPolicyModule,
     SettingsModule,
     SettingsHttpModule,
     HealthModule,

@@ -160,7 +160,7 @@ Dvadeset ruta bez lokalnog guarda sada je vidljivo u jednom diffabilnom registru
 
 ### Nalazi i status
 
-`BA-xcut-19` ostaje otvoren: manifest uklanja nevidljivost wiring-a, ali još ne centralizuje globalni guard/filter/interceptor ownership niti dokazuje semantičku auth klasu svih 20 ruta. Paket ne zatvara nalaz prije te behavior korekcije i negativnih testova. Zbir ostaje **691 otvoren / 1 zatvoren**.
+U stanju ovog W0.4 snapshot-a, `BA-xcut-19` je ostao otvoren: manifest je uklonio nevidljivost wiring-a, ali nije centralizovao globalni guard/filter/interceptor ownership niti dokazao semantičku auth klasu svih 20 ruta. Taj historical zbir ostaje **691 otvoren / 1 zatvoren**. Kasniji W1.14 zatvara baš globalni ownership/order dio nalaza uz centralni manifest i negativne testove ([paket 487](487-w114-ba-xcut-19-central-global-http-policy.md)); route semantika nije bila dio W1.14 scopea.
 
 ## Paket 0.5 — container UID/filesystem/signal/storage safety
 

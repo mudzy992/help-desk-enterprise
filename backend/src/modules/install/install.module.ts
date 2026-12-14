@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { PrincipalContextInvalidator } from '../../common/principal-context/principal-context-invalidator.service';
 import { AccountSecurityPolicyLoader } from '../authentication/security/account-security-policy.loader';
@@ -30,7 +29,6 @@ import { InstallLoginProviderService } from './install-login-provider.service';
 import { InstallProfileService } from './install-profile.service';
 import { InstallReadinessService } from './install-readiness.service';
 import { InstallSeedService } from './install-seed.service';
-import { InstallSetupGuard } from './install-setup.guard';
 import { InstallSetupService } from './install-setup.service';
 import { InstallSmtpService } from './install-smtp.service';
 import { InstallStepSkipService } from './install-step-skip.service';
@@ -88,13 +86,9 @@ import { InstallWizardLockGuard } from './install-wizard-lock.guard';
     InstallStepSkipService,
     InstallReadinessService,
     InstallCompleteService,
-    InstallSetupGuard,
     InstallWizardLockGuard,
-    {
-      provide: APP_GUARD,
-      useExisting: InstallSetupGuard,
-    },
   ],
+  // W1.14: GlobalHttpPolicyModule owns InstallSetupGuard and injects this service.
   exports: [InstallSetupService],
 })
 export class InstallModule {}

@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classifyRoutes, inspectControllerSource, inspectModuleSource } from "./check-backend-wiring.mjs";
+import {
+  classifyRoutes,
+  inspectControllerSource,
+  inspectGlobalHttpProviderContract,
+  inspectModuleSource,
+  parseGlobalHttpProviderManifest,
+  validateGlobalHttpProviderManifest,
+} from "./check-backend-wiring.mjs";
+import {
+  globalHttpFeatureModuleFixtures,
+  globalHttpPolicyFixture,
+} from "./global-http-provider-fixtures.mjs";
 
 test("inventariše HTTP metode, putanje i class/method guardove", () => {
   const routes = inspectControllerSource(`
@@ -109,5 +120,114 @@ test("guard je authenticated klasifikacija, a javni override mora imati eksplici
   assert.throws(
     () => classifyRoutes([{ ...guarded, classGuards: ["RoleGuard"] }], { routes: {} }),
     /policy guard bez autentikacijske granice/,
+  );
+});
+
+function globalHttpFixtureContract(
+  moduleSources = globalHttpFeatureModuleFixtures,
+  rootModules = globalHttpFeatureModuleFixtures
+    .filter(({ file }) => file.endsWith("app.module.ts") || file.endsWith("worker.module.ts"))
+    .map(({ file, source }) => ({ source: file, ...inspectModuleSource(source, file) })),
+  centralSource = globalHttpPolicyFixture,
+) {
+  return inspectGlobalHttpProviderContract({
+    centralSource,
+    moduleSources: [
+      { file: "backend/src/common/global-http-policy/global-http-policy.module.ts", source: centralSource },
+      ...moduleSources,
+    ],
+    rootModules,
+  });
+}
+
+test("global HTTP manifest pins central owner, implementations, and registration order", () => {
+  const entries = parseGlobalHttpProviderManifest(globalHttpPolicyFixture, "global-http-policy.module.ts");
+  assert.deepEqual(entries, [
+    { order: 1, tokenName: "APP_GUARD", provide: "APP_GUARD", implementation: "InstallSetupGuard" },
+    { order: 2, tokenName: "APP_INTERCEPTOR", provide: "APP_INTERCEPTOR", implementation: "AdminReadOnlyInterceptor" },
+    { order: 3, tokenName: "APP_FILTER", provide: "APP_FILTER", implementation: "HttpRequestExceptionFilter" },
+  ]);
+  assert.deepEqual(globalHttpFixtureContract(), {
+    ownerModule: "GlobalHttpPolicyModule",
+    source: "backend/src/common/global-http-policy/global-http-policy.module.ts",
+    providers: [
+      { order: 1, token: "APP_GUARD", useExisting: "InstallSetupGuard" },
+      { order: 2, token: "APP_INTERCEPTOR", useExisting: "AdminReadOnlyInterceptor" },
+      { order: 3, token: "APP_FILTER", useExisting: "HttpRequestExceptionFilter" },
+    ],
+  });
+});
+
+test("global HTTP manifest rejects duplicate, missing, and reordered registrations", () => {
+  const entries = parseGlobalHttpProviderManifest(globalHttpPolicyFixture, "global-http-policy.module.ts");
+  const duplicate = [...entries];
+  duplicate[1] = { ...duplicate[0] };
+  assert.throws(() => validateGlobalHttpProviderManifest(duplicate), /dupliran globalni HTTP provider/);
+  assert.throws(() => validateGlobalHttpProviderManifest(entries.slice(0, 2)), /tačno 3/u);
+  assert.throws(
+    () => validateGlobalHttpProviderManifest([entries[1], entries[0], entries[2]]),
+    /red 1 mora biti APP_GUARD/u,
+  );
+});
+
+test("global HTTP manifest rejects a changed enhancer implementation", () => {
+  const entries = parseGlobalHttpProviderManifest(globalHttpPolicyFixture, "global-http-policy.module.ts");
+  const wrongImplementation = [
+    { ...entries[0], implementation: "AdminReadOnlyInterceptor" },
+    ...entries.slice(1),
+  ];
+  assert.throws(
+    () => validateGlobalHttpProviderManifest(wrongImplementation),
+    /APP_GUARD -> InstallSetupGuard/u,
+  );
+});
+
+test("global APP_* providers cannot be registered from a feature module", () => {
+  const rogueModule = {
+    file: "backend/src/modules/install/rogue-http-policy.module.ts",
+    source: `
+      import { APP_GUARD as FEATURE_GUARD } from '@nestjs/core';
+      @Module({ providers: [{ provide: FEATURE_GUARD, useExisting: InstallSetupGuard }] })
+      export class RogueHttpPolicyModule {}
+    `,
+  };
+  assert.throws(
+    () => globalHttpFixtureContract([...globalHttpFeatureModuleFixtures, rogueModule]),
+    /moraju biti vlasništvo centralnog modula/u,
+  );
+});
+
+test("a global enhancer implementation cannot be instantiated from a feature module", () => {
+  const duplicateInstance = {
+    file: "backend/src/modules/authorization/secondary-policy.module.ts",
+    source: `@Module({ providers: [AdminReadOnlyInterceptor] }) export class SecondaryPolicyModule {}`,
+  };
+  assert.throws(
+    () => globalHttpFixtureContract([...globalHttpFeatureModuleFixtures, duplicateInstance]),
+    /global HTTP enhancer instance mora biti centralna/u,
+  );
+});
+
+test("HTTP policy is rejected from the worker root", () => {
+  const roots = globalHttpFeatureModuleFixtures
+    .filter(({ file }) => file.endsWith("app.module.ts") || file.endsWith("worker.module.ts"))
+    .map(({ file, source }) => ({ source: file, ...inspectModuleSource(source, file) }))
+    .map((entry) => entry.module === "WorkerModule"
+      ? { ...entry, imports: ["GlobalHttpPolicyModule"] }
+      : entry);
+  assert.throws(
+    () => globalHttpFixtureContract(globalHttpFeatureModuleFixtures, roots),
+    /WorkerModule ne smije importovati/u,
+  );
+});
+
+test("API root cannot silently lose the central HTTP policy module", () => {
+  const roots = globalHttpFeatureModuleFixtures
+    .filter(({ file }) => file.endsWith("app.module.ts") || file.endsWith("worker.module.ts"))
+    .map(({ file, source }) => ({ source: file, ...inspectModuleSource(source, file) }))
+    .map((entry) => entry.module === "AppModule" ? { ...entry, imports: [] } : entry);
+  assert.throws(
+    () => globalHttpFixtureContract(globalHttpFeatureModuleFixtures, roots),
+    /AppModule mora importovati GlobalHttpPolicyModule/u,
   );
 });

@@ -7,6 +7,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 
 const httpDecorators = new Set(["Get", "Post", "Put", "Patch", "Delete", "Options", "Head", "All"]);
+const globalHttpProviderTokens = new Set(["APP_GUARD", "APP_INTERCEPTOR", "APP_FILTER"]);
+const expectedGlobalHttpProviders = [
+  { order: 1, tokenName: "APP_GUARD", implementation: "InstallSetupGuard" },
+  { order: 2, tokenName: "APP_INTERCEPTOR", implementation: "AdminReadOnlyInterceptor" },
+  { order: 3, tokenName: "APP_FILTER", implementation: "HttpRequestExceptionFilter" },
+];
+const globalHttpPolicySource = "backend/src/common/global-http-policy/global-http-policy.module.ts";
 
 async function walk(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -104,6 +111,272 @@ export function inspectModuleSource(source, file = "module.ts") {
   throw new Error(`${file}: nije pronađen @Module class`);
 }
 
+function propertyNameText(name) {
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) return name.text;
+  return name.getText();
+}
+
+function objectProperty(object, name) {
+  return object.properties.find(
+    (entry) => ts.isPropertyAssignment(entry) && propertyNameText(entry.name) === name,
+  );
+}
+
+function unwrapExpression(expression) {
+  let current = expression;
+  while (
+    ts.isAsExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isParenthesizedExpression(current) ||
+    ts.isTypeAssertionExpression(current)
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+function staticExpressionName(expression) {
+  if (expression === undefined) return undefined;
+  const unwrapped = unwrapExpression(expression);
+  if (ts.isIdentifier(unwrapped)) return unwrapped.text;
+  if (ts.isStringLiteral(unwrapped) || ts.isNoSubstitutionTemplateLiteral(unwrapped)) return unwrapped.text;
+  return unwrapped.getText();
+}
+
+function findVariableDeclaration(tree, name) {
+  for (const statement of tree.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (ts.isIdentifier(declaration.name) && declaration.name.text === name) return declaration;
+    }
+  }
+  return undefined;
+}
+
+export function parseGlobalHttpProviderManifest(source, file = globalHttpPolicySource) {
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const declaration = findVariableDeclaration(tree, "GLOBAL_HTTP_PROVIDER_MANIFEST");
+  if (declaration?.initializer === undefined) {
+    throw new Error(`${file}: nedostaje GLOBAL_HTTP_PROVIDER_MANIFEST`);
+  }
+  const initializer = unwrapExpression(declaration.initializer);
+  if (!ts.isArrayLiteralExpression(initializer)) {
+    throw new Error(`${file}: GLOBAL_HTTP_PROVIDER_MANIFEST mora biti statični niz`);
+  }
+  return initializer.elements.map((element, index) => {
+    const entry = unwrapExpression(element);
+    if (!ts.isObjectLiteralExpression(entry)) {
+      throw new Error(`${file}: manifest stavka ${index + 1} mora biti objekt`);
+    }
+    const order = objectProperty(entry, "order")?.initializer;
+    const tokenName = objectProperty(entry, "tokenName")?.initializer;
+    const provide = objectProperty(entry, "provide")?.initializer;
+    const useExisting = objectProperty(entry, "useExisting")?.initializer;
+    if (!order || !ts.isNumericLiteral(unwrapExpression(order))) {
+      throw new Error(`${file}: manifest stavka ${index + 1} nema numerički redoslijed`);
+    }
+    if (!tokenName || !ts.isStringLiteral(unwrapExpression(tokenName))) {
+      throw new Error(`${file}: manifest stavka ${index + 1} nema tokenName string`);
+    }
+    if (!provide || !useExisting || objectProperty(entry, "useClass")) {
+      throw new Error(`${file}: manifest stavka ${index + 1} mora koristiti provide/useExisting`);
+    }
+    return {
+      order: Number(unwrapExpression(order).text),
+      tokenName: unwrapExpression(tokenName).text,
+      provide: staticExpressionName(provide),
+      implementation: staticExpressionName(useExisting),
+    };
+  });
+}
+
+export function validateGlobalHttpProviderManifest(entries) {
+  if (!Array.isArray(entries) || entries.length !== expectedGlobalHttpProviders.length) {
+    throw new Error(`globalni HTTP manifest mora sadržavati tačno ${expectedGlobalHttpProviders.length} providera`);
+  }
+  const seen = new Set();
+  for (const [index, expected] of expectedGlobalHttpProviders.entries()) {
+    const actual = entries[index];
+    if (seen.has(actual.tokenName) || seen.has(actual.provide)) {
+      throw new Error(`dupliran globalni HTTP provider: ${actual.tokenName}`);
+    }
+    seen.add(actual.tokenName);
+    seen.add(actual.provide);
+    if (
+      actual.order !== expected.order ||
+      actual.tokenName !== expected.tokenName ||
+      actual.provide !== expected.tokenName ||
+      actual.implementation !== expected.implementation
+    ) {
+      throw new Error(
+        `globalni HTTP manifest red ${index + 1} mora biti ${expected.tokenName} -> ${expected.implementation}`,
+      );
+    }
+  }
+  return entries;
+}
+
+function importedGlobalHttpTokens(source, file) {
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const aliases = new Map();
+  const namespaceAliases = new Set();
+  for (const statement of tree.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    if (statement.moduleSpecifier.text !== "@nestjs/core" || !statement.importClause?.namedBindings) continue;
+    const bindings = statement.importClause.namedBindings;
+    if (ts.isNamespaceImport(bindings)) {
+      namespaceAliases.add(bindings.name.text);
+      continue;
+    }
+    for (const specifier of bindings.elements) {
+      const imported = specifier.propertyName?.text ?? specifier.name.text;
+      if (globalHttpProviderTokens.has(imported)) aliases.set(specifier.name.text, imported);
+    }
+  }
+  return { aliases, namespaceAliases };
+}
+
+function globalHttpTokenFromExpression(expression, aliases, namespaceAliases) {
+  const unwrapped = unwrapExpression(expression);
+  if (ts.isIdentifier(unwrapped)) {
+    if (globalHttpProviderTokens.has(unwrapped.text)) return unwrapped.text;
+    return aliases.get(unwrapped.text);
+  }
+  if (ts.isStringLiteral(unwrapped) || ts.isNoSubstitutionTemplateLiteral(unwrapped)) {
+    return globalHttpProviderTokens.has(unwrapped.text) ? unwrapped.text : undefined;
+  }
+  if (
+    ts.isPropertyAccessExpression(unwrapped) &&
+    ts.isIdentifier(unwrapped.expression) &&
+    namespaceAliases.has(unwrapped.expression.text) &&
+    globalHttpProviderTokens.has(unwrapped.name.text)
+  ) {
+    return unwrapped.name.text;
+  }
+  return undefined;
+}
+
+function findGlobalHttpProviderReferences(source, file) {
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const { aliases, namespaceAliases } = importedGlobalHttpTokens(source, file);
+  const references = [];
+  const visit = (node) => {
+    if (ts.isPropertyAssignment(node) && propertyNameText(node.name) === "provide") {
+      const token = globalHttpTokenFromExpression(node.initializer, aliases, namespaceAliases);
+      if (token !== undefined) references.push(token);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+  return { imports: [...aliases.values()], references };
+}
+
+function moduleSourceByName(moduleSources, fileSuffix) {
+  return moduleSources.find((entry) => entry.file.endsWith(fileSuffix));
+}
+
+export function inspectGlobalHttpProviderContract({ centralSource, moduleSources, rootModules }) {
+  const central = inspectModuleSource(centralSource, globalHttpPolicySource);
+  if (central.module !== "GlobalHttpPolicyModule") {
+    throw new Error(`${globalHttpPolicySource}: globalni provider manifest mora pripadati GlobalHttpPolicyModule`);
+  }
+  if (JSON.stringify(central.imports) !== JSON.stringify(["InstallModule", "AuthorizationModule"])) {
+    throw new Error(`${globalHttpPolicySource}: očekuju se samo InstallModule i AuthorizationModule`);
+  }
+  const providers = [
+    "InstallSetupGuard",
+    "AdminReadOnlyInterceptor",
+    "HttpRequestExceptionFilter",
+    "...GLOBAL_HTTP_POLICY_PROVIDERS",
+  ];
+  if (JSON.stringify(central.providers) !== JSON.stringify(providers)) {
+    throw new Error(`${globalHttpPolicySource}: globalni provideri moraju biti centralno registrovani tačno jednom`);
+  }
+
+  const manifest = validateGlobalHttpProviderManifest(
+    parseGlobalHttpProviderManifest(centralSource, globalHttpPolicySource),
+  );
+  const installModule = moduleSourceByName(moduleSources, "modules/install/install.module.ts");
+  const authorizationModule = moduleSourceByName(moduleSources, "modules/authorization/authorization.module.ts");
+  const observabilityModule = moduleSourceByName(moduleSources, "modules/observability/observability.module.ts");
+  if (!installModule || !authorizationModule || !observabilityModule) {
+    throw new Error("nedostaje jedan od owner feature modula za globalni HTTP policy");
+  }
+  const install = inspectModuleSource(installModule.source, installModule.file);
+  const authorization = inspectModuleSource(authorizationModule.source, authorizationModule.file);
+  const observability = inspectModuleSource(observabilityModule.source, observabilityModule.file);
+  if (
+    !install.providers.includes("InstallSetupService") ||
+    !install.exports.includes("InstallSetupService") ||
+    install.providers.includes("InstallSetupGuard")
+  ) {
+    throw new Error("InstallModule mora izvesti InstallSetupService, a guard mora biti centralno instanciran");
+  }
+  if (
+    !authorization.providers.includes("AuthorizationContextLoader") ||
+    !authorization.providers.includes("ReadOnlyModeConfigurationLoader") ||
+    !authorization.exports.includes("AuthorizationContextLoader") ||
+    !authorization.exports.includes("ReadOnlyModeConfigurationLoader") ||
+    authorization.providers.includes("AdminReadOnlyInterceptor")
+  ) {
+    throw new Error("AuthorizationModule mora izvesti read-only zavisnosti, a interceptor mora biti centralno instanciran");
+  }
+  if (observability.providers.includes("HttpRequestExceptionFilter")) {
+    throw new Error("ObservabilityModule ne smije vlasnički registrovati globalni exception filter");
+  }
+  const enhancerNames = expectedGlobalHttpProviders.map(({ implementation }) => implementation);
+  const duplicateEnhancerOwners = [];
+  for (const entry of moduleSources) {
+    if (entry.file === globalHttpPolicySource) continue;
+    const module = inspectModuleSource(entry.source, entry.file);
+    for (const enhancerName of enhancerNames) {
+      if (module.providers.includes(enhancerName)) {
+        duplicateEnhancerOwners.push(`${enhancerName}:${entry.file}`);
+      }
+    }
+  }
+  if (duplicateEnhancerOwners.length > 0) {
+    throw new Error(`global HTTP enhancer instance mora biti centralna; duplikati: ${duplicateEnhancerOwners.join(", ")}`);
+  }
+
+  const registeredElsewhere = [];
+  for (const entry of moduleSources) {
+    const references = findGlobalHttpProviderReferences(entry.source, entry.file);
+    if (entry.file === globalHttpPolicySource) {
+      const imported = new Set(references.imports);
+      if (JSON.stringify([...imported].sort()) !== JSON.stringify([...globalHttpProviderTokens].sort())) {
+        throw new Error(`${globalHttpPolicySource}: mora importovati tačno tri APP_* tokenta`);
+      }
+      continue;
+    }
+    if (references.imports.length > 0 || references.references.length > 0) {
+      registeredElsewhere.push(entry.file);
+    }
+  }
+  if (registeredElsewhere.length > 0) {
+    throw new Error(`APP_GUARD/APP_INTERCEPTOR/APP_FILTER moraju biti vlasništvo centralnog modula; pronađeno u ${registeredElsewhere.join(", ")}`);
+  }
+
+  const appModule = rootModules.find((entry) => entry.module === "AppModule");
+  const workerModule = rootModules.find((entry) => entry.module === "WorkerModule");
+  if (!appModule || !workerModule) throw new Error("AppModule i WorkerModule moraju biti prisutni u wiring manifestu");
+  if (!appModule.imports.includes("GlobalHttpPolicyModule")) {
+    throw new Error("AppModule mora importovati GlobalHttpPolicyModule");
+  }
+  if (workerModule.imports.includes("GlobalHttpPolicyModule")) {
+    throw new Error("WorkerModule ne smije importovati HTTP-only GlobalHttpPolicyModule");
+  }
+  return {
+    ownerModule: central.module,
+    source: globalHttpPolicySource,
+    providers: manifest.map(({ order, tokenName, implementation }) => ({
+      order,
+      token: tokenName,
+      useExisting: implementation,
+    })),
+  };
+}
+
 const routeClassifications = new Set(["authenticated", "public", "webhook", "worker"]);
 
 function routeIdentity(route) {
@@ -167,6 +440,20 @@ export async function buildBackendWiringManifest(root, suppliedPolicy) {
   for (const relative of ["backend/src/app.module.ts", "backend/src/worker.module.ts"]) {
     modules.push({ source: relative, ...inspectModuleSource(await readFile(path.join(root, relative), "utf8"), relative) });
   }
+  const moduleSources = (await walk(sourceRoot))
+    .filter((file) => file.endsWith(".module.ts"))
+    .sort();
+  const parsedModuleSources = await Promise.all(moduleSources.map(async (file) => ({
+    file: path.relative(root, file).split(path.sep).join("/"),
+    source: await readFile(file, "utf8"),
+  })));
+  const centralSource = parsedModuleSources.find((entry) => entry.file === globalHttpPolicySource)?.source;
+  if (centralSource === undefined) throw new Error(`${globalHttpPolicySource}: fajl nedostaje`);
+  const globalHttpProviders = inspectGlobalHttpProviderContract({
+    centralSource,
+    moduleSources: parsedModuleSources,
+    rootModules: modules,
+  });
   const policy = suppliedPolicy ?? JSON.parse(await readFile(path.join(root, "backend/route-policy-overrides.json"), "utf8"));
   validatePolicy(policy, routes, modules);
   const classifiedRoutes = classifyRoutes(routes, policy);
@@ -175,8 +462,8 @@ export async function buildBackendWiringManifest(root, suppliedPolicy) {
     return counts;
   }, { worker: Object.keys(policy.workers).length });
   return {
-    schemaVersion: 2,
-    generatedFrom: "backend/src/**/*.controller.ts + explicit guards + backend/route-policy-overrides.json + app.module.ts + worker.module.ts",
+    schemaVersion: 3,
+    generatedFrom: "backend/src/**/*.controller.ts + explicit guards + backend/route-policy-overrides.json + app.module.ts + worker.module.ts + global-http-policy.module.ts",
     controllerFiles: files.length,
     routeCount: classifiedRoutes.length,
     classificationCounts,
@@ -186,6 +473,7 @@ export async function buildBackendWiringManifest(root, suppliedPolicy) {
     }, {}),
     routes: classifiedRoutes,
     executionSurfaces: Object.entries(policy.workers).map(([module, entry]) => ({ module, ...entry })),
+    globalHttpProviders,
     modules,
   };
 }
@@ -194,7 +482,13 @@ async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const output = path.join(root, "docs/backend/backend-wiring-manifest.json");
   const manifest = await buildBackendWiringManifest(root);
-  if (manifest.routeCount === 0 || manifest.modules.length !== 2) throw new Error("wiring manifest je prazan ili nepotpun");
+  if (
+    manifest.routeCount === 0 ||
+    manifest.modules.length !== 2 ||
+    manifest.globalHttpProviders.providers.length !== expectedGlobalHttpProviders.length
+  ) {
+    throw new Error("wiring manifest je prazan ili nepotpun");
+  }
   const serialized = `${JSON.stringify(manifest, null, 2)}\n`;
   if (process.argv.includes("--write")) {
     await writeFile(output, serialized);
@@ -212,7 +506,8 @@ async function main() {
   console.log(
     `✓ backend route policy: ${manifest.controllerFiles} controllera, ${manifest.routeCount} ruta, ` +
       `authenticated=${manifest.classificationCounts.authenticated ?? 0}, public=${manifest.classificationCounts.public ?? 0}, ` +
-      `webhook=${manifest.classificationCounts.webhook ?? 0}, worker=${manifest.classificationCounts.worker ?? 0}`,
+      `webhook=${manifest.classificationCounts.webhook ?? 0}, worker=${manifest.classificationCounts.worker ?? 0}, ` +
+      `globalHttp=${manifest.globalHttpProviders.providers.length} (${manifest.globalHttpProviders.ownerModule})`,
   );
 }
 

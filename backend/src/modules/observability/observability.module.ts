@@ -1,6 +1,4 @@
 import { Module } from '@nestjs/common';
-import { APP_FILTER } from '@nestjs/core';
-import { HttpRequestExceptionFilter } from '../../common/request-context/http-exception.filter';
 import { RecentRequestLogBuffer } from '../../common/request-context/recent-request-log.buffer';
 import { AuthenticationModule } from '../authentication/authentication.module';
 import { AuthorizationModule } from '../authorization/authorization.module';
@@ -22,10 +20,6 @@ import { SupportBundleService } from './support-bundle.service';
     RecentRequestLogBuffer,
     ObservabilityConfigurationLoader,
     SupportBundleService,
-    {
-      provide: APP_FILTER,
-      useClass: HttpRequestExceptionFilter,
-    },
   ],
   exports: [RecentRequestLogBuffer],
 })
