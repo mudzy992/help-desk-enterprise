@@ -1,21 +1,71 @@
 /*
-  Paket 2.7 (§3): readiness and worker probes. Pure logic, so it is testable
-  without Nest; the controller only wires Prisma/Redis in.
+  W1.10 (`BA-xcut-12`): readiness that proves more than "a connection opened".
 
-  Public responses carry `ok | fail` per component and nothing else — no
-  versions, hosts or error messages (those are in the admin "System health" tab).
+  What `/health/ready` proved before this package:
+
+    * `database` — `SELECT 1` **and** the schema sentinel (`schemaCompatibilityQuery`,
+      from W1.2). That part was already real, and the audit's sentence "readiness
+      does not prove schema compatibility" is **outdated**: it was true when the
+      audit was written, not now. The probe is kept and the test that pins the
+      sentinel is the proof.
+    * `redis` — `PING`. A `PING` answers from a Redis that refuses writes: a
+      read-only replica, a node above `maxmemory` with `noeviction`, a proxy whose
+      ACL allows `+ping` and not `+set`. The API then "answers, caches miss", and
+      every write path — rate limits, caches, locks, the BullMQ enqueue itself —
+      fails behind a green readiness.
+    * `queue` — nothing at all. Nothing proved that a job can be **added**.
+
+  This module adds the two missing proofs, both of them **write-and-read-back**:
+
+    * `databaseWrite` — inside a transaction that is rolled back, write a row into a
+      real table, read it back, and compare. Rolled back on purpose: readiness must
+      not leave evidence behind, and a `ROLLBACK` after a successful write still
+      proves `INSERT` was permitted (the runtime role has DML, not DDL — W1.2 — so
+      the probe also must never need DDL to prove it).
+    * `queue` — `queue.add()` a probe job and confirm it reached the queue
+      (`id` assigned), then remove it. A queue whose name changed, whose Redis
+      connection lost write permission, or whose worker prefix is wrong fails here
+      and nowhere else.
+
+  Both are **degraded**, not fatal: an installation whose Redis is down is designed
+  to keep answering (`ops/runbook/redis-down.md`), so a failed write proof must not
+  pull a working API out of the load balancer. `status: 'degraded'` is served with
+  200 and named in the body; a fatal dependency (`database`, `redis` read, schema,
+  audit anchor, adapter) still returns 503. That distinction is the whole point:
+  before this package the two failures were indistinguishable.
+
+  Nothing from the errors leaks: the public shape carries `ok | fail` per check and
+  a closed vocabulary for the reason code, never a host, a message or a value.
 */
+
 export type ProbeState = 'ok' | 'fail';
+export type ReadinessStatus = ProbeState | 'degraded';
+
+/**
+ * `fatal` checks pull the instance out of rotation (503).
+ * `degraded` checks keep it answering but mark it in the body (200).
+ */
+export type ReadinessChecks = {
+  readonly database: ProbeState;
+  readonly redis: ProbeState;
+  readonly auditAnchor: ProbeState;
+  readonly websocketAdapter: ProbeState;
+  readonly schema: ProbeState;
+  readonly databaseWrite: ProbeState;
+  readonly queue: ProbeState;
+};
 
 export type ReadinessResult = {
-  readonly status: ProbeState;
-  readonly checks: {
-    readonly database: ProbeState;
-    readonly redis: ProbeState;
-    readonly auditAnchor: ProbeState;
-    readonly websocketAdapter: ProbeState;
-  };
+  readonly status: ReadinessStatus;
+  readonly checks: ReadinessChecks;
+  /** Closed vocabulary, one entry per failed degraded check; never an error message. */
+  readonly degradedReasons: readonly string[];
 };
+
+export const readinessDegradedReason = Object.freeze({
+  databaseWrite: 'database_write',
+  queue: 'queue_write',
+} as const);
 
 export type WorkerProbeResult = {
   readonly status: ProbeState;
@@ -23,13 +73,17 @@ export type WorkerProbeResult = {
   readonly heartbeatAgeSeconds: number | null;
 };
 
-export const readinessTimeouts = { databaseMs: 2_000, redisMs: 1_000 } as const;
+export const readinessTimeouts = { databaseMs: 2_000, redisMs: 1_000, writeMs: 2_000 } as const;
 export const readinessCacheMs = 5_000;
 /** Paket 2.7 §10 `ops.thresholds.workerHeartbeatStaleSeconds` default. */
 export const defaultWorkerHeartbeatStaleSeconds = 120;
 /** Ops watchdog / health card: absorb brief Redis misses (eviction blip, reconnect). */
 export const workerHeartbeatReadAttempts = 3;
 export const workerHeartbeatReadDelayMs = 150;
+
+/** The tables the write probe uses: small, indexed by primary key, never a hot path. */
+export const readinessWriteProbeTable = 'AppSetting' as const;
+export const readinessWriteProbeKeyPrefix = '__health_write_probe__';
 
 export async function readWorkerHeartbeatValue(
   read: () => Promise<string | null>,
@@ -68,41 +122,133 @@ async function probe(work: () => Promise<unknown>, timeoutMs: number): Promise<P
   }
 }
 
-export function withWebsocketAdapterHealth(
-  cached: ReadinessResult,
-  ready: boolean,
-): ReadinessResult {
-  const websocketAdapter: ProbeState = ready ? 'ok' : 'fail';
-  const checks = { ...cached.checks, websocketAdapter };
-  return {
-    status: Object.values(checks).every((state) => state === 'ok') ? 'ok' : 'fail',
-    checks,
-  };
+/**
+ * The one rule that decides the HTTP status, kept pure so it is testable:
+ *
+ *   any fatal check failed          -> 'fail'      (503, out of rotation)
+ *   a degraded check failed         -> 'degraded'  (200, in rotation, named)
+ *   everything passed               -> 'ok'        (200)
+ */
+export function resolveReadinessStatus(
+  checks: ReadinessChecks,
+): { readonly status: ReadinessStatus; readonly degradedReasons: readonly string[] } {
+  const fatal: ReadonlyArray<readonly [keyof ReadinessChecks, ProbeState]> = [
+    ['database', checks.database],
+    ['redis', checks.redis],
+    ['schema', checks.schema],
+    ['auditAnchor', checks.auditAnchor],
+    ['websocketAdapter', checks.websocketAdapter],
+  ];
+  if (fatal.some(([, state]) => state === 'fail')) return { status: 'fail', degradedReasons: [] };
+  const degradedReasons: string[] = [];
+  if (checks.databaseWrite === 'fail') degradedReasons.push(readinessDegradedReason.databaseWrite);
+  if (checks.queue === 'fail') degradedReasons.push(readinessDegradedReason.queue);
+  return degradedReasons.length > 0
+    ? { status: 'degraded', degradedReasons }
+    : { status: 'ok', degradedReasons: [] };
 }
 
-export async function probeReadiness(dependencies: {
+/**
+ * `schema` is reported as its own check instead of hiding inside `database`:
+ * "PostgreSQL is up and the schema is wrong" is the one failure a rolling deploy
+ * produces on its own, and it must be readable from the response, not inferred
+ * from a log line.
+ */
+export function composeReadiness(input: {
+  readonly database: ProbeState;
+  readonly schema: ProbeState;
+  readonly redis: ProbeState;
+  readonly auditAnchor: ProbeState;
+  readonly websocketAdapter: ProbeState;
+  readonly databaseWrite: ProbeState;
+  readonly queue: ProbeState;
+}): ReadinessResult {
+  const checks: ReadinessChecks = {
+    database: input.database,
+    redis: input.redis,
+    auditAnchor: input.auditAnchor,
+    websocketAdapter: input.websocketAdapter,
+    schema: input.schema,
+    databaseWrite: input.databaseWrite,
+    queue: input.queue,
+  };
+  const { status, degradedReasons } = resolveReadinessStatus(checks);
+  return { status, checks, degradedReasons };
+}
+
+export function withWebsocketAdapterHealth(cached: ReadinessResult, ready: boolean): ReadinessResult {
+  return composeReadiness({
+    database: cached.checks.database,
+    schema: cached.checks.schema,
+    redis: cached.checks.redis,
+    auditAnchor: cached.checks.auditAnchor,
+    websocketAdapter: ready ? 'ok' : 'fail',
+    databaseWrite: cached.checks.databaseWrite,
+    queue: cached.checks.queue,
+  });
+}
+
+/** The dependencies the controller injects; all of them are optional in tests. */
+export type ReadinessDependencies = {
   readonly pingDatabase: () => Promise<unknown>;
   readonly pingRedis: () => Promise<unknown>;
+  /** `SELECT 1` success is not schema compatibility; this is the sentinel query. */
+  readonly checkSchema?: () => Promise<unknown>;
   readonly auditAnchorReady?: () => boolean;
   readonly websocketAdapterReady?: () => boolean;
-}): Promise<ReadinessResult> {
+  /** Write-and-read-back inside a rolled-back transaction. */
+  readonly writeDatabase?: () => Promise<unknown>;
+  /** `add` a probe job and confirm it landed, then remove it. */
+  readonly writeQueue?: () => Promise<unknown>;
+};
+
+export async function probeReadiness(
+  dependencies: ReadinessDependencies,
+): Promise<ReadinessResult> {
   const [database, redis] = await Promise.all([
     probe(dependencies.pingDatabase, readinessTimeouts.databaseMs),
     probe(dependencies.pingRedis, readinessTimeouts.redisMs),
   ]);
+
+  /*
+    A dependency is not probed when the thing it depends on already failed: asking
+    for a write while PostgreSQL refuses connections only spends the timeout budget
+    of the monitor, and the answer is already known.
+  */
+  const schema =
+    database !== 'ok'
+      ? 'fail'
+      : dependencies.checkSchema === undefined
+        ? 'ok'
+        : await probe(dependencies.checkSchema, readinessTimeouts.databaseMs);
+
+  const databaseWrite =
+    database !== 'ok' || schema !== 'ok'
+      ? 'fail'
+      : dependencies.writeDatabase === undefined
+        ? 'ok'
+        : await probe(dependencies.writeDatabase, readinessTimeouts.writeMs);
+
+  const queue =
+    redis !== 'ok'
+      ? 'fail'
+      : dependencies.writeQueue === undefined
+        ? 'ok'
+        : await probe(dependencies.writeQueue, readinessTimeouts.writeMs);
+
   const auditAnchor = dependencies.auditAnchorReady?.() === false ? 'fail' : 'ok';
   const websocketAdapter =
     dependencies.websocketAdapterReady?.() === false ? 'fail' : 'ok';
-  return {
-    status:
-      database === 'ok' &&
-      redis === 'ok' &&
-      auditAnchor === 'ok' &&
-      websocketAdapter === 'ok'
-        ? 'ok'
-        : 'fail',
-    checks: { database, redis, auditAnchor, websocketAdapter },
-  };
+
+  return composeReadiness({
+    database,
+    schema,
+    redis,
+    auditAnchor,
+    websocketAdapter,
+    databaseWrite,
+    queue,
+  });
 }
 
 export function evaluateWorkerHeartbeat(input: {
