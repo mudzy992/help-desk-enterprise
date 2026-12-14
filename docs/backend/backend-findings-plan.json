@@ -5500,7 +5500,7 @@
     {
       "id": "BA-xcut-19",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W1.14, [487](../implementation/487-w114-ba-xcut-19-central-global-http-policy.md))",
       "source": "44-cross-cutting-infrastructure.md",
       "owner": "WS-G",
       "wave": 1

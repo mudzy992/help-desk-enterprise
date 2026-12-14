@@ -28,7 +28,6 @@ import { InstallLoginProviderService } from "./install-login-provider.service";
 import { InstallProfileService } from "./install-profile.service";
 import { InstallReadinessService } from "./install-readiness.service";
 import { InstallSeedService } from "./install-seed.service";
-import { InstallSetupGuard } from "./install-setup.guard";
 import { InstallSetupService } from "./install-setup.service";
 import { InstallSmtpService } from "./install-smtp.service";
 import { InstallStepSkipService } from "./install-step-skip.service";
@@ -71,7 +70,6 @@ const providers: Readonly<Record<string, object>> = {
   InstallSettingsSectionService,
   InstallSecurityRecommendationsService,
   InstallRerunService,
-  InstallSetupGuard,
   InstallWizardLockGuard,
   AccountSecurityPolicyLoader,
   SmtpMailTransport,

@@ -296,9 +296,9 @@ jobs:
           npm run db:validate
           npm run db:generate
           npm run check:prisma-generated
-      - name: Verify route/guard and root-module wiring snapshot
+      - name: Verify route/guard, root-module, and global HTTP policy wiring
         run: npm run wiring:check
-      - name: Test the wiring manifest guard
+      - name: Test the route and global HTTP wiring manifest guards
         run: npm run wiring:test
       - name: Prove build and the authorization module need no network (wiped client, dead mirror)
         env:
