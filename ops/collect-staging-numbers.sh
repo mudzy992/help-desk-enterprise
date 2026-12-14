@@ -12,12 +12,12 @@
 #
 # API log sa Coolify servera (Linux):  docker logs <api-kontejner> > api.log 2>&1
 #
-# Env: DB_QUERY_BUDGET (default 2.1 = CI kapija), DB_QUERY_TARGET (default 2.0 = cilj)
+# Env: DB_QUERY_BUDGET (default 3.24 = W1.13 CI gate), DB_QUERY_TARGET (default 2.0 = cilj)
 # Izlaz: 0 = sve u budžetu, 1 = SLO red ili kapija upita pada, 2 = ulaz ne valja.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BUDGET="${DB_QUERY_BUDGET:-2.1}"
+BUDGET="${DB_QUERY_BUDGET:-3.24}"
 TARGET="${DB_QUERY_TARGET:-2.0}"
 
 # Ispisuje KEY=VALUE linije; per-path prosjeke piše u $2 (ako je dat).

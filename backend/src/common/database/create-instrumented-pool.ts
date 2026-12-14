@@ -1,33 +1,45 @@
 import { Pool } from 'pg';
-import type { PoolConfig } from 'pg';
+import type { PoolClient, PoolConfig } from 'pg';
 import { getRequestId } from '../request-context/request-context.storage';
 import { recordDbQuery } from './db-query-counter';
 
 /**
  * Builds the pg pool Prisma talks through and counts every statement it runs.
  *
- * `@prisma/adapter-pg` executes statements on the pool it is given, so wrapping
- * `pool.query` measures the request path without touching Prisma internals or
- * adding middleware to the query pipeline.
- *
- * Known limitation: statements inside an interactive transaction run on a
- * dedicated client taken from the pool and are not counted here, so the value
- * is a lower bound. Phase 0 needs a comparable number between phases, not an
- * exact statement log.
+ * Instrumenting `pool.query` alone misses the dedicated clients checked out for
+ * Prisma interactive transactions. `pg.Pool` emits `connect` before a new
+ * client is handed to a caller, so wrapping that client's `query` method once
+ * covers both ordinary `pool.query(...)` calls and every query made through a
+ * checked-out client, without double-counting the pool's internal delegation.
  */
 export function createInstrumentedPool(config: string | PoolConfig): Pool {
   const pool = new Pool(
     typeof config === 'string' ? { connectionString: config } : config,
   );
-  const runQuery = pool.query.bind(pool);
-  pool.query = ((...args: Parameters<typeof runQuery>) => {
+  const instrumentedClients = new WeakSet<PoolClient>();
+  pool.on('connect', (client) => {
+    instrumentClient(client, instrumentedClients);
+  });
+  return pool;
+}
+
+function instrumentClient(
+  client: PoolClient,
+  instrumentedClients: WeakSet<PoolClient>,
+): void {
+  if (instrumentedClients.has(client)) {
+    return;
+  }
+  instrumentedClients.add(client);
+
+  const runQuery = client.query.bind(client);
+  client.query = ((...args: Parameters<typeof runQuery>) => {
     recordDbQuery(
       getRequestId(),
       process.env.DB_QUERY_TRACE === 'true' ? describeQuery(args) : undefined,
     );
     return runQuery(...args);
-  }) as typeof pool.query;
-  return pool;
+  }) as typeof client.query;
 }
 
 /** Emits only SQL operation/table labels, never statement text or bind values. */

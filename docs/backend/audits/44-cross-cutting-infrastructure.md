@@ -70,8 +70,8 @@ Rizici:
 
 - `DATABASE_URL` je jedini credential. Compose istim environmentom prvo izvršava `prisma migrate deploy`, zatim starta API; nema dokaza o posebnom migration owneru i restricted runtime role. Kompromitovani API zato može imati DDL/drop/tamper privilegije, uključujući audit podatke;
 - pool limit je per-process. Nema globalnog budžeta `replicas × API pool + workers × pool + CLI/migrate`, niti deployment admission provjere prema Postgres `max_connections`;
-- query instrumentation eksplicitno ne vidi dedicated clients interactive transakcija, pa metrike predstavljaju lower bound; nema DB-side slow query/lock/transaction-age korelacije;
-- statement timeout ne rješava transaction timeout, lock timeout niti idle-in-transaction timeout kao dokumentovan komplet;
+- query instrumentation je ranije omotao samo `pool.query`, pa nije vidio `PoolClient.query` na interactive transakcijama i `db_queries_per_request` je bio lower bound. **Instrumentacijski gap je zatvoren u W1.13** ([486](../implementation/486-w113-ba-xcut-11-database-timeout-instrumentation.md)): hook na `Pool` `connect` event omota svaki client jednom; obični pool upit i dedicated transaction client broje se na istoj granici, bez duplikata. DB-side slow-query/lock-age korelacija ostaje odvojeni observability scope;
+- statement timeout sam ne ograničava čekanje na lock niti idle transaction; W1.2 zato postavlja `statement_timeout`, `lock_timeout` i `idle_in_transaction_session_timeout` pri svakom connection startupu. **W1.13 ih dokazuje na Prisma interactive transaction clientu** i potvrđuje stvarni statement cancel (SQLSTATE `57014`) i lock timeout (`55P03`); nije uveden blanket wall-clock timeout za svaki `$transaction`;
 - repository-wide transaction invariant ne postoji: mnogi moduli mogu odvojiti business mutation, audit/change-log/outbox i cache invalidaciju;
 - readiness `SELECT 1` ne dokazuje da je očekivana schema verzija primijenjena ni da runtime role može izvršiti reprezentativni read/write.
 
@@ -126,7 +126,7 @@ Cross-cutting nedostaci:
 - exception reason/message iz dependency greške ulazi u warning log na više mjesta bez standardnog sanitizer-a;
 - request-ID trust boundary nije ograničen;
 - metric label/cardinality budžet i CI test nisu centralno definisani; route normalization zavisi od framework trenutka kada je metrika emitovana;
-- query instrumentation ne obuhvata interactive transaction clients i ne veže DB span za request/trace;
+- query instrumentation ranije ne obuhvatala interactive transaction clients; **W1.13** sada broji svaki `PoolClient.query` uz request ID (vidi [486](../implementation/486-w113-ba-xcut-11-database-timeout-instrumentation.md)). DB span za distributed trace nije uveden i ostaje odvojeni observability nalaz;
 - nema OpenTelemetry trace konteksta kroz API → BullMQ → worker;
 - recent in-memory request log nestaje restartom i razlikuje se po replici; nije audit niti centralni incident log.
 
@@ -163,7 +163,7 @@ Izvorno stanje iznad ostaje audit trag, ali je izvršno korigovano u paketu W1.1
 
 ### Implementacijski dodatak — W1.2, 2026-10-24
 
-DB/migration granica je izvršno korigovana u CI runu [`40075479663`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/40075479663): odvojeni migrator/runtime roleovi, DDL-denial dokaz, single-owner advisory-lock release migrator, production TLS/timeout contract, globalni connection budget, schema sentinel i disposable backup/restore RPO/RTO drill prolaze na stvarnom PostgreSQL-u 17. `BA-xcut-11`, `BA-xcut-12` i `BA-xcut-13` ostaju djelimično otvoreni prema eksplicitnim granicama zapisanim u [`../implementation/01-production-safety-perimeter.md`](../implementation/01-production-safety-perimeter.md).
+DB/migration granica je izvršno korigovana u CI runu [`40075479663`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/40075479663): odvojeni migrator/runtime roleovi, DDL-denial dokaz, single-owner advisory-lock release migrator, production TLS/timeout contract, globalni connection budget, schema sentinel i disposable backup/restore RPO/RTO drill prolaze na stvarnom PostgreSQL-u 17. **U trenutku W1.2** `BA-xcut-11`, `BA-xcut-12` i `BA-xcut-13` su i dalje bili djelimično otvoreni prema tadašnjoj granici iz [`../implementation/01-production-safety-perimeter.md`](../implementation/01-production-safety-perimeter.md); kasniji status `BA-xcut-11` je zatvoren u W1.13 ([486](../implementation/486-w113-ba-xcut-11-database-timeout-instrumentation.md)).
 
 ### Implementacijski dodatak — W1.3, 2026-10-24
 
@@ -234,7 +234,7 @@ Nisu izvršeni realni Postgres/Redis integration testovi, migration rehearsal, m
 | BA-xcut-08 | P1 | Destruktivni/demo CLI ima write-by-default i hard-delete bez production target guarda, potvrde i audita | zatvoreno |
 | BA-xcut-09 | P2 | Nema jedinstvene typed/fatal production env validacije | zatvoreno |
 | BA-xcut-10 | P2 | Pool nema deployment-wide connection budget ni admission check |zatvoreno |
-| BA-xcut-11 | P2 | DB timeout/instrumentation ne pokriva kompletno lock/transaction/dedicated-client ponašanje | otvoreno |
+| BA-xcut-11 | P2 | DB timeout/instrumentation ne pokriva kompletno lock/transaction/dedicated-client ponašanje | zatvoreno (W1.13, [486](../implementation/486-w113-ba-xcut-11-database-timeout-instrumentation.md)) |
 | BA-xcut-12 | P2 | Readiness ne dokazuje schema kompatibilnost, write capability ni queue flow | zatvoreno (W1.10, [483](../implementation/483-w110-ba-xcut-12-readiness-write-queue.md)) |
 | BA-xcut-13 | P2 | Migracije nemaju expand/backfill/contract linter i destruction approval manifest | zatvoreno (W1.8, [481](../implementation/481-w18-ba-xcut-13-migration-lifecycle.md)) |
 | BA-xcut-14 | P2 | Budući migration timestampi do 2027-10 ruše pouzdanu chronology disciplinu | zatvoreno (W1.9, [482](../implementation/482-w19-ba-xcut-14-migration-timeline.md)) |

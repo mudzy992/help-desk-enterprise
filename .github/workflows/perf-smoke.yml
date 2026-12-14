@@ -104,18 +104,19 @@ jobs:
       DB_QUERY_METRICS: "true"
       # Opt-in, value-free query labels for bounded per-route samples while diagnosing the budget.
       DB_QUERY_TRACE: "true"
-      # Measured in CI 2026-09-24 (run 36041855923, 65048 requests): 2.084 queries
-      # per application request (local rig showed 1.705 — warm caches, and queries
-      # inside interactive transactions are not counted), down from 18.4 -> 8.7 -> 5.0 -> 2.1 (settings snapshot,
-      # display-label cache, then: shared settings snapshot, scope-catalogue cache,
-      # confidential short-circuit, one raw query for SLA + CSAT, option A group
-      # notifications). Per endpoint: POST message 4, list/inbox/search 3, detail 2.
-      # Gate = CI measurement x 1.2 (user decision), target = 2.0.
+      # W1.13 instruments every PoolClient.query, including Prisma interactive transactions;
+      # the old 1.752 baseline / 2.1 gate was pool.query-only and omitted those statements.
+      # First CI measurement with complete instrumentation: run 49360750578, 51,466 seeded
+      # application requests, avg 2.697 (p95 8, max 60); all 12 k6 latency/HTTP thresholds passed.
+      # User-approved recalibration (2026-10-29): gate = 2.697 x 1.2 = 3.2364, rounded UP to 3.24.
+      # The 2.0 engineering target remains aspirational and is not the regression gate.
+      # Historical optimization sequence (old, incomplete counter): 18.4 -> 8.7 -> 5.0 -> 2.1.
+      # The earlier local 1.705 measure also missed interactive-transaction statements.
       #
       # Note the 3.6 this gate once claimed: that was an EMPTY database. The batch
       # loaders skip their round trips when there is nothing to resolve, so an empty
       # app looks cheap. Only seeded data measures real queries.
-      DB_QUERY_BUDGET: "2.1"
+      DB_QUERY_BUDGET: "3.24"
       DB_QUERY_TARGET: "2.0"
       DB_QUERY_BUDGET_WARN: "true"
       # Smoke profile + relaxed, documented thresholds.
@@ -369,7 +370,7 @@ jobs:
         if: always()
         run: |
           # Custom threshold (plan §4.2): the average `db_queries_per_request` must stay at
-          # or below the documented budget (DB_QUERY_BUDGET, default 2.1).
+          # or below the documented budget (DB_QUERY_BUDGET, default 3.24).
           #
           # Bootstrap traffic (`/install/*`, `/health`) is reported separately and NOT
           # counted into the average: it runs once per stack (super-admin + seed) and is not
@@ -414,7 +415,7 @@ jobs:
           # Gate = the measured baseline plus headroom (the plan's iron rule: a threshold
           # comes from a measurement, not from an aspiration). TARGET is the engineering
           # goal tracked in PERF_BUDGETS.md; the gap is a work item, not a hidden failure.
-          BUDGET="${DB_QUERY_BUDGET:-2.1}"
+          BUDGET="${DB_QUERY_BUDGET:-3.24}"
           TARGET="${DB_QUERY_TARGET:-2.0}"
           P95=0
           MAX=0
