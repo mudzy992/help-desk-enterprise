@@ -200,11 +200,11 @@ test("odbija dupliciran BA ID između audit jedinica", async () => {
 });
 
 test("production baseline validator zaključava broj i severity zbir", () => {
-  // 699 / P1 175 / P2 371 / P3 153 od W3.94 (`BA-settings-12`, novi P3 nalaz);
+  // 700 / P1 175 / P2 372 / P3 153 od W1.10 (`BA-authentication-10`, novi P2 nalaz);
   // baseline se mijenja samo uz stvarno dodavanje nalaza, nikad da bi guard prošao.
-  const findings = Array.from({ length: 699 }, (_, index) => ({
+  const findings = Array.from({ length: 700 }, (_, index) => ({
     id: `BA-test-${index}`,
-    severity: index < 175 ? "P1" : index < 546 ? "P2" : "P3",
+    severity: index < 175 ? "P1" : index < 547 ? "P2" : "P3",
     source: "fixture.md",
     owner: "WS-H",
     wave: 1,
@@ -214,7 +214,7 @@ test("production baseline validator zaključava broj i severity zbir", () => {
     validateFindingsPlan({
       units: 44,
       total: findings.length,
-      severity: { P1: 175, P2: 371, P3: 153 },
+      severity: { P1: 175, P2: 372, P3: 153 },
       findings,
     }),
     [],

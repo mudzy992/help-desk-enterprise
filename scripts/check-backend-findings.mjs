@@ -258,8 +258,12 @@ export function validateFindingsPlan(plan) {
   // nije brisao mrtav `helpdesk_session` cookie;
   // `BA-settings-12` (P3, W3.94, 2026-12-12) je novi nalaz — snapshot read put
   // nije otvarao secret envelope u HTTP zahtjevima (LDAPS bind dobijao `enc:v1`).
-  if (plan.total !== 699) errors.push(`total=${plan.total}, očekivano 699`);
-  for (const [level, expected] of Object.entries({ P1: 175, P2: 371, P3: 153 })) {
+  // `BA-authentication-10` (P2, W1.10, 2026-12-14) je novi nalaz — `credentialFingerprint`
+  // je stizao kao `[REDACTED]` jer dijeljeni rječnik tajni matchuje `credential`, pa je
+  // clone incident ostajao bez uređaja koji opisuje; našao ga je real-PostgreSQL suite
+  // koji se prije nikad nije izvršavao.
+  if (plan.total !== 700) errors.push(`total=${plan.total}, očekivano 700`);
+  for (const [level, expected] of Object.entries({ P1: 175, P2: 372, P3: 153 })) {
     if (plan.severity[level] !== expected) errors.push(`${level}=${plan.severity[level]}, očekivano ${expected}`);
   }
   const missingPlan = plan.findings.filter(
