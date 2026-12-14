@@ -149,8 +149,17 @@ Prisma konfiguracija je učitana, ali generator je blokiran jer sandbox ne može
 | BA-authentication-07 | P2       | Kritični testni gate zavisi od mrežnog Prisma engine downloada                 | zatvoreno (W2.20) | M        |
 | BA-authentication-08 | P3       | Clone detekcija jednog passkeya briše sve korisnikove passkeye                 | zatvoreno (W2.21) | S        |
 | BA-authentication-09 | P3       | 401 guarda ne briše mrtav `helpdesk_session` cookie                            | zatvoreno (W2.15a) | S        |
+| BA-authentication-10 | P2       | Dokaz clone detekcije gubi otisak uređaja: redakcija briše `credentialFingerprint` prije upisa | zatvoreno (W1.10, [483](../implementation/483-w110-ba-xcut-12-readiness-write-queue.md)) | S        |
 
 ## 9. Detaljni nalazi
+
+### BA-authentication-10 — Redakcija briše otisak uređaja iz clone incidenta
+
+`auth.mfa_passkey_clone_detected` je nosio polje `credentialFingerprint` (prvih 16 hex znakova `sha256(credentialId)`). Dijeljeni rječnik tajni (`W3.20`, `sensitive-value-policy.ts`) matchuje `credential`, pa je `prepareAuditEntry` vrijednost zamijenio sa `[REDACTED]` **prije upisa** — incident je ostajao bez jedinog podatka koji kaže koji je uređaj uklonjen, a da to nijedan unit test nije vidio (unit je provjeravao da je polje string dužine 16).
+
+Otkrio ga je real-PostgreSQL suite `passkey-clone-revocation.integration.spec.ts` koji je bio napisan, commitovan i **nikad izvršen** (v. [483](../implementation/483-w110-ba-xcut-12-readiness-write-queue.md) §6).
+
+Popravka: polje je preimenovano u `passkeyFingerprint` (producer, audit schema allowlist, unit + integracioni spec, i18n bs/en, frontend `knownAuditMetadataFields`, članak 355). Riječ `credential` **nije** izuzeta iz rječnika tajni — izuzimanje bi oslabilo redakciju za svaki budući `credential*` ključ, a vrijednost je hash, ne kredencijal. Regresijski test u `audit-event-policy.spec.ts` čuva obje strane: novo ime prolazi, staro allowlist odbija (`AUDIT_METADATA_FIELD_NOT_ALLOWED`).
 
 ### BA-authentication-01 — Refresh oživljava neaktivnu sesiju
 

@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "generatedFrom": "docs/backend/audits/01-44",
   "units": 44,
-  "total": 699,
+  "total": 700,
   "severity": {
     "P1": 175,
-    "P2": 371,
+    "P2": 372,
     "P3": 153
   },
   "findings": [
@@ -477,6 +477,14 @@
       "id": "BA-authentication-09",
       "severity": "P3",
       "status": "zatvoreno (W2.15a)",
+      "source": "01-authentication.md",
+      "owner": "WS-A",
+      "wave": 2
+    },
+    {
+      "id": "BA-authentication-10",
+      "severity": "P2",
+      "status": "zatvoreno (W1.10, [483](../implementation/483-w110-ba-xcut-12-readiness-write-queue.md))",
       "source": "01-authentication.md",
       "owner": "WS-A",
       "wave": 2
