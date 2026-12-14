@@ -1,7 +1,6 @@
 export const knownAuditMetadataFields = [
   // W2.21 (`BA-authentication-08`): incident snapshot of a revoked cloned passkey.
   "aaguid",
-  "credentialFingerprint",
   "deviceName",
   // W3.94: settings secret inventory repair — rows that did not read back.
   "failed",
@@ -10,6 +9,9 @@ export const knownAuditMetadataFields = [
   "keyId",
   // W3.94: explicit | mfa-derived | development — where that key came from.
   "keySource",
+  // W1.10 (`BA-xcut-12`): renamed from `credentialFingerprint`, which the shared
+  // secret vocabulary redacted to "[REDACTED]" before the row was stored.
+  "passkeyFingerprint",
   "presentedCounter",
   "remainingPasskeys",
   "removed",

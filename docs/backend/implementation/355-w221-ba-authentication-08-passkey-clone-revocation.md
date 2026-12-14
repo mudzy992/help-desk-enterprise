@@ -45,8 +45,8 @@ compare-and-set race-a **nije** clone i ne smije ništa brisati.
   CAS upisa (`updateMany({ where: { id, counter } })` iz W2.18 nije diran), pa nema upisa ni na pogođenom ni
   na preostalim redovima.
 - **Audit:** nova akcija `auth.mfa_passkey_clone_detected` (`audit-log.constants.ts`) sa snapshotom
-  `{ aaguid, credentialFingerprint, deviceName, ip, presentedCounter, remainingPasskeys, removed, storedCounter }`.
-  `credentialFingerprint` je prvih 16 hex znakova `sha256(credentialId)` — dovoljno za korelaciju sa
+  `{ aaguid, passkeyFingerprint, deviceName, ip, presentedCounter, remainingPasskeys, removed, storedCounter }`.
+  `passkeyFingerprint` (prvobitno `credentialFingerprint`) je prvih 16 hex znakova `sha256(credentialId)` — dovoljno za korelaciju sa
   enrollment zapisom, bez nošenja samog credential ID-a u audit. Svi ključevi su u allowlisti
   (`audit-action-schema-registry.ts`, senzitivnost `restricted`), akcija je u kompatibilnostnom registru
   (`user`) i scope registru (`producer`).

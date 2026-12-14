@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { URL, fileURLToPath } from "node:url";
-import { buildDatabaseName, integrationSpecs, withDatabaseName } from "./run-isolated-integration.mjs";
+import { buildDatabaseName, integrationSpecs, runIsolatedIntegration, withDatabaseName } from "./run-isolated-integration.mjs";
 
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -357,6 +357,71 @@ test("svaki users/security PostgreSQL integration spec je registrovan za CI (W2.
       `svaki ${directory} integration fajl mora biti izvršen u isolated PostgreSQL runneru`,
     );
   }
+});
+
+test("runner pokusa svaki suite i prijavi sve padove, ne samo prvi", () => {
+  /*
+    W1.10 (`BA-xcut-12`): the loop used to abort on the first failure, so a job that
+    found a broken suite hid every suite behind it — each iteration cost another full
+    CI run to discover the next problem. This pins the loop's contract without a
+    database: runIsolatedIntegration is exercised with a fake client and a fake jest
+    runner injected through the module's own seams is not available, so the contract
+    is asserted on the source: every spec is attempted, failures are collected, and
+    the run still ends in a throw.
+  */
+  const source = readFileSync(path.join(backendRoot, "scripts/run-isolated-integration.mjs"), "utf8");
+  const loop = source.slice(source.indexOf("for (const [index, spec] of specs.entries())"));
+  assert.match(loop, /catch \(error\)/u, "pad jednog suitea mora biti uhvacen, ne propagiran iz petlje");
+  assert.match(loop, /failures\.push/u, "pad mora biti zapisan za zavrsni izvjestaj");
+  assert.match(loop, /failures\.length > 0/u, "run mora pasti ako je bilo koji suite pao");
+  assert.match(loop, /DROP DATABASE IF EXISTS/u, "baza se mora ocistiti i poslije pada");
+  // The summary must name the failing suites: "1 od N nije proslo" without names is
+  // another report that says less than the truth.
+  assert.match(loop, /for \(const failure of failures\)/u);
+  assert.equal(typeof runIsolatedIntegration, "function");
+});
+
+test("nijedan integration spec ne mutira ChangeLog sirovo — samo kroz maintenance helper", () => {
+  /*
+    W1.10 (`BA-xcut-12`): two dormant suites were found deleting change-log rows with
+    `prisma.changeLog.deleteMany(...)` straight from the root client, which the
+    append-only trigger refuses (`42501 CHANGELOG_APPEND_ONLY:DELETE`). The product
+    already has the one sanctioned door — `deleteChangeLogRows` /
+    `preserveChangeLogActorSubject`, which open a named maintenance session inside a
+    transaction. This guard is static, so it costs nothing and fails at review time
+    instead of after a 27-minute database job.
+  */
+  const offenders = [];
+  for (const spec of discoverIntegrationSpecs(path.join(backendRoot, "src"))) {
+    const source = readFileSync(path.join(backendRoot, spec), "utf8");
+    const raw = [...source.matchAll(/changeLog\.(deleteMany|delete|update|updateMany)\(/gu)];
+    if (raw.length === 0) continue;
+    // A spec that is *about* the append-only refusal is allowed to provoke it, as long
+    // as it expects the refusal.
+    const expectsRefusal = /CHANGELOG_APPEND_ONLY|toThrow|rejects/u.test(source);
+    if (!expectsRefusal) offenders.push(spec);
+  }
+  assert.deepEqual(offenders, [], "sirova mutacija ChangeLog-a u integration specu");
+});
+
+test("svaki real-DB suite u src/ je registrovan za CI — nijedan se ne preskace tiho", () => {
+  /*
+    W1.10 (`BA-xcut-12`) slip this catches: a new `*.integration.spec.ts` was written,
+    the pull request was green (PG+Redis passed), and the spec had **never run** —
+    because this runner only executes what `integrationSpecs` lists, and `testRegex:
+    .*\\.spec\\.ts$` does not make the isolated job run it either. A package can
+    therefore look proven while its only real-database proof is dormant.
+
+    The guard is deliberately the whole `src/` tree, not a hand-picked list of
+    directories (the W2.22 guard covered `users`/`security` only, so the same slip
+    happened again outside them).
+  */
+  const discovered = discoverIntegrationSpecs(path.join(backendRoot, "src")).sort();
+  const registered = [...integrationSpecs].sort();
+  const dormant = discovered.filter((spec) => !registered.includes(spec));
+  const dangling = registered.filter((spec) => !discovered.includes(spec));
+  assert.deepEqual(dormant, [], "integration spec postoji ali nije na listi, pa se nikad ne izvršava");
+  assert.deepEqual(dangling, [], "lista izvršava spec koji ne postoji");
 });
 
 test("mijenja samo database pathname u URL-u", () => {

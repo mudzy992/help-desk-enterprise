@@ -403,7 +403,16 @@ export class PasskeyCredentialService {
     );
     await this.notifier.audit(auditLogActions.authMfaPasskeyCloneDetected, userId, null, {
       aaguid: credential.aaguid,
-      credentialFingerprint: fingerprint,
+      /*
+        W1.10 (`BA-xcut-12`) found this while registering a dormant suite: the shared
+        secret vocabulary (W3.20) matches `credential`, so a key named
+        `credentialFingerprint` was replaced by `[REDACTED]` **before storage** — the
+        audit entry could not say which device was removed, which is the only reason
+        the field exists. Renamed rather than exempting the word: exempting it would
+        weaken redaction for every future `credential*` key, and the field is a
+        16-hex *hash prefix*, never the credential id.
+      */
+      passkeyFingerprint: fingerprint,
       deviceName: credential.deviceName,
       ip,
       presentedCounter: credential.presentedCounter,

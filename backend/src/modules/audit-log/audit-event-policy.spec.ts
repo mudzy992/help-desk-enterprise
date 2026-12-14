@@ -11,6 +11,37 @@ describe('canonical audit event policy', () => {
     metadata: { after: { active: true } },
   } as const;
 
+  it('ne redaktuje passkeyFingerprint — hash nije tajna, a bez njega incident ne kaze koji je uredjaj uklonjen', () => {
+    /*
+      W1.10 (`BA-xcut-12`): the field used to be called `credentialFingerprint`. The
+      shared secret vocabulary matches `credential`, so the value was replaced by
+      `[REDACTED]` **before storage** and the passkey-clone incident lost the very
+      identifier it exists to record. The fix was a rename, not an exemption: the value
+      is the first 16 hex chars of sha256(credentialId), never the credential itself.
+      This test pins both halves — the new key survives, and the old name stays redacted
+      so nothing can quietly reintroduce it.
+    */
+    const entry = prepareAuditEntry({
+      action: auditLogActions.authMfaPasskeyCloneDetected,
+      entityType: auditLogEntityTypes.user,
+      entityId: 'user-1',
+      actorUserId: 'actor-1',
+      metadata: { passkeyFingerprint: '547890360921d55a' },
+    });
+    expect((entry.metadata as Record<string, unknown>).passkeyFingerprint).toBe('547890360921d55a');
+    // The old name is not merely redacted: the allowlist rejects it outright, so a
+    // producer cannot reintroduce the field that used to arrive as "[REDACTED]".
+    expect(() =>
+      prepareAuditEntry({
+        action: auditLogActions.authMfaPasskeyCloneDetected,
+        entityType: auditLogEntityTypes.user,
+        entityId: 'user-1',
+        actorUserId: 'actor-1',
+        metadata: { credentialFingerprint: '547890360921d55a' },
+      }),
+    ).toThrow('AUDIT_METADATA_FIELD_NOT_ALLOWED');
+  });
+
   it('locks action, entity and actor registries', () => {
     expect(() => prepareAuditEntry({ ...valid, action: 'invented.action' as never })).toThrow('AUDIT_ACTION_NOT_REGISTERED');
     expect(() => prepareAuditEntry({ ...valid, entityType: 'invented_entity' as never })).toThrow('AUDIT_ENTITY_TYPE_NOT_REGISTERED');

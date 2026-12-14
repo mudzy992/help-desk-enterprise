@@ -77,9 +77,9 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
   [auditLogActions.authMfaPasskeyCloneDetected]: schema(
     [
       'aaguid',
-      'credentialFingerprint',
       'deviceName',
       'ip',
+      'passkeyFingerprint',
       'presentedCounter',
       'remainingPasskeys',
       'removed',

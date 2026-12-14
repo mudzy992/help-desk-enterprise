@@ -530,7 +530,7 @@
             "repaired": "Popravljeno redova",
             "sessions": "Broj opozvanih sesija",
             "transition": "Vrsta tranzicije",
-            "credentialFingerprint": "Otisak (fingerprint) passkeya",
+            "passkeyFingerprint": "Otisak (fingerprint) passkeya",
             "deviceName": "Naziv uređaja",
             "ip": "IP adresa",
             "presentedCounter": "Poslani brojač autentikatora",

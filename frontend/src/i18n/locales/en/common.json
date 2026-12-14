@@ -528,7 +528,7 @@
             "repaired": "Rows repaired",
             "sessions": "Revoked sessions",
             "transition": "Transition",
-            "credentialFingerprint": "Passkey fingerprint",
+            "passkeyFingerprint": "Passkey fingerprint",
             "deviceName": "Device name",
             "ip": "IP address",
             "presentedCounter": "Presented authenticator counter",
