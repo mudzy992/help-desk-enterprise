@@ -100,7 +100,7 @@ Kritični gapovi:
 - `registerRepeatableJob` hvata svaku grešku i samo loguje warning. Worker zatim loguje “started”, iako raspored možda nije instaliran; nema retry/reconcile loopa ni readiness degradacije;
 - authz cache payload se smatra autoritativnim do TTL-a bez DB version provjere. Ako mutacija uspije, a Redis invalidacija zakaže ili caller zaboravi invalidaciju, ukinuta prava/deaktivacija ostaju upotrebljivi do 60 sekundi;
 - invalidation i cache read/write greške su namjerno potpuno swallowed, bez sigurnosne metrike/alarma;
-- in-process admin realtime hub ne prelazi granice replike; admin promjena na replici A nije emitovana websocket klijentima na replici B.
+- in-process admin realtime hub ne prelazi granice replike; admin promjena na replici A nije emitovana websocket klijentima na replici B. **Zatvoreno u W1.12** ([`485`](../implementation/485-w112-ba-xcut-16-admin-realtime-cross-instance.md)): `AdminConfigRealtimeHub` je bio `Set` listenera u jednom procesu, pa je `hub.publish` emitovao samo lokalno — Socket.IO Redis adapter je prenosio sobe, ali do njega poruka nikad nije stigla. Novi most (`admin-config-realtime.bridge.ts`) ide kroz Redis Pub/Sub po ugovoru `W3.25`/`W3.69`: broker je **brz put, ne istina** (commitovani red ostaje autoritativan), `originId` filter sprečava dupli emit na instanci koja je promjenu napravila, nepoznat domain/akcija se **odbija** a ne nagađa, publish je fail-open. Poruka nosi samo `who/domain/action/when` — nema vrijednosti konfiguracije. Dokaz: unit 10 + cross-instance integracioni (dvije Socket.IO instance + pravi Redis adapter i pub/sub) 3, izmjereno **278 ms** od instance A do socketa na instanci B.
 
 ## 8. Worker wiring, jobs i shutdown
 
@@ -239,7 +239,7 @@ Nisu izvršeni realni Postgres/Redis integration testovi, migration rehearsal, m
 | BA-xcut-13 | P2 | Migracije nemaju expand/backfill/contract linter i destruction approval manifest | zatvoreno (W1.8, [481](../implementation/481-w18-ba-xcut-13-migration-lifecycle.md)) |
 | BA-xcut-14 | P2 | Budući migration timestampi do 2027-10 ruše pouzdanu chronology disciplinu | zatvoreno (W1.9, [482](../implementation/482-w19-ba-xcut-14-migration-timeline.md)) |
 | BA-xcut-15 | P2 | Redis reconnect/offline queue/circuit-breaker i namespace contract nisu potpuni | zatvoreno (W1.11, [484](../implementation/484-w111-ba-xcut-15-redis-reconnect-contract.md)) |
-| BA-xcut-16 | P2 | Admin realtime je process-local i gubi cross-replica događaje | otvoreno |
+| BA-xcut-16 | P2 | Admin realtime je process-local i gubi cross-replica događaje | zatvoreno (W1.12, [485](../implementation/485-w112-ba-xcut-16-admin-realtime-cross-instance.md)) |
 | BA-xcut-17 | P2 | Worker nema readiness/drain/deadline/forced shutdown i telemetry flush ugovor | zatvoreno |
 | BA-xcut-18 | P2 | Request ID je neograničen untrusted input u logovima/envelopeu | zatvoreno (W1.6, [338](../implementation/338-w16-request-id-input-policy.md)) |
 | BA-xcut-19 | P2 | Globalni guard/filter/interceptor wiring zavisi od feature modula bez centralnog manifest testa | otvoreno |
