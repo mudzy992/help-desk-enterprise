@@ -1,24 +1,34 @@
 import {
   CachedProbe,
+  composeReadiness,
   evaluateWorkerHeartbeat,
   probeReadiness,
   readWorkerHeartbeatValue,
+  readinessDegradedReason,
+  resolveReadinessStatus,
   withTimeout,
   withWebsocketAdapterHealth,
+  type ReadinessChecks,
 } from './health-probes';
 
-describe('health probes (2.7 §3)', () => {
+const healthyChecks: ReadinessChecks = {
+  database: 'ok',
+  redis: 'ok',
+  auditAnchor: 'ok',
+  websocketAdapter: 'ok',
+  schema: 'ok',
+  databaseWrite: 'ok',
+  queue: 'ok',
+};
+
+describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
   it('readiness is ok only when database and Redis both answer', async () => {
     const ok = () => Promise.resolve(1);
     const down = () => Promise.reject(new Error('ECONNREFUSED 10.0.0.1:5432'));
     await expect(probeReadiness({ pingDatabase: ok, pingRedis: ok })).resolves.toEqual({
       status: 'ok',
-      checks: {
-        database: 'ok',
-        redis: 'ok',
-        auditAnchor: 'ok',
-        websocketAdapter: 'ok',
-      },
+      checks: healthyChecks,
+      degradedReasons: [],
     });
     const failed = await probeReadiness({
       pingDatabase: ok,
@@ -27,12 +37,8 @@ describe('health probes (2.7 §3)', () => {
     });
     expect(failed).toEqual({
       status: 'fail',
-      checks: {
-        database: 'ok',
-        redis: 'ok',
-        auditAnchor: 'ok',
-        websocketAdapter: 'fail',
-      },
+      checks: { ...healthyChecks, websocketAdapter: 'fail' },
+      degradedReasons: [],
     });
     // Nothing from dependency errors or adapter reasons leaks into the public result.
     const databaseFailure = await probeReadiness({ pingDatabase: down, pingRedis: ok });
@@ -43,29 +49,100 @@ describe('health probes (2.7 §3)', () => {
     expect(JSON.stringify(databaseFailure)).not.toContain('10.0.0.1');
   });
 
+  /*
+    The finding itself: `PING` and `SELECT 1` are satisfied by a connection that
+    cannot write. These three tests are the contract that was missing.
+  */
+  it('a read-only database fails the write check, not the read check', async () => {
+    const ok = () => Promise.resolve(1);
+    const result = await probeReadiness({
+      pingDatabase: ok,
+      pingRedis: ok,
+      writeDatabase: () => Promise.reject(new Error('ERROR: cannot execute INSERT in a read-only transaction')),
+    });
+    expect(result.checks).toMatchObject({ database: 'ok', schema: 'ok', databaseWrite: 'fail' });
+    // Degraded, not fatal: the instance still serves reads and is still in rotation.
+    expect(result.status).toBe('degraded');
+    expect(result.degradedReasons).toEqual([readinessDegradedReason.databaseWrite]);
+    expect(JSON.stringify(result)).not.toContain('read-only transaction');
+  });
+
+  it('a Redis that refuses writes fails the queue check, not the PING', async () => {
+    const ok = () => Promise.resolve('PONG');
+    const result = await probeReadiness({
+      pingDatabase: ok,
+      pingRedis: ok,
+      writeQueue: () => Promise.reject(new Error('NOPERM this user has no permissions to run the \'set\' command')),
+    });
+    expect(result.checks).toMatchObject({ redis: 'ok', queue: 'fail' });
+    expect(result.status).toBe('degraded');
+    expect(result.degradedReasons).toEqual([readinessDegradedReason.queue]);
+    expect(JSON.stringify(result)).not.toContain('NOPERM');
+  });
+
+  it('schema compatibility is its own check and a mismatch fails readiness', async () => {
+    const ok = () => Promise.resolve(1);
+    const result = await probeReadiness({
+      pingDatabase: ok,
+      pingRedis: ok,
+      checkSchema: () => Promise.reject(new Error('database schema is not compatible')),
+    });
+    expect(result.checks).toMatchObject({ database: 'ok', schema: 'fail' });
+    expect(result.status).toBe('fail');
+    // A failed schema makes the write probe meaningless; it must not be attempted.
+    expect(result.checks.databaseWrite).toBe('fail');
+  });
+
+  it('does not probe a dependency whose prerequisite already failed', async () => {
+    const writeDatabase = jest.fn();
+    const writeQueue = jest.fn();
+    const checkSchema = jest.fn();
+    const result = await probeReadiness({
+      pingDatabase: () => Promise.reject(new Error('down')),
+      pingRedis: () => Promise.reject(new Error('down')),
+      checkSchema,
+      writeDatabase,
+      writeQueue,
+    });
+    expect(result.status).toBe('fail');
+    expect(checkSchema).not.toHaveBeenCalled();
+    expect(writeDatabase).not.toHaveBeenCalled();
+    expect(writeQueue).not.toHaveBeenCalled();
+  });
+
+  it('resolveReadinessStatus keeps the two classes apart', () => {
+    expect(resolveReadinessStatus(healthyChecks)).toEqual({ status: 'ok', degradedReasons: [] });
+    expect(resolveReadinessStatus({ ...healthyChecks, databaseWrite: 'fail' })).toEqual({
+      status: 'degraded',
+      degradedReasons: [readinessDegradedReason.databaseWrite],
+    });
+    expect(resolveReadinessStatus({ ...healthyChecks, databaseWrite: 'fail', queue: 'fail' })).toEqual({
+      status: 'degraded',
+      degradedReasons: [readinessDegradedReason.databaseWrite, readinessDegradedReason.queue],
+    });
+    // A fatal failure wins over any degraded one, and drops the degraded reasons:
+    // once the instance is out of rotation, its write paths are not the story.
+    expect(resolveReadinessStatus({ ...healthyChecks, queue: 'fail', schema: 'fail' })).toEqual({
+      status: 'fail',
+      degradedReasons: [],
+    });
+  });
+
   it('overlays current adapter health instead of serving a stale cached state', () => {
-    const cachedHealthy = {
-      status: 'ok' as const,
-      checks: {
-        database: 'ok' as const,
-        redis: 'ok' as const,
-        auditAnchor: 'ok' as const,
-        websocketAdapter: 'ok' as const,
-      },
-    };
+    const cachedHealthy = composeReadiness(healthyChecks);
     const cachedWithAdapterFailure = {
       ...cachedHealthy,
       status: 'fail' as const,
       checks: { ...cachedHealthy.checks, websocketAdapter: 'fail' as const },
     };
-
     expect(withWebsocketAdapterHealth(cachedHealthy, false)).toMatchObject({
       status: 'fail',
       checks: { websocketAdapter: 'fail' },
     });
-    expect(
-      withWebsocketAdapterHealth(cachedWithAdapterFailure, true),
-    ).toMatchObject({ status: 'ok', checks: { websocketAdapter: 'ok' } });
+    expect(withWebsocketAdapterHealth(cachedWithAdapterFailure, true)).toMatchObject({
+      status: 'ok',
+      checks: { websocketAdapter: 'ok' },
+    });
   });
 
   it('a hanging dependency fails by timeout instead of hanging the probe', async () => {

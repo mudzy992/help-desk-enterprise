@@ -1,0 +1,83 @@
+# W1.10 — `BA-xcut-12`: readiness dokazuje schema kompatibilnost, write capability i queue flow
+
+**Datum:** 2026-10-29
+**Val:** 1 (production safety perimeter), Faza 4
+**Nalaz:** `BA-xcut-12` (P2) — „Readiness ne dokazuje schema kompatibilnost, write capability ni queue flow"
+
+## 1. Šta je nalaz tvrdio i šta je stvarno bilo
+
+Audit (2026-10-24) je naveo tri stvari. Dvije su bile tačne, jedna je **zastarjela već u trenutku pisanja paketa**:
+
+| Tvrdnja | Stanje prije `W1.10` |
+|---|---|
+| „ne dokazuje schema kompatibilnost" | **više nije tačno** — `W1.2` je u `/health/ready` ugradio `schemaCompatibilityQuery()` (`expectedSchemaMigration` u `_prisma_migrations`, bez nedovršene migracije) |
+| „ne dokazuje write capability" | **tačno** — probe je bio `SELECT 1` iza kojeg stoji read-only replika, role bez `INSERT`, ili `default_transaction_read_only` |
+| „ne dokazuje queue flow" | **tačno** — `PING` prolazi i na Redisu koji odbija upis (ACL bez `+set`, read-only replica, `maxmemory` + `noeviction`), a to je jedini put kojim ide svaki scheduled job |
+
+Zato ovaj paket **ne prepisuje** ono što je već dokazano; on dodaje dvije provjere koje su falile i **izvlači schema provjeru u vlastiti check**, da se „PostgreSQL radi a šema je pogrešna" vidi iz odgovora, a ne iz loga.
+
+## 2. Implementacija
+
+`backend/src/modules/health/health-probes.ts` — ugovor:
+
+```
+fatalno (503):     database, schema, redis, auditAnchor, websocketAdapter
+degradirano (200): databaseWrite, queue
+```
+
+- `resolveReadinessStatus` je **čista funkcija** i jedino mjesto koje odlučuje HTTP status:
+  fatalni pad → `fail` (503, izvan rotacije); samo degradirani pad → `degraded` (200, u rotaciji, imenovan u `degradedReasons`); sve prošlo → `ok`;
+- `degradedReasons` je **zatvoren vokabular** (`database_write`, `queue_write`) — nikad poruka, host ili vrijednost;
+- zavisnost se **ne provjerava ako je prethodnik pao** (write probe se ne izvršava kad `SELECT 1` ne prođe): monitor ne troši budžet na odgovor koji već zna.
+
+`database-write-probe.ts` — write dokaz:
+
+- INSERT u stvarnu tabelu (`AppSetting`, `key` je unique), čitanje nazad i poređenje, pa **rollback**;
+- rollback je namjeran: readiness ne smije ostaviti red za sobom, a `ROLLBACK` poslije uspješnog upisa **i dalje dokazuje** da je `INSERT` bio dozvoljen;
+- runtime role ima DML a ne DDL (`W1.2`), pa probe ne smije tražiti DDL da bi dokazao upis — i ne traži;
+- tip je strukturni (`ReadinessWriteClient`), pa ga zadovoljavaju `PrismaService`, generisani `PrismaClient` u integracionom testu i fake u unit testu.
+
+`queue-write-probe.ts` — queue dokaz:
+
+- `queue.add()` probe joba → `getJob(id)` mora ga naći → `remove(id)`;
+- `add` bez `id`-a je pad; izgubljen job između `add` i `get` je pad (proxy/namespace koji odbaci upis);
+- `remove` je best-effort: pokvaren cleanup ne pretvara zdrav red u pad, ali read-back greška se ne guta;
+- job je inertan (`attempts: 1`, `removeOnComplete/Fail`, bez procesora), pa ga worker nikad ne izvršava.
+
+`health.controller.ts` — queue se injektuje `@Optional()`: worker ne montira `HealthModule`, a deployment koji ga montira bez reda dobija `ok` za tu provjeru (isti ugovor kao za svaku neinjektovanu zavisnost). Status: 503 **samo** za `fail`.
+
+## 3. Zašto `degraded` nije 503
+
+Instalacija je projektovana fail-open na Redis (`ops/runbook/redis-down.md`: „API odgovara, keševi promašuju"). Ako bi pad queue-a vratio 503, Coolify bi izbacio **sve** instance iz rotacije zbog kvara koji ne sprječava servisiranje tiketa — kvar reda bi se pretvorio u potpuni prekid. Suprotna greška, prijavljivanje `ok` (staro ponašanje), skriva kvar u kojem nijedan scheduled job ne ide. `degraded` je treće stanje i jedino tačno: **u rotaciji, ali imenovano**.
+
+Docker healthcheck (`docker-compose.yml`) i dalje gleda `r.ok` — `degraded` je 200, pa kontejner ostaje healthy, što je i namjera.
+
+## 4. Dokaz
+
+```
+health-probes.spec.ts           12/12
+health-write-probes.spec.ts      9/9
+deployed-revision.spec.ts        2/2
+app.module.spec.ts               2/2   (DI sa @Optional queue)
+tsc --noEmit                     0 grešaka u izmijenjenim fajlovima
+ESLint (src/modules/health)      čist
+```
+
+Testovi pokrivaju baš nalaz:
+
+- `SELECT 1` prođe a write padne → `database: ok`, `databaseWrite: fail`, **`status: degraded`**, razlog `database_write`, i **poruka greške se ne pojavljuje u odgovoru**;
+- `PING` prođe a upis u red padne → `redis: ok`, `queue: fail`, **`degraded`**, razlog `queue_write`, bez `NOPERM` u tijelu;
+- schema mismatch → `schema: fail`, **`fail`** (503), i write probe se **ne izvršava**;
+- `PING` padne → queue probe se ne izvršava, `checkSchema` se ne poziva;
+- fatalno pobjeđuje degradirano i **briše** degradirane razloge (izvan rotacije write putevi nisu priča);
+- write probe: insert → read-back → rollback, **bez reda u tabeli**; read-back bez reda je pad; `INSERT` bez dozvole je pad; ponovljeni run ne pada zbog kolizije (`AppSetting.key` je unique);
+- queue probe: `add`→`find`→`remove`, `add` bez `id`-a je pad, izgubljen job je pad **i cleanup se ipak izvršava**, pad `remove`-a ne ruši zdrav red.
+
+Real-PostgreSQL suite (`database-write-probe.integration.spec.ts`, `PRIVACY_IT_DATABASE_URL`): probe prolazi, **ne ostavlja `__health_write_probe__` red**, ponovljiv je, a transakcija postavljena na `READ ONLY` **pada** — to je read-only replika iz nalaza.
+
+## 5. Granica
+
+- `queue` provjera postoji u **API** procesu; worker nema `HealthModule` i to je namjerno (worker ima vlastiti `/health/worker` heartbeat ugovor).
+- `degraded` **ne utiče** na Coolify/Docker rotaciju; operativni signal za degradirano stanje je u tijelu odgovora i u admin „System health" kartici, ne u HTTP statusu. Ko želi tvrdu kapiju može je dobiti na monitoru koji čita `status`, ali instalacija je namjerno fail-open.
+- Write probe koristi `AppSetting` jer je mala, indeksirana tabela koju aplikacija sama piše; nije „testna" tabela i ne zahtijeva migraciju.
+- Outbox/DLQ dubina, worker backlog i `ops-health` signali ostaju izvan ovog nalaza (`BA-xcut-15`/`W1.11` za Redis reconnect/offline queue).
