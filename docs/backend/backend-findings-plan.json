@@ -5476,7 +5476,7 @@
     {
       "id": "BA-xcut-16",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W1.12, [485](../implementation/485-w112-ba-xcut-16-admin-realtime-cross-instance.md))",
       "source": "44-cross-cutting-infrastructure.md",
       "owner": "WS-G",
       "wave": 1
