@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type Redis from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
+import { RedisCircuitBreaker } from '../redis/redis-client-contract';
 import { redisTokens } from '../redis/redis.tokens';
 import {
   principalContextCacheTtlSeconds,
@@ -123,6 +124,15 @@ function loadPrincipalContextSingleFlight(
 @Injectable()
 export class PrincipalContextLoader {
   private readonly logger = new Logger(PrincipalContextLoader.name);
+  /**
+   * W1.11 (`BA-xcut-15`): one breaker per loader. `PrincipalContextLoader` is a Nest
+   * singleton, so in a process this is one answer for the whole instance — which is
+   * the truthful scope, because every caller in the instance talks to the same Redis
+   * over the same network. It is an instance field rather than a module global so a
+   * unit test that wires its own loader cannot inherit another test's outage (the
+   * shared singleton did exactly that to `principal-context.loader.spec.ts`).
+   */
+  private readonly redisBreaker = new RedisCircuitBreaker();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -180,10 +190,22 @@ export class PrincipalContextLoader {
         : null;
     const cached = await readCachedPrincipalContext(client, id, {
       localCandidate,
-      onMiss: (reason) => tracePrincipalContextCache(`redis_miss_${reason}`),
+      onMiss: (reason) => {
+        tracePrincipalContextCache(`redis_miss_${reason}`);
+        /*
+          W1.11 (`BA-xcut-15`): the only reason that means "Redis did not answer" is
+          `read_error`; the rest are real answers from a working cache. Without this
+          the breaker would open on a failure and never close — a cache that came back
+          would stay skipped until the process restarted. `no_client` is neutral: it
+          means the breaker itself skipped the call, not that Redis answered.
+        */
+        if (reason === 'read_error') this.redisBreaker.recordFailure();
+        else if (reason !== 'no_client') this.redisBreaker.recordSuccess();
+      },
       onLocalHit: () => tracePrincipalContextCache('local_pointer_hit'),
     });
     if (cached !== null) {
+      this.redisBreaker.recordSuccess();
       const authorityMatches = await this.matchesDurableAuthority(
         id,
         cached,
@@ -263,13 +285,30 @@ export class PrincipalContextLoader {
     }
   }
 
+  /**
+   * W1.11 (`BA-xcut-15`): the authz cache read is the hottest Redis call in the
+   * product — once per authenticated request — and until now every request paid the
+   * full failure cost while Redis was down (measured: ~10.5 s per command on ioredis
+   * defaults; ~250 ms–1.5 s with the bounded client policy). The breaker adds the
+   * part a timeout cannot: once Redis has just failed, the next requests skip it
+   * entirely for a few seconds instead of each discovering the outage again.
+   *
+   * The fallback is unchanged — `null` means "read from PostgreSQL", exactly as
+   * before. The breaker never denies a request; it only skips a cache that is known
+   * to be unreachable right now.
+   */
   private async cacheClient(): Promise<PrincipalContextCacheClient | null> {
+    if (!this.redisBreaker.tryAcquire()) {
+      tracePrincipalContextCache('redis_circuit_open');
+      return null;
+    }
     try {
       if (this.redis.status === 'wait') {
         await this.redis.connect();
       }
       return this.redis as unknown as PrincipalContextCacheClient;
     } catch (error) {
+      this.redisBreaker.recordFailure();
       this.logger.warn(
         `authz_cache_unavailable fallback=database reason=${describeError(error)}`,
       );

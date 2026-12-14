@@ -41,6 +41,28 @@ pada procesa.
 | Propagacija postavki (W3.25) | `settings.updated` ne stiže na druge instance; svaka instanca padne na TTL svog keša (5 s) | **sigurnosno-kritične postavke** (read-only režim, auth mode, CAPTCHA, install marker) čitaju se svježe u **svakom zahtjevu**, pa se nova politika primjenjuje na prvom narednom zahtjevu i bez brokera. Ostale postavke (branding, prefiksi, šabloni) kasne najviše do TTL-a. Publikovanje je best-effort i nikad ne obara snimanje; pretplata se retry-ja svakih 30 s |
 | Budžet pretrage (`GET /search`, W7.59) | brojači padaju na **per-instance** in-memory store | budžet se **i dalje primjenjuje** (nije fail-open), ali važi po replici: efektivni limit je broj replika × `SEARCH_RATE_LIMIT_ACTOR_PER_WINDOW`. Ako i lokalni brojač padne, endpoint vraća `503 SEARCH_RATE_LIMIT_UNAVAILABLE` (fail-closed), nikad neograničen pristup. Break-glass: `SEARCH_RATE_LIMIT_ENABLED=false` + restart |
 
+## Šta je izmjereno (W1.11, `BA-xcut-15`)
+
+Postavke klijenta više nisu ioredis defaulti — i to je izmjereno, ne pretpostavljeno:
+
+| | ioredis default | politika (W1.11) |
+|---|---|---|
+| `GET` na palom Redisu | odbijen nakon **10 538 ms** | **256 ms** |
+| `maxRetriesPerRequest` | 20 | 1 |
+| `commandTimeout` | — | 1 500 ms (zaledje za zaglavljenu TCP vezu) |
+| reconnect | default backoff | 250 ms × 2^n, granica **5 s**, nikad `null` |
+| `enableOfflineQueue` | `true` | **`true`** (isključen bi odbio prvu komandu zdravog procesa) |
+| BullMQ | `maxRetriesPerRequest: null` | isto (worker usred posla čeka Redis) |
+
+Ako u logu vidiš `authz_cache_unavailable fallback=database`, to je fail-open grana koja se izvršila — prije je trebalo ~10 s da do nje dođe. Ako vidiš `principal_context_cache=redis_circuit_open`, Redis je već poznat kao nedostupan i keš se preskače bez poziva; u `GET /health/ready` to izlazi kao `checks.redis: "fail"` (fatalno, 503), ne kao „keš je spor".
+
+Provjeri politiku na živoj instanci:
+
+```bash
+redis-cli -h "$REDIS_HOST" -p "$REDIS_PORT" ping
+node -e "const R=require('ioredis');const c=new R({host:'127.0.0.1',port:6379,lazyConnect:true});console.log(c.options.maxRetriesPerRequest, c.options.retryStrategy && 'policy')"
+```
+
 ## Dijagnostika
 
 ```bash

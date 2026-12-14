@@ -1,3 +1,4 @@
+import { bullMqRedisPolicyOptions } from './redis-client-contract';
 import type {
   BullMqRootConfiguration,
   RedisConfiguration,
@@ -13,7 +14,12 @@ export function createBullMqRootConfiguration(
       username: configuration.username,
       password: configuration.password,
       tls: configuration.tls,
-      maxRetriesPerRequest: null,
+      /*
+        W1.11 (`BA-xcut-15`): BullMQ keeps the opposite policy on purpose — a worker
+        mid-job must wait for Redis rather than drop the job — but the reconnect
+        schedule is now stated instead of inherited from ioredis defaults.
+      */
+      ...bullMqRedisPolicyOptions(),
       lazyConnect: true,
     },
     prefix: configuration.queuePrefix,

@@ -501,6 +501,40 @@ describe('principal context loading (phase 2.2)', () => {
     expect(version).toBe(1);
   });
 
+  it('W1.11: nakon Redis kvara prekidac preskace keš umjesto da svaki zahtjev ponovo plati kvar', async () => {
+    /*
+      Nalaz `BA-xcut-15`: bez prekidaca je svaki autentificirani zahtjev za vrijeme
+      ispada placao punu cijenu Redis poziva prije fallbacka (izmjereno 10.5 s sa
+      ioredis defaultima). Prekidac ne odbija zahtjev — samo preskace keš koji se
+      upravo pokazao nedostupnim, i dalje cita iz PostgreSQL-a.
+    */
+    const state = { users: new Map([['user-agent', userRow()]]) };
+    const { prisma, queries } = createFakePrisma(state);
+    let redisCalls = 0;
+    const broken = {
+      status: 'ready',
+      connect: async () => undefined,
+      get: async () => {
+        redisCalls += 1;
+        throw new Error('redis is down');
+      },
+      set: async () => undefined,
+      del: async () => undefined,
+    };
+    const loader = new PrincipalContextLoader(prisma as never, broken as never);
+
+    // Prvi zahtjev: Redis je pokusa i padne, breaker se otvori.
+    expect((await loader.load('user-agent'))?.subjectId).toBe('user-agent');
+    expect(redisCalls).toBe(1);
+
+    // Sljedeci zahtjevi: Redis se ne dira uopste, a odgovor je i dalje ispravan.
+    expect((await loader.load('user-agent'))?.subjectId).toBe('user-agent');
+    expect((await loader.load('user-agent'))?.subjectId).toBe('user-agent');
+    expect(redisCalls).toBe(1);
+    // Fallback je baza, kao i prije — pristup nije uskracen.
+    expect(queries.filter((query) => query.startsWith('findUnique')).length).toBeGreaterThanOrEqual(3);
+  });
+
   it('ignores a payload that does not match the pointer or is not a context', async () => {
     const { loader, redis } = setup();
     await loader.load('user-agent');

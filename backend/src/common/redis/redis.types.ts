@@ -28,6 +28,8 @@ export interface BullMqRootConfiguration {
     readonly maxRetriesPerRequest: null;
     readonly lazyConnect: true;
     readonly tls: RedisConfiguration['tls'];
+    /** W1.11 (`BA-xcut-15`): the capped reconnect schedule, stated rather than defaulted. */
+    readonly retryStrategy: (times: number) => number;
   };
   readonly prefix: string;
 }

@@ -1,4 +1,5 @@
 import { createBullMqRootConfiguration } from './create-bullmq-root-configuration';
+import { redisReconnectInitialDelayMs, redisReconnectMaxDelayMs } from './redis-client-contract';
 import type { RedisConfiguration } from './redis.types';
 
 describe('createBullMqRootConfiguration', () => {
@@ -18,10 +19,23 @@ describe('createBullMqRootConfiguration', () => {
         port: 6379,
         username: 'servicedesk',
         password: 'change-me',
+        /*
+          W1.11 (`BA-xcut-15`): the reconnect schedule is now an explicit part of the
+          contract instead of an ioredis default. `maxRetriesPerRequest: null` stays —
+          a worker mid-job must wait for Redis, not drop the job — while the delay is
+          the shared capped one (`redisReconnectDelayMs`).
+        */
         maxRetriesPerRequest: null,
         lazyConnect: true,
+        retryStrategy: expect.any(Function),
       },
       prefix: 'bull:servicedesk',
     });
+  });
+
+  it('retry strategija je ugovorena, a ne ioredis default', () => {
+    const connection = createBullMqRootConfiguration(configuration).connection;
+    expect(connection.retryStrategy(1)).toBe(redisReconnectInitialDelayMs);
+    expect(connection.retryStrategy(50)).toBe(redisReconnectMaxDelayMs);
   });
 });
