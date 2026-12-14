@@ -41,7 +41,9 @@ Novi spec se izvršava u izolovanoj bazi kroz `run-isolated-integration.mjs` i p
 2. `SELECT pg_sleep(3)` se otkazuje SQLSTATE `57014`, a drugi client koji čeka isti transaction-level advisory lock dobija SQLSTATE `55P03` unutar konfigurisanog lock budgeta;
 3. obični `pool.query` se broji tačno jednom, a interactive transakcija sa dva `SELECT`-a daje tačno četiri iskaza (`BEGIN` + dva upita + `COMMIT`); trace nema vrijednosti parametara.
 
-Ovo je real-PostgreSQL dokaz, ne fake pool. Bez `PRIVACY_IT_DATABASE_URL` spec se u lokalnom Jest-u čisto preskače; CI PostgreSQL + Redis job je obavezna kapija prije mergea.
+Ovo je real-PostgreSQL dokaz, ne fake pool. Bez `PRIVACY_IT_DATABASE_URL` spec se u lokalnom Jest-u čisto preskače. PR CI run [49360750526](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49360750526) izvršio je izolovane real-PostgreSQL suiteove i PostgreSQL + Redis job je prošao; time je ovaj spec izvršen na pravoj bazi.
+
+**Prvi release-gate run je bio crven prije rekalibracije.** Perf smoke [49360750578](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49360750578) prošao je 12/12 k6 latency/HTTP pragova, ali query-budget korak je izmjerio prosjek **2.697** preko **51.466** aplikacijskih zahtjeva (p95 8, max 60), iznad stare 2.1 granice izvedene iz nepotpunog brojača. Vlasnik je 2026-10-29 odobrio evidence-based rekalibraciju: `2.697 × 1.2 = 3.2364`, pa je `DB_QUERY_BUDGET` postavljen na **3.24**; detalj i razlog su u [`PERF_BUDGETS.md` §5.5](../../../PERF_BUDGETS.md). Novi CI run sa ovom granicom još nije završen, zato PR #205 nije spreman za merge. Backend build/test, PG+Redis, container/supply-chain, frontend, docs i CI-mapped critical-flow E2E prošli su; **full E2E nije pokrenut**.
 
 ## 4. Granica
 

@@ -16,7 +16,7 @@ regresija se ne spaja.
 | P95 bilo kojeg read endpointa | < 200 ms | **staging 2026-09-25, 100k tiketa, 200 VU: lista 46 · detalj 29 · unread 23 · dashboard 16 ms ✔; pretraga 763 ms ⚠ (poznati izuzetak, §5)** — ranije: nije mjereno (kod-nalaz) | `perf/results/after-f3-2026-09-24.md` §5 — okruženje bez k6/Postgres/Redis/LB; struktura dokazana (paginacija, agregati, keš), mjeri se prvim `k6 run perf/full.js` |
 | `GET /services?take=100` (BA-10) | P95 < 200 ms; ≤10 SQL statementa u catalog page readu (bez auth middlewarea); payload ≤1 MiB | **BA-10 metrike zelene; puni Perf smoke na zadnjem SHA nije zelen.** Run [41429752537](https://github.com/mudzy992/help-desk-enterprise/actions/runs/41429752537), SHA `1708fd53c05bf526f0aed22e40bdc36191f62f32`, prošao je sve pragove (service p95 23.12 ms, payload 111.16 KB, contract bez grešaka). Noviji run [41431538128](https://github.com/mudzy992/help-desk-enterprise/actions/runs/41431538128), SHA `039992064bfea250d95a1b8fc177b59dd3bdf239`, pao je samo na search p95 505.82 ms i ticket-message p95 1320.14 ms; BA-10 je i dalje prošao: p95 **42.00 ms** (max 2586.01), payload p95/max **111.16 KB**, 1200 zahtjeva, contract bez grešaka. PostgreSQL suite potvrđuje ≤10 statementa po catalog page readu. `/services` route avg 10.002 SQL/zahtjev uključuje auth/principal-context; global avg 2.093/48044 (p95 7, max 34) prolazi gate 2.1. Najnoviji automatski smoke [42289613508](https://github.com/mudzy992/help-desk-enterprise/actions/runs/42289613508), SHA `d17b233`, i dalje prolazi BA-10 latenciju/payload/contract, ali pada samo globalnu DB-query kapiju; trace i raspodjela su u §5.3. Pragovi nisu mijenjani. | P95 koristi postojeću read kapiju iz §4.2; generated-Prisma/PostgreSQL suite provjerava catalog sloj i bajtni limit; `perf/smoke.js` mjeri HTTP rutu |
 | P95 bilo koje mutacije | < 400 ms | **staging 2026-09-25, 200 VU: poruka 308 ms ✔** (raste s opterećenjem: 173 → 308 ms od 20 do 200 VU) | §5 |
-| DB upita po HTTP zahtjevu | cilj ≤ 2,0 prosječno (CI kapija 2,1 = 1,752 × 1,2, zaokruženo) | **Početna CI mjera** run [36041855923](https://github.com/mudzy992/help-desk-enterprise/actions/runs/36041855923), 65.048 zahtjeva (2026-09-24): 2,084; **mjera koja je postavila kapiju** je kasniji run nakon `3295074`: 1,752 / 55.615 zahtjeva (§5.2), pa je nepromijenjena kapija 2,1. Ponavljani noviji neuspjesi su dokumentovani u §5.3. Historija smanjenja: 18,4 → 8,7 → 5,0 → **2,1**. Lokalni rig je pokazao 1,705 (topli keševi; upiti u interaktivnim transakcijama se ne broje) — mjerodavan je CI (lokalno: poruka 4 · lista 3 · inbox 3 · `/search` 3 · detalj 2 · dashboard 0,07 · unread 0,01). Cilj ostaje 2,0; ni cilj ni kapija nisu mijenjani | `db_queries_per_request=` iz `api.log` (F0 middleware). Koraci posljednjeg smanjenja: dijeljeni settings snapshot (`SETTINGS_SNAPSHOT_TTL_MS`, invalidacija na promjenu), keš scope kataloga, kratki spoj za povjerljive tikete, jedan raw upit za SLA + CSAT stranice (`load-ticket-sla-and-csat.ts`), opcija A grupnih notifikacija. Ranija historija: settings snapshot (`perf-07`), keš display labela. **Pouka:** prazna baza daje lažno niske brojke — mjeri se samo na seedanim podacima |
+| DB upita po HTTP zahtjevu | cilj ≤ 2,0 prosječno (engineering cilj); CI kapija **3,24** (2,697 × 1,2 = 3,2364, zaokruženo naviše) | **Prva CI mjera s kompletnom instrumentacijom W1.13:** run [49360750578](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49360750578), 51.466 seedanih aplikacijskih zahtjeva, prosjek 2,697 (p95 8, max 60); svih 12 k6 latency/HTTP pragova prošlo je. Raniji baseline 1,752 i kapija 2,1 (§5.2) koristili su brojač koji je propuštao Prisma interactive-transaction klijente, pa nisu uporedivi s novim `db_queries_per_request`. Uz eksplicitno odobrenje korisnika (2026-10-29), gate je recalibrisan po istom pravilu baseline × 1,2; DB query target 2,0 ostaje aspiracijski, ne blokirajući prag. Detalji i odluka: §5.5. Historija 18,4 → 8,7 → 5,0 → 1,752 odnosi se na staru, nepotpunu mjeru. **Pouka:** prazna baza daje lažno niske brojke — mjeri se samo na seedanim podacima | `db_queries_per_request=` iz `api.log` (F0 middleware), sada uključuje `PoolClient.query` iskaze i `BEGIN`/`COMMIT` po W1.13. Ranije smanjenje: dijeljeni settings snapshot, keš scope kataloga, kratki spoj za povjerljive tikete, raw upit za SLA + CSAT i opcija A grupnih notifikacija. |
 | DB QPS ukupno | < 1.000 uz pool 40 | nije mjereno | pool 40 / worker 10 (`DB_POOL_MAX`, F1.4); after-f1 §1 |
 | SLA scan ciklus | < 15 s @ 100k otvorenih | kod-nalaz: 2 statementa po ciklusu, `LIMIT 2000` | after-f2 §2.1 — due-only `nextDueAt` upit + batch `IN`; index `(resolutionCompletedAt, nextDueAt)` |
 | WS emit-ova / s | < 500 | kod-nalaz: ≈ 50/s (flag `off`) vs ≈ 2.040/s prije | after-f3 §2 — grupa od 200 ne dobija puni payload nego `group.feed-changed` < 200 B; metrika `ws_emits_*` je u logu |
@@ -30,7 +30,7 @@ regresija se ne spaja.
 | k6 error rate (2.800 VU, 30 min) | < 0,5 % | < 1 % | budžet × 2 za dijeljene CI runnere i hladan JIT — komentar u `perf/config.js::ciThresholds` |
 | P95 read (CI) | < 200 ms | < 500 ms | budžet × 2,5: nema izmjerenog P95 iz F3 (kod-nalaz), pa se prag veže na budžet; iron rule „mjereno × 1,5" primjenjuje se na prvom CI runu s pravim brojkama |
 | P95 mutacija (CI) | < 400 ms | < 1.000 ms | isto, budžet × 2,5 |
-| avg `db_queries_per_request` (CI) | ≤ 2,0 (cilj) | ≤ 2,1 (nepromijenjena gate vrijednost od runa iz §5.2) | odluka korisnika: kapija = izmjereno 1,752 × 1,2 = 2,1024, zapisano kao `DB_QUERY_BUDGET=2.1`; ne ublažavati zbog pada. Provjerava se iz `api.log` u CI koraku. **Bootstrap (`/install/*`, `/health`, `/auth/login|logout|refresh`) se izuzima iz kapije** — vrti se jednom po stacku odnosno po sesiji (`setup()`), pa nije dio profila opterećenja; ispisuje se odvojeno u istom koraku. Izmjereno: `POST /auth/login` ≈ 9 upita (2026-09-24) — nije u SLO tabeli, ali stoji u PR komentaru da se cijena vidi |
+| avg `db_queries_per_request` (CI) | ≤ 2,0 (aspiracijski cilj; neblokirajući) | ≤ **3,24** (`DB_QUERY_BUDGET`) | korisnik je odobrio rekalibraciju 2026-10-29: kompletna W1.13 mjera 2,697 × 1,2 = 3,2364, zaokružena naviše na 3,24; izvor run [49360750578](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49360750578), 51.466 zahtjeva. Stari gate 2,1 računat je nad nepotpunim brojačem i nije uporediv; vidjeti §5.5. Provjerava se iz `api.log` u CI koraku. **Bootstrap (`/install/*`, `/health`, `/auth/login|logout|refresh`) se izuzima iz kapije** — vrti se jednom po stacku odnosno po sesiji (`setup()`), pa nije dio profila opterećenja; ispisuje se odvojeno u istom koraku. Izmjereno: `POST /auth/login` ≈ 9 upita (2026-09-24) — nije u SLO tabeli, ali stoji u PR komentaru da se cijena vidi |
 
 ## 2. Kako se mjeri
 
@@ -48,9 +48,11 @@ grep query_budget_exceeded api.log | tail -20     # request_id=… path=… budg
 
 ## 3. Pravila
 
-1. **Budžet se ne popušta da bi CI prošao.** Popuštanje je ljudska odluka i mora
-   ostati zapisana ovdje (red u tabeli + razlog + datum). Prag se mijenja _zajedno_
-   s komentarom u `perf/config.js`.
+1. **Budžet se ne popušta samo da bi CI prošao.** Svaka promjena traži eksplicitnu
+   ljudsku odluku i mora ostati zapisana ovdje (red u tabeli + dokaz + razlog + datum).
+   Kad se promijeni definicija mjere, prvo se uzima nova reprezentativna baza; prag i
+   komentar se ažuriraju zajedno u `.github/workflows/perf-smoke.yml`. K6 pragovi ostaju
+   definisani u `perf/config.js`.
 2. **Novi endpoint ili novi emit dolazi s budžetom u opisu PR-a** — broj upita po
    zahtjevu i očekivani payload; ako nema broja, PR nije spreman.
 3. **Mjerenje prije tvrdnje.** Kod-nalaz (kao svi redovi „nakon F1/F2/F3") je
@@ -67,8 +69,9 @@ grep query_budget_exceeded api.log | tail -20     # request_id=… path=… budg
 - CI: `.github/workflows/perf-smoke.yml` — servisi, migracije, seed, build, API,
   `k6 run perf/smoke.js` s `PERF_PROFILE=ci`, provjera query budžeta iz loga,
   artefakti; pad praga = crven job.
-- Regresija se dokazuje namjerno: PR koji podigne broj upita po zahtjevu iznad 3
-  (ili P95 preko praga) mora pasti — vidi `ops/quarterly-perf-review.md` §4.
+- Regresija se dokazuje namjerno: PR koji podigne prosjek `db_queries_per_request`
+  iznad aktuelnog `DB_QUERY_BUDGET` (**3,24**, W1.13 complete-counter baseline) ili P95
+  preko praga mora pasti — vidi `ops/quarterly-perf-review.md` §4.
 - Kvartalno: `ops/quarterly-perf-review.md` (puni load test + revizija indeksa i
   ekspanata tabela).
 
@@ -184,4 +187,16 @@ Izmjereno nakon popravke, Perf smoke [`45605301271`](https://github.com/mudzy992
 (`f7937fc`): **2,072** / 50.624 zahtjeva (p95 3, max 34), `/tickets` 2,472, `/tickets/inbox` 2,008,
 `/search` 3,000, detalj ≈1,99, `/services` 8,003 — dakle natrag na vrijednosti zadnjeg zelenog runa
 (`2,072` / 50.792), bez promjene praga. Kapija je zelena.
+
+### 5.5 W1.13: rekalibracija DB query gate nakon kompletnog brojanja (2026-10-29)
+
+Prethodni CI gate **2,1** (baseline 1,752 × 1,2; §5.2) i poređenja u §5.3–§5.4 koristili su `createInstrumentedPool` koji je omotao samo `pool.query`. Prisma `@prisma/adapter-pg` interactive transakcije koriste checked-out `PoolClient.query`, pa su njihovi SQL iskazi — uključujući transaction-control round-tripove — izostajali iz `db_queries_per_request`. W1.13 promijenio je brojač da omota svaki pool client jednom; real-PostgreSQL spec potvrđuje da obični upit broji 1, a `BEGIN` + dva `SELECT` + `COMMIT` broje 4.
+
+Prvi CI smoke na novoj definiciji, run [49360750578](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49360750578), izmjerio je **2,697** preko **51.466** seedanih aplikacijskih zahtjeva (p95 **8**, max **60**). Svih **12/12** k6 latency/HTTP pragova je prošlo; custom query-average gate je pao jer je i dalje bio na staroj 2,1 granici. Ovo je promjena mjerne pokrivenosti, ne promjena SQL workloada koju je W1.13 uveo.
+
+**Odluka vlasnika (2026-10-29):** odobrena je rekalibracija na reprezentativnu mjeru sa kompletnim brojačem, ne filtriranje transaction-control iskaza. Po postojećem pravilu gate = izmjereni baseline × 1,2:
+
+`2,697 × 1,2 = 3,2364` → zaokruženo **naviše** na `DB_QUERY_BUDGET=3.24`.
+
+`DB_QUERY_TARGET=2.0` ostaje aspiracijski inženjerski cilj, ne blokirajuća gate granica. Workflow, default u query-budget koraku i ova tabela su ažurirani zajedno; k6 latency pragovi nisu mijenjani. Novi gate čeka potvrdu u narednom PR CI runu. Stare vrijednosti i tvrdnje o 2,1 iz §5.2–§5.4 ostaju historijski tačne za tadašnji nepotpuni brojač, ali nisu direktno uporedive s W1.13 metrikom.
 
