@@ -5436,7 +5436,7 @@
     {
       "id": "BA-xcut-11",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W1.13, [486](../implementation/486-w113-ba-xcut-11-database-timeout-instrumentation.md))",
       "source": "44-cross-cutting-infrastructure.md",
       "owner": "WS-G",
       "wave": 1

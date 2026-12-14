@@ -101,10 +101,10 @@ Zatvoreni:
 - `BA-xcut-07` — migracije su izvučene iz API replika u single-owner release gate uz compatibility i restore dokaz;
 - `BA-xcut-10` — deployment-wide connection budget sada je fatalni admission check.
 
-Namjerno ostaju otvoreni:
+Otvoreni na završetku W1.2 (kasnije promjene statusa označene uz nalaz):
 
 - `BA-xcut-03` — DB TLS je sada production-obavezan, ali Redis TLS/CA pripada W1.3;
-- `BA-xcut-11` — timeouti pokrivaju dedicated clients, ali query instrumentation još ne broji svaki dedicated-client statement;
+- `BA-xcut-11` — **otvoreno u trenutku W1.2, zatvoreno u W1.13** ([486](486-w113-ba-xcut-11-database-timeout-instrumentation.md)): startup timeouti su potvrđeni na Prisma dedicated transaction clientu, a `PoolClient.query` se sada instrumentira uz request ID.
 - `BA-xcut-12` — readiness dokazuje schema compatibility, ali write i stvarni queue-flow probe još nisu potpuni;
 - `BA-xcut-13` — destruktivni approval manifest postoji, ali kompletan expand/backfill/contract lifecycle linter još nije završen.
 

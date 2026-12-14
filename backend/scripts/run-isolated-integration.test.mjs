@@ -441,3 +441,12 @@ test("odbija database ime koje može postati SQL/URL injection", () => {
     /nesigurno ime/u,
   );
 });
+
+test("W1.13 database instrumentation integration spec je registrovan za CI", () => {
+  assert.ok(
+    integrationSpecs.includes(
+      "src/common/database/database-instrumentation.integration.spec.ts",
+    ),
+    "nedostaje BA-xcut-11 timeout/instrumentation PostgreSQL dokaz",
+  );
+});

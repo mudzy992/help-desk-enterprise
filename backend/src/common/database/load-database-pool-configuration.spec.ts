@@ -35,14 +35,16 @@ describe('loadDatabasePoolConfiguration', () => {
         DB_POOL_IDLE_TIMEOUT_MS: '15000',
         DB_POOL_CONNECTION_TIMEOUT_MS: '1000',
         DB_STATEMENT_TIMEOUT_MS: '9000',
+        DB_LOCK_TIMEOUT_MS: '1200',
+        DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: '15000',
       }),
     ).toEqual({
       max: 60,
       idleTimeoutMillis: 15_000,
       connectionTimeoutMillis: 1_000,
       statementTimeoutMillis: 9_000,
-      lockTimeoutMillis: 2_000,
-      idleInTransactionTimeoutMillis: 10_000,
+      lockTimeoutMillis: 1_200,
+      idleInTransactionTimeoutMillis: 15_000,
       applicationName: 'service-desk-api',
     });
   });
@@ -55,6 +57,12 @@ describe('loadDatabasePoolConfiguration', () => {
     expect(() =>
       loadDatabasePoolConfiguration({ DB_STATEMENT_TIMEOUT_MS: '10' }),
     ).toThrow('DB_STATEMENT_TIMEOUT_MS must be an integer between 100 and 600000');
+    expect(() =>
+      loadDatabasePoolConfiguration({ DB_LOCK_TIMEOUT_MS: '99' }),
+    ).toThrow('DB_LOCK_TIMEOUT_MS must be an integer between 100 and 600000');
+    expect(() =>
+      loadDatabasePoolConfiguration({ DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: '600001' }),
+    ).toThrow('DB_IDLE_IN_TRANSACTION_TIMEOUT_MS must be an integer between 100 and 600000');
     expect(() =>
       loadDatabasePoolConfiguration({ DB_POOL_MAX: 'many' }),
     ).toThrow('DB_POOL_MAX must be an integer between 1 and 200');

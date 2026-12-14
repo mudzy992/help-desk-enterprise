@@ -79,6 +79,10 @@ export const integrationSpecs = Object.freeze([
   "src/modules/tickets/problem-delegation.integration.spec.ts",
   "src/common/optimistic-concurrency/optimistic-concurrency.integration.spec.ts",
   "src/common/database-lock/database-lock.integration.spec.ts",
+  // W1.13 (BA-xcut-11): real PostgreSQL proves startup timeout settings on Prisma's
+  // dedicated transaction client, actual statement/lock cancellation, and exact query
+  // counts for both pool queries and interactive transactions.
+  "src/common/database/database-instrumentation.integration.spec.ts",
   "src/common/bulk-command/bulk-command.integration.spec.ts",
   "src/common/storage-write/storage-write.integration.spec.ts",
   "src/common/cache-invalidation/cache-invalidation.integration.spec.ts",
