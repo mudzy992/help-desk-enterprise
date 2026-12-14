@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { test } from "node:test";
+import { URL } from "node:url";
+import {
+  buildBaseline,
+  parseMigrationPrefix,
+  prismaOrder,
+  timestampCodes,
+  validateMigrationTimestamps,
+} from "./migration-timestamps.mjs";
+
+/*
+  W1.9 (`BA-xcut-14`). The gate exists because the 14-digit prefix is the release
+  order of the schema, and it had drifted into the future far enough that a new
+  migration written today had nowhere to sort. These tests fix the rules; the two
+  corpus tests at the end say the repository currently satisfies them.
+*/
+const now = Date.UTC(2026, 9, 29); // 2026-10-29
+const baselineFor = (migrations) => buildBaseline(migrations, now);
+
+test("14 cifara mora biti stvarni datum i stvarno vrijeme", () => {
+  assert.equal(parseMigrationPrefix("20260101120000_ok").valid, true);
+  // The real corpus holds both of these: 24:00 and 25:00 are not moments.
+  assert.equal(parseMigrationPrefix("20271130240000_problem_resolution_runs").valid, false);
+  assert.equal(parseMigrationPrefix("20271130250000_problem_target_reminders").valid, false);
+  assert.equal(parseMigrationPrefix("20260230120000_not_a_day").valid, false);
+  assert.equal(parseMigrationPrefix("20261301120000_not_a_month").valid, false);
+  // Not 14 digits at all.
+  assert.equal(parseMigrationPrefix("2026010112000_short"), null);
+  assert.equal(parseMigrationPrefix("init_enterprise_schema"), null);
+});
+
+test("novi buduci timestamp je greska, zamrznuti postojeca dug ostaje", () => {
+  const migrations = ["20260101090000_a", "20280117120000_z"];
+  const baseline = baselineFor(migrations);
+  // The snapshot accepts the debt that already exists …
+  assert.deepEqual(validateMigrationTimestamps(migrations, baseline, {}, now).problems, []);
+  // … and rejects a brand-new migration that claims a later day.
+  const withNew = [...migrations, "20270101090000_b"].sort();
+  const problems = validateMigrationTimestamps(withNew, baseline, {}, now).problems;
+  assert.ok(problems.some((item) => item.startsWith("20270101090000_b: ") && item.includes(timestampCodes.newMigrationInFuture)));
+});
+
+test("promjena postojeceg prefiksa je greska — istorija se ne relabeluje", () => {
+  const baseline = baselineFor(["20260101090000_a"]);
+  const problems = validateMigrationTimestamps(["20260201090000_a"], baseline, {}, now).problems;
+  assert.ok(problems.some((item) => item.includes(timestampCodes.prefixChanged)));
+});
+
+test("duplikat prefiksa je prijavljen po imenu, a baseline ga moze prihvatiti tacno", () => {
+  const migrations = ["20260101090000_a", "20260101090000_b"];
+  const problems = validateMigrationTimestamps(migrations, baselineFor(migrations), {}, now).problems;
+  assert.equal(problems.length, 1);
+  assert.ok(problems[0]?.includes(timestampCodes.duplicatePrefix));
+
+  const baseline = baselineFor(migrations);
+  baseline.accepted = [
+    { migration: "20260101090000_b", code: timestampCodes.duplicatePrefix, reason: "primijenjeno prije gatea" },
+  ];
+  assert.deepEqual(validateMigrationTimestamps(migrations, baseline, {}, now).problems, []);
+  // A different code does not match: acceptance is per defect, not per file.
+  baseline.accepted = [
+    { migration: "20260101090000_b", code: timestampCodes.invalidTime, reason: "pogrešan kod" },
+  ];
+  assert.equal(validateMigrationTimestamps(migrations, baseline, {}, now).problems.length, 1);
+});
+
+test("baseline koji pominje migraciju koje nema je greska", () => {
+  const problems = validateMigrationTimestamps(["20260101090000_a"], baselineFor(["20260101090000_a", "20260201090000_gone"]), {}, now)
+    .problems;
+  assert.ok(problems.some((item) => item.includes(timestampCodes.baselineStale)));
+});
+
+test("redoslijed na disku mora biti zapisani release redoslijed", () => {
+  const migrations = ["20260101090000_a", "20260201090000_b"];
+  const baseline = baselineFor(migrations);
+  assert.deepEqual(
+    validateMigrationTimestamps(migrations, baseline, { migrations: [...migrations] }, now).problems,
+    [],
+  );
+  const drifted = validateMigrationTimestamps(migrations, baseline, { migrations: [...migrations].reverse() }, now).problems;
+  assert.ok(drifted.some((item) => item.includes(timestampCodes.orderDrift)));
+});
+
+test("Prisma redoslijed je leksikografski, ne numericki", () => {
+  // The two prefixes that already collide in the corpus: the tie is broken by the
+  // rest of the directory name, which is exactly why it is a finding.
+  const order = prismaOrder(["20260910200000_ticket_form_version_ref_index", "20260910200000_service_onboarding_wizard"]);
+  assert.deepEqual(order, [
+    "20260910200000_service_onboarding_wizard",
+    "20260910200000_ticket_form_version_ref_index",
+  ]);
+});
+
+test("buildBaseline zamrzava prefikse i broji buduce, sa datumom uzimanja", () => {
+  const baseline = buildBaseline(["20260101090000_a", "20280117120000_z"], now);
+  assert.equal(baseline.prefixes._a, "20260101090000");
+  assert.equal(baseline.futureDated.count, 1);
+  assert.equal(baseline.takenAt, "2026-10-29T00:00:00.000Z");
+});
+
+/*
+  The real corpus. A rule that only passes on invented names is not a gate.
+*/
+const corpus = async () => {
+  const root = new URL("../prisma/migrations/", import.meta.url);
+  const names = (await readdir(root, { withFileTypes: true })).filter((item) => item.isDirectory()).map((item) => item.name);
+  return prismaOrder(names);
+};
+
+test("stvarni korpus prolazi timeline gate sa zapisanim baseline-om i redoslijedom", async () => {
+  const migrations = await corpus();
+  const baseline = JSON.parse(await readFile(new URL("../../ops/migrations/timeline-baseline.json", import.meta.url), "utf8"));
+  const order = JSON.parse(await readFile(new URL("../../ops/migrations/order.json", import.meta.url), "utf8"));
+  const result = validateMigrationTimestamps(migrations, baseline, order);
+  assert.deepEqual(result.problems, []);
+  assert.ok(migrations.length > 100, "the corpus should be read, not assumed");
+  // The debt is recorded, not implied: the finding says "in the future, up to 2027-10",
+  // the corpus says 105 of 154 and up to 2028-01-17.
+  assert.equal(baseline.futureDated.count, 105);
+  assert.equal(baseline.accepted.length, 4);
+  /*
+    105 future-dated prefixes were recorded; the ones that are also the impossible
+    24:00/25:00 pair cannot be *dated* at all, so they are counted as defects, not as
+    future dates. The exact number is asserted so a parser regression that stops
+    seeing them fails here instead of quietly shrinking the debt.
+  */
+  assert.equal(result.futureDated, 100);
+  assert.equal(result.knownDefects.length, 4);
+});
+
+test("negativni dokaz: nova buduca migracija i novi duplikat padaju na stvarnom korpusu", async () => {
+  const migrations = await corpus();
+  const baseline = JSON.parse(await readFile(new URL("../../ops/migrations/timeline-baseline.json", import.meta.url), "utf8"));
+
+  const future = [...migrations, "20290101090000_brand_new"].sort();
+  const futureProblems = validateMigrationTimestamps(future, baseline, {}, now).problems;
+  assert.ok(futureProblems.some((item) => item.includes(timestampCodes.newMigrationInFuture)));
+
+  const duplicate = [...migrations, `${migrations.at(-1)?.slice(0, 14)}_another`].sort();
+  const duplicateProblems = validateMigrationTimestamps(duplicate, baseline, {}, now).problems;
+  assert.ok(duplicateProblems.some((item) => item.includes(timestampCodes.duplicatePrefix)));
+
+  const impossible = [...migrations, "20261231250000_clock_that_never_was"].sort();
+  const timeProblems = validateMigrationTimestamps(impossible, baseline, {}, now).problems;
+  assert.ok(timeProblems.some((item) => item.includes(timestampCodes.invalidTime)));
+});
+/*
+  The consequence that makes this a P2 and not a style rule: readiness pins one
+  migration name (`expectedSchemaMigration`), and Prisma runs in lexicographic
+  order. A migration written today with a prefix *older* than that pin lands behind
+  it — the schema check passes on an untouched database, and the runbook order the
+  release migrator uses no longer matches the order they were written in.
+*/
+test("sentinel je najnovija migracija po Prisma redoslijedu — i to je ono sto gate stiti", async () => {
+  const migrations = await corpus();
+  const contract = await readFile(
+    new URL("../src/common/database/database-runtime-contract.ts", import.meta.url),
+    "utf8",
+  );
+  const sentinel = /expectedSchemaMigration\s*=\s*\n?\s*'([^']+)'/u.exec(contract)?.[1];
+  assert.ok(sentinel, "expectedSchemaMigration must be readable from the contract");
+  assert.equal(sentinel, migrations.at(-1), "the readiness pin must be the last migration Prisma runs");
+
+  // 153 of 154 sort before the pin today; the gate keeps it that way by refusing a
+  // new migration whose prefix is not greater than the newest one.
+  const behind = migrations.filter((name) => name < sentinel).length;
+  assert.equal(behind, migrations.length - 1);
+});

@@ -195,6 +195,10 @@ Granica: zajednički framework za **sve** CLI-jeve (target fingerprint svuda, ch
 
 `BA-xcut-13` je zatvoren u [`481-w18-ba-xcut-13-migration-lifecycle.md`](../implementation/481-w18-ba-xcut-13-migration-lifecycle.md). Destruktivni approval manifest iz `W1.2` ostaje, a iznad njega sada stoji **fazni linter** (`backend/scripts/migration-lifecycle.mjs`): komentari i string literali se uklanjaju prije pravila (stari regex je čitao `-- DROP COLUMN` kao izvršni SQL i tako lažno prijavljivao četiri migracije), `ALTER TABLE` se čita **po klauzulama**, `SET NOT NULL` bez prethodnog upisa u tabelu je nalaz, contract SQL traži hashovano odobrenje, a fajl koji u jednom prolazu radi više faza traži **izuzetak sa tačnim SHA-256**. Na korpusu od 154 migracije: 1175 expand / 74 backfill / 27 contract, 11 miješanih faza (sve izuzete i obrazložene), 0 `set-not-null-bez-backfill`; tri istorijske contract migracije dobile su odobrenje sa obrazloženjem umjesto da ostanu nevidljive. CI korak `db:migration-lifecycle:check` + `…:test` (15 testova, uključujući negativni dokaz na stvarnom korpusu). Granica: linter je statički i ne dokazuje da je backfill pokrio sve redove niti mjeri lock trajanje — to ostaje real-PostgreSQL replay u istom jobu.
 
+### Implementacijski dodatak — W1.9, 2026-10-29
+
+`BA-xcut-14` je zatvoren u [`482-w19-ba-xcut-14-migration-timeline.md`](../implementation/482-w19-ba-xcut-14-migration-timeline.md). Mjerenje na korpusu je gore od auditne tvrdnje: **105 od 154** migracija ima prefiks u budućnosti, ali ne „do 2027-10" nego do **`20280117120000`**; uz to **dvije** imaju nevažeće vrijeme (`20271130240000`, `20271130250000` — 24:00 i 25:00 ne postoje) i **dva para** dijele prefiks (`20260910200000`, `20260911210000`), pa redoslijed među njima odlučuje engleska riječ u imenu. Gate `migration-timestamps.mjs` zamrzava **istoriju** (prefiks vezan za opis migracije, promjena je `prefixChanged`), **ograničava budućnost** (nova migracija ne smije biti buduća; broj budućih ne smije porasti) i drži **`ops/migrations/order.json`** kao tačan Prisma redoslijed, pa je svaki reorder vidljiv u diffu. Četiri istorijska defekta su **prihvaćena po imenu i kodu**, sa razlogom — preimenovanje primijenjene migracije bi promijenilo `_prisma_migrations` na svakoj bazi i učinilo je „neizvršenom". Veza sa sentinelom je dio testa: `expectedSchemaMigration` mora biti **zadnja** migracija po leksikografskom redu (danas 153 sortiraju prije nje), jer bi migracija sa prefiksom ≤ danas sletjela **ispred** pina i prošla readiness neprimijećena. CI korak `db:migration-timeline:check` + `…:test` (11 testova, uključujući negativni dokaz na korpusu).
+
 ## 12. Test rezultat i granice dokaza
 
 Pokrenuto je 27 common specova i 4 root/lifecycle/wiring speca:
@@ -229,7 +233,7 @@ Nisu izvršeni realni Postgres/Redis integration testovi, migration rehearsal, m
 | BA-xcut-11 | P2 | DB timeout/instrumentation ne pokriva kompletno lock/transaction/dedicated-client ponašanje | otvoreno |
 | BA-xcut-12 | P2 | Readiness ne dokazuje schema kompatibilnost, write capability ni queue flow | otvoreno |
 | BA-xcut-13 | P2 | Migracije nemaju expand/backfill/contract linter i destruction approval manifest | zatvoreno (W1.8, [481](../implementation/481-w18-ba-xcut-13-migration-lifecycle.md)) |
-| BA-xcut-14 | P2 | Budući migration timestampi do 2027-10 ruše pouzdanu chronology disciplinu | otvoreno |
+| BA-xcut-14 | P2 | Budući migration timestampi do 2027-10 ruše pouzdanu chronology disciplinu | zatvoreno (W1.9, [482](../implementation/482-w19-ba-xcut-14-migration-timeline.md)) |
 | BA-xcut-15 | P2 | Redis reconnect/offline queue/circuit-breaker i namespace contract nisu potpuni | otvoreno |
 | BA-xcut-16 | P2 | Admin realtime je process-local i gubi cross-replica događaje | otvoreno |
 | BA-xcut-17 | P2 | Worker nema readiness/drain/deadline/forced shutdown i telemetry flush ugovor | zatvoreno |
