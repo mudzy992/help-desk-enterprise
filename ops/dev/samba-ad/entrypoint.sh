@@ -22,6 +22,9 @@ REALM_LOWER="$(lower "${SAMBA_REALM}")"
 FQDN_LOWER="$(lower "${SAMBA_FQDN}")"
 EXPECTED_FQDN="${HOST_LOWER}.${REALM_LOWER}"
 BASE_DN="DC=$(printf '%s' "${REALM_LOWER}" | sed 's/\./,DC=/g')"
+# Fiksni IP DC-a u db_net mreži (compose: ipv4_address) — u DNS zapisima smije
+# biti SAMO ovaj (vidi DNS heal dolje); Coolify mrežni IP se ne smije registrirati.
+SAMBA_IP="${SAMBA_IP:-172.22.0.10}"
 
 echo "[samba-ad] Starting Samba AD Domain Controller"
 echo "[samba-ad] Realm: ${SAMBA_REALM}"
@@ -81,6 +84,7 @@ if [ "${NEED_PROVISION}" = "1" ]; then
         --server-role=dc \
         --dns-backend=SAMBA_INTERNAL \
         --host-name="${SAMBA_HOSTNAME}" \
+        --host-ip="${SAMBA_IP}" \
         --adminpass="${SAMBA_ADMIN_PASSWORD}" \
         --option="tls enabled = yes" \
         --option="ldap server require strong auth = yes"
@@ -113,6 +117,17 @@ if grep -qE '^[[:space:]]*rpc server dynamic port range[[:space:]]*=' /etc/samba
     sed -i -E "s|^[[:space:]]*rpc server dynamic port range[[:space:]]*=.*|rpc server dynamic port range = ${RPC_PORT_RANGE}|" /etc/samba/smb.conf
 else
     sed -i "/^\[global\]/a rpc server dynamic port range = ${RPC_PORT_RANGE}" /etc/samba/smb.conf
+fi
+
+# ── DNS registracija: ukini A/AAAA/PTR linije u dns_update_list ─────────────────
+# dns_update_list određuje šta samba_dnsupdate dinamički registruje; A/PTR
+# linije nose $IP = SVI interfejsi kontejnera (uklj. Coolify mrežu 10.0.22.x)
+# pa se za DC nagomilavaju stari/pogrešni A zapisi koje ništa ne briše.
+# A zapise za DC sada postavljamo statički (DNS heal pri startu) — zato se
+# ove linije komentarišu (idempotentno; SRV/NS/CNAME ostaju — ciljaju imena).
+DNS_UPDATE_LIST=/var/lib/samba/private/dns_update_list
+if [ -f "${DNS_UPDATE_LIST}" ]; then
+    sed -i -E 's/^([[:space:]]*)(a|aaaa|ptr)([[:space:]])/\1# [dns-heal] \2\3/I' "${DNS_UPDATE_LIST}"
 fi
 
 # ── TLS certifikati ──────────────────────────────────────────────────────────
@@ -180,5 +195,35 @@ echo "[samba-ad]   LDAPS URL (mreža db_net): ldaps://${SAMBA_FQDN}:636"
 echo "[samba-ad]   Base DN:    ${BASE_DN}"
 echo "[samba-ad]   Bind DN:    CN=svc-helpdesk,OU=Ostali Accounti,${BASE_DN} (nakon seed.sh)"
 echo "[samba-ad]   CA za klijente: ${EXPORT_CA} (volume samba-export)"
+
+# ── DNS heal: ispravni A zapisi za DC pri svakom startu ─────────────────────────
+# Čisti SVE A zapise za dc1 i zonu (@) koji nisu SAMBA_IP (stari Coolify/db_net
+# IP-ovi iz prošlih deployeva) i dodaje SAMBA_IP ako nedostaje. Pokreće se u
+# pozadini jer traži pokrenut Sambu; do 5 minuta čeka da DNS proradi.
+(
+    ZONE="${REALM_LOWER}"
+    DCNAME="${HOST_LOWER}"
+    U="administrator%${SAMBA_ADMIN_PASSWORD}"
+    list_a() { samba-tool dns query 127.0.0.1 "${ZONE}" "$1" A -U "${U}" 2>/dev/null | awk '/[Aa]: /{print $2}'; }
+    for i in $(seq 1 60); do
+        if samba-tool dns query 127.0.0.1 "${ZONE}" "@" SOA -U "${U}" >/dev/null 2>&1; then
+            for NAME in "${DCNAME}" "@"; do
+                for IP in $(list_a "${NAME}"); do
+                    if [ "${IP}" != "${SAMBA_IP}" ]; then
+                        samba-tool dns delete 127.0.0.1 "${ZONE}" "${NAME}" A "${IP}" -U "${U}" >/dev/null 2>&1 \
+                            && echo "[samba-ad] DNS heal: obrisan ${NAME} A ${IP}"
+                    fi
+                done
+                if ! list_a "${NAME}" | grep -qx "${SAMBA_IP}"; then
+                    samba-tool dns add 127.0.0.1 "${ZONE}" "${NAME}" A "${SAMBA_IP}" -U "${U}" >/dev/null 2>&1 \
+                        && echo "[samba-ad] DNS heal: dodan ${NAME} A ${SAMBA_IP}"
+                fi
+            done
+            echo "[samba-ad] DNS heal: A zapisi za ${DCNAME}/@ = ${SAMBA_IP} (zona ${ZONE})"
+            break
+        fi
+        sleep 5
+    done
+) &
 
 exec samba --interactive --no-process-group
