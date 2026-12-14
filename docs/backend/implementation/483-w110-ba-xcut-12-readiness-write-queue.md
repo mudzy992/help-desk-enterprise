@@ -133,6 +133,18 @@ Spec sada radi isto što i proizvod, istim redom, u istoj transakciji (`deleteUs
 
 `runIsolatedIntegration` je prekidao na prvom padu, pa je svaki naredni uspavani spec koštao **novih ~27 minuta CI-ja** i skrivao sve iza sebe. Sada se svaki suite pokuša u vlastitoj bazi, padovi se skupljaju i ispisuju zajedno na kraju, a run i dalje pada ako je bilo koji pao (exit code je ugovor). Test u `run-isolated-integration.test.mjs` pinuje taj kontrakt — uhvati pad, zapiši ga, očisti bazu, prijavi imenom, i dalje padni.
 
+### 6.4 Peti nalaz: dva settings speca brišu `ChangeLog` sirovo
+
+`settings-request-correlation.integration.spec.ts` (i, po istom obrascu, `settings-dependent-reset-history`) čistili su redove sa `prisma.changeLog.deleteMany(...)` sa root klijenta:
+
+```
+42501 CHANGELOG_APPEND_ONLY:DELETE is not allowed on ChangeLog
+```
+
+Proizvod već ima **jedina propisana vrata** za to — `deleteChangeLogRows`, koji otvara imenovanu maintenance sesiju unutar transakcije i upisuje razlog u `ChangeLogMaintenance`. Oba speca sada idu kroz njega.
+
+Novi statički guard u `run-isolated-integration.test.mjs` provjerava sve integration specove: ako neki sirovo mutira `ChangeLog` (`deleteMany|delete|update|updateMany`) a ne očekuje odbijanje (`CHANGELOG_APPEND_ONLY` / `toThrow` / `rejects`), test pada. Nema troška i pada na review-u, a ne poslije 27 minuta baze. **28/28**.
+
 ## 5. Granica
 
 - `queue` provjera postoji u **API** procesu; worker nema `HealthModule` i to je namjerno (worker ima vlastiti `/health/worker` heartbeat ugovor).

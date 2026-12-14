@@ -4,6 +4,7 @@ import { PrismaClient } from '../../generated/prisma/client';
 import type { PrismaService } from '../../common/prisma/prisma.service';
 import { runWithRequestId } from '../../common/request-context/request-context.storage';
 import { changeLogEntityTypes } from '../change-log/change-log.constants';
+import { deleteChangeLogRows } from '../change-log/delete-change-log-rows';
 import { listChangeLogPage } from '../change-log/list-change-logs';
 import { applicationSettings } from './definitions/application-settings';
 import { createSettingsRegistry } from './registry/create-settings-registry';
@@ -50,14 +51,14 @@ describeIfDatabase('settings request correlation (W3.57)', () => {
     resetCriticalSnapshots();
     setSharedSettingsSnapshotTtlMs(5_000);
     await prisma.appSetting.deleteMany({ where: { key: { in: keys } } });
-    await prisma.changeLog.deleteMany({
+    await deleteChangeLogRows(prisma as never, {
       where: { entityType: changeLogEntityTypes.setting, entityId: { in: keys } },
     });
   });
 
   afterAll(async () => {
     await prisma.appSetting.deleteMany({ where: { key: { in: keys } } });
-    await prisma.changeLog.deleteMany({
+    await deleteChangeLogRows(prisma as never, {
       where: { entityType: changeLogEntityTypes.setting, entityId: { in: keys } },
     });
     await prisma.$disconnect();

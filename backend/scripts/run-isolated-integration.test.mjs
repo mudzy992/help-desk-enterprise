@@ -381,6 +381,29 @@ test("runner pokusa svaki suite i prijavi sve padove, ne samo prvi", () => {
   assert.equal(typeof runIsolatedIntegration, "function");
 });
 
+test("nijedan integration spec ne mutira ChangeLog sirovo — samo kroz maintenance helper", () => {
+  /*
+    W1.10 (`BA-xcut-12`): two dormant suites were found deleting change-log rows with
+    `prisma.changeLog.deleteMany(...)` straight from the root client, which the
+    append-only trigger refuses (`42501 CHANGELOG_APPEND_ONLY:DELETE`). The product
+    already has the one sanctioned door — `deleteChangeLogRows` /
+    `preserveChangeLogActorSubject`, which open a named maintenance session inside a
+    transaction. This guard is static, so it costs nothing and fails at review time
+    instead of after a 27-minute database job.
+  */
+  const offenders = [];
+  for (const spec of discoverIntegrationSpecs(path.join(backendRoot, "src"))) {
+    const source = readFileSync(path.join(backendRoot, spec), "utf8");
+    const raw = [...source.matchAll(/changeLog\.(deleteMany|delete|update|updateMany)\(/gu)];
+    if (raw.length === 0) continue;
+    // A spec that is *about* the append-only refusal is allowed to provoke it, as long
+    // as it expects the refusal.
+    const expectsRefusal = /CHANGELOG_APPEND_ONLY|toThrow|rejects/u.test(source);
+    if (!expectsRefusal) offenders.push(spec);
+  }
+  assert.deepEqual(offenders, [], "sirova mutacija ChangeLog-a u integration specu");
+});
+
 test("svaki real-DB suite u src/ je registrovan za CI — nijedan se ne preskace tiho", () => {
   /*
     W1.10 (`BA-xcut-12`) slip this catches: a new `*.integration.spec.ts` was written,
