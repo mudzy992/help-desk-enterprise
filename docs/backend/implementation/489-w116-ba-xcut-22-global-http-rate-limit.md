@@ -3,7 +3,7 @@
 **Datum implementacije:** 2026-12-15
 **Val:** 1, Faza 4 — ostatak Vala 1
 **Nalaz:** `BA-xcut-22` (P2) — „Nema globalnog/distribuiranog inbound rate limit ugovora”
-**Status paketa:** implementacija, PR CI i browser spec `47` prolaze; Perf smoke check i daljnja analiza ostaju otvoreni, pa nalaz se ne zatvara.
+**Status paketa:** implementacija, PR CI, browser spec `47` i Perf smoke prolaze na head `df3236a`; raniji Perf pad se više ne reprodukuje, ali njegov tačan uzrok nije dokaziv iz nedostupnih logova. PR #211 čeka merge, pa nalaz ostaje otvoren do merge closeouta.
 **DB migracije:** nema.
 
 ## 1. Acceptance i odluke
@@ -50,14 +50,14 @@ Prekoračenje vraća 429 `GLOBAL_HTTP_RATE_LIMITED`, standardni error envelope s
 - Full `npm run lint`: exit 0, **13 postojećih warninga** u nepovezanim fajlovima. ESLint nad svim izmijenjenim backend TypeScript/`.mjs` fajlovima i root selector fajlovima sa `--max-warnings=0`: **0 warninga / 0 errora**.
 - `npm run audit:traceability`: **700/700**, 476 zatvoreno / 224 otvoreno; `BA-xcut-22` ostaje otvoren do mergea.
 
-### GitHub acceptance — PR #211, head `13f8e72`
+### GitHub acceptance — PR #211, head `df3236a`
 
-- Glavni PR CI run [49531504208](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49531504208) je **success**: backend build/full Jest, PostgreSQL + Redis integration (**26m18s**), frontend build/test, container/supply-chain, Docs guard i `CI gate` su prošli.
-- Browser job [152500116191](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49531504208/job/152500116191) je pokrenuo mapirani spec `47`: **2 passed / 0 failed / 0 flaky / 0 skipped**. Selector na punom PR diff-u je `specs=47`, `fallback=false`.
-- Odvojeni Perf smoke run [49531504184](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49531504184) je **failed**: 10/12 k6 pragova prošlo; `http_req_failed` i `service_catalog_contract_failures` pali su, a query-budget korak izmjerio je **4.974** upita/zahtjev preko 5.717 zahtjeva naspram praga 3.24. Runov API-log sažetak ne prikazuje non-2xx odgovore; uzrok još nije potvrđen. `gh run download` i job-log preuzimanje završavaju sa `EOF`, pa detaljni k6/HTTP error kodovi nisu bili dostupni.
-- Dijagnostička korekcija za sljedeći run: CI Perf profil sada zadržava Redis-backed limiter, ali koristi zaseban throwaway ključ i najveći podržani budžet **100.000/IP/60 s** — svih 210 k6 VU-ova dijele runnerov loopback IP, dok se limiterov default **3.000/IP/60 s** već provjerava direktnim W1.16 testovima. Ovo sprječava da puni petominutni agregatni load bude umjetno ograničen; **nije zaključak da je limiter uzrok prethodnog runa**. k6 sada bilježi `status`/`error_code` za neuspjele HTTP pozive i zasebne razloge svakog nevažećeg service-catalog envelopea. Novi CI rezultat je potreban da potvrdi uzrok i stabilan query-budget gate.
+- Raniji PR CI run [49531504208](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49531504208) na `13f8e72` je prošao backend build/full Jest, PostgreSQL + Redis integration, frontend build/test, container/supply-chain, Docs guard i `CI gate`. Browser job [152500116191](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49531504208/job/152500116191) eksplicitno je izvršio spec `47`: **2 passed / 0 failed / 0 flaky / 0 skipped**.
+- Na ažuriranom headu `df3236a`, PR CI run [49537721179](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49537721179) je **success**: backend build/full Jest, PostgreSQL + Redis integration (**30m39s**), frontend build/test, container/supply-chain, Docs guard, mapirani E2E critical flows i `CI gate` su prošli. Browser check [152522231065](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49537721179/job/152522231065) je passed; check annotations potvrđuju **2 passed / 0 failed / 0 flaky / 0 skipped**. Selector suite je **22/22**, a simulacija cijelog diff-a bira `specs=47`, `fallback=false`.
+- Perf smoke [49537720943](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49537720943) na istom headu je **success**: **12/12 k6 pragova prošlo**, uključujući `http_req_failed` i `service_catalog_contract_failures` (0 contract failures; 0 neočekivanih HTTP/network/catalog failure labela). Query-budget prosjek je **2.683** preko **50.952** application requests, ispod CI kapije **3.24** (cilj 2.0), p95/max **8/60**; `/services` je **7.989 upita/request** kroz 1.262 zahtjeva. API-log sažetak nema non-2xx odgovora.
+- Raniji Perf run [49531504184](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49531504184) ostaje neuspješan historijski: `http_req_failed`, dvije catalog contract failures i query avg **4.974 / 5.717**; njegov artifact/job-log preuzimanje vraća `EOF`, pa se uzrok starog pada ne može pouzdano pripisati. Novi run prolazi uz tagovane HTTP `status`/`error_code` i catalog-field dijagnostike te zaseban throwaway HMAC ključ i Redis-backed CI cap **100.000/IP/60 s**. Taj cap uklanja zajednički loopback limit kao testni confound, ali **nije dokaz da je limiter uzrok ranijeg pada**. Trenutno je Perf kapija zelena, a stari incident ostaje bez konačnog root-cause nalaza.
 
-`BA-xcut-22` ostaje otvoren dok Perf smoke nije razriješen, PR #211 nije mergean i W1.16 acceptance nije potpun. Full E2E ostaje po planu odgođen do kraja vala.
+W1.16 acceptance dokazi na headu `df3236a` su zeleni; `BA-xcut-22` ostaje otvoren do mergea PR #211 i closeouta. Full E2E ostaje po planu odgođen do kraja vala.
 
 ## 4. Rollout i granice
 
