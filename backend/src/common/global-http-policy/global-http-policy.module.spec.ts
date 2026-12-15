@@ -9,6 +9,9 @@ import { InstallModule } from '../../modules/install/install.module';
 import { InstallSetupGuard } from '../../modules/install/install-setup.guard';
 import { InstallSetupService } from '../../modules/install/install-setup.service';
 import { HttpRequestExceptionFilter } from '../request-context/http-exception.filter';
+import { globalHttpRateLimitTokens } from './global-http-rate-limit.configuration';
+import { GlobalHttpRateLimiter } from './global-http-rate-limit';
+import { GlobalHttpRateLimitMiddleware } from './global-http-rate-limit.middleware';
 import {
   assertGlobalHttpProviderManifest,
   GLOBAL_HTTP_POLICY_PROVIDERS,
@@ -69,7 +72,7 @@ describe('GlobalHttpPolicyModule', () => {
       GlobalHttpPolicyModule,
       MODULE_METADATA.PROVIDERS,
     );
-    expect(providers).toEqual([
+    expect(providers.slice(0, 6)).toEqual([
       InstallSetupGuard,
       AdminReadOnlyInterceptor,
       HttpRequestExceptionFilter,
@@ -77,12 +80,41 @@ describe('GlobalHttpPolicyModule', () => {
       { provide: APP_INTERCEPTOR, useExisting: AdminReadOnlyInterceptor },
       { provide: APP_FILTER, useExisting: HttpRequestExceptionFilter },
     ]);
-    expect(GLOBAL_HTTP_POLICY_PROVIDERS).toEqual(providers.slice(3));
+    expect(providers.slice(6)).toEqual([
+      {
+        provide: globalHttpRateLimitTokens.configuration,
+        useFactory: expect.any(Function),
+      },
+      GlobalHttpRateLimiter,
+      GlobalHttpRateLimitMiddleware,
+    ]);
+    expect(GLOBAL_HTTP_POLICY_PROVIDERS).toEqual(providers.slice(3, 6));
     expect(globalTokens(providers)).toEqual([
       APP_GUARD,
       APP_INTERCEPTOR,
       APP_FILTER,
     ]);
+  });
+
+  it('owns and exports the ingress limiter middleware outside the enhancer tokens', () => {
+    const providers = moduleMetadata<unknown>(
+      GlobalHttpPolicyModule,
+      MODULE_METADATA.PROVIDERS,
+    );
+    const providerNames = providers.map((provider) =>
+      typeof provider === 'function'
+        ? provider.name
+        : typeof provider === 'object' && provider !== null && 'provide' in provider
+          ? String((provider as { provide: unknown }).provide)
+          : String(provider),
+    );
+    const exports = moduleMetadata<unknown>(
+      GlobalHttpPolicyModule,
+      MODULE_METADATA.EXPORTS,
+    ).map((provider) => typeof provider === 'function' ? provider.name : String(provider));
+
+    expect(providerNames).toContain('GlobalHttpRateLimitMiddleware');
+    expect(exports).toContain('GlobalHttpRateLimitMiddleware');
   });
 
   it('resolves feature dependencies through explicit module exports', () => {

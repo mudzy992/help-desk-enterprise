@@ -34,6 +34,11 @@ x-redis-environment: &redis-environment
 # SLA događaje), pa oba moraju znati javni URL frontenda.
 x-app-environment: &app-environment
   APP_PUBLIC_URL: ${APP_PUBLIC_URL:-}
+  TRUST_PROXY: ${TRUST_PROXY:-}
+  GLOBAL_HTTP_RATE_LIMIT_ENABLED: ${GLOBAL_HTTP_RATE_LIMIT_ENABLED:-true}
+  GLOBAL_HTTP_RATE_LIMIT_WINDOW_SECONDS: ${GLOBAL_HTTP_RATE_LIMIT_WINDOW_SECONDS:-60}
+  GLOBAL_HTTP_RATE_LIMIT_REQUESTS_PER_WINDOW: ${GLOBAL_HTTP_RATE_LIMIT_REQUESTS_PER_WINDOW:-3000}
+  GLOBAL_HTTP_RATE_LIMIT_KEY_SECRET: ${GLOBAL_HTTP_RATE_LIMIT_KEY_SECRET:-}
   # Paket 1.8: PEM vlastitog CA za LDAPS (prazno = sistemsko povjerenje).
   # Fajl se montira u backend i worker (Coolify: Storages → File mount).
   AD_LDAPS_CA_CERT_PATH: ${AD_LDAPS_CA_CERT_PATH:-}

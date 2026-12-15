@@ -283,14 +283,28 @@ export function inspectGlobalHttpProviderContract({ centralSource, moduleSources
   if (JSON.stringify(central.imports) !== JSON.stringify(["InstallModule", "AuthorizationModule"])) {
     throw new Error(`${globalHttpPolicySource}: očekuju se samo InstallModule i AuthorizationModule`);
   }
-  const providers = [
+  const enhancerProviders = [
     "InstallSetupGuard",
     "AdminReadOnlyInterceptor",
     "HttpRequestExceptionFilter",
     "...GLOBAL_HTTP_POLICY_PROVIDERS",
   ];
-  if (JSON.stringify(central.providers) !== JSON.stringify(providers)) {
-    throw new Error(`${globalHttpPolicySource}: globalni provideri moraju biti centralno registrovani tačno jednom`);
+  if (
+    JSON.stringify(central.providers.slice(0, enhancerProviders.length)) !==
+    JSON.stringify(enhancerProviders)
+  ) {
+    throw new Error(`${globalHttpPolicySource}: globalni enhancer-i moraju biti centralno registrovani tačno jednom`);
+  }
+  const limiterConfigurationProvider = central.providers[4] ?? "";
+  if (
+    central.providers.length !== 7 ||
+    !limiterConfigurationProvider.includes("globalHttpRateLimitTokens.configuration") ||
+    !limiterConfigurationProvider.includes("loadGlobalHttpRateLimitConfiguration") ||
+    central.providers[5] !== "GlobalHttpRateLimiter" ||
+    central.providers[6] !== "GlobalHttpRateLimitMiddleware" ||
+    JSON.stringify(central.exports) !== JSON.stringify(["GlobalHttpRateLimitMiddleware"])
+  ) {
+    throw new Error(`${globalHttpPolicySource}: limiter konfiguracija, servis i middleware moraju biti centralno registrovani/izvezeni tačno jednom`);
   }
 
   const manifest = validateGlobalHttpProviderManifest(
@@ -337,6 +351,19 @@ export function inspectGlobalHttpProviderContract({ centralSource, moduleSources
   }
   if (duplicateEnhancerOwners.length > 0) {
     throw new Error(`global HTTP enhancer instance mora biti centralna; duplikati: ${duplicateEnhancerOwners.join(", ")}`);
+  }
+  const duplicateLimiterOwners = [];
+  for (const entry of moduleSources) {
+    if (entry.file === globalHttpPolicySource) continue;
+    const module = inspectModuleSource(entry.source, entry.file);
+    for (const provider of ["GlobalHttpRateLimiter", "GlobalHttpRateLimitMiddleware"]) {
+      if (module.providers.includes(provider)) {
+        duplicateLimiterOwners.push(`${provider}:${entry.file}`);
+      }
+    }
+  }
+  if (duplicateLimiterOwners.length > 0) {
+    throw new Error(`globalni rate-limit provider mora biti centralan; duplikati: ${duplicateLimiterOwners.join(", ")}`);
   }
 
   const registeredElsewhere = [];

@@ -3,15 +3,20 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
-import { createGlobalValidationPipe } from './common/validation/create-global-validation-pipe';
 import { configureApplicationCors } from './common/cors/configure-application-cors';
+import { mountGlobalHttpRateLimitIngress } from './common/global-http-policy/global-http-rate-limit.bootstrap';
+import { GlobalHttpRateLimitMiddleware } from './common/global-http-policy/global-http-rate-limit.middleware';
+import { createIncomingTraceContextMiddleware } from './common/observability/trace-context';
 import { RecentRequestLogBuffer } from './common/request-context/recent-request-log.buffer';
 import { RequestContextLogger } from './common/request-context/request-context.logger';
 import { RequestIdMiddleware } from './common/request-context/request-id.middleware';
 import { RequestMetricsMiddleware } from './common/request-context/request-metrics.middleware';
-import { createIncomingTraceContextMiddleware } from './common/observability/trace-context';
+import { createGlobalValidationPipe } from './common/validation/create-global-validation-pipe';
 import { startEventLoopLagMonitor } from './modules/observability/metrics/event-loop-lag.monitor';
-import { createHttpMetricsMiddleware, HttpMetricsService } from './modules/ops-health/http-metrics.service';
+import {
+  createHttpMetricsMiddleware,
+  HttpMetricsService,
+} from './modules/ops-health/http-metrics.service';
 
 const jsonBodyLimit = '512kb';
 
@@ -25,10 +30,22 @@ async function bootstrap(): Promise<void> {
   // both execute inside the request context.
   application.use(createIncomingTraceContextMiddleware());
   application.enableShutdownHooks();
-  // Paket 4.1: the branding logo travels as a base64 data URL (≤200 KB file ≈
-  // 270 KB text). Express's default 100 KB JSON limit rejected larger logos;
-  // 512 KB covers it with headroom while still bounding request bodies.
-  application.useBodyParser('json', { limit: jsonBodyLimit });
+
+  // Review 2026-09-25: behind Coolify/Traefik `request.ip` is the proxy unless
+  // Express trusts it. TRUST_PROXY must match the real trusted proxy chain; the
+  // limiter never parses X-Forwarded-For itself.
+  const trustProxy = process.env.TRUST_PROXY?.trim();
+  if (trustProxy !== undefined && trustProxy.length > 0) {
+    const hops = Number(trustProxy);
+    (
+      application.getHttpAdapter().getInstance() as {
+        set(name: string, value: unknown): void;
+      }
+    ).set('trust proxy', Number.isFinite(hops) ? hops : trustProxy);
+  }
+
+  // Request id is deliberately before the ingress policy so even a 429 has a
+  // safe correlation id and the standard response headers.
   const requestIdMiddleware = new RequestIdMiddleware();
   application.use(
     (
@@ -39,17 +56,7 @@ async function bootstrap(): Promise<void> {
       requestIdMiddleware.use(request, response, next);
     },
   );
-  // Review 2026-09-25: behind Coolify/Traefik `request.ip` is the proxy unless
-  // Express trusts it. TRUST_PROXY=1 (one hop) makes the login limiter per IP.
-  const trustProxy = process.env.TRUST_PROXY?.trim();
-  if (trustProxy !== undefined && trustProxy.length > 0) {
-    const hops = Number(trustProxy);
-    (
-      application.getHttpAdapter().getInstance() as {
-        set(name: string, value: unknown): void;
-      }
-    ).set('trust proxy', Number.isFinite(hops) ? hops : trustProxy);
-  }
+
   // Review 2026-09-25 (S9): standard security headers (HSTS, nosniff,
   // frame-ancestors none, no X-Powered-By). The API serves JSON and file
   // downloads only, so the strict default CSP is fine; CORP stays cross-origin
@@ -57,8 +64,8 @@ async function bootstrap(): Promise<void> {
   application.use(
     helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }),
   );
-  configureApplicationCors(application);
-  application.useGlobalPipes(createGlobalValidationPipe());
+  configureApplicationCors(application, { preflightContinue: true });
+
   const requestContextLogger = new RequestContextLogger(
     application.get(RecentRequestLogBuffer),
   );
@@ -83,8 +90,26 @@ async function bootstrap(): Promise<void> {
       requestMetricsMiddleware.use(request, response, next);
     },
   );
-  // Paket 2.7 (§4.3): per-minute request/5xx counters for alarms and the health card.
-  application.use(createHttpMetricsMiddleware(application.get(HttpMetricsService)));
+  // Paket 2.7 (§4.3): per-minute request/5xx counters include limiter answers.
+  application.use(
+    createHttpMetricsMiddleware(application.get(HttpMetricsService)),
+  );
+
+  // W1.16: the shared IP budget is the last cheap ingress decision before any
+  // request body is parsed. The CORS middleware uses preflightContinue=true, so
+  // OPTIONS requests also pass through this limiter before receiving 204 here.
+  mountGlobalHttpRateLimitIngress(
+    application,
+    application.get(GlobalHttpRateLimitMiddleware),
+  );
+
+  // Paket 4.1: the branding logo travels as a base64 data URL (≤200 KB file ≈
+  // 270 KB text). Express's default 100 KB JSON limit rejected larger logos;
+  // 512 KB covers it with headroom while still bounding request bodies. This is
+  // intentionally registered after W1.16 ingress limiting.
+  application.useBodyParser('json', { limit: jsonBodyLimit });
+  application.useGlobalPipes(createGlobalValidationPipe());
+
   const stopEventLoopLagMonitor = startEventLoopLagMonitor(
     requestContextLogger,
   );

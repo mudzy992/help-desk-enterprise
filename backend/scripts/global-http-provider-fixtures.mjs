@@ -6,6 +6,9 @@ import { InstallSetupGuard } from '../../modules/install/install-setup.guard';
 import { AuthorizationModule } from '../../modules/authorization/authorization.module';
 import { AdminReadOnlyInterceptor } from '../../modules/authorization/admin-read-only.interceptor';
 import { HttpRequestExceptionFilter } from '../request-context/http-exception.filter';
+import { globalHttpRateLimitTokens, loadGlobalHttpRateLimitConfiguration } from './global-http-rate-limit.configuration';
+import { GlobalHttpRateLimiter } from './global-http-rate-limit';
+import { GlobalHttpRateLimitMiddleware } from './global-http-rate-limit.middleware';
 export const GLOBAL_HTTP_PROVIDER_MANIFEST = [
   { order: 1, tokenName: 'APP_GUARD', provide: APP_GUARD, useExisting: InstallSetupGuard },
   { order: 2, tokenName: 'APP_INTERCEPTOR', provide: APP_INTERCEPTOR, useExisting: AdminReadOnlyInterceptor },
@@ -13,7 +16,16 @@ export const GLOBAL_HTTP_PROVIDER_MANIFEST = [
 ] as const;
 @Module({
   imports: [InstallModule, AuthorizationModule],
-  providers: [InstallSetupGuard, AdminReadOnlyInterceptor, HttpRequestExceptionFilter, ...GLOBAL_HTTP_POLICY_PROVIDERS],
+  providers: [
+    InstallSetupGuard,
+    AdminReadOnlyInterceptor,
+    HttpRequestExceptionFilter,
+    ...GLOBAL_HTTP_POLICY_PROVIDERS,
+    { provide: globalHttpRateLimitTokens.configuration, useFactory: () => loadGlobalHttpRateLimitConfiguration() },
+    GlobalHttpRateLimiter,
+    GlobalHttpRateLimitMiddleware,
+  ],
+  exports: [GlobalHttpRateLimitMiddleware],
 })
 export class GlobalHttpPolicyModule {}
 `;

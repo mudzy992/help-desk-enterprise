@@ -45,6 +45,25 @@ test('authorization and principal-context changes use the same pair', () => {
   }
 });
 
+test('W1.16: global HTTP policy changes run the existing login security E2E smoke', () => {
+  const selection = selectE2eSpecs([
+    'backend/src/common/global-http-policy/global-http-rate-limit.middleware.ts',
+  ]);
+  assert.deepEqual(selection.specs, ['47']);
+  assert.equal(selection.fallback, false);
+});
+
+test('W1.16: API ingress bootstrap and CORS changes use the same security E2E smoke', () => {
+  for (const file of [
+    'backend/src/main.ts',
+    'backend/src/common/cors/configure-application-cors.ts',
+  ]) {
+    const selection = selectE2eSpecs([file]);
+    assert.deepEqual(selection.specs, ['47']);
+    assert.equal(selection.fallback, false);
+  }
+});
+
 test('ticket code runs create, routing and the unrouted workflow spec', () => {
   assert.deepEqual(selectE2eSpecs(['backend/src/modules/tickets/tickets.service.ts']).specs, [
     '01',

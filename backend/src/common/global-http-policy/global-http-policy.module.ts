@@ -5,6 +5,12 @@ import { AdminReadOnlyInterceptor } from '../../modules/authorization/admin-read
 import { InstallModule } from '../../modules/install/install.module';
 import { InstallSetupGuard } from '../../modules/install/install-setup.guard';
 import { HttpRequestExceptionFilter } from '../request-context/http-exception.filter';
+import {
+  globalHttpRateLimitTokens,
+  loadGlobalHttpRateLimitConfiguration,
+} from './global-http-rate-limit.configuration';
+import { GlobalHttpRateLimiter } from './global-http-rate-limit';
+import { GlobalHttpRateLimitMiddleware } from './global-http-rate-limit.middleware';
 
 export type GlobalHttpProviderTokenName =
   | 'APP_GUARD'
@@ -128,6 +134,13 @@ export const GLOBAL_HTTP_POLICY_PROVIDERS = createGlobalHttpPolicyProviders();
     AdminReadOnlyInterceptor,
     HttpRequestExceptionFilter,
     ...GLOBAL_HTTP_POLICY_PROVIDERS,
+    {
+      provide: globalHttpRateLimitTokens.configuration,
+      useFactory: () => loadGlobalHttpRateLimitConfiguration(),
+    },
+    GlobalHttpRateLimiter,
+    GlobalHttpRateLimitMiddleware,
   ],
+  exports: [GlobalHttpRateLimitMiddleware],
 })
 export class GlobalHttpPolicyModule {}

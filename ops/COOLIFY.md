@@ -27,7 +27,7 @@ Opciono, i neoslonjeno na provjeru iz ovog repoa: „Watch Paths" može preskoč
 
 - **PostgreSQL**: Coolify Database. Connection string → `DATABASE_URL`. Backup/retention na DB resursu.
 - **Redis**: postojeći kontejner `redis-core` na external mreži `redis_net` (compose ime; RAW kaže `redis-net`).
-- ACL user `servicedesk`: sadržaj `ops/redis-acl.line`. Lozinka iza `>` = `REDIS_PASSWORD`. `+info` mora biti poslije `-@dangerous`.
+- ACL user `servicedesk`: sadržaj `ops/redis-acl.line`. Lozinka iza `>` = `REDIS_PASSWORD`. `+info` mora biti poslije `-@dangerous`. W1.16 key globovi `~*servicedesk:*` / `~bull:*servicedesk:*` pokrivaju i production ključeve sa prefiksom `production:servicedesk:`; ne uklanjati deployment namespace iz `REDIS_KEY_PREFIX`.
 - **Kanali (F3.1/F4)** — Redis razlikuje dva slučaja i to je jedina zamka ovdje:
   - `PUBLISH` i `SUBSCRIBE` se poklapaju s dozvoljenim **globom** (`&socket.io#*` pokriva
     `socket.io#/#room#` i `socket.io-request#/#`),
@@ -82,7 +82,8 @@ Opciono, i neoslonjeno na provjeru iz ovog repoa: „Watch Paths" može preskoč
 1. Redis ACL linija na hostu — `>` lozinka = Coolify `REDIS_PASSWORD`, user `servicedesk`.  
 2. Postgres baza + `DATABASE_URL`.  
 3. Env iz `.env.example` (`REDIS_USERNAME=servicedesk`, ista lozinka na backend i worker).  
-4. Deploy compose.  
-5. Otvori app → **install wizard** (nije Coolify korak).
+4. Prije deploya generiši `GLOBAL_HTTP_RATE_LIMIT_KEY_SECRET` u obliku `base64:<32 bajta>` komandom iz [rate-limits.md §7](../docs/ops/rate-limits.md#7-globalni-inbound-http-limit-w116-ba-xcut-22) i postavi istu vrijednost na backendu i workeru. Root `.env.example` ga namjerno ostavlja praznim; production startup odbija prazan/invalidan ključ. Postavi i `TRUST_PROXY` prema stvarnom broju pouzdanih proxy hopova (Coolify/Traefik primjer je `1`). Globalni budžet je 3.000 zahtjeva po IP-u u 60 s; parametri se prosljeđuju compose anchorom `x-app-environment`.
+5. Deploy compose.
+6. Otvori app → **install wizard** (nije Coolify korak).
 
 Staging (`ba101.top`) i prod (`example.com`) dijele iste ključeve, različite vrijednosti.

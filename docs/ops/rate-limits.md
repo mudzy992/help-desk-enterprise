@@ -304,3 +304,61 @@ preko `GET /security/metrics/last-hour` (alarm na njih ne postoji).
   pokaže potreba za odvojenim pragovima, to je nova stavka u settings registru.
 - Metrike traže Redis da bi bile dijeljene između replika; bez njega su per-proces (vrijednosti i
   dalje rade, ali ne agregiraju preko replika).
+
+---
+
+## 7. Globalni inbound HTTP limit (W1.16, BA-xcut-22)
+
+Ovo je dodatna, vanjska granica za **svaki HTTP zahtjev** API-ja, ne samo prijavu. Globalni middleware
+prolazi nakon request ID/CORS/jeftine telemetrije, a prije JSON/urlencoded parsiranja i Nest ruta.
+
+| Env varijabla | Zadano | Granice / pravilo |
+|---|---:|---|
+| `GLOBAL_HTTP_RATE_LIMIT_ENABLED` | `true` | samo eksplicitno `false`, `0`, `off` ili `no` gasi; zahtijeva restart |
+| `GLOBAL_HTTP_RATE_LIMIT_WINDOW_SECONDS` | `60` s | `10`–`3600`; nevažeći broj koristi default |
+| `GLOBAL_HTTP_RATE_LIMIT_REQUESTS_PER_WINDOW` | `3000` | `10`–`100000`; nevažeći broj koristi default |
+| `GLOBAL_HTTP_RATE_LIMIT_KEY_SECRET` | nema vrijednost u primjeru | u produkciji obavezno `base64:` + tačno 32 bajta; isti ključ na svim API replikama |
+
+Budžet je **3.000 zahtjeva po IP-u u fiksnom prozoru od 60 s** (nije klizni prozor, pa su mogući kratki
+burstovi oko granice). Prozor je usklađen s Unix vremenom; `Retry-After` pokazuje preostale sekunde do
+sljedećeg prozora. 429 odgovor koristi standardni envelope:
+`GLOBAL_HTTP_RATE_LIMITED`, `details.retryAfterSeconds`, `X-Request-Id` i `Cache-Control: no-store`.
+CORS preflight (`OPTIONS`) se takođe broji. `/health/*` nije izuzet od enforcementa, ali postojeća
+HTTP metrička pravila i dalje izuzimaju health rute.
+
+**Ključ i namespace:** IP se pseudonimizira HMAC-SHA256 ključem namjenski izdvojenim za limiter; IP se
+ne upisuje ni u Redis key ni u hash field, niti se loguje. Redis čuva jedan hash po aktivnom fiksnom
+prozoru, sa najviše **25.000** HMAC identiteta i jednim overflow poljem. TTL je do prozora + 2 s
+grace; uz nepromijenjenu konfiguraciju postoje najviše **tri** hash ključa (trenutni/prethodni i
+kratki grace overlap). ioredis automatski dodaje `REDIS_KEY_PREFIX`, pa je produkcijski ključ oblika
+`production:servicedesk:global-http:rate:ip:v1:<seconds>:<window-index>` i pokriven je ACL globom
+`~*servicedesk:*` iz `ops/redis-acl.line`. Kada hash dosegne 25.000 identiteta, nove adrese dijele
+jedan konzervativni overflow brojač; poznati identiteti zadržavaju svoje brojače.
+
+**Tajna:** generiši je jednom i koristi istu vrijednost na svakoj API replici i workeru (runtime env
+validacija se izvršava u oba procesa):
+
+```bash
+printf 'GLOBAL_HTTP_RATE_LIMIT_KEY_SECRET=base64:%s\n' "$(openssl rand -base64 32)"
+```
+
+Upiši vrijednost u Coolify/secret store kao jednu env varijablu (bez newline-a unutar vrijednosti).
+Produkcija odbija start ako je ključ prazan, plaintext ili nije tačno 32 dekodirana bajta. Različit
+ključ po replici razdvojio bi Redis polja i poništio cluster-wide budžet; rotaciju radi koordinisano
+sa rolling restartom. Root `.env.example` zato ostavlja vrijednost praznom namjerno.
+
+**Redis outage:** limiter ne pada tiho open. Kada Redis circuit-breaker otvori, svaki API proces koristi
+in-memory fallback sa najviše **10.000** identiteta; nepoznate adrese zatim dijele lokalni overflow
+brojač. Zahtjevi i dalje dobijaju 429, ali se limit privremeno primjenjuje **po instanci**, pa je
+efektivna gornja granica broj API replika × 3.000 / prozor. Jedan log na prelaz upozorava:
+`global_http_rate_limit_store=degraded fallback=process_local shared_budget=false`; nakon uspješnog
+Redis probe-a slijedi `global_http_rate_limit_store=recovered`. Logovi ne sadrže IP. Ako i lokalni
+store zakaže, middleware odgovara `503 GLOBAL_HTTP_RATE_LIMIT_UNAVAILABLE` (uz `Retry-After: 30`).
+Redis readiness ostaje 503 tokom outage-a; load balancer može ukloniti takvu instancu iz prometa. Po oporavku
+zajednički Redis enforcement se nastavlja, ali lokalni brojači iz outage prozora se ne uvoze u Redis; zato
+se outage tretira kao prozor sa slabijom globalnom garancijom, ne kao budžet koji je naknadno usaglašen.
+Detaljni incident koraci su u [`ops/runbook/redis-down.md`](../../ops/runbook/redis-down.md).
+
+Break-glass je privremeno `GLOBAL_HTTP_RATE_LIMIT_ENABLED=false` + restart; vrati `true` nakon
+oporavka. Ne mijenjaj login pragove iz §1 da bi zaobišao ovaj vanjski budžet: feature limiteri ostaju
+nezavisna zaštita.

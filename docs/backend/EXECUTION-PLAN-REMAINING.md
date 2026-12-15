@@ -409,6 +409,8 @@ Sljedeći put kad plan i stvarnost se razminu, vrijedi isto: uzmi prvi slobodan 
 | `W1.20` | `BA-xcut-28` | Recent request log je samo process-local volatilni buffer                                       |
 | `W1.21` | `BA-xcut-32` | Seed koristi zaseban client mimo common pool/metrics/startup konfiguracije                      |
 
+**W1.16 aktivan paket (2026-10-29):** kod, direktni testovi, operativni ugovor, local Redis/ACL provjera i wiring su implementirani; detalji i rezultati su u [489](implementation/489-w116-ba-xcut-22-global-http-rate-limit.md). Nalaz ostaje otvoren dok PR CI i merge nisu završeni; nema DB migracije. E2E selector mapira global policy/API bootstrap/CORS na spec 47, ali browser execution još nije pokrenut.
+
 Ako se u Fazi 5 pokaže da je nalaz nerazdvojiv od Val 9 koda (npr. readiness iz `39 — health`), zatvara se **u tom paketu**, a ovdje se upisuje „zatvoreno W9.x” — plan to dozvoljava (precedent: `BA-docs-01` zatvoren W2.7, a broji se u Val 9).
 
 ## 7. Faza 5 — Val 9 (70 nalaza, plan paket prvi)

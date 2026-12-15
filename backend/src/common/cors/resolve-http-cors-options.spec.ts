@@ -25,6 +25,12 @@ describe('resolveHttpCorsOptions', () => {
       'X-Install-Token',
     ]);
     expect(options.exposedHeaders).toEqual(['Content-Disposition', 'X-Total-Count']);
+    expect(options.preflightContinue).toBe(false);
+    expect(options.optionsSuccessStatus).toBe(204);
+  });
+
+  it('can pass preflight through to the W1.16 ingress limiter', () => {
+    expect(resolveHttpCorsOptions({ preflightContinue: true }).preflightContinue).toBe(true);
   });
 
   it('disables origin reflection when CORS_ORIGIN is missing', () => {

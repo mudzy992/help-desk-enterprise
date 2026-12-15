@@ -208,6 +208,17 @@ test("a global enhancer implementation cannot be instantiated from a feature mod
   );
 });
 
+test("global rate limiter service and middleware have one central owner", () => {
+  const duplicateInstance = {
+    file: "backend/src/modules/tickets/secondary-rate-limit.module.ts",
+    source: `@Module({ providers: [GlobalHttpRateLimiter] }) export class SecondaryRateLimitModule {}`,
+  };
+  assert.throws(
+    () => globalHttpFixtureContract([...globalHttpFeatureModuleFixtures, duplicateInstance]),
+    /globalni rate-limit provider mora biti centralan/u,
+  );
+});
+
 test("HTTP policy is rejected from the worker root", () => {
   const roots = globalHttpFeatureModuleFixtures
     .filter(({ file }) => file.endsWith("app.module.ts") || file.endsWith("worker.module.ts"))

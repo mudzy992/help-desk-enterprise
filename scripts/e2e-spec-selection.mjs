@@ -31,6 +31,7 @@
     the diff contains code.
 */
 import { readdirSync, readFileSync } from 'node:fs';
+import process from 'node:process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -73,6 +74,9 @@ const rules = [
   { name: 'routing', match: /^backend\/src\/modules\/routing\//, specs: ['02'] },
   { name: 'notifications', match: /^backend\/src\/modules\/notifications\//, specs: ['36', '04'] },
   { name: 'authentication', match: /^backend\/src\/modules\/authentication\//, specs: ['37', '39'] },
+  // W1.16: policy, API ingress ordering, and CORS preflight changes run the security/login flow smoke.
+  { name: 'global-http-policy', match: /^backend\/src\/common\/global-http-policy\//, specs: ['47'] },
+  { name: 'global-http-ingress-bootstrap', match: /^(?:backend\/src\/main\.ts|backend\/src\/common\/cors\/)/, specs: ['47'] },
   { name: 'announcements', match: /^backend\/src\/modules\/announcements\//, specs: ['45'] },
   /*
     W2.37d: grupe, organizacione jedinice i directory-sync nisu imali nijedno
@@ -289,7 +293,7 @@ export function selectE2eSpecs(files) {
 function main(argv) {
   const file = argv[2];
   if (file === undefined) {
-    console.error('usage: node scripts/e2e-spec-selection.mjs <changed-files.txt>');
+    process.stderr.write('usage: node scripts/e2e-spec-selection.mjs <changed-files.txt>\n');
     return 2;
   }
   const files = readFileSync(file, 'utf8')
