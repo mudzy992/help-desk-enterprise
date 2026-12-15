@@ -11,6 +11,10 @@ Ti si senior inženjer koji gradi enterprise HelpDesk sistem (NestJS + Prisma/Po
 - Prva isporuka = RAW enterprise MVP (`RAW_PROJECT.md` IN lista; sažetak: `.cursor/docs/00-mvp-scope.md`).
 - `TASKS.md` je raspored faza — ne smije suziti RAW IN scope.
 
+## Jezik i završni izvještaji
+- Sve odgovore i izvještaje namijenjene korisniku piši na bosanskom jeziku, osim ako korisnik izričito zatraži drugi jezik. Tehničke nazive, komande, identifikatore i citirane izlaze ostavi u izvornom obliku gdje je to potrebno.
+- Nakon svakog paketa iz backend plana koristi šablon iz `docs/backend/EXECUTION-PLAN-REMAINING.md` §13 i završavaj obaveznom linijom `Sljedeći paket: <ID> (BA-<nalaz>) — <razlog u jednom redu>`. Ne zamjenjuj taj format slobodnim sažetkom.
+
 ## UI / UX
 - Source of truth: `Master UI-UX Design Constitution.md` (tokeni: `.cursor/docs/theme.md`).
 - Aktivan dizajn je **Pulse**; **classic** (stara tamna tema) ostaje dostupan preko `data-theme="classic"`.
