@@ -90,7 +90,7 @@ export class OpsSignalCollector implements OnModuleDestroy {
         ? withTimeout(() => this.prisma.integrationJob.count({ where: { status: 'DLQ' } }), opsProbeTimeouts.databaseMs).catch(() => null)
         : Promise.resolve(null),
       redis === 'ok' ? this.http(nowMs) : Promise.resolve(null),
-      redis === 'ok' ? this.store.readEventLoopLagMs().catch(() => null) : Promise.resolve(null),
+      redis === 'ok' ? this.store.readEventLoopLagMs(new Date(nowMs)).catch(() => null) : Promise.resolve(null),
       redis === 'ok' ? this.websocket(nowMs) : Promise.resolve(null),
       redis === 'ok' ? this.login429(nowMs) : Promise.resolve(null),
     ]);
@@ -328,7 +328,7 @@ export class OpsSignalCollector implements OnModuleDestroy {
       const lastCompleteMinute = Math.floor(nowMs / 60_000) - 1;
       const seen = await this.store.websocketHeartbeatSeen(lastCompleteMinute);
       if (!seen) return null;
-      return await this.store.readWebsocketEmitMinute(websocketEmitRoomKinds as readonly string[], lastCompleteMinute);
+      return await this.store.readWebsocketEmitMinute(websocketEmitRoomKinds, lastCompleteMinute);
     } catch {
       return null;
     }

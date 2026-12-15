@@ -1,4 +1,10 @@
-import { createHttpMetricsMiddleware, HttpMetricsService } from './http-metrics.service';
+import {
+  createHttpMetricsMiddleware,
+  HttpMetricsService,
+  recordEventLoopLagSample,
+  recordEventLoopMaximumLua,
+} from './http-metrics.service';
+import { eventLoopGaugeTtlSeconds, opsRedisKeys } from './ops-state.store';
 
 function fakeRedis() {
   const commands: Array<[string, ...unknown[]]> = [];
@@ -52,7 +58,7 @@ describe('HttpMetricsService', () => {
     let finish: () => void = () => undefined;
     const next = jest.fn();
     createHttpMetricsMiddleware({ record })(
-      { originalUrl: '/tickets?page=2' },
+      { originalUrl: '/tickets?page=2', route: { path: '/tickets' } },
       { statusCode: 502, once: (_event, listener) => (finish = listener) },
       next,
     );
@@ -60,5 +66,24 @@ describe('HttpMetricsService', () => {
     expect(record).not.toHaveBeenCalled();
     finish();
     expect(record).toHaveBeenCalledWith('/tickets', 502);
+  });
+
+  it('stores the event-loop maximum in a bounded minute key and ignores invalid samples', async () => {
+    const evalScript = jest.fn().mockResolvedValue(1);
+    const nowMs = 31_000_000 * 60_000 + 10_000;
+    const minute = Math.floor(nowMs / 60_000);
+
+    await recordEventLoopLagSample({ eval: evalScript } as never, 12.34, nowMs);
+    await recordEventLoopLagSample({ eval: evalScript } as never, Number.NaN, nowMs);
+
+    expect(evalScript).toHaveBeenCalledTimes(1);
+    expect(evalScript).toHaveBeenCalledWith(
+      recordEventLoopMaximumLua,
+      1,
+      opsRedisKeys.eventLoop(minute),
+      '12.3',
+      eventLoopGaugeTtlSeconds,
+    );
+    expect(opsRedisKeys.eventLoop(minute)).toBe(`ops:eventloop:${minute}`);
   });
 });

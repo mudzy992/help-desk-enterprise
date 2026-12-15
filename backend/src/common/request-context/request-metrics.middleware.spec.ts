@@ -50,6 +50,7 @@ describe('RequestMetricsMiddleware', () => {
         headers: { 'x-request-id': 'request-1' },
         method: 'GET',
         originalUrl: '/tickets?page=2',
+        route: { path: '/tickets' },
       },
       response,
       () => undefined,
@@ -149,7 +150,7 @@ describe('RequestMetricsMiddleware', () => {
           method: 'GET',
           originalUrl: '/tickets?page=2',
           baseUrl: '/tickets',
-          route: { path: '/' },
+          route: { path: '/tickets' },
         },
         response,
         () => undefined,
@@ -177,7 +178,12 @@ describe('RequestMetricsMiddleware', () => {
     });
 
     middleware.use(
-      { headers: { 'x-request-id': 'request-1' }, method: 'GET', url: '/tickets' },
+      {
+        headers: { 'x-request-id': 'request-1' },
+        method: 'GET',
+        url: '/tickets',
+        route: { path: '/tickets' },
+      },
       response,
       () => undefined,
     );

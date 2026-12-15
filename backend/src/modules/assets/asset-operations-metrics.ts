@@ -1,24 +1,24 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type Redis from 'ioredis';
+import {
+  metricLabelValues,
+  metricRetentionSeconds,
+  type AssetOperationsMetricEvent,
+} from '../../common/observability/metric-cardinality.contract';
 import { redisTokens } from '../../common/redis/redis.tokens';
 import {
   assetOperationsMetricWindowMinutes,
   type AssetOperationsMetricCounts,
 } from './asset-operations.types';
 
-export const assetOperationsMetricEvents = {
-  directorySyncOverlap: 'directory_sync_overlap',
-  auditWriteFailure: 'audit_write_failure',
-} as const;
-
-export type AssetOperationsMetricEvent =
-  (typeof assetOperationsMetricEvents)[keyof typeof assetOperationsMetricEvents];
+export const assetOperationsMetricEvents = metricLabelValues.assetOperationsEvents;
+export type { AssetOperationsMetricEvent } from '../../common/observability/metric-cardinality.contract';
 
 export const assetOperationsMetricKey = (event: AssetOperationsMetricEvent, minute: number) =>
   `assets:ops:${event}:${minute}`;
 
 /** The last-hour query reads 60 complete buckets; keep one extra margin minute. */
-export const assetOperationsMetricTtlSeconds = 70 * 60;
+export const assetOperationsMetricTtlSeconds = metricRetentionSeconds.assetOperationsCounters;
 export const assetOperationsMetricWriteTimeoutMs = 250;
 
 const incrementWithTtlScript = `

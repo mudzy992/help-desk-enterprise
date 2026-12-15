@@ -96,4 +96,32 @@ describe('LoginSecurityMetricsService best-effort writes (5.4.0-b/f)', () => {
       expect(series.points).toHaveLength(60);
     }
   });
+
+  it('prunes expired memory-store minute keys during bounded sweeps', async () => {
+    const startMs = Date.UTC(2026, 9, 29, 12, 0, 0);
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(startMs);
+    const deletedKeys: string[] = [];
+    const originalDelete = Map.prototype.delete;
+    const deleteSpy = jest.spyOn(Map.prototype, 'delete').mockImplementation(function (
+      this: Map<unknown, unknown>,
+      key: unknown,
+    ) {
+      if (typeof key === 'string' && key.startsWith('security:metrics:')) deletedKeys.push(key);
+      return Reflect.apply(originalDelete, this, [key]) as boolean;
+    });
+
+    try {
+      const metrics = service();
+      const oldBucket = new Date(startMs);
+      const oldKey = metricsBucketKey('login-429', minuteBucketOf(oldBucket));
+      await metrics.record('login-429', oldBucket);
+      nowSpy.mockReturnValue(startMs + 2 * 60 * 60 * 1000 + 1);
+      await metrics.record('mfa-failures', new Date(startMs + 2 * 60 * 60 * 1000 + 1));
+
+      expect(deletedKeys).toContain(oldKey);
+    } finally {
+      deleteSpy.mockRestore();
+      nowSpy.mockRestore();
+    }
+  });
 });

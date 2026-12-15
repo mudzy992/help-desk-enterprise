@@ -1,9 +1,14 @@
 import type Redis from 'ioredis';
 import {
+  metricRetentionSeconds,
+  retainedMinuteBuckets,
+} from '../../common/observability/metric-cardinality.contract';
+import {
   metricsBucketKey,
   minuteBucketOf,
   type LoginSecurityMetricEvent,
 } from '../authentication/security/login-security-metrics.service';
+import type { WebsocketEmitRoomKind } from '../websocket/websocket-emit-counter';
 import {
   mailProviderBlockRedisKey,
   parseMailProviderBlockState,
@@ -32,22 +37,22 @@ export const opsRedisKeys = {
   watchdogCanary: 'ops:watchdog:canary',
   http5xx: (minute: number) => `ops:http:5xx:${minute}`,
   httpTotal: (minute: number) => `ops:http:total:${minute}`,
-  eventLoop: (instanceId: string) => `ops:eventloop:${instanceId}`,
-  eventLoopPattern: 'ops:eventloop:*',
-  /** Per-minute WebSocket emit counter per room kind (M11 B3). */
-  websocketEmit: (kind: string, minute: number) => `ops:ws:emit:${kind}:${minute}`,
-  /** Per-instance heartbeat written every flush; TTL matches counter TTL. */
-  websocketHeartbeat: (instanceId: string) => `ops:ws:hb:${instanceId}`,
-  websocketHeartbeatPattern: 'ops:ws:hb:*',
+  /** Per-minute cluster-wide maximum event-loop gauge; no per-instance label. */
+  eventLoop: (minute: number) => `ops:eventloop:${minute}`,
+  /** Per-minute WebSocket emit counter per finite room-kind dimension (M11 B3). */
+  websocketEmit: (kind: WebsocketEmitRoomKind, minute: number) => `ops:ws:emit:${kind}:${minute}`,
+  /** One per-minute cluster heartbeat, shared by all API instances. */
+  websocketHeartbeat: (minute: number) => `ops:ws:hb:${minute}`,
 } as const;
 
 export const opsSnapshotTtlSeconds = 300;
 /** Long enough to survive a few ticks, short enough to not linger. */
 export const watchdogCanaryTtlSeconds = 900;
 /** 60 min of the 5xx mini-graph plus a margin. */
-export const httpCounterTtlSeconds = 70 * 60;
-/** 60 min of per-minute WebSocket emit counters plus a margin. */
-export const websocketCounterTtlSeconds = 70 * 60;
+export const httpCounterTtlSeconds = metricRetentionSeconds.httpCounters;
+/** 60 min of per-minute WebSocket counters/heartbeats plus a margin. */
+export const websocketCounterTtlSeconds = metricRetentionSeconds.websocketCounters;
+export const eventLoopGaugeTtlSeconds = metricRetentionSeconds.eventLoopGauge;
 
 export type OpsSilence = {
   readonly until: string;
@@ -184,13 +189,13 @@ export class OpsStateStore {
 
   /** WebSocket emit totals (per room kind) for a single minute bucket. */
   async readWebsocketEmitMinute(
-    roomKinds: readonly string[],
+    roomKinds: readonly WebsocketEmitRoomKind[],
     minute: number,
-  ): Promise<Record<string, number>> {
-    if (roomKinds.length === 0) return {};
+  ): Promise<Record<WebsocketEmitRoomKind, number>> {
+    if (roomKinds.length === 0) return {} as Record<WebsocketEmitRoomKind, number>;
     const keys = roomKinds.map((kind) => opsRedisKeys.websocketEmit(kind, minute));
     const values = await this.redis.mget(...keys);
-    const result: Record<string, number> = {};
+    const result = {} as Record<WebsocketEmitRoomKind, number>;
     roomKinds.forEach((kind, index) => {
       const value = values[index] ?? null;
       const parsed = value === null ? 0 : Number.parseInt(value, 10);
@@ -199,51 +204,30 @@ export class OpsStateStore {
     return result;
   }
 
-  /** Whether any API instance flushed a ws-metrics heartbeat for the given minute. */
+  /** Whether any API instance flushed the shared heartbeat for a completed minute. */
   async websocketHeartbeatSeen(minute: number): Promise<boolean> {
-    let cursor = '0';
-    const prefix = (this.redis.options.keyPrefix ?? '') as string;
-    const target = String(minute);
     try {
-      do {
-        const [next, batch] = await this.redis.scan(
-          cursor,
-          'MATCH',
-          `${prefix}${opsRedisKeys.websocketHeartbeatPattern}`,
-          'COUNT',
-          100,
-        );
-        cursor = next;
-        if (batch.length === 0) continue;
-        const values = await this.redis.mget(...batch);
-        for (const value of values) {
-          if (value === target) return true;
-        }
-      } while (cursor !== '0');
+      return (await this.redis.get(opsRedisKeys.websocketHeartbeat(minute))) === String(minute);
     } catch {
-      // Treat scan failure as "seen" so we do not false-alarm on a transient
-      // Redis hiccup; the counter read is best-effort anyway.
+      // Treat a Redis read failure as "seen" so a transient outage does not
+      // become a false worker/API health alarm.
       return true;
     }
-    return false;
   }
 
-  /** Worst per-instance mean event-loop delay reported in the last few minutes. */
-  async readEventLoopLagMs(): Promise<number | null> {
-    let cursor = '0';
-    const keys: string[] = [];
-    const prefix = (this.redis.options.keyPrefix ?? '') as string;
-    do {
-      const [next, batch] = await this.redis.scan(cursor, 'MATCH', `${prefix}${opsRedisKeys.eventLoopPattern}`, 'COUNT', 100);
-      cursor = next;
-      keys.push(...batch.map((key) => (prefix.length > 0 && key.startsWith(prefix) ? key.slice(prefix.length) : key)));
-    } while (cursor !== '0' && keys.length < 50);
-    if (keys.length === 0) return null;
-    const values = await this.redis.mget(...keys);
+  /** Cluster-wide maximum event-loop sample from every minute bucket retained by its TTL. */
+  async readEventLoopLagMs(now: Date = new Date()): Promise<number | null> {
+    const currentMinute = Math.floor(now.getTime() / 60_000);
+    const bucketCount = retainedMinuteBuckets(eventLoopGaugeTtlSeconds);
+    const minutes = Array.from(
+      { length: bucketCount },
+      (_, index) => currentMinute - bucketCount + index + 1,
+    );
+    const values = await this.redis.mget(...minutes.map(opsRedisKeys.eventLoop));
     let worst: number | null = null;
     for (const value of values) {
       const lag = value === null ? Number.NaN : Number(value);
-      if (Number.isFinite(lag)) worst = worst === null ? lag : Math.max(worst, lag);
+      if (Number.isFinite(lag) && lag >= 0) worst = worst === null ? lag : Math.max(worst, lag);
     }
     return worst;
   }

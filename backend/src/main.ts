@@ -9,6 +9,7 @@ import { RecentRequestLogBuffer } from './common/request-context/recent-request-
 import { RequestContextLogger } from './common/request-context/request-context.logger';
 import { RequestIdMiddleware } from './common/request-context/request-id.middleware';
 import { RequestMetricsMiddleware } from './common/request-context/request-metrics.middleware';
+import { createIncomingTraceContextMiddleware } from './common/observability/trace-context';
 import { startEventLoopLagMonitor } from './modules/observability/metrics/event-loop-lag.monitor';
 import { createHttpMetricsMiddleware, HttpMetricsService } from './modules/ops-health/http-metrics.service';
 
@@ -20,6 +21,9 @@ async function bootstrap(): Promise<void> {
     // Paket 3.1: the Teams simulator HMAC is computed over the exact request bytes.
     rawBody: true,
   });
+  // Extract W3C context at ingress so body-parser errors and downstream handlers
+  // both execute inside the request context.
+  application.use(createIncomingTraceContextMiddleware());
   application.enableShutdownHooks();
   // Paket 4.1: the branding logo travels as a base64 data URL (≤200 KB file ≈
   // 270 KB text). Express's default 100 KB JSON limit rejected larger logos;

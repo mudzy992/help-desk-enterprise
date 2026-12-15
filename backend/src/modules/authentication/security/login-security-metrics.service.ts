@@ -1,5 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type Redis from 'ioredis';
+import { metricLabelValues, metricRetentionSeconds, type LoginSecurityMetricEvent } from '../../../common/observability/metric-cardinality.contract';
 import { redisTokens } from '../../../common/redis/redis.tokens';
 
 /*
@@ -10,47 +11,12 @@ import { redisTokens } from '../../../common/redis/redis.tokens';
   "agregira (ne vraća PII)".
 */
 
-export type LoginSecurityMetricEvent =
-  | 'login-429'
-  | 'login-account-delays'
-  | 'mfa-failures'
-  // Paket 5.4.0-d (M5): the HIBP range check could not run (timeout, network,
-  // non-2xx or an unusable response). The password was accepted (fail-open).
-  | 'hibp-skipped'
-  // Paket 5.4.1 (M3): Cloudflare could not be asked (`captcha-skipped`, fail-open)
-  // or refused the presented challenge (`captcha-failed`). Diagnostics only —
-  // neither verdict decides the sign-in by itself.
-  | 'captcha-failed'
-  | 'captcha-skipped'
-  /**
-   * W2.65 (`BA-security-10`): a session spent its step-up ceremony budget. This
-   * is the one number that shows whether a 429 was an attack, a retry loop or a
-   * user fighting a flaky authenticator.
-   */
-  | 'step-up-throttled'
-  /**
-   * W2.66 (`BA-security-11`): a bulk password reset target failed to block, lost
-   * its accelerator, or could not have its cached contexts invalidated. Counted
-   * next to the durable dead-letter rows that describe the same accounts.
-   */
-  | 'bulk-reset-failures';
+export type { LoginSecurityMetricEvent } from '../../../common/observability/metric-cardinality.contract';
 
-export const loginSecurityMetricEvents: readonly LoginSecurityMetricEvent[] = [
-  'login-429',
-  'login-account-delays',
-  'mfa-failures',
-  'hibp-skipped',
-  // Paket 5.4.1 (M3): the Turnstile challenge in front of a password sign-in.
-  'captcha-failed',
-  'captcha-skipped',
-  // W2.65 (`BA-security-10`): step-up ceremony budget exhausted.
-  'step-up-throttled',
-  // W2.66 (`BA-security-11`): bulk reset failure classes.
-  'bulk-reset-failures',
-];
+export const loginSecurityMetricEvents = metricLabelValues.loginSecurityEvents;
 
 const keyPrefix = 'security:metrics:';
-const bucketTtlSeconds = 2 * 60 * 60;
+const bucketTtlSeconds = metricRetentionSeconds.loginSecurityCounters;
 export const metricsWindowMinutes = 60;
 
 const incrementWithExpiry =
@@ -99,19 +65,32 @@ function createRedisMetricsStore(redis: Redis): MetricsStore {
 
 function createMemoryMetricsStore(now: () => number = Date.now): MetricsStore {
   const entries = new Map<string, { count: number; expiresAt: number }>();
+  const pruneIntervalMs = 60_000;
+  let nextPruneAtMs = 0;
+  const pruneExpired = (nowMs: number): void => {
+    if (nowMs < nextPruneAtMs) return;
+    for (const [key, entry] of entries) {
+      if (entry.expiresAt <= nowMs) entries.delete(key);
+    }
+    nextPruneAtMs = nowMs + pruneIntervalMs;
+  };
   return {
     async increment(key, ttlSeconds) {
+      const nowMs = now();
+      pruneExpired(nowMs);
       const entry = entries.get(key);
-      if (entry !== undefined && entry.expiresAt > now()) {
+      if (entry !== undefined && entry.expiresAt > nowMs) {
         entry.count += 1;
         return;
       }
-      entries.set(key, { count: 1, expiresAt: now() + ttlSeconds * 1000 });
+      entries.set(key, { count: 1, expiresAt: nowMs + ttlSeconds * 1000 });
     },
     async readMany(keys) {
+      const nowMs = now();
+      pruneExpired(nowMs);
       return keys.map((key) => {
         const entry = entries.get(key);
-        if (entry === undefined || entry.expiresAt <= now()) return null;
+        if (entry === undefined || entry.expiresAt <= nowMs) return null;
         return entry.count;
       });
     },

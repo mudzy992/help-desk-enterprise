@@ -1,3 +1,5 @@
+import type { Telemetry } from 'bullmq';
+
 export interface RedisConfiguration {
   readonly host: string;
   readonly port: number;
@@ -32,4 +34,5 @@ export interface BullMqRootConfiguration {
     readonly retryStrategy: (times: number) => number;
   };
   readonly prefix: string;
+  readonly telemetry: Telemetry;
 }
