@@ -1,10 +1,25 @@
+import { bullMqTraceTelemetry } from '../../common/observability/bullmq-trace-telemetry';
+import type IORedis from 'ioredis';
 import {
   expectedAssetSchedulers,
   expectedKnowledgeSchedulers,
   expectedProblemSchedulers,
   expectedReportSchedulers,
 } from './ops-health.constants';
-import { includeExpectedSchedulers } from './ops-signal-collector';
+import { createOpsMonitoredQueueOptions, includeExpectedSchedulers } from './ops-signal-collector';
+
+describe('ops monitored BullMQ queues', () => {
+  it('reuse the root prefix and trace telemetry on read-only Queue instances', () => {
+    const connection = {} as unknown as IORedis;
+    const root = { prefix: 'bull:service', telemetry: bullMqTraceTelemetry };
+
+    expect(createOpsMonitoredQueueOptions(root, connection)).toEqual({
+      connection,
+      prefix: 'bull:service',
+      telemetry: bullMqTraceTelemetry,
+    });
+  });
+});
 
 describe('expected scheduler health rows', () => {
   const expected = expectedAssetSchedulers[0];
