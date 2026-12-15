@@ -64,6 +64,29 @@ test('W1.16: API ingress bootstrap and CORS changes use the same security E2E sm
   }
 });
 
+test('W1.16: deployment, runtime validation and harness changes retain the mapped ingress smoke', () => {
+  for (const file of [
+    '.env.example',
+    'backend/.env.example',
+    'backend/package.json',
+    'backend/package-lock.json',
+    'backend/src/common/config/validate-runtime-environment.ts',
+    'backend/src/common/config/validate-runtime-environment.spec.ts',
+    'backend/scripts/check-backend-wiring.mjs',
+    'backend/scripts/check-backend-wiring.test.mjs',
+    'backend/scripts/global-http-provider-fixtures.mjs',
+    'backend/scripts/run-isolated-integration.mjs',
+    'docker-compose.yml',
+    'ops/redis-acl.line',
+    'scripts/e2e-spec-selection.mjs',
+    'scripts/e2e-spec-selection.test.mjs',
+  ]) {
+    const selection = selectE2eSpecs([file]);
+    assert.deepEqual(selection.specs, ['47'], file);
+    assert.equal(selection.fallback, false, file);
+  }
+});
+
 test('ticket code runs create, routing and the unrouted workflow spec', () => {
   assert.deepEqual(selectE2eSpecs(['backend/src/modules/tickets/tickets.service.ts']).specs, [
     '01',

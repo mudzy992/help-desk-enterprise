@@ -77,6 +77,12 @@ const rules = [
   // W1.16: policy, API ingress ordering, and CORS preflight changes run the security/login flow smoke.
   { name: 'global-http-policy', match: /^backend\/src\/common\/global-http-policy\//, specs: ['47'] },
   { name: 'global-http-ingress-bootstrap', match: /^(?:backend\/src\/main\.ts|backend\/src\/common\/cors\/)/, specs: ['47'] },
+  // W1.16: deployment/runtime validation, Redis ACL, and integration/wiring guards belong to this ingress contract.
+  {
+    name: 'global-http-deployment-contract',
+    match: /^(?:\.env\.example|backend\/\.env\.example|backend\/package(?:-lock)?\.json|backend\/src\/common\/config\/validate-runtime-environment(?:\.spec)?\.ts|backend\/scripts\/(?:check-backend-wiring(?:\.test)?|global-http-provider-fixtures|run-isolated-integration)\.mjs|docker-compose\.yml|ops\/redis-acl\.line|scripts\/e2e-spec-selection(?:\.test)?\.mjs)$/,
+    specs: ['47'],
+  },
   { name: 'announcements', match: /^backend\/src\/modules\/announcements\//, specs: ['45'] },
   /*
     W2.37d: grupe, organizacione jedinice i directory-sync nisu imali nijedno
