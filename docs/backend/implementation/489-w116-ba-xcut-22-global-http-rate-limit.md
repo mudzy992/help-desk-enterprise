@@ -1,9 +1,9 @@
 # W1.16 — `BA-xcut-22`: global distributed inbound HTTP rate limit
 
-**Datum:** 2026-10-29
+**Datum implementacije:** 2026-12-15
 **Val:** 1, Faza 4 — ostatak Vala 1
 **Nalaz:** `BA-xcut-22` (P2) — „Nema globalnog/distribuiranog inbound rate limit ugovora”
-**Status paketa:** implementacija i lokalni acceptance prolaze na aktivnoj grani; nalaz ostaje otvoren do PR CI-ja i mergea.
+**Status paketa:** implementacija, PR CI i browser spec `47` prolaze; Perf smoke check i daljnja analiza ostaju otvoreni, pa nalaz se ne zatvara.
 **DB migracije:** nema.
 
 ## 1. Acceptance i odluke
@@ -46,11 +46,18 @@ Prekoračenje vraća 429 `GLOBAL_HTTP_RATE_LIMITED`, standardni error envelope s
 - `npm run wiring:check`: **99 controllera / 641 ruta / 3 APP_* providera**, prošao. `npm run wiring:test`: **14/14**; test sada odbija duplog limiter owner-a i provjerava da je middleware izvezen.
 - `npm run test:wiring`: **5 suiteova / 14 testova prošlo**.
 - `npm run test:integration-harness`: **30/30**; novi real-Redis spec je registrovan za isolated CI runner.
-- `node --test scripts/e2e-spec-selection.test.mjs`: **21/21**; global policy, `main.ts` i CORS ingress promjene mapiraju na postojeći E2E spec `47`.
+- `node --test scripts/e2e-spec-selection.test.mjs`: **22/22**; cijeli W1.16 diff (global policy, `main.ts`, CORS, env/runtime validation, Redis ACL, Compose, Perf smoke konfiguracija i CI/wiring harnessevi) sada mapira na spec `47` bez fallbacka.
 - Full `npm run lint`: exit 0, **13 postojećih warninga** u nepovezanim fajlovima. ESLint nad svim izmijenjenim backend TypeScript/`.mjs` fajlovima i root selector fajlovima sa `--max-warnings=0`: **0 warninga / 0 errora**.
 - `npm run audit:traceability`: **700/700**, 476 zatvoreno / 224 otvoreno; `BA-xcut-22` ostaje otvoren do mergea.
 
-PR/CI i stvarni CI E2E `47` još nisu pokrenuti na ovoj grani; lokalni selector test dokazuje izbor speca, ne njegov browser execution. Full E2E ostaje po planu odgođen do kraja vala.
+### GitHub acceptance — PR #211, head `13f8e72`
+
+- Glavni PR CI run [49531504208](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49531504208) je **success**: backend build/full Jest, PostgreSQL + Redis integration (**26m18s**), frontend build/test, container/supply-chain, Docs guard i `CI gate` su prošli.
+- Browser job [152500116191](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49531504208/job/152500116191) je pokrenuo mapirani spec `47`: **2 passed / 0 failed / 0 flaky / 0 skipped**. Selector na punom PR diff-u je `specs=47`, `fallback=false`.
+- Odvojeni Perf smoke run [49531504184](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49531504184) je **failed**: 10/12 k6 pragova prošlo; `http_req_failed` i `service_catalog_contract_failures` pali su, a query-budget korak izmjerio je **4.974** upita/zahtjev preko 5.717 zahtjeva naspram praga 3.24. Runov API-log sažetak ne prikazuje non-2xx odgovore; uzrok još nije potvrđen. `gh run download` i job-log preuzimanje završavaju sa `EOF`, pa detaljni k6/HTTP error kodovi nisu bili dostupni.
+- Dijagnostička korekcija za sljedeći run: CI Perf profil sada zadržava Redis-backed limiter, ali koristi zaseban throwaway ključ i najveći podržani budžet **100.000/IP/60 s** — svih 210 k6 VU-ova dijele runnerov loopback IP, dok se limiterov default **3.000/IP/60 s** već provjerava direktnim W1.16 testovima. Ovo sprječava da puni petominutni agregatni load bude umjetno ograničen; **nije zaključak da je limiter uzrok prethodnog runa**. k6 sada bilježi `status`/`error_code` za neuspjele HTTP pozive i zasebne razloge svakog nevažećeg service-catalog envelopea. Novi CI rezultat je potreban da potvrdi uzrok i stabilan query-budget gate.
+
+`BA-xcut-22` ostaje otvoren dok Perf smoke nije razriješen, PR #211 nije mergean i W1.16 acceptance nije potpun. Full E2E ostaje po planu odgođen do kraja vala.
 
 ## 4. Rollout i granice
 

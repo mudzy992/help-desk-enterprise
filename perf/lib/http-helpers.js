@@ -1,5 +1,6 @@
 import http from 'k6/http';
 import { check } from 'k6';
+import { recordHttpFailure } from './metrics.js';
 
 const SESSION_COOKIE = 'helpdesk_session';
 
@@ -24,6 +25,7 @@ export function login(config, credentials) {
     JSON.stringify({ email: credentials.email, password: credentials.password }),
     { ...authorizedHeaders(null), tags: { endpoint: 'auth.login' } },
   );
+  recordHttpFailure(response, 'auth.login');
   if (response.status !== 200 && response.status !== 201) {
     return null;
   }
@@ -57,6 +59,7 @@ export function pickToken(tokens, index) {
 }
 
 export function expectOk(response, endpoint) {
+  recordHttpFailure(response, endpoint);
   check(response, {
     [`${endpoint} returns 2xx`]: (value) =>
       value.status >= 200 && value.status < 300,

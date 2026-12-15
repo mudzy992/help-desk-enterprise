@@ -1,7 +1,7 @@
 import { check, sleep } from 'k6';
 import http from 'k6/http';
 import { authorizedHeaders, expectOk, login, pickToken } from './http-helpers.js';
-import { performanceMetrics, recordResponse } from './metrics.js';
+import { performanceMetrics, recordHttpFailure, recordResponse } from './metrics.js';
 import { openSocketSession } from './ws-client.js';
 import { ticketMessageIdempotencyKey } from './ticket-message-idempotency-key.js';
 
@@ -137,10 +137,16 @@ export function searchHeavy(config, data) {
 
   const search = http.get(
     `${config.baseUrl}${config.paths.search}?q=${encodeURIComponent(probe)}&types=ticket,article,user`,
-    { ...headers, tags: { endpoint: 'search.query' } },
+    {
+      ...headers,
+      tags: { endpoint: 'search.query' },
+      responseCallback: http.expectedStatuses(200, 404),
+    },
   );
   // Phase 1 adds /search; before that the endpoint legitimately 404s and must
-  // not fail the run — it is reported, not asserted.
+  // not fail the run — it is reported, not asserted. Keep that expected 404 out
+  // of the diagnostic counter too; all other non-2xx/network outcomes are listed.
+  recordHttpFailure(search, 'search.query', [404]);
   if (search.status !== 404) {
     recordResponse('search.query', search, config);
   }
@@ -157,30 +163,48 @@ export function serviceCatalog(config, data) {
   );
   expectOk(response, 'services.catalog');
 
-  let validEnvelope = false;
+  const failures = [];
+  let page = null;
+  let parsedJson = false;
   try {
-    const page = response.json();
-    validEnvelope =
-      response.status >= 200 &&
-      response.status < 300 &&
+    page = response.json();
+    parsedJson = true;
+  } catch {
+    failures.push('invalid_json');
+  }
+  if (response.status < 200 || response.status >= 300) {
+    failures.push('non_2xx_status');
+  }
+  if (parsedJson) {
+    if (!Array.isArray(page?.items)) {
+      failures.push('items_not_array');
+    } else if (page.items.length !== 100) {
+      failures.push('item_count_not_100');
+    }
+    if (typeof page?.total !== 'number' || page.total < 500) {
+      failures.push('total_below_500');
+    }
+    if (page?.take !== 100) failures.push('take_not_100');
+    if (page?.hasMore !== true) failures.push('has_more_not_true');
+    if (typeof page?.nextCursor !== 'string') failures.push('next_cursor_not_string');
+    if (
       Array.isArray(page?.items) &&
-      page.items.length === 100 &&
-      page.items.length <= page.take &&
-      page.total >= 500 &&
-      page.take === 100 &&
-      page.hasMore === true &&
-      typeof page.nextCursor === 'string' &&
-      page.items.every(
+      !page.items.every(
         (item) =>
           typeof item?.activeForm?.fieldCount === 'number' &&
           !Object.prototype.hasOwnProperty.call(item.activeForm, 'schema'),
-      );
-  } catch {
-    validEnvelope = false;
+      )
+    ) {
+      failures.push('active_form_projection_invalid');
+    }
   }
+  const validEnvelope = failures.length === 0;
   check(response, {
     'services.catalog returns a bounded page and summary projection': () => validEnvelope,
   });
+  for (const reason of failures) {
+    performanceMetrics.serviceCatalogContractFailureReasons.add(1, { reason });
+  }
   performanceMetrics.serviceCatalogContractFailures.add(validEnvelope ? 0 : 1);
   recordResponse('services.catalog', response, config);
   sleep(config.behaviour.serviceCatalogIntervalSeconds);

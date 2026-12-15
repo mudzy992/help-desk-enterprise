@@ -26,6 +26,8 @@ const counters = [
   ['unread_count_requests', 'unread-count requests'],
   ['search_requests', 'search requests'],
   ['service_catalog_contract_failures', 'service catalog contract failures'],
+  ['service_catalog_contract_failure_reasons', 'service catalog contract failure reasons'],
+  ['http_failure_responses', 'unexpected HTTP/network responses'],
   ['ws_events_received', 'WS events received'],
   ['ws_connect_errors', 'WS connect errors'],
   ['http_reqs', 'HTTP requests'],
@@ -78,6 +80,22 @@ export function renderMarkdown(data, config) {
   const wsClients = data.metrics.ws_clients;
   if (wsClients !== undefined && wsClients.values !== undefined) {
     lines.push(`| WS clients (max) | ${format(wsClients.values.max)} |`);
+  }
+  const taggedFailures = Object.entries(data.metrics).filter(([name]) =>
+    name.startsWith('http_failure_responses{') ||
+    name.startsWith('service_catalog_contract_failure_reasons{'),
+  );
+  lines.push('');
+  lines.push('## Failure diagnostics');
+  lines.push('');
+  lines.push('| Metric / labels | Count |');
+  lines.push('|---|---:|');
+  if (taggedFailures.length === 0) {
+    lines.push('| No unexpected HTTP/network or catalog-contract failures | 0 |');
+  } else {
+    for (const [name, metric] of taggedFailures) {
+      lines.push(`| \`${name}\` | ${format(metric.values?.count)} |`);
+    }
   }
   lines.push('');
   lines.push('| Threshold | Result |');

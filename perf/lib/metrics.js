@@ -18,6 +18,8 @@ export const performanceMetrics = {
   dashboardPayload: new Trend('dashboard_payload_kb'),
   serviceCatalogPayload: new Trend('service_catalog_payload_kb'),
   serviceCatalogContractFailures: new Counter('service_catalog_contract_failures'),
+  serviceCatalogContractFailureReasons: new Counter('service_catalog_contract_failure_reasons'),
+  httpFailureResponses: new Counter('http_failure_responses'),
 
   unreadCountRequests: new Counter('unread_count_requests'),
   searchRequests: new Counter('search_requests'),
@@ -25,6 +27,24 @@ export const performanceMetrics = {
   wsConnectErrors: new Counter('ws_connect_errors'),
   wsClients: new Gauge('ws_clients'),
 };
+
+/** Record bounded HTTP failure labels so status/network errors survive a CI abort. */
+export function recordHttpFailure(response, endpoint, expectedStatuses = []) {
+  const rawStatus = Number(response?.status);
+  const status = Number.isSafeInteger(rawStatus) ? rawStatus : 0;
+  if ((status >= 200 && status < 300) || expectedStatuses.includes(status)) {
+    return;
+  }
+  const rawErrorCode = Number(response?.error_code);
+  const errorCode = Number.isSafeInteger(rawErrorCode) && rawErrorCode > 0
+    ? String(rawErrorCode)
+    : 'none';
+  performanceMetrics.httpFailureResponses.add(1, {
+    endpoint,
+    status: String(status),
+    error_code: errorCode,
+  });
+}
 
 /** Registers a response under the trend that matches its endpoint. */
 export function recordResponse(endpoint, response, config) {

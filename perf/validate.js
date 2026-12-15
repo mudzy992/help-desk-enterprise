@@ -140,6 +140,14 @@ check(
   'CI explicitly runs the smoke with the 30-second ramp',
   /RAMP_UP: 30s/.test(perfWorkflowSource),
 );
+const perfRateLimitSecret =
+  /GLOBAL_HTTP_RATE_LIMIT_KEY_SECRET:\s*"base64:([^"]+)"/.exec(perfWorkflowSource)?.[1] ?? '';
+check(
+  'CI keeps the Redis-backed ingress limiter enabled with a test-only high-volume budget',
+  /GLOBAL_HTTP_RATE_LIMIT_ENABLED:\s*"true"/.test(perfWorkflowSource) &&
+    /GLOBAL_HTTP_RATE_LIMIT_REQUESTS_PER_WINDOW:\s*"100000"/.test(perfWorkflowSource) &&
+    Buffer.from(perfRateLimitSecret, 'base64').length === 32,
+);
 
 section('ticket message idempotency');
 const messageKeyA = ticketMessageIdempotencyKey(81, 0, 1_798_000_000_000);
@@ -183,6 +191,16 @@ for (const entry of ['perf/smoke.js', 'perf/full.js']) {
 }
 
 const scenariosSource = readFileSync('perf/lib/scenarios.js', 'utf8');
+check(
+  'legacy /search 404 responses are expected rather than counted as transport failures',
+  /responseCallback:\s*http\.expectedStatuses\(200,\s*404\)/.test(scenariosSource),
+);
+check(
+  'service-catalog failures identify the exact envelope field that failed',
+  /serviceCatalogContractFailureReasons\.add\(1,\s*\{\s*reason\s*\}\)/.test(scenariosSource) &&
+    /invalid_json/.test(scenariosSource) &&
+    /active_form_projection_invalid/.test(scenariosSource),
+);
 check(
   'agent reply includes a server-required idempotency key',
   /idempotencyKey:\s*ticketMessageIdempotencyKey\(__VU,\s*__ITER,\s*now\)/.test(scenariosSource),
@@ -232,6 +250,12 @@ const synthetic = {
       thresholds: { 'p(95)<200': { ok: false } },
     },
     http_reqs: { values: { count: 1000 } },
+    'http_failure_responses{endpoint:services.catalog,status:0,error_code:11001}': {
+      values: { count: 2 },
+    },
+    'service_catalog_contract_failure_reasons{reason:invalid_json}': {
+      values: { count: 1 },
+    },
   },
 };
 const markdown = renderMarkdown(synthetic, {
@@ -242,6 +266,15 @@ check('markdown has a title', markdown.startsWith('# Load test — synthetic'));
 check('markdown lists the endpoint table row', markdown.includes('GET /tickets'));
 check('markdown reports a failed threshold', markdown.includes('p(95)<200 | FAILED'));
 check('markdown lists the plan budgets', markdown.includes('P95 read endpoint'));
+check(
+  'markdown exposes tagged HTTP/network failure status and error-code diagnostics',
+  markdown.includes('http_failure_responses{endpoint:services.catalog,status:0,error_code:11001}') &&
+    markdown.includes('| 2.00 |'),
+);
+check(
+  'markdown exposes the catalog contract failure reason',
+  markdown.includes('service_catalog_contract_failure_reasons{reason:invalid_json}'),
+);
 
 console.log('');
 if (failures > 0) {

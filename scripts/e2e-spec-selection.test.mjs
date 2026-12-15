@@ -64,7 +64,7 @@ test('W1.16: API ingress bootstrap and CORS changes use the same security E2E sm
   }
 });
 
-test('W1.16: deployment, runtime validation and harness changes retain the mapped ingress smoke', () => {
+test('W1.16: deployment, runtime validation, perf-smoke and harness changes retain the mapped ingress smoke', () => {
   for (const file of [
     '.env.example',
     'backend/.env.example',
@@ -76,6 +76,14 @@ test('W1.16: deployment, runtime validation and harness changes retain the mappe
     'backend/scripts/check-backend-wiring.test.mjs',
     'backend/scripts/global-http-provider-fixtures.mjs',
     'backend/scripts/run-isolated-integration.mjs',
+    '.github/workflows/perf-smoke.yml',
+    'perf/config.js',
+    'perf/lib/http-helpers.js',
+    'perf/lib/metrics.js',
+    'perf/lib/scenarios.js',
+    'perf/report.js',
+    'perf/smoke.js',
+    'perf/validate.js',
     'docker-compose.yml',
     'ops/redis-acl.line',
     'scripts/e2e-spec-selection.mjs',

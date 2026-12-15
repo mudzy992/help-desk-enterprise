@@ -98,6 +98,14 @@ jobs:
       MFA_ENCRYPTION_KEY: W+etmlTQQUFwApepF6F3T/mVU9eZmFKSGSpheSPFm2k=
       REDIS_KEY_PREFIX: servicedesk
       QUEUE_PREFIX: bull:servicedesk
+      # All 210 k6 VUs egress through the runner's one loopback IP, and a healthy
+      # five-minute profile exceeds the production 3,000/IP/min budget. Keep the
+      # Redis-backed limiter on for realistic overhead, but raise only this throwaway
+      # test stack to the supported ceiling; W1.16's default/429 policy is tested by Jest.
+      GLOBAL_HTTP_RATE_LIMIT_ENABLED: "true"
+      GLOBAL_HTTP_RATE_LIMIT_KEY_SECRET: "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+      GLOBAL_HTTP_RATE_LIMIT_WINDOW_SECONDS: "60"
+      GLOBAL_HTTP_RATE_LIMIT_REQUESTS_PER_WINDOW: "100000"
       PORT: "10001"
       CORS_ORIGIN: http://127.0.0.1:5173
       # The query-budget tool (plan §4.2, item 2) is OFF in production and ON here.
