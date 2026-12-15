@@ -5516,7 +5516,7 @@
     {
       "id": "BA-xcut-21",
       "severity": "P2",
-      "status": "zatvoreno (W1.15, [488](../implementation/488-w115-ba-xcut-21-metric-cardinality-and-trace-propagation.md), PR [#209](https://github.com/mudzy992/help-desk-enterprise/pull/209), CI [`49489208172`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49489208172))",
+      "status": "zatvoreno (W1.15, [488](../implementation/488-w115-ba-xcut-21-metric-cardinality-and-trace-propagation.md), PR [#209](https://github.com/mudzy992/help-desk-enterprise/pull/209) merged at [`3703c31`](https://github.com/mudzy992/help-desk-enterprise/commit/3703c31ca600a7e2a321f134a7ed2383f641d784); CI [`49493830184`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49493830184))",
       "source": "44-cross-cutting-infrastructure.md",
       "owner": "WS-G",
       "wave": 1
