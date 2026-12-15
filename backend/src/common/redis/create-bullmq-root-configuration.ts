@@ -1,3 +1,4 @@
+import { bullMqTraceTelemetry } from '../observability/bullmq-trace-telemetry';
 import { bullMqRedisPolicyOptions } from './redis-client-contract';
 import type {
   BullMqRootConfiguration,
@@ -23,5 +24,6 @@ export function createBullMqRootConfiguration(
       lazyConnect: true,
     },
     prefix: configuration.queuePrefix,
+    telemetry: bullMqTraceTelemetry,
   };
 }

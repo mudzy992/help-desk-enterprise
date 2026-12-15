@@ -1,3 +1,4 @@
+import { bullMqTraceTelemetry } from '../observability/bullmq-trace-telemetry';
 import { createBullMqRootConfiguration } from './create-bullmq-root-configuration';
 import { redisReconnectInitialDelayMs, redisReconnectMaxDelayMs } from './redis-client-contract';
 import type { RedisConfiguration } from './redis.types';
@@ -19,6 +20,7 @@ describe('createBullMqRootConfiguration', () => {
         port: 6379,
         username: 'servicedesk',
         password: 'change-me',
+        tls: undefined,
         /*
           W1.11 (`BA-xcut-15`): the reconnect schedule is now an explicit part of the
           contract instead of an ioredis default. `maxRetriesPerRequest: null` stays —
@@ -30,6 +32,7 @@ describe('createBullMqRootConfiguration', () => {
         retryStrategy: expect.any(Function),
       },
       prefix: 'bull:servicedesk',
+      telemetry: bullMqTraceTelemetry,
     });
   });
 

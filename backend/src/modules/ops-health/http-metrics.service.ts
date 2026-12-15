@@ -1,12 +1,44 @@
 import { monitorEventLoopDelay, type IntervalHistogram } from 'node:perf_hooks';
-import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
+import type Redis from 'ioredis';
+import { normalizeHttpRouteLabel, type HttpRouteLabelRequest } from '../../common/observability/http-route-label';
 import { RedisService } from '../../common/redis/redis.service';
-import { httpCounterTtlSeconds, opsRedisKeys } from './ops-state.store';
+import { eventLoopGaugeTtlSeconds, httpCounterTtlSeconds, opsRedisKeys } from './ops-state.store';
 
 const flushEveryMs = 5_000;
 const eventLoopReportEveryMs = 60_000;
-const eventLoopKeyTtlSeconds = 180;
+
+function scheduleInterval(callback: () => void, delayMs: number): NodeJS.Timeout {
+  return setInterval(callback, delayMs);
+}
+
+export const recordEventLoopMaximumLua = `
+local sample = tonumber(ARGV[1])
+local current = tonumber(redis.call('GET', KEYS[1]))
+if current == nil or sample > current then
+  redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+else
+  redis.call('EXPIRE', KEYS[1], ARGV[2])
+end
+return 1
+`;
+
+/** Store the cluster-wide max for one minute, not a per-process UUID key. */
+export async function recordEventLoopLagSample(
+  redis: Pick<Redis, 'eval'>,
+  meanMs: number,
+  nowMs: number = Date.now(),
+): Promise<void> {
+  if (!Number.isFinite(meanMs) || meanMs < 0) return;
+  const minute = Math.floor(nowMs / 60_000);
+  await redis.eval(
+    recordEventLoopMaximumLua,
+    1,
+    opsRedisKeys.eventLoop(minute),
+    meanMs.toFixed(1),
+    eventLoopGaugeTtlSeconds,
+  );
+}
 
 /**
  * Paket 2.7 (§4.3, §4.6): per-minute request and 5xx counters for the alarm
@@ -20,7 +52,6 @@ const eventLoopKeyTtlSeconds = 180;
 @Injectable()
 export class HttpMetricsService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger('HttpMetrics');
-  private readonly instanceId = randomUUID();
   private pending = new Map<number, { total: number; errors5xx: number }>();
   private flushTimer: NodeJS.Timeout | null = null;
   private loopTimer: NodeJS.Timeout | null = null;
@@ -31,11 +62,11 @@ export class HttpMetricsService implements OnApplicationBootstrap, OnModuleDestr
 
   onApplicationBootstrap(): void {
     if (process.env.NODE_ENV === 'test') return;
-    this.flushTimer = setInterval(() => void this.flush(), flushEveryMs);
+    this.flushTimer = scheduleInterval(() => void this.flush(), flushEveryMs);
     this.flushTimer.unref();
     this.histogram = monitorEventLoopDelay({ resolution: 20 });
     this.histogram.enable();
-    this.loopTimer = setInterval(() => void this.reportEventLoop(), eventLoopReportEveryMs);
+    this.loopTimer = scheduleInterval(() => void this.reportEventLoop(), eventLoopReportEveryMs);
     this.loopTimer.unref();
   }
 
@@ -82,7 +113,7 @@ export class HttpMetricsService implements OnApplicationBootstrap, OnModuleDestr
     histogram.reset();
     if (!Number.isFinite(meanMs)) return;
     try {
-      await this.redis.getClient().set(opsRedisKeys.eventLoop(this.instanceId), meanMs.toFixed(1), 'EX', eventLoopKeyTtlSeconds);
+      await recordEventLoopLagSample(this.redis.getClient(), meanMs);
     } catch (error) {
       this.warnOnce(error);
     }
@@ -97,13 +128,14 @@ export class HttpMetricsService implements OnApplicationBootstrap, OnModuleDestr
 }
 
 type MinimalResponse = { readonly statusCode?: number; once(event: 'finish', listener: () => void): unknown };
-type MinimalRequest = { readonly originalUrl?: string; readonly url?: string };
+type MinimalRequest = HttpRouteLabelRequest;
 
-/** Express-style middleware bound in `main.ts`; the work happens after the response. */
+/** Express-style middleware bound in `main.ts`; route is read after dispatch. */
 export function createHttpMetricsMiddleware(metrics: Pick<HttpMetricsService, 'record'>) {
   return (request: MinimalRequest, response: MinimalResponse, next: () => void): void => {
-    const path = (request.originalUrl ?? request.url ?? '').split('?')[0] ?? '';
-    response.once('finish', () => metrics.record(path, response.statusCode ?? 0));
+    response.once('finish', () => {
+      metrics.record(normalizeHttpRouteLabel(request), response.statusCode ?? 0);
+    });
     next();
   };
 }

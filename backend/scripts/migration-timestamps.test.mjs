@@ -113,7 +113,11 @@ test("stvarni korpus prolazi timeline gate sa zapisanim baseline-om i redoslijed
   const migrations = await corpus();
   const baseline = JSON.parse(await readFile(new URL("../../ops/migrations/timeline-baseline.json", import.meta.url), "utf8"));
   const order = JSON.parse(await readFile(new URL("../../ops/migrations/order.json", import.meta.url), "utf8"));
-  const result = validateMigrationTimestamps(migrations, baseline, order);
+  // Evaluate the real corpus at the frozen baseline instant. Otherwise this count
+  // shrinks as calendar dates pass, making the CI test fail on a later day without
+  // any repository change.
+  const baselineInstant = Date.parse(baseline.takenAt);
+  const result = validateMigrationTimestamps(migrations, baseline, order, baselineInstant);
   assert.deepEqual(result.problems, []);
   assert.ok(migrations.length > 100, "the corpus should be read, not assumed");
   // The debt is recorded, not implied: the finding says "in the future, up to 2027-10",
@@ -121,12 +125,11 @@ test("stvarni korpus prolazi timeline gate sa zapisanim baseline-om i redoslijed
   assert.equal(baseline.futureDated.count, 105);
   assert.equal(baseline.accepted.length, 4);
   /*
-    105 future-dated prefixes were recorded; the ones that are also the impossible
-    24:00/25:00 pair cannot be *dated* at all, so they are counted as defects, not as
-    future dates. The exact number is asserted so a parser regression that stops
-    seeing them fails here instead of quietly shrinking the debt.
+    At the baseline snapshot, 105 valid prefixes were future-dated. The impossible
+    24:00/25:00 pair cannot be dated at all, so they are counted as defects, not as
+    future dates. Pinning the validation instant keeps this debt assertion stable.
   */
-  assert.equal(result.futureDated, 100);
+  assert.equal(result.futureDated, baseline.futureDated.count);
   assert.equal(result.knownDefects.length, 4);
 });
 

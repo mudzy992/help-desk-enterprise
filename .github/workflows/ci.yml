@@ -300,6 +300,11 @@ jobs:
         run: npm run wiring:check
       - name: Test the route and global HTTP wiring manifest guards
         run: npm run wiring:test
+      # W1.15 (`BA-xcut-21`): fail CI if route labels or bounded Redis metric keys exceed budget.
+      - name: Enforce metric cardinality and normalized route-label budget
+        run: npm run metrics:cardinality:check
+      - name: Test the metric cardinality budget guard
+        run: npm run metrics:cardinality:test
       - name: Prove build and the authorization module need no network (wiped client, dead mirror)
         env:
           # Same dead mirror: any implicit engine download fails instead of hanging.

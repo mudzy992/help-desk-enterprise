@@ -174,6 +174,13 @@ test("BA-integration-queue-03 Edge publication outcome integration spec je regis
   );
 });
 
+test("BA-xcut-21 API-to-BullMQ trace propagation integration spec je registrovan za CI", () => {
+  assert.ok(
+    integrationSpecs.includes("src/common/observability/trace-context-propagation.integration.spec.ts"),
+    "nedostaje W3C trace context propagation PostgreSQL + Redis CI shard",
+  );
+});
+
 test("BA-notifications-07 SMTP crash-recovery PostgreSQL integration spec je registrovan za CI", () => {
   assert.ok(
     integrationSpecs.includes("src/modules/notifications/email/notification-email-delivery-recovery.integration.spec.ts"),

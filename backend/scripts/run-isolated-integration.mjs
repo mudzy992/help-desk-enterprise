@@ -22,6 +22,8 @@ export const integrationSpecs = Object.freeze([
   "src/modules/integration-queue/integration-job-dispatch-recovery.integration.spec.ts",
   "src/modules/integration-queue/integration-job-processor-claim.integration.spec.ts",
   "src/modules/integration-queue/integration-job-edge-event-delivery.integration.spec.ts",
+  // W1.15 (BA-xcut-21): real Redis proves trace metadata survives BullMQ enqueue/worker processing.
+  "src/common/observability/trace-context-propagation.integration.spec.ts",
   "src/modules/notifications/email-templates/test-email-rate-limiter.integration.spec.ts",
   "src/modules/notifications/notifications-list-pagination.integration.spec.ts",
   "src/modules/notifications/notification-mark-all-read.integration.spec.ts",

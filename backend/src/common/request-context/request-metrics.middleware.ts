@@ -1,3 +1,4 @@
+import { normalizeHttpMethodLabel, normalizeHttpRouteLabel, normalizeHttpStatusClass } from '../observability/http-route-label';
 import { readRequestIdHeader } from './read-request-id-header';
 import {
   takeDbQueryCount,
@@ -100,13 +101,14 @@ export class RequestMetricsMiddleware {
       `db_queries_per_request=${queryCount}` +
       ` duration_ms=${durationMs.toFixed(1)}` +
       ` status=${response.statusCode ?? 0}` +
-      ` method=${request.method ?? 'UNKNOWN'}` +
-      ` path=${readPath(request)}`;
+      ` status_class=${normalizeHttpStatusClass(response.statusCode)}` +
+      ` method=${normalizeHttpMethodLabel(request.method)}` +
+      ` path=${normalizeHttpRouteLabel(request)}`;
     this.logger.log(message, requestMetricsLogContext);
     const trace = requestId === null ? [] : takeDbQueryTrace(requestId);
     if (process.env.DB_QUERY_TRACE === 'true' && trace.length > 0) {
-      const route = readRouteTemplate(request);
-      const method = request.method ?? 'UNKNOWN';
+      const route = normalizeHttpRouteLabel(request);
+      const method = normalizeHttpMethodLabel(request.method);
       const sampleKey = `${method} ${route}`;
       const sampled = this.queryTraceSamplesByRoute.get(sampleKey) ?? 0;
       if (sampled < 12) {
@@ -127,25 +129,6 @@ export class RequestMetricsMiddleware {
       );
     }
   }
-}
-
-function readPath(request: MetricsIncoming): string {
-  const raw = request.originalUrl ?? request.url ?? '/';
-  const queryStart = raw.indexOf('?');
-  return queryStart === -1 ? raw : raw.slice(0, queryStart);
-}
-
-function readRouteTemplate(request: MetricsIncoming): string {
-  const routePath = request.route?.path;
-  if (typeof routePath !== 'string' || routePath.length === 0) {
-    return readPath(request);
-  }
-  const baseUrl = request.baseUrl ?? '';
-  const combined =
-    baseUrl.length > 0 && routePath !== baseUrl && !routePath.startsWith(`${baseUrl}/`)
-      ? `${baseUrl}/${routePath}`
-      : routePath;
-  return `/${combined}`.replace(/\/+/g, '/').replace(/\/$/, '') || '/';
 }
 
 function readBoolean(value: string | undefined, fallback: boolean): boolean {

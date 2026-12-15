@@ -5,16 +5,13 @@
  * reporter (one log line per interval) and is deliberately dumb: no timers here,
  * so the broadcast functions stay pure enough to unit test.
  */
-export const websocketEmitRoomKinds = [
-  'staff',
-  'public',
-  'user',
-  'group',
-  'group-legacy',
-  'broadcast',
-] as const;
+import {
+  metricLabelValues,
+  type WebsocketEmitRoomKind,
+} from '../../common/observability/metric-cardinality.contract';
 
-export type WebsocketEmitRoomKind = (typeof websocketEmitRoomKinds)[number];
+export const websocketEmitRoomKinds = metricLabelValues.websocketEmitRoomKinds;
+export type { WebsocketEmitRoomKind } from '../../common/observability/metric-cardinality.contract';
 
 const counts = new Map<WebsocketEmitRoomKind, number>();
 type WebsocketEmitListener = (kind: WebsocketEmitRoomKind) => void;

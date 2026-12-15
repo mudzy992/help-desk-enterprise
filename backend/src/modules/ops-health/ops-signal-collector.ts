@@ -2,7 +2,7 @@ import { X509Certificate } from 'node:crypto';
 import { statfs } from 'node:fs/promises';
 import { Socket } from 'node:net';
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
-import { Queue } from 'bullmq';
+import { Queue, type QueueOptions } from 'bullmq';
 import IORedis from 'ioredis';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
@@ -24,6 +24,7 @@ import { inspectAssetTransferFiles } from '../assets/transfers/asset-transfer-fi
 import { collectAssetOperationsSignal } from './collect-asset-operations-signal';
 import { createBullMqRootConfiguration } from '../../common/redis/create-bullmq-root-configuration';
 import { loadRedisConfiguration } from '../../common/redis/load-redis-configuration';
+import type { BullMqRootConfiguration } from '../../common/redis/redis.types';
 import { RedisService } from '../../common/redis/redis.service';
 import { readCaCertificate } from '../directory-sync/ldaps/ldap-directory-client';
 import { withTimeout } from '../health/health-probes';
@@ -47,6 +48,17 @@ import { scanProblemOwnerDrift } from '../problems/sweep/problem-owner-drift';
 import { OpsStateStore } from './ops-state.store';
 import { collectSlaObservability } from '../sla/collect-sla-observability';
 import { slaScanQueueName, slaScanSchedulerId } from '../sla/sla-scan.constants';
+
+export function createOpsMonitoredQueueOptions(
+  root: Pick<BullMqRootConfiguration, 'prefix' | 'telemetry'>,
+  connection: IORedis,
+): QueueOptions {
+  return {
+    connection,
+    prefix: root.prefix,
+    telemetry: root.telemetry,
+  };
+}
 
 /**
  * Paket 2.7 (§4): gathers one round of signals in the worker. Every probe has
@@ -90,7 +102,7 @@ export class OpsSignalCollector implements OnModuleDestroy {
         ? withTimeout(() => this.prisma.integrationJob.count({ where: { status: 'DLQ' } }), opsProbeTimeouts.databaseMs).catch(() => null)
         : Promise.resolve(null),
       redis === 'ok' ? this.http(nowMs) : Promise.resolve(null),
-      redis === 'ok' ? this.store.readEventLoopLagMs().catch(() => null) : Promise.resolve(null),
+      redis === 'ok' ? this.store.readEventLoopLagMs(new Date(nowMs)).catch(() => null) : Promise.resolve(null),
       redis === 'ok' ? this.websocket(nowMs) : Promise.resolve(null),
       redis === 'ok' ? this.login429(nowMs) : Promise.resolve(null),
     ]);
@@ -328,7 +340,7 @@ export class OpsSignalCollector implements OnModuleDestroy {
       const lastCompleteMinute = Math.floor(nowMs / 60_000) - 1;
       const seen = await this.store.websocketHeartbeatSeen(lastCompleteMinute);
       if (!seen) return null;
-      return await this.store.readWebsocketEmitMinute(websocketEmitRoomKinds as readonly string[], lastCompleteMinute);
+      return await this.store.readWebsocketEmitMinute(websocketEmitRoomKinds, lastCompleteMinute);
     } catch {
       return null;
     }
@@ -480,7 +492,8 @@ export class OpsSignalCollector implements OnModuleDestroy {
     const root = createBullMqRootConfiguration(loadRedisConfiguration());
     this.connection = new IORedis({ ...root.connection, lazyConnect: true, maxRetriesPerRequest: null });
     this.connection.on('error', () => undefined);
-    this.queues = opsMonitoredQueueNames.map((name) => new Queue(name, { connection: this.connection!, prefix: root.prefix }));
+    const queueOptions = createOpsMonitoredQueueOptions(root, this.connection);
+    this.queues = opsMonitoredQueueNames.map((name) => new Queue(name, queueOptions));
     return this.queues;
   }
 }

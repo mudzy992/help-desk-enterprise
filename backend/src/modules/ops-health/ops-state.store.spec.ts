@@ -1,4 +1,4 @@
-import { OpsStateStore } from './ops-state.store';
+import { OpsStateStore, opsRedisKeys } from './ops-state.store';
 import { metricsBucketKey } from '../authentication/security/login-security-metrics.service';
 
 /*
@@ -15,13 +15,21 @@ import { metricsBucketKey } from '../authentication/security/login-security-metr
 
 type FakeRedis = {
   readonly calls: string[][];
+  readonly getCalls: string[];
+  get(key: string): Promise<string | null>;
   mget(...keys: string[]): Promise<Array<string | null>>;
 };
 
 function fakeRedis(values: Readonly<Record<string, string>> = {}): FakeRedis {
   const calls: string[][] = [];
+  const getCalls: string[] = [];
   return {
     calls,
+    getCalls,
+    async get(key: string) {
+      getCalls.push(key);
+      return values[key] ?? null;
+    },
     async mget(...keys: string[]) {
       calls.push(keys);
       return keys.map((key) => values[key] ?? null);
@@ -67,5 +75,39 @@ describe('OpsStateStore.readLogin429Count', () => {
     const client = fakeRedis();
     await expect(storeWith(client).readLogin429Count(now, 0)).resolves.toBe(0);
     expect(client.calls).toEqual([]);
+  });
+});
+
+describe('OpsStateStore bounded metric buckets', () => {
+  const currentMinute = 31_000_000;
+  const now = new Date(currentMinute * 60_000 + 30_000);
+
+  it('reads every fixed event-loop minute bucket retained by its TTL and returns their maximum', async () => {
+    const client = fakeRedis({
+      [opsRedisKeys.eventLoop(currentMinute - 3)]: '30.2',
+      [opsRedisKeys.eventLoop(currentMinute - 2)]: '1.5',
+      [opsRedisKeys.eventLoop(currentMinute - 1)]: 'not-a-number',
+      [opsRedisKeys.eventLoop(currentMinute)]: '22.4',
+    });
+
+    await expect(storeWith(client).readEventLoopLagMs(now)).resolves.toBe(30.2);
+    expect(client.calls).toEqual([[
+      opsRedisKeys.eventLoop(currentMinute - 3),
+      opsRedisKeys.eventLoop(currentMinute - 2),
+      opsRedisKeys.eventLoop(currentMinute - 1),
+      opsRedisKeys.eventLoop(currentMinute),
+    ]]);
+  });
+
+  it('checks one shared per-minute WebSocket heartbeat key without scanning instance ids', async () => {
+    const client = fakeRedis({ [opsRedisKeys.websocketHeartbeat(currentMinute)]: String(currentMinute) });
+    const store = storeWith(client);
+
+    await expect(store.websocketHeartbeatSeen(currentMinute)).resolves.toBe(true);
+    await expect(store.websocketHeartbeatSeen(currentMinute + 1)).resolves.toBe(false);
+    expect(client.getCalls).toEqual([
+      opsRedisKeys.websocketHeartbeat(currentMinute),
+      opsRedisKeys.websocketHeartbeat(currentMinute + 1),
+    ]);
   });
 });

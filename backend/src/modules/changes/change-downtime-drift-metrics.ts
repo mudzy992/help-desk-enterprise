@@ -1,4 +1,5 @@
 import type Redis from "ioredis";
+import { metricRetentionSeconds } from '../../common/observability/metric-cardinality.contract';
 
 /**
  * W7.69 (`BA-changes-13`): the downtime reconciler knew how much drift it had
@@ -14,7 +15,7 @@ import type Redis from "ioredis";
  */
 export const changeDowntimeDriftMetricKey = "changes:ops:downtime-drift";
 /** One day of history: enough to see "it stopped happening" without growth. */
-export const changeDowntimeDriftMetricTtlSeconds = 24 * 60 * 60;
+export const changeDowntimeDriftMetricTtlSeconds = metricRetentionSeconds.changeDowntimeDrift;
 
 export type ChangeDowntimeDriftPass = Readonly<{
   /** When the pass that produced these numbers finished. */

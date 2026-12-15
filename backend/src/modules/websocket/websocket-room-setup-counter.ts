@@ -1,7 +1,10 @@
-export const websocketRoomSetupFailureKinds = ['user', 'group'] as const;
+import {
+  metricLabelValues,
+  type WebsocketRoomSetupFailureKind,
+} from '../../common/observability/metric-cardinality.contract';
 
-export type WebsocketRoomSetupFailureKind =
-  (typeof websocketRoomSetupFailureKinds)[number];
+export const websocketRoomSetupFailureKinds = metricLabelValues.websocketRoomSetupFailureKinds;
+export type { WebsocketRoomSetupFailureKind } from '../../common/observability/metric-cardinality.contract';
 
 const failures = new Map<WebsocketRoomSetupFailureKind, number>();
 
