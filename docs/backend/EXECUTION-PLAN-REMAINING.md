@@ -655,6 +655,8 @@ Statusi: `_čeka_` · `u toku` · `zatvoreno` · `odgođeno (razlog)`. Redoslije
 
 ## 13. Šablon izvještaja nakon svakog paketa
 
+**Jezik:** izvještaj piši na bosanskom, osim ako korisnik izričito zatraži drugi jezik. Tehničke nazive, komande, identifikatore i citirane izlaze zadrži u izvornom obliku gdje je potrebno.
+
 ```
 ## <Paket> — <BA-nalaz> (<P>): <naslov>
 Nalaz:      <šta je bilo pokvareno/nedokazano>
