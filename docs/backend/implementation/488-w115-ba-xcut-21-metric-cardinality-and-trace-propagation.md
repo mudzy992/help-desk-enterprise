@@ -1,9 +1,9 @@
 # W1.15 — `BA-xcut-21`: metric cardinality i W3C trace propagation
 
-**Datum:** 2026-10-29
+**Datum:** 2026-12-15
 **Val:** 1, Faza 4 — ostatak Vala 1
 **Nalaz:** `BA-xcut-21` (P2) — „Metric cardinality i distributed trace propagation nisu dokazani”
-**Status paketa:** `BA-xcut-21` je zatvoren kroz W1.15 uz zeleni PR [#209](https://github.com/mudzy992/help-desk-enterprise/pull/209) CI na `42cbeec` i real-Redis integration dokaz; merge je sljedeći standardni korak.
+**Status paketa:** `BA-xcut-21` je zatvoren nakon mergea PR [#209](https://github.com/mudzy992/help-desk-enterprise/pull/209) na [`3703c31`](https://github.com/mudzy992/help-desk-enterprise/commit/3703c31ca600a7e2a321f134a7ed2383f641d784) (2026-12-15); finalni PR CI [`49493830184`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49493830184) i stvarna PostgreSQL + Redis integracija prošli su prije mergea.
 
 ## 1. Nalaz i acceptance
 
@@ -56,12 +56,12 @@ Real-Redis spec `trace-context-propagation.integration.spec.ts` dodan je u `run-
 - `npm run wiring:check`: **99 controllera / 641 ruta / 3 globalna HTTP providera**, prošao.
 - `npm run wiring:test`: **13/13** prošla.
 - ESLint nad izmijenjenim TypeScript i `.mjs` fajlovima sa `--max-warnings=0`: **0 errora / 0 warninga**.
-- `npm run audit:traceability`: **700/700**, 475 zatvoreno / 225 otvoreno, registar usklađen.
+- `npm run audit:traceability`: **700/700**, 476 zatvoreno / 224 otvoreno, registar usklađen nakon mergea PR #209.
 - `NODE_OPTIONS=--max-old-space-size=3072 npm run test:wiring`: **5 suiteova / 13 testova** prošlo (prvo pokretanje bez povećanja Node heap-a doseglo je lokalni sandbox limit; ponovni prolaz je zelen).
 - `npm run audit:production`: exit 0 na CI pragu `high`; izvještaj navodi **5 moderate** advisory-ja u postojećem ExcelJS → archiver → glob lancu (ne u novim OpenTelemetry paketima).
 - ESLint nad **31 izmijenjenim TypeScript/`.mjs` fajlom** sa `--max-warnings=0`: **0 errora / 0 warninga**. Puni `npm run lint` exit 0, uz **13 postojećih warninga** u nepovezanim fajlovima: `single-policy-guard.spec.ts` (4), `problem-owner-eligibility.spec.ts` (3), `settings-concurrency.spec.ts` (1), `sla-scan-failure-quarantine.spec.ts` (3), `load-ticket-history.spec.ts` (1) i `load-ticket-history.ts` (1). Nijedan nije izmijenjen; zato bi full-repo `--max-warnings=0` i dalje odbio ovaj poznati baseline.
 
-**CI/PR dokaz:** push run [`49489202340`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49489202340) je zelen (PG+Redis job je preskočen scope-om); finalni PR run [`49489208172`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49489208172) je zelen: backend build/test, frontend, container/supply-chain, docs guard, CI gate i mapirani E2E critical flows su prošli. PostgreSQL + Redis job [`152351524661`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49489208172/job/152351524661) prošao je za 24m57s, uključujući migration chronology gate i `Run real PostgreSQL integration suites`; W1.15 propagation spec je u izolovanom runneru, a job je imao `REDIS_HOST=127.0.0.1`. K6 smoke run [`49489208162`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49489208162) je zelen. Raw per-spec log nije dostupan u sandboxu, pa se ne navodi zaseban broj testova za W1.15 integracioni slučaj.
+**CI/PR i merge dokaz:** raniji push CI [`49489202340`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49489202340) je prošao; finalni PR run na headu `34164fe`, [`49493830184`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49493830184), prošao je backend build/test, PostgreSQL + Redis integration, frontend, container/supply-chain, Docs guard, CI gate i mapirane E2E critical flows. PostgreSQL + Redis job [`152366967964`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49493830184/job/152366967964) prošao je za 22m46s, uključujući migration chronology i real integration suites; runner je imao `REDIS_HOST=127.0.0.1` i W1.15 propagation spec je registrovan. Raw per-spec log nije dostupan, pa se zaseban test-count za taj spec ne tvrdi. K6 smoke [`49493830160`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49493830160) je prošao. PR #209 je mergean na [`3703c31`](https://github.com/mudzy992/help-desk-enterprise/commit/3703c31ca600a7e2a321f134a7ed2383f641d784); post-merge master CI [`49497720912`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49497720912) je ukupno prošao, uključujući mapirani critical-flow E2E [`152384470677`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49497720912/job/152384470677). PG+Redis integration u post-merge runu je bio skipped po change-scopeu; real-Redis dokaz je pre-merge job iznad.
 
 Prvi PR run [`49485798180`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49485798180) pao je prije real-Redis suites: W1.9 timeline test očekivao je 100, ali je 15.12. već bilo 99 budućih prefiksa. Follow-up `42cbeec` je vezao test za zabilježeni baseline instant; ponovni PR run je zatim prošao. Full E2E, izvan mapiranog critical-flow dispatcha, ostaje odgođen do kraja vala.
 
@@ -71,6 +71,6 @@ Nema PostgreSQL migracije ni schema promjene. Promijenjeni event-loop i WebSocke
 
 ## 4. Granice i CI closeout
 
-Ovaj paket dokazuje bounded metric label/keyspace i W3C context propagation, ali ne uvodi span exporter, sampling policy, collector endpoint ili external tracing backend. Lokalni sandbox nije imao Redis servis; realni enqueue/worker put je pokrenut u zelenom PR PostgreSQL + Redis integration jobu. `BA-xcut-21` je zatvoren u W1.15 uz zeleni PR gate; merge je sljedeći standardni korak.
+Ovaj paket dokazuje bounded metric label/keyspace i W3C context propagation, ali ne uvodi span exporter, sampling policy, collector endpoint ili external tracing backend. Lokalni sandbox nije imao Redis servis; realni enqueue/worker put je pokrenut u zelenom pre-merge PostgreSQL + Redis integration jobu [`152366967964`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49493830184/job/152366967964). PR #209 je mergean na [`3703c31`](https://github.com/mudzy992/help-desk-enterprise/commit/3703c31ca600a7e2a321f134a7ed2383f641d784), a post-merge master run [`49497720912`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49497720912) prošao je; njegov PG+Redis job je preskočen po change-scopeu. Full E2E ostaje odgođen do kraja vala. Ostali cross-cutting nalazi (uključujući inbound rate limit) ostaju izvan ovog paketa.
 
-PR i CI evidencija je unesena iznad; merge SHA dopunjava se nakon mergea. Full E2E ostaje odgođen do kraja vala. Ostali cross-cutting nalazi (uključujući inbound rate limit) ostaju izvan ovog paketa.
+PR/CI, merge SHA i post-merge rezultat sada su zabilježeni iznad. `BA-xcut-21` je zatvoren nakon mergea; ostali nalazi iz audita 44 ostaju prema svojim statusima.
