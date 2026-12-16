@@ -539,6 +539,17 @@ jobs:
           npm run test:integration > /tmp/backend-integration.log 2>&1
           code=$?
           cat /tmp/backend-integration.log
+          w117_status=$(grep -E '^(PASS|FAIL) src/cli/safety/cli-operation-checkpoints.integration.spec.ts([[:space:]]|$)' /tmp/backend-integration.log | tail -n 1 || true)
+          if [ -n "$w117_status" ]; then
+            printf '### W1.17 PostgreSQL integration\n\n`%s`\n\n' "$w117_status" >> "$GITHUB_STEP_SUMMARY"
+            printf '::notice title=W1.17 PostgreSQL integration::%s\n' "$w117_status"
+            case "$w117_status" in
+              FAIL*) code=1 ;;
+            esac
+          elif [ "$code" -eq 0 ]; then
+            echo '::error title=W1.17 PostgreSQL integration missing::The PostgreSQL suite completed without a result for the registered W1.17 integration spec.'
+            code=1
+          fi
           measurement_line=$(grep -F 'W1.17_CLI_BUDGET_MEASUREMENT ' /tmp/backend-integration.log | tail -n 1 || true)
           if [ -n "$measurement_line" ]; then
             measurement="${measurement_line#*W1.17_CLI_BUDGET_MEASUREMENT }"
