@@ -157,6 +157,60 @@ model AuditLog {
   @@index([chainPartition, createdAt, id])
 }
 
+/// W1.17 (`BA-xcut-25`): authoritative current state for a resumable CLI
+/// operation. AuditLog is evidence, not checkpoint storage: retention/redaction
+/// may remove or rewrite audit rows. This row keeps only versioned identity,
+/// digests, numeric progress, aggregate counts and a caller-defined safe cursor.
+/// The lease token fences concurrent/stale resumes; checkpointSequence advances
+/// only in the transaction that also commits the business chunk and audit row.
+model CliOperationCheckpoint {
+  operationId         String                        @id @db.Uuid
+  command             String                        @db.VarChar(64)
+  commandVersion      Int
+  environment         String                        @db.VarChar(32)
+  targetFingerprint   String                        @db.VarChar(12)
+  inputManifestDigest String                        @db.VarChar(64)
+  stateManifestDigest String                        @db.VarChar(64)
+  status              CliOperationStatus            @default(RUNNING)
+  checkpointSequence  Int                           @default(0)
+  cursor              Json                          @default("{}")
+  progress            Int                           @default(0)
+  counts              Json                          @default("{}")
+  attempts            Int                           @default(1)
+  leaseToken          String?                       @db.Uuid
+  leaseExpiresAt      DateTime?
+  failureCode         String?                       @db.VarChar(64)
+  createdAt           DateTime                      @default(now())
+  updatedAt           DateTime                      @updatedAt
+  finishedAt          DateTime?
+  events              CliOperationCheckpointEvent[]
+
+  @@index([status, leaseExpiresAt], map: "cli_op_checkpoint_lease_idx")
+  @@index([command, environment, targetFingerprint, createdAt], map: "cli_op_checkpoint_target_idx")
+}
+
+/// Append-only progress evidence. The checkpoint row is the CAS-protected resume
+/// head; each event is inserted with the domain chunk and CLI audit event in one
+/// transaction. A migration trigger refuses event UPDATE/DELETE. `cursor` must be
+/// a bounded, non-sensitive, command-versioned JSON pointer; raw inputs never belong
+/// here. Owner policy retains terminal operations and full event history for at least
+/// 365 days from `finishedAt`; no purge path is implemented, and cleanup needs a
+/// separately reviewed and approved mechanism.
+model CliOperationCheckpointEvent {
+  operationId          String                 @db.Uuid
+  sequence             Int
+  cursor               Json
+  progress             Int
+  counts               Json
+  beforeManifestDigest String                 @db.VarChar(64)
+  afterManifestDigest  String                 @db.VarChar(64)
+  createdAt            DateTime               @default(now())
+  operation            CliOperationCheckpoint @relation(fields: [operationId], references: [operationId], onDelete: Restrict)
+
+  @@id([operationId, sequence])
+  @@index([createdAt], map: "cli_op_checkpoint_event_created_idx")
+}
+
 /// Paket 5.4.2 (stavka 3): delivery state of the security-audit webhook.
 /// A singleton row (`id = "default"`): the cursor of the last delivered (or
 /// quarantined) audit row, the start of the current failure streak and the

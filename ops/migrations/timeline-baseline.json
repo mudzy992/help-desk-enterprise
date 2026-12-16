@@ -1,9 +1,9 @@
 {
   "version": 1,
   "takenAt": "2026-10-29T00:00:00.000Z",
-  "rule": "existing prefixes are frozen; a new migration must be dated the day it is written, must sort after the newest prefix, and may not share its 14 digits with another migration",
+  "rule": "existing prefixes are frozen; a new migration must be dated the day it is written, must sort after the newest prefix, and may not share its 14 digits with another migration; the sole future-prefix exception is 20280118120000_w117_cli_operation_checkpoints and is not deployment approval",
   "futureDated": {
-    "count": 105,
+    "count": 106,
     "migrations": [
       "20261101090000_reporting_trends",
       "20261110090000_privacy",
@@ -109,7 +109,8 @@
       "20280114120000_w350_session_federated_assurance",
       "20280115120000_w351_export_truncation",
       "20280116120000_w385_audit_webhook_reconciliation",
-      "20280117120000_w386_audit_webhook_bigint_counters"
+      "20280117120000_w386_audit_webhook_bigint_counters",
+      "20280118120000_w117_cli_operation_checkpoints"
     ]
   },
   "prefixes": {
@@ -264,7 +265,8 @@
     "_w350_session_federated_assurance": "20280114120000",
     "_w351_export_truncation": "20280115120000",
     "_w385_audit_webhook_reconciliation": "20280116120000",
-    "_w386_audit_webhook_bigint_counters": "20280117120000"
+    "_w386_audit_webhook_bigint_counters": "20280117120000",
+    "_w117_cli_operation_checkpoints": "20280118120000"
   },
   "accepted": [
     {
@@ -286,6 +288,15 @@
       "migration": "20260911210000_ticket_archive_closed_indexes",
       "code": "duplikat-prefiksa-redoslijed-nije-deterministican",
       "reason": "Dijeli prefiks sa 20260911210000_guardrail_claims; isto obrazlozenje."
+    }
+  ],
+  "futurePrefixExceptions": [
+    {
+      "migration": "20280118120000_w117_cli_operation_checkpoints",
+      "prefix": "20280118120000",
+      "previousLatest": "20280117120000_w386_audit_webhook_bigint_counters",
+      "approvedAt": "2026-10-29",
+      "deploymentApproved": false
     }
   ]
 }

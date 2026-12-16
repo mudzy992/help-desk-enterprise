@@ -197,6 +197,13 @@ enum OutboxStatus {
   DEAD_LETTER
 }
 
+enum CliOperationStatus {
+  RUNNING
+  CHECKPOINTED
+  COMPLETED
+  FAILED
+}
+
 enum StorageWriteStatus {
   PENDING_PROMOTION
   PROCESSING
