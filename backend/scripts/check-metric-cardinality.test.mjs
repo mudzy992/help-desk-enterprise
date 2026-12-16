@@ -22,8 +22,8 @@ function manifestWithPaths(paths, method = 'GET') {
 test('the generated route manifest fits the central metric cardinality budget', () => {
   const result = inspectMetricCardinality(manifest, contract);
   assert.deepEqual(result.errors, []);
-  assert.equal(result.uniqueRouteCount, 513);
-  assert.equal(result.routeLabels, 514); // route templates + unmatched fallback
+  assert.equal(result.uniqueRouteCount, 514); // includes the W1.17 E2E target attestation route
+  assert.equal(result.routeLabels, 515); // route templates + unmatched fallback
   assert.equal(result.httpSeries, 36_864);
   assert.equal(result.redisMetricKeys, 1_754);
 });

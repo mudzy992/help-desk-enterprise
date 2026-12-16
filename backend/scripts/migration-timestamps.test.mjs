@@ -3,6 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { URL } from "node:url";
 import {
+  approvedFuturePrefixException,
   buildBaseline,
   parseMigrationPrefix,
   prismaOrder,
@@ -40,6 +41,34 @@ test("novi buduci timestamp je greska, zamrznuti postojeca dug ostaje", () => {
   const withNew = [...migrations, "20270101090000_b"].sort();
   const problems = validateMigrationTimestamps(withNew, baseline, {}, now).problems;
   assert.ok(problems.some((item) => item.startsWith("20270101090000_b: ") && item.includes(timestampCodes.newMigrationInFuture)));
+});
+
+test("odobren je samo jedan tačno imenovan future-prefix izuzetak; novi future prefiksi i dalje padaju", () => {
+  const exact = approvedFuturePrefixException;
+  const migrations = [exact.previousLatest, exact.migration].sort();
+  const baseline = baselineFor(migrations);
+  baseline.futurePrefixExceptions = [{ ...exact }];
+  assert.deepEqual(validateMigrationTimestamps(migrations, baseline, {}, now).problems, []);
+
+  const arbitrary = [...migrations, "20280119120000_w117_another_operation"].sort();
+  const arbitraryProblems = validateMigrationTimestamps(arbitrary, baseline, {}, now).problems;
+  assert.ok(arbitraryProblems.some((item) => item.startsWith("20280119120000_w117_another_operation: ")
+    && item.includes(timestampCodes.newMigrationInFuture)));
+  assert.ok(arbitraryProblems.some((item) => item.includes(timestampCodes.futureCountGrew)));
+
+  const samePrefixDifferentName = [...migrations, "20280118120000_another_migration"].sort();
+  const collisionProblems = validateMigrationTimestamps(samePrefixDifferentName, baseline, {}, now).problems;
+  assert.ok(collisionProblems.some((item) => item.includes(timestampCodes.duplicatePrefix)));
+  assert.ok(collisionProblems.some((item) => item.includes(timestampCodes.newMigrationInFuture)));
+
+  const sameNameDifferentPrefix = [exact.previousLatest, "20280119120000_w117_cli_operation_checkpoints"].sort();
+  const changedProblems = validateMigrationTimestamps(sameNameDifferentPrefix, baseline, {}, now).problems;
+  assert.ok(changedProblems.some((item) => item.includes(timestampCodes.prefixChanged)));
+
+  const unrecordedBaseline = { ...baseline };
+  delete unrecordedBaseline.futurePrefixExceptions;
+  assert.ok(validateMigrationTimestamps(migrations, unrecordedBaseline, {}, now).problems
+    .some((item) => item.includes(timestampCodes.futurePrefixExceptionNotExact)));
 });
 
 test("promjena postojeceg prefiksa je greska — istorija se ne relabeluje", () => {
@@ -120,14 +149,16 @@ test("stvarni korpus prolazi timeline gate sa zapisanim baseline-om i redoslijed
   const result = validateMigrationTimestamps(migrations, baseline, order, baselineInstant);
   assert.deepEqual(result.problems, []);
   assert.ok(migrations.length > 100, "the corpus should be read, not assumed");
-  // The debt is recorded, not implied: the finding says "in the future, up to 2027-10",
-  // the corpus says 105 of 154 and up to 2028-01-17.
-  assert.equal(baseline.futureDated.count, 105);
+  // The debt is recorded, not implied: 105 original future-dated migrations plus
+  // the single named W1.17 exception, ending at the explicitly approved prefix.
+  assert.equal(baseline.futureDated.count, 106);
+  assert.deepEqual(baseline.futurePrefixExceptions, [{ ...approvedFuturePrefixException }]);
+  assert.equal(migrations.at(-1), approvedFuturePrefixException.migration);
   assert.equal(baseline.accepted.length, 4);
   /*
-    At the baseline snapshot, 105 valid prefixes were future-dated. The impossible
-    24:00/25:00 pair cannot be dated at all, so they are counted as defects, not as
-    future dates. Pinning the validation instant keeps this debt assertion stable.
+    At the baseline snapshot, 105 existing valid prefixes were future-dated; the
+    named W1.17 chronology exception is the one additional prefix. The impossible
+    24:00/25:00 pair cannot be dated at all, so it remains defects, not future dates.
   */
   assert.equal(result.futureDated, baseline.futureDated.count);
   assert.equal(result.knownDefects.length, 4);

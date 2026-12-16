@@ -344,6 +344,7 @@ describeIfDatabase('generic CLI durable resume and fencing (real PostgreSQL, W1.
         fixtureBytesPerRow: payload.length,
         rowsPerChunk,
         observedMaxRowsPerChunk,
+        maxRowsPerChunk: budget.maxRowsPerChunk,
         statements: stats.statements,
         maxStatements: budget.maxStatements,
         transactions: stats.transactionCount,

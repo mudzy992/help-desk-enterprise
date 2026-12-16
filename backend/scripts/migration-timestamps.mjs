@@ -11,17 +11,21 @@
 
   What the audit found (2026-10-24) was that the prefix had drifted into the future
   — up to 2027-10 — so a timestamp no longer said when a migration was written. What
-  this file found on the current corpus (2026-10-29) is worse than that, and worse
-  than the audit knew:
+  the original corpus baseline (2026-10-29) was worse than that, and worse than
+  the audit knew:
 
-    * **105 of 154** migrations carry a date in the future (up to 2028-01-17);
+    * **105 of 154** original migrations carried a date in the future (up to
+      2028-01-17); the recorded baseline is now 106 of 155 after the one approved
+      W1.17 exception at `20280118120000`;
     * **two of them carry an impossible time** — `20271130240000` and
       `20271130250000` are "24:00:00" and "25:00:00", which no clock produces;
     * **two pairs share one prefix** — `20260910200000` and `20260911210000` each
       have two migrations, so the "order" between those four is decided by the
       rest of the directory name, i.e. by the English words in it;
-    * the prefix of the newest migration is `20280117120000`, so a migration
-      written *today* has nowhere to sort except after the future.
+    * the previous newest prefix was `20280117120000`, so an ordinary migration
+      written *today* had nowhere to sort after it; only the exact W1.17 migration
+      `20280118120000_w117_cli_operation_checkpoints` is exempted, by recorded owner
+      approval. Every other new future prefix remains rejected.
 
   A linter cannot rewrite history: renaming a migration that is already applied on
   a real database is a correctness bug, not a cleanup. So this gate does what the
@@ -32,15 +36,17 @@
       pair of names;
     * **the future cannot grow** — the count of future-dated prefixes may not
       increase over the recorded baseline, and a *new* migration may not be
-      future-dated at all;
+      future-dated except for the exact, code-pinned W1.17 name/prefix recorded in
+      the baseline; a second exception or a different future prefix fails;
     * **the format is enforced** — 14 digits, a real calendar date and a real time
       (`00`–`23` hours), unique prefix;
     * **the release order is a checked-in list** — `ops/migrations/order.json`
       holds the exact order Prisma will use, so a reorder is a visible diff.
 
-  The baseline numbers are deliberately recorded with the finding, not hidden: the
-  next migration is the first one that cannot be future-dated, and the debt shrinks
-  only by new work, never by relabelling old files.
+  The baseline numbers and the sole exception are deliberately recorded, not
+  hidden. The exception solves only W1.17; it does not authorize another future
+  prefix. A later migration still needs a separately valid chronology decision,
+  and no applied migration may be relabelled to manufacture an earlier slot.
 */
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -48,6 +54,14 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const prefixPattern = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})_/u;
+
+export const approvedFuturePrefixException = Object.freeze({
+  migration: "20280118120000_w117_cli_operation_checkpoints",
+  prefix: "20280118120000",
+  previousLatest: "20280117120000_w386_audit_webhook_bigint_counters",
+  approvedAt: "2026-10-29",
+  deploymentApproved: false,
+});
 
 export const timestampCodes = Object.freeze({
   malformed: "timestamp-nije-14-cifara-datum-vrijeme",
@@ -57,6 +71,8 @@ export const timestampCodes = Object.freeze({
   prefixChanged: "postojeci-prefiks-je-promijenjen",
   newMigrationInFuture: "nova-migracija-ima-buduci-timestamp",
   futureCountGrew: "broj-buducih-timestampa-je-porastao",
+  futurePrefixExceptionNotExact: "izuzetak-buduceg-prefiksa-nije-tacan",
+  futurePrefixExceptionMigrationMissing: "migracija-odobrenog-izuzetka-nedostaje",
   orderDrift: "release-redoslijed-se-razlikuje-od-zapisanog",
   baselineStale: "baseline-pominje-migraciju-koje-nema",
 });
@@ -154,6 +170,27 @@ export function validateMigrationTimestamps(migrations, baseline = {}, order = {
   const knownDefects = [];
 
   const frozen = baseline.prefixes ?? {};
+  const recordedExceptionValue = baseline.futurePrefixExceptions;
+  const recordedExceptions = Array.isArray(recordedExceptionValue) ? recordedExceptionValue : [];
+  const exceptionPolicyPresent = Object.prototype.hasOwnProperty.call(baseline, "futurePrefixExceptions");
+  const exceptionMigrationPresent = migrations.includes(approvedFuturePrefixException.migration);
+  if (exceptionPolicyPresent || exceptionMigrationPresent) {
+    const recorded = recordedExceptions[0];
+    const expectedFields = Object.keys(approvedFuturePrefixException);
+    const exactRecord = recordedExceptions.length === 1
+      && recorded !== null
+      && typeof recorded === "object"
+      && Object.keys(recorded).length === expectedFields.length
+      && expectedFields.every((key) => recorded[key] === approvedFuturePrefixException[key]);
+    if (!exactRecord) {
+      problems.push(`${timestampCodes.futurePrefixExceptionNotExact}: only ${approvedFuturePrefixException.migration}@${approvedFuturePrefixException.prefix} is approved`);
+    }
+    const exceptionIndex = migrations.indexOf(approvedFuturePrefixException.migration);
+    const previousIndex = migrations.indexOf(approvedFuturePrefixException.previousLatest);
+    if (exceptionIndex < 0 || previousIndex < 0 || previousIndex >= exceptionIndex) {
+      problems.push(`${timestampCodes.futurePrefixExceptionMigrationMissing}: ${approvedFuturePrefixException.migration} must sort after ${approvedFuturePrefixException.previousLatest}`);
+    }
+  }
   const today = new Date(now).setUTCHours(0, 0, 0, 0);
   const futureNow = [];
   for (const [name, result] of parsed) {

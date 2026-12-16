@@ -539,6 +539,39 @@ jobs:
           npm run test:integration > /tmp/backend-integration.log 2>&1
           code=$?
           cat /tmp/backend-integration.log
+          measurement_line=$(grep -F 'W1.17_CLI_BUDGET_MEASUREMENT ' /tmp/backend-integration.log | tail -n 1 || true)
+          if [ -n "$measurement_line" ]; then
+            measurement="${measurement_line#*W1.17_CLI_BUDGET_MEASUREMENT }"
+            if ! node - "$measurement" <<'NODE'
+          const measurement = JSON.parse(process.argv[2]);
+          const positive = [measurement.fixtureRows, measurement.observedMaxRowsPerChunk,
+            measurement.maxRowsPerChunk, measurement.statements, measurement.maxStatements, measurement.transactions,
+            measurement.maxTransactionMs, measurement.transactionTimeoutMs,
+            measurement.elapsedMs, measurement.maxRuntimeMs];
+          if (measurement.command !== 'config-version-snapshots' || measurement.fixtureRows !== 8000 ||
+              !Array.isArray(measurement.rowsPerChunk) || measurement.rowsPerChunk.length === 0 ||
+              positive.some((value) => !Number.isFinite(value) || value <= 0) ||
+              measurement.rowsPerChunk.some((value) => !Number.isInteger(value) || value <= 0) ||
+              measurement.rowsPerChunk.reduce((sum, value) => sum + value, 0) !== measurement.fixtureRows ||
+              measurement.observedMaxRowsPerChunk > measurement.maxRowsPerChunk ||
+              measurement.statements >= measurement.maxStatements ||
+              measurement.maxTransactionMs > measurement.transactionTimeoutMs ||
+              measurement.elapsedMs > measurement.maxRuntimeMs) {
+            console.error('W1.17 measurement is malformed or outside its declared CLI budget.');
+            process.exit(1);
+          }
+          NODE
+            then
+              echo '::error title=W1.17 CLI budget measurement invalid::The measured budget record failed its structural or bound checks.'
+              code=1
+            else
+              printf '### W1.17 CLI budget calibration\n\n```json\n%s\n```\n' "$measurement" >> "$GITHUB_STEP_SUMMARY"
+              printf '::notice title=W1.17 CLI budget calibration::%s\n' "$measurement"
+            fi
+          elif [ "$code" -eq 0 ]; then
+            echo '::error title=W1.17 CLI budget measurement missing::The PostgreSQL integration run completed without the 8,000-row calibration record.'
+            code=1
+          fi
           if [ "$code" -ne 0 ]; then
             node - <<'NODE'
           const text = require('node:fs').readFileSync('/tmp/backend-integration.log', 'utf8').slice(-20_000);

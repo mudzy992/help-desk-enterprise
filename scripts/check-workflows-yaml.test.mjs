@@ -366,6 +366,11 @@ test("backend integration job ima disposable PostgreSQL/Redis i ulazi u završni
   assert.ok(integration.includes("npm run db:restore:test"));
   assert.ok(integration.includes("npm run db:budget:check"));
   assert.ok(integration.includes("npm run test:integration"));
+  assert.ok(integration.includes("W1.17_CLI_BUDGET_MEASUREMENT"));
+  assert.ok(integration.includes("GITHUB_STEP_SUMMARY"));
+  assert.ok(integration.includes("measurement.maxRowsPerChunk"));
+  assert.ok(integration.includes("measurement.maxTransactionMs"));
+  assert.ok(integration.includes("measurement.elapsedMs"));
   assert.ok(gate.includes("needs: [changes, backend, backend-integration,"));
   assert.ok(gate.includes("needs.backend-integration.result"));
 });

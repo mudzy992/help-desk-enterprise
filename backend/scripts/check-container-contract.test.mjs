@@ -1,4 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { URL } from "node:url";
 import { test } from "node:test";
 import { validateContainerContract } from "./check-container-contract.mjs";
 
@@ -178,4 +183,31 @@ test("operator profile is isolated, non-root and filters E2E actor provisioning 
   const problems = validateContainerContract(unsafe, composeWithoutProfile);
   assert.ok(problems.some((problem) => problem.includes("E2E actor provisioning must be removed")));
   assert.ok(problems.some((problem) => problem.includes("ops-only profile")));
+});
+
+test("runtime package probe survives the container shell and preserves only bootstrap scripts", () => {
+  const runtimeScript = readFileSync(new URL("./test-container-runtime.sh", import.meta.url), "utf8");
+  const oneLiner = /node -e "([^"\n]+)"/u.exec(runtimeScript)?.[1];
+  assert.ok(oneLiner, "runtime probe must contain its inline Node assertion");
+  assert.ok(!oneLiner.includes("'"), "single quotes would terminate the outer `sh -c` script");
+  assert.ok(!oneLiner.includes('"'), "unescaped double quotes would terminate the inline Node argument");
+
+  const root = mkdtempSync(path.join(os.tmpdir(), "container-runtime-package-"));
+  try {
+    const packagePath = path.join(root, "package.json");
+    const runProbe = (scripts) => {
+      writeFileSync(packagePath, JSON.stringify({ scripts }), "utf8");
+      return spawnSync("sh", ["-eu", "-c", `node -e "${oneLiner}"`], {
+        cwd: root,
+        encoding: "utf8",
+      });
+    };
+    const safe = runProbe({ "db:seed": "node seed.js", "db:init": "node init.js" });
+    assert.equal(safe.status, 0, safe.stderr);
+
+    const leaked = runProbe({ "db:seed": "node seed.js", "db:init": "node init.js", "cli:unsafe": "node unsafe.js" });
+    assert.equal(leaked.status, 1, leaked.stderr);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

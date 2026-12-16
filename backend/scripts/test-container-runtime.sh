@@ -39,7 +39,7 @@ docker run --rm \
     for cli in apply-settings assets-directory-sync assets-import assets-seed-demo change-log-integrity change-log-retention classify-service-form-patterns config-package config-version-snapshots ensure-e2e-actors install-rerun privacy-replay rekey-asset-licenses report-role-assignment-anomalies reset-mfa seed-default-role-permissions secrets settings-secret-inventory; do
       test ! -e "dist/src/cli/$cli.js"
     done
-    node -e "const scripts=JSON.parse(require('node:fs').readFileSync('package.json','utf8')).scripts||{};const operational=Object.keys(scripts).filter(n=>n.startsWith('cli:')||n==='authz:assignments:report'||n==='service-forms:patterns:audit');if(operational.length!==0)process.exit(1);if(!scripts['db:seed']||!scripts['db:init'])process.exit(1)"
+    node -e "const scripts=JSON.parse(require(/node:fs/.source).readFileSync(/package.json/.source,/utf8/.source)).scripts||{};const operational=Object.keys(scripts).filter(n=>n.startsWith(/cli:/.source)||/^authz:assignments:report$/.test(n)||/^service-forms:patterns:audit$/.test(n));const bootstrap=Object.keys(scripts);if(operational.length!==0)process.exit(1);if(!bootstrap.some(n=>/^db:seed$/.test(n))||!bootstrap.some(n=>/^db:init$/.test(n)))process.exit(1)"
     test -f dist/src/seed-database.js
     touch /tmp/safety-net
     touch "$UPLOAD_ROOT/safety-net"
