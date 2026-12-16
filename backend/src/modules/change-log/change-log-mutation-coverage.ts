@@ -222,6 +222,13 @@ export {
 */
 export const changeLogMutationDispositions: readonly ChangeLogMutationDisposition[] = Object.freeze([
   {
+    module: 'cli/config-version-snapshots.ts',
+    entityTypes: [changeLogEntityTypes.configVersion],
+    category: 'audit-log-owner',
+    reason:
+      'W1.17 backfill fills only SHA-256/byte-count metadata derived from the unchanged snapshot; each checkpoint and the terminal operation are recorded in AuditLog.',
+  },
+  {
     module: 'cli/secrets.ts',
     entityTypes: [changeLogEntityTypes.setting],
     category: 'audit-log-owner',
