@@ -702,7 +702,16 @@ jobs:
           fi
           exit "$code"
       - name: Verify the separate operator artifact is one-shot and excludes E2E provisioning
-        run: npm run container:operator:test -- help-desk-backend:operator
+        run: |
+          set +e
+          npm run container:operator:test -- help-desk-backend:operator > /tmp/backend-operator.log 2>&1
+          code=$?
+          cat /tmp/backend-operator.log
+          if [ "$code" -ne 0 ]; then
+            message=$(node -e 'const text = require("node:fs").readFileSync("/tmp/backend-operator.log", "utf8").slice(-3000); process.stdout.write(text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A"))')
+            echo "::error title=Backend operator artifact failure::$message"
+          fi
+          exit "$code"
       - name: Enforce zero high/critical image vulnerabilities
         if: always() && steps.image-vulnerabilities.outputs.count != '0'
         run: |

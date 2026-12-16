@@ -194,12 +194,20 @@ describeIfDatabase('CLI demo inventory guard and operator audit (PostgreSQL, W1.
     expect(second).toMatchObject({ alreadyPresent: true, assets: 0 });
     expect(await prisma.asset.count({ where: { notes: 'DEMO' } })).toBe(demoBefore);
     const rows = await prisma.auditLog.findMany({
-      where: { action: auditLogActions.cliCommandExecuted },
+      where: {
+        action: auditLogActions.cliCommandExecuted,
+        entityId: `${command}@staging:a15f00f00101`,
+        actorUserId: operatorId,
+      },
       orderBy: [{ createdAt: 'desc' }],
-      take: 1,
+      take: 2,
       select: { metadata: true },
     });
-    expect(rows[0]?.metadata).toMatchObject({ outcome: 'started' });
+    expect(rows[0]?.metadata).toMatchObject({
+      outcome: 'completed',
+      counts: { assets: 0, locations: 0, licenses: 0, contracts: 0, linkedTickets: 0, alreadyPresent: 1 },
+    });
+    expect(rows[1]?.metadata).toMatchObject({ outcome: 'started' });
     await expect(planDemoInventory(prisma)).resolves.toMatchObject({ alreadyPresent: true });
   });
 

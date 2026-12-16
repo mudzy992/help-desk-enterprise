@@ -485,6 +485,7 @@ test("W1.17 CLI manifest and both image boundaries are required in CI", () => {
   assert.ok(container.includes("docker build --pull --target runtime"));
   assert.ok(container.includes("docker build --pull --target operator"));
   assert.ok(container.includes("npm run container:operator:test"));
+  assert.ok(container.includes("Backend operator artifact failure"));
 });
 
 test("install-wizard global setup requires the disposable target pins", () => {
