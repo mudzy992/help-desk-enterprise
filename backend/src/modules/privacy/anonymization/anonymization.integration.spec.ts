@@ -734,7 +734,7 @@ describeIfDatabase('anonymization (integration)', () => {
     expect(await runPrivacyReplay(prisma, ledger, { apply: true, exportLedger: false }, (l) => lines.push(l))).toBe(0);
     expect(lines).toContain('to_replay=0');
     expect(await runPrivacyReplay(prisma, ledger, { apply: false, exportLedger: true }, (l) => lines.push(l))).toBe(0);
-    expect(lines).toContain('export_ledger added=0');
+    expect(lines).toContain('export_ledger dry_run_add=0; no entries appended (add --apply after operator approval)');
   });
 
   /*

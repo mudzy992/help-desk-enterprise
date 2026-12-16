@@ -48,7 +48,7 @@ describeIfDatabase('CLI demo inventory guard and operator audit (PostgreSQL, W1.
     operatorUserId: operatorId,
     confirmation: `${command}@${outcomeTarget.environment}:${outcomeTarget.fingerprint}`,
   });
-  const target = { environment: 'staging' as const, fingerprint: 'w15prooffp01' };
+  const target = { environment: 'staging' as const, fingerprint: 'a15f00f00101' };
 
   beforeAll(async () => {
     prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url! }) });
@@ -172,11 +172,11 @@ describeIfDatabase('CLI demo inventory guard and operator audit (PostgreSQL, W1.
     const [started, completed] = rows.slice(-2);
     expect(started).toMatchObject({
       entityType: 'cli_command',
-      entityId: `${command}@staging:w15prooffp01`,
+      entityId: `${command}@staging:a15f00f00101`,
       actorUserId: operatorId,
       organizationalUnitId: null,
       chainPartition: 'global',
-      metadata: expect.objectContaining({ outcome: 'started', mode: 'apply', targetFingerprint: 'w15prooffp01' }),
+      metadata: expect.objectContaining({ outcome: 'started', mode: 'apply', targetFingerprint: 'a15f00f00101' }),
     });
     expect((started?.metadata as { counts?: unknown }).counts).toBeUndefined();
     expect(completed?.metadata).toMatchObject({
@@ -244,7 +244,7 @@ describeIfDatabase('CLI demo inventory guard and operator audit (PostgreSQL, W1.
       select: { metadata: true, actorUserId: true, entityId: true, hash: true, previousHash: true },
     });
     expect(completed?.actorUserId).toBe(operatorId);
-    expect(completed?.entityId).toBe(`${command}@staging:w15prooffp01`);
+    expect(completed?.entityId).toBe(`${command}@staging:a15f00f00101`);
     expect(completed?.metadata).toMatchObject({
       outcome: 'completed',
       counts: { assets: removed.assets, locations: removed.locations, retainedAssets: 1 },
