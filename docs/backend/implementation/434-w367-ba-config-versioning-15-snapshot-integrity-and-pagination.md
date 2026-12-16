@@ -56,16 +56,22 @@ Provjera je ugrađena svuda gdje se iz snimka **odlučuje**: `get`, `diff` (oba 
 
 Veličina se čita iz `snapshotBytes` (zapisano pri pisanju), a računa iz sadržaja za redove bez kolone — tabela bez kolone je upravo slučaj kada veličina još nije poznata.
 
-### 2.4 Backfill: `npm run cli:config-version-snapshots`
+### 2.4 Backfill: `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh config-version-snapshots`
 
 Migracija dodaje kolone, ne otiske. Postojeće redove fingerprintuje CLI:
 
 ```
-node dist/src/cli/config-version-snapshots.js verify
-node dist/src/cli/config-version-snapshots.js backfill [--dry-run]
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh config-version-snapshots verify
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh config-version-snapshots backfill  # read-only preview
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh config-version-snapshots backfill \
+  --apply --reason "fingerprint legacy snapshots" --operator admin@example.invalid \
+  --confirm "config-version-snapshots@staging:<target-fingerprint>" \
+  --operation-id 8be08176-1297-47f2-b9a7-f037cbb070b8
 ```
 
-`backfill` piše **samo** redove bez otiska (`updateMany where snapshotHash: null`), pa je ponovno pokretanje no-op. Neslaganje se **nikad ne „popravlja"**: stari hash je dokaz da se sadržaj pomjerio, a prepisivanje bi izbrisalo dokaz. `verify` izlazi sa kodom 1 ako nađe ijedan `corrupt`, a `backfill` sa istim kodom samo prijavi; oba rade u batch-evima po `id`, pa ne učitavaju tabelu u memoriju.
+`backfill` fingerprintuje **samo** redove bez otiska i koristi W1.17 persisted checkpoint. `--operation-id` je UUID koji veže command version, target, safe input manifest i state na version-keyset continuation boundary; čuvati ga zajedno sa istim `--limit` vrijednostima za restart/resume. Ako ga operator ne zada, apply generiše i ispiše UUID prije prve mutacije. Svaki bounded chunk zapisuje hashove, cursor/count/state digest, checkpoint event i `cli.command.executed` audit u istoj PostgreSQL transakciji. Target/input/state mismatch i aktivni lease odbijaju nastavak; expired lease može se preuzeti, a stale worker je fenced. `backfill` nikad ne prepisuje postojeći hash. Neslaganje se **nikad ne „popravlja"**: stari hash je dokaz da se sadržaj pomjerio, a prepisivanje bi izbrisalo dokaz. `verify` izlazi sa kodom 1 ako nađe ijedan `corrupt`, a `backfill` sa istim kodom samo prijavi; oba rade u bounded keyset batch-evima po verziji bez učitavanja cijele tabele u memoriju.
+
+Za restart pokreni istu `backfill --apply` komandu na istom declared targetu, sa istim `--limit` i **istim** UUID-em: `--operation-id 8be08176-1297-47f2-b9a7-f037cbb070b8`. Pri svakom pokušaju se ponovo provjeravaju aktivni administratorski operator, razlog i target-bound potvrda. Drugi input digest, target ili promijenjeni još-neobrađeni page state se ne spaja sa starim operationom; nakon takvog mismatch-a pregledati stanje i započeti novu svjesno odobrenu operaciju.
 
 ## 3. Dokaz
 
@@ -75,7 +81,8 @@ node dist/src/cli/config-version-snapshots.js backfill [--dry-run]
 | unit | `config-version-page.spec.ts` (3) | clamp limita (0, −10, `NaN`, 100+), cursor samo kao broj verzije, `hasMore`/`nextCursor` uvijek zajedno, prazna stranica |
 | unit | `config-versioning.list.spec.ts` (6) | stranica bez parsiranja snimka (snimak ne izlazi u redu liste); cursor + `status` proslijeđeni; oštećen red prikazan kao `corrupt` bez rušenja stranice; neispravan cursor odbijen **prije** upita; `get` odbija izmijenjen snimak; red bez otiska se i dalje čita kao `untracked`; diff odbija izmijenjen krak, preveliki krak i previše promjena |
 | unit | `create-config-version-row.spec.ts` (+2) | hash i veličina u istoj naredbi kao snimak; preveliki snimak odbijen **prije** inserta |
-| unit | `config-version-snapshots.spec.ts` (3) | tri stanja i imena oštećenih verzija; `backfill` traži samo redove bez otiska; neslaganje se prijavljuje, ne prepisuje |
+| unit | `config-version-snapshots.spec.ts` (4) | tri stanja i imena oštećenih verzija; `backfill` traži samo redove bez otiska; mismatch se prijavljuje, ne prepisuje; operation ID se normalizuje/validira, a safe input digest veže normalizovani page size |
+| integration (registrovano; lokalno preskočeno) | `cli-operation-checkpoints.integration.spec.ts` (3 scenarija) | restart/lease fencing, target/input/state mismatch, konkurentni claim, audit rollback i W1.17 `config-version-snapshots backfill` caller na PostgreSQL-u; lokalno nije izvršeno jer `PRIVACY_IT_DATABASE_URL` nije postavljen |
 | unit | `database-runtime-contract.spec.ts` | readiness je vezan na novu migraciju (literalno, svjesna izmjena) |
 | frontend | `critical-api-parsers.spec.ts` (+1) | stranica se parsira; stari oblik (goli niz) pada; `hasMore` bez `nextCursor` (i obrnuto) pada; nepoznato stanje otiska pada |
 | frontend | `use-config-versions.spec.tsx` (+2, ukupno 5) | `loadMore` dodaje stranicu **tačno jednom** (duplikat iz inkluzivnog cursora se odbacuje); zaostali „load more" ne lijepi se na noviju osvježenu listu; `hasMore`/`nextCursor` prate server |

@@ -6,6 +6,7 @@ import {
 import { ApiClient, ApiRequestError } from './api-client';
 import { assertDisposableTestAccount } from './disposable-account';
 import { readE2EEnvironment } from './environment';
+import { requireE2ETargetAttestation } from './e2e-target-attestation';
 
 type OrganizationalUnitNode = {
   readonly id: string;
@@ -18,6 +19,15 @@ type OrganizationalUnitNode = {
  */
 export async function provisionTestActors(api: ApiClient): Promise<void> {
   const env = readE2EEnvironment();
+  await requireE2ETargetAttestation({
+    apiUrl: env.apiUrl,
+    expectedTargetId: process.env.E2E_TARGET_ID?.trim(),
+    expectedDatabaseFingerprint: process.env.E2E_TARGET_DATABASE_FINGERPRINT?.trim(),
+    databaseUrl: env.databaseUrl,
+    sshTunnelHost: process.env.E2E_SSH_HOST,
+    sshTunnelAttested: process.env.E2E_DATABASE_TUNNEL_ATTESTED === 'true',
+    attestedDatabaseName: process.env.E2E_TARGET_DATABASE_NAME,
+  });
   assertDisposableTestAccount(env.userEmail, 'overwrite the password');
   assertDisposableTestAccount(env.agentEmail, 'overwrite the password');
   if (!api.hasSession()) {

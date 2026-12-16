@@ -278,17 +278,19 @@ checklistu u `docs/ops/test-okruzenje-1.8.md` §2.1.
 
 ## 9. Povezivanje helpdesk aplikacije
 
-Sve postavke odjednom (s servera, iz ovog direktorija):
+Sve postavke odjednom (s servera, iz ovog direktorija), samo na disposable development stacku:
 
-```bash
-./apply-settings.sh --dry-run   # validacija
-./apply-settings.sh             # upis kroz istu validaciju i change log kao UI
+```sh
+OPS_TARGET_ENVIRONMENT=development ./apply-settings.sh --dry-run
+# Pregledaj target i frazu; ponovi samo uz aktivnog admina i tačnu confirmation phrase.
+OPS_TARGET_ENVIRONMENT=development OPS_OPERATOR=admin@firma.ba \
+  OPS_CONFIRM='apply-settings@development:<fingerprint>' ./apply-settings.sh --apply
 ```
 
 Skripta čita `.env` (SVC_BIND_PASSWORD, SAMBA_FQDN/SAMBA_HOSTNAME/SAMBA_REALM,
-LDAP_BASE_DN) i upisuje `private.auth.*` ključeve preko
-`node dist/src/cli/apply-settings.js` u backend kontejner (auto-detekcija radi i
-za Coolify imena kontejnera; `BACKEND_CONTAINER=<ime>` za ručni izbor).
+LDAP_BASE_DN) i šalje `private.auth.*` payload samo na stdin `ops/run-cli.sh`, koji ga
+izvršava u zasebnom non-root `operator` imageu. API/worker kontejner se ne koristi; target environment
+mora odgovarati `DEPLOYMENT_ENV` u root Compose `.env`.
 
 ## 10. Rješavanje problema
 

@@ -110,9 +110,10 @@ Uz fix ide alat koji odgovara na pitanje „u kojem stanju je svaki secret red" 
 dovodi u red **provjereno**:
 
 ```
-node dist/src/cli/settings-secret-inventory.js            # read-only inventar
-node dist/src/cli/settings-secret-inventory.js --apply \
-  --confirm-key-id <key_id iz dry runa> --reason "..."
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh settings-secret-inventory  # read-only inventar
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh settings-secret-inventory --apply \
+  --confirm-key-id <key_id iz dry runa> --reason "..." --operator admin@example.invalid \
+  --confirm "settings-secret-inventory@staging:<target-fingerprint>"
 ```
 
 - **klasifikacija po redu**: `ok` (envelope koji otvara trenutni ključ), `previous-key` (otvara ga samo
@@ -202,10 +203,14 @@ counts: unreadable=0 malformed=0 non-string=0 previous-key=0 plaintext=5 ok=1 em
 **Popravka nije izvršena u ovom paketu, svjesno.** `--apply` bi zamijenio plaintext LDAPS red envelopeom;
 ako se u trenutku izvršenja na stacku vrti build stariji od ovog paketa, taj isti red bi se čitao kao šifrat
 i bind bi pao — tačno kvar koji korisnik zabranjuje. Redoslijed je zato: potvrdi da je `master` (`077a9b3c`
-ili noviji) deployan, pa pusti popravku (isti posao, `settings_secret_inventory_apply=true`):
+ili noviji) deployan, pa pusti popravku kroz `workflow_dispatch` (`settings_secret_inventory_apply=true`);
+prvo potvrdi staging fingerprint iz prethodnog read-only prolaza i dostavi operator email i typed target phrase.
+Na deployment hostu ekvivalentni poziv prolazi kroz operator image:
 
 ```
-node dist/src/cli/settings-secret-inventory.js --apply --confirm-key-id b32d995169d9 --reason "W3.24 backfill"
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh settings-secret-inventory --apply \
+  --confirm-key-id b32d995169d9 --reason "W3.24 backfill" --operator admin@example.invalid \
+  --confirm "settings-secret-inventory@staging:<target-fingerprint>"
 ```
 
 Komanda odbija upis sa drugim `key_id`, odbija `key_source=development` bez `--allow-development-key`, i
@@ -214,8 +219,7 @@ i `failed` imenuje ključ — ništa se ne „popravlja u tišini".
 
 ## 10. Prvi `--apply` na živom stacku (2026-10-29) i popravka audit ugovora
 
-Operater je pustio popravku na svom stacku (`node dist/src/cli/settings-secret-inventory.js --apply
---confirm-key-id b32d995169d9 --reason "W3.24 backfill"`, `key_source=mfa-derived`):
+Operater je pustio popravku na svom stacku kroz tadašnji runner-side CLI poziv (prije W1.17 image boundary promjene), sa `--confirm-key-id b32d995169d9`, razlogom `W3.24 backfill` i `key_source=mfa-derived`; ta istorijska putanja nije preporučena za nove operacije:
 
 ```
 repair: repaired=5 verified=5 concurrent_skip=0 failed=0 untouched=0

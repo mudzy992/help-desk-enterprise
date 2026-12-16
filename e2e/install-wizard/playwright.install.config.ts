@@ -9,12 +9,12 @@ dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 
   This config is deliberately separate from `e2e/playwright.config.ts`:
 
-  * its `globalSetup` is `waitForStack` only. The shared setup calls
-    `ensureInstall`, which completes the installation through the API before any
-    spec runs — the exact thing these two specs exist to prove through the UI;
+  * its `globalSetup` waits for the stack and attests the pinned disposable target,
+    but does not call `ensureInstall`. The shared setup completes the installation
+    through the API before any spec runs — the exact thing these two specs exist to prove through the UI;
   * the specs need an installation that is **not** finished (an empty database,
     or one whose wizard was reopened with `INSTALL_ALLOW_RERUN`/
-    `npm run cli:install-rerun`).
+    `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh install-rerun`).
 
   The spec **files** live in `e2e/tests/` (they continue the shared sequence:
   …, 50, 51, 52, 53), so nobody has to guess where they are; the shared config keeps

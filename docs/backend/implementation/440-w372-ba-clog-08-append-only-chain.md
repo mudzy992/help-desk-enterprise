@@ -90,13 +90,13 @@ Prvi prekid zaustavlja verifikaciju i imenuje red, particiju i poziciju. Redovi 
 `src/cli/change-log-integrity.ts` je posao za operatera i cron:
 
 ```bash
-node dist/src/cli/change-log-integrity.js verify [--partition=<p>] [--checkpoint=<id>|latest] [--json]
-node dist/src/cli/change-log-integrity.js checkpoint [--note="prije arhive"]
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh change-log-integrity verify [--partition=<p>] [--checkpoint=<id>|latest] [--json]
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh change-log-integrity checkpoint [--note="prije arhive"]
 ```
 
 - `verify` čita **stranicu po stranicu** (cursor po `(chainPartition, createdAt, id)`) i verifikuje svaku stranicu protiv glava koje je prethodna proizvela — učitavanje cijelog change loga u memoriju radi pitanja „je li ispravan" bilo bi drugi incident.
 - Exit kodovi: **0** ispravan, **2** prekid, **1** komanda nije mogla da se izvrši.
-- `checkpoint` upisuje glave i otisak; `verify --checkpoint=latest` nastavlja od njih.
+- `checkpoint` bez `--apply` je samo plan; objava glava i otiska traži `--apply --reason "…" --operator <admin> --confirm "change-log-integrity@staging:<target-fingerprint>"`. `verify --checkpoint=latest` nastavlja od objavljenog checkpointa.
 
 ## 6. Površina
 

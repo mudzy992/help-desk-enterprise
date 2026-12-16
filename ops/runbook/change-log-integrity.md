@@ -15,10 +15,10 @@ dokazati.
 
 ## Kako se provjerava
 
-```bash
-docker exec -i <backend> node dist/src/cli/change-log-integrity.js verify
-docker exec -i <backend> node dist/src/cli/change-log-integrity.js verify --partition=ticket
-docker exec -i <backend> node dist/src/cli/change-log-integrity.js verify --checkpoint=latest --json
+```sh
+OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh change-log-integrity verify
+OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh change-log-integrity verify --partition=ticket
+OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh change-log-integrity verify --checkpoint=latest --json
 ```
 
 Izlaz (zdrav):
@@ -57,9 +57,15 @@ Ako retention ili arhiva ukloni starije redove, verifikacija od genesis-a bi
 prijavila `LINK_MISMATCH` na prvom preostalom redu. Prije (ili poslije) takvog
 zahvata objavi checkpoint:
 
-```bash
-node dist/src/cli/change-log-integrity.js checkpoint --note="prije arhive 2027-01"
-node dist/src/cli/change-log-integrity.js verify --checkpoint=latest
+```sh
+# 1) Preview is read-only and prints the target-bound confirmation phrase.
+OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh change-log-integrity checkpoint --note="prije arhive 2027-01"
+# 2) Publish only after review; require operator and exact confirmation from the preview.
+OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh change-log-integrity checkpoint \
+  --note="prije arhive 2027-01" --apply --allow-production \
+  --reason "checkpoint prije arhive 2027-01" --operator admin@example.invalid \
+  --confirm "change-log-integrity@production:<12-hex-target-fingerprint>"
+OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh change-log-integrity verify --checkpoint=latest
 ```
 
 Checkpoint pamti glavu **i granični red** po particiji, pa verifikacija zna koji su

@@ -53,10 +53,10 @@ describe('database runtime contract', () => {
     expect(query.values).toEqual([expectedSchemaMigration]);
     expect(query.text).toContain('finished_at IS NULL');
     // Deliberately literal: a new migration must be a conscious edit here, not something the test infers.
-    // W3.49: the sentinel follows the latest migration; this literal is the second
-    // half of the conscious edit, so the pin cannot drift silently.
+    // W1.17's prefix exception is chronology-only; this pin does not authorize applying it.
+    // Keep the literal in sync with the latest registered migration so readiness cannot drift silently.
     expect(expectedSchemaMigration).toBe(
-      '20280117120000_w386_audit_webhook_bigint_counters',
+      '20280118120000_w117_cli_operation_checkpoints',
     );
   });
 });

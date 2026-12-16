@@ -1,6 +1,9 @@
 import "dotenv/config";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "../generated/prisma/client";
+import { cliBudgetFor } from "./safety/cli-command-manifest";
+import { assertCliPageSize, createCliPrismaClient } from "./safety/cli-database";
+import { resolveCliInvocation } from "./safety/cli-invocation";
+import { runCliCommandWithAudit, safeCliErrorMessage, sanitizeCliReason, type CliAuditClient } from "./safety/cli-operator-audit";
+import { formatCliTarget, hasCliFlag } from "./safety/cli-target";
 import {
   buildChangeLogCheckpoint,
   checkpointStartHeads,
@@ -24,8 +27,8 @@ import {
   W3.72 (`BA-clog-08`): the verification job, as a command an operator can run and
   cron can watch.
 
-    node dist/src/cli/change-log-integrity.js verify [--partition=<p>] [--checkpoint=<id>|latest] [--json]
-    node dist/src/cli/change-log-integrity.js checkpoint [--note="..."]
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh change-log-integrity verify [--partition=<p>] [--checkpoint=<id>|latest] [--json]
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh change-log-integrity checkpoint [--note="..."]
 
   `verify` walks the log in chain order and reports the **first** row that no
   longer links or no longer hashes to its own content. It never "repairs"
@@ -407,95 +410,136 @@ function parseOptions(argv: readonly string[]): {
   readonly command: string;
   readonly flags: ReadonlyMap<string, string | true>;
 } {
-  const [command = "", ...rest] = argv;
+  const [command = '', ...rest] = argv;
+  const valueFlags = new Set(['partition', 'checkpoint', 'request', 'causation', 'limit', 'note']);
+  const booleanFlags = new Set(['json', 'dry-run']);
+  const commonValueFlags = new Set(['environment', 'reason', 'operator', 'confirm']);
+  const commonBooleanFlags = new Set(['apply', 'remove', 'allow-production']);
   const flags = new Map<string, string | true>();
-  for (const argument of rest) {
-    if (!argument.startsWith("--")) continue;
-    const [name, value] = argument.slice(2).split("=", 2);
-    flags.set(name, value ?? true);
+  const seen = new Set<string>();
+  for (let index = 0; index < rest.length; index += 1) {
+    const argument = rest[index]!;
+    if (!argument.startsWith('--')) throw new Error('CLI_UNEXPECTED_ARGUMENT');
+    const separator = argument.indexOf('=');
+    const name = argument.slice(2, separator < 0 ? undefined : separator);
+    if (seen.has(name)) throw new Error('CLI_DUPLICATE_FLAG');
+    seen.add(name);
+    if (commonBooleanFlags.has(name) || booleanFlags.has(name)) {
+      if (separator >= 0) throw new Error('CLI_BOOLEAN_FLAG_HAS_VALUE');
+      if (booleanFlags.has(name)) flags.set(name, true);
+      continue;
+    }
+    if (!valueFlags.has(name) && !commonValueFlags.has(name)) {
+      throw new Error(`CLI_UNKNOWN_FLAG:--${name.slice(0, 48)}`);
+    }
+    const value = separator < 0 ? rest[index + 1] : argument.slice(separator + 1);
+    if (value === undefined || value.length === 0 || (separator < 0 && value.startsWith('--'))) {
+      throw new Error(`CLI_FLAG_VALUE_REQUIRED:${name}`);
+    }
+    if (separator < 0) index += 1;
+    if (valueFlags.has(name)) flags.set(name, value);
   }
   return { command, flags };
 }
 
 export async function main(
   argv: readonly string[] = process.argv.slice(2),
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<number> {
   const { command, flags } = parseOptions(argv);
   if (!["verify", "checkpoint", "trace"].includes(command)) {
     console.error(
-      "upotreba: change-log-integrity.js verify [--partition=<p>] [--checkpoint=<id>|latest] [--json]\n" +
-        '         change-log-integrity.js checkpoint [--note="..."] [--json]',
+      "upotreba: change-log-integrity.js verify [--environment=<env>] [--partition=<p>] [--checkpoint=<id>|latest] [--json]\n" +
+        '         change-log-integrity.js trace [--environment=<env>] --request=<id>|--causation=<id> [--json]\n' +
+        '         change-log-integrity.js checkpoint [--environment=<env>] --apply --reason "..." --operator <admin> --confirm "<phrase>"',
     );
     return 2;
   }
-  const client = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL ?? "" }),
-  }) as unknown as IntegrityClient;
+  const invocation = resolveCliInvocation({
+    command: 'change-log-integrity',
+    argv,
+    env,
+    databaseUrl: env.DATABASE_URL,
+    additionalFlags: ['partition', 'checkpoint', 'json', 'request', 'causation', 'limit', 'note', 'dry-run'],
+    supportsApply: command === 'checkpoint',
+    supportsRemove: false,
+  });
+  const explicitDryRun = hasCliFlag(argv, 'dry-run');
+  if (command === 'checkpoint' && invocation.apply && explicitDryRun) throw new Error('CLI_APPLY_AND_DRY_RUN_CONFLICT');
+  const budget = cliBudgetFor('change-log-integrity');
+  const pageSize = assertCliPageSize('change-log-integrity', 1_000, budget);
+  console.error(`target: ${formatCliTarget(invocation.target)}`);
+
+  if (command === 'checkpoint' && !invocation.apply) {
+    console.log('Dry run: no checkpoint published.');
+    console.log(`To write: --apply --reason "<why>" --operator <admin> --confirm "${invocation.expectedConfirmation}"`);
+    return 0;
+  }
+  const connectionString = env.DATABASE_URL;
+  if (!connectionString) throw new Error('CLI_DATABASE_URL_REQUIRED');
+  const { prisma, stats } = createCliPrismaClient({ connectionString, command: 'change-log-integrity', budget, env });
+  const client = prisma as unknown as IntegrityClient;
 
   try {
     if (command === "trace") {
-      const requestId =
-        typeof flags.get("request") === "string"
-          ? (flags.get("request") as string)
-          : undefined;
-      const causationId =
-        typeof flags.get("causation") === "string"
-          ? (flags.get("causation") as string)
-          : undefined;
-      if (requestId === undefined && causationId === undefined) {
+      const requestId = typeof flags.get("request") === "string" ? (flags.get("request") as string) : undefined;
+      const causationId = typeof flags.get("causation") === "string" ? (flags.get("causation") as string) : undefined;
+      if ((requestId === undefined) === (causationId === undefined)) {
         console.error("--request=<id> ili --causation=<id> je obavezan.");
         return 2;
       }
+      const limit = typeof flags.get("limit") === "string" ? Number(flags.get("limit")) : 200;
+      const boundedLimit = assertCliPageSize('change-log-integrity', limit, budget);
       const rows = await traceChangeLog(client, {
         ...(requestId === undefined ? {} : { requestId }),
         ...(causationId === undefined ? {} : { causationId }),
-        ...(typeof flags.get("limit") === "string"
-          ? { limit: Number(flags.get("limit")) }
-          : {}),
+        limit: boundedLimit,
       });
-      if (flags.get("json") === true)
-        console.log(JSON.stringify(rows, null, 2));
+      if (flags.get("json") === true) console.log(JSON.stringify(rows, null, 2));
       else for (const line of formatTraceReport(rows)) console.log(line);
       return 0;
     }
 
     if (command === "verify") {
       const report = await verifyChangeLog(client, {
-        ...(typeof flags.get("partition") === "string"
-          ? { partition: flags.get("partition") as string }
-          : {}),
-        ...(typeof flags.get("checkpoint") === "string"
-          ? { checkpointId: flags.get("checkpoint") as string }
-          : {}),
+        batchSize: pageSize,
+        ...(typeof flags.get("partition") === "string" ? { partition: flags.get("partition") as string } : {}),
+        ...(typeof flags.get("checkpoint") === "string" ? { checkpointId: flags.get("checkpoint") as string } : {}),
       });
-      if (flags.get("json") === true)
-        console.log(JSON.stringify(report, null, 2));
+      if (flags.get("json") === true) console.log(JSON.stringify(report, null, 2));
       else for (const line of formatVerifyReport(report)) console.log(line);
       return report.ok ? 0 : 2;
     }
 
-    const written = await writeChangeLogCheckpoint(client, {
-      ...(typeof flags.get("note") === "string"
-        ? { note: flags.get("note") as string }
-        : {}),
-    });
-    if (flags.get("json") === true)
-      console.log(JSON.stringify(written, null, 2));
+    if (invocation.reason === null || invocation.operatorEmail === null || invocation.confirmation === null) {
+      throw new Error('CLI_APPLY_AUTHORIZATION_INCOMPLETE');
+    }
+    const note = typeof flags.get("note") === "string" ? sanitizeCliReason(flags.get("note") as string) : undefined;
+    const written = await runCliCommandWithAudit<Awaited<ReturnType<typeof writeChangeLogCheckpoint>>>(
+      prisma as unknown as CliAuditClient,
+      {
+        command: 'change-log-integrity',
+        target: invocation.target,
+        reason: invocation.reason,
+        operatorEmail: invocation.operatorEmail,
+        confirmation: invocation.confirmation,
+        budget,
+        databaseStats: stats,
+        summarize: (result) => ({ outcome: 'completed', counts: { rows: result.rowCount, partitions: Object.keys(result.heads).length } }),
+      },
+      () => writeChangeLogCheckpoint(client, { batchSize: pageSize, ...(note === undefined ? {} : { note }) }),
+    );
+    if (flags.get("json") === true) console.log(JSON.stringify(written, null, 2));
     else {
-      console.log(
-        `✓ checkpoint ${written.id}: ${written.rowCount} redova, digest ${written.headsDigest}`,
-      );
-      for (const partition of Object.keys(written.heads).sort(
-        compareCanonicalJsonStrings,
-      )) {
+      console.log(`✓ checkpoint ${written.id}: ${written.rowCount} redova, digest ${written.headsDigest}`);
+      for (const partition of Object.keys(written.heads).sort(compareCanonicalJsonStrings)) {
         console.log(`  ${partition}: ${written.heads[partition].hash}`);
       }
     }
+    if (stats().elapsedMs > budget.maxRuntimeMs || stats().statements > budget.maxStatements) throw new Error('CLI_EXECUTION_BUDGET_EXCEEDED');
     return 0;
   } finally {
-    await (
-      client as unknown as { $disconnect: () => Promise<void> }
-    ).$disconnect();
+    await prisma.$disconnect();
   }
 }
 
@@ -503,7 +547,7 @@ if (require.main === module) {
   main().then(
     (code) => process.exit(code),
     (error: unknown) => {
-      console.error(error);
+      console.error(safeCliErrorMessage(error));
       process.exit(1);
     },
   );

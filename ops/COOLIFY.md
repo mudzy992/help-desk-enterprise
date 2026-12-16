@@ -15,8 +15,8 @@ dati da bi ta provjera bila potvrda, a ne nagađanje:
 - **`SOURCE_COMMIT` u kontejneru API-ja** (Coolify ga postavlja sam). `/health` ga vraća kao `commit`; bez njega
   gate koristi `startedAt` (vrijeme starta procesa), što dokaže da je kontejner restartovan, ali ne i *koji*
   commit radi. Ako se u logu pojavi `Deploy revision unverified`, to je znak da varijabla ne stiže do kontejnera.
-- **Ime kontejnera API-ja** je nebitno za gate (koristi javni URL), ali je bitno za opcioni `E2E_ENSURE_ACTORS`
-  (`E2E_BACKEND_CONTAINER`).
+- Ime kontejnera API-ja nije potrebno za E2E: opt-in actor provisioning kompajlira test-only CLI na GitHub runneru i nikad ne radi `docker exec` u deployed API kontejneru. Run zahtijeva `/health/e2e-target`, fiksni target ID/fingerprint pin i potvrđen DB URL/tunnel.
+- Operativni maintenance CLI-ji nisu dio API/worker runtime imagea. Za odobrene ops komande koristi se odvojeni, non-root `operator` image u Compose profilu `ops`; poziv ide kroz `ops/run-cli.sh`, koji zahtijeva eksplicitan target environment. Profil se ne starta pri redovnom deployu.
 
 Ono što i dalje **ne** treba raditi: oslanjati se na to da e2e uhvati neuspješan **build** — build padne prije
 deploya, pa gate nikad ni ne krene (nema novog kontejnera). Za to služi Coolify notifikacija „Deployment failed"

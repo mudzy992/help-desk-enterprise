@@ -22,7 +22,7 @@ Kodni checkpoint uvodi safe-subset zaštitu, obavezni UTF-8 byte cap, fail-close
 - `parseConfiguredFormSchema` i `assertServiceFormPatternsSafe` štite create form, create version, draft update i activation. `validateServiceFormData` ponovo klasificira schema pattern, što pokriva već spremljene legacy forme i direktne interne pozive; unsafe/malformed pattern daje `INVALID` bez regex matcha. Activation odbija unsafe draft.
 - `applyCatalogSnapshot` i katalog snapshot validator ne mogu uvesti, izmijeniti ili aktivirati unsafe pattern. Poseban `parseConfiguredLegacyFormSchema` služi samo kompatibilnosti: nepromijenjeni DRAFT/RETIRED pattern može ostati u snapshotu, ali promjena schemme, kreiranje replacement verzije ili ACTIVE status ponovo zahtijeva safe subset. Time se ne prepisuju historijske/immutable forme samo radi migracije regexa. Snapshot koji bi aktivirao unsafe legacy pattern odbija se.
 - Frontend više ne poziva `new RegExp` za administratorski pattern. Serverska provjera ostaje autoritativna; browser validacija i input `maxLength` dodatno ograničavaju patterned vrijednosti. Frontend ne prikazuje pattern mismatch lokalno; server vraća postojeću field-validation grešku. Novi `UNSAFE_FORM_PATTERN` dobija lokalizovanu poruku za upravljanje formama.
-- `backend/src/cli/classify-service-form-patterns.ts` i `npm run service-forms:patterns:audit` daju read-only, keyset-paginiranu inventuru svih `FormVersion` zapisa. Izvještaj klasificira svaki pattern po statusu, verziji i field ID-u, uključuje dužinu i SHA-256 fingerprint, ali **ne ispisuje raw pattern**. Izlazni fajl se kreira bez overwrite-a (`0600`); exit code `2` označava najmanje jedan unsafe pattern.
+- `backend/src/cli/classify-service-form-patterns.ts` i `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh classify-service-form-patterns` daju read-only, keyset-paginiranu inventuru svih `FormVersion` zapisa. Izvještaj klasificira svaki pattern po statusu, verziji i field ID-u, uključuje dužinu i SHA-256 fingerprint, ali **ne ispisuje raw pattern**. Ako se koristi `--output`, fajl se kreira bez overwrite-a (`0600`); exit code `2` označava najmanje jedan unsafe pattern.
 - GitHub CI ima ručni `service-form-audit` posao, aktiviran samo inputom `service_form_pattern_audit=true` i potvrdom `confirm_e2e_database_read_only=true`. Koristi samo `E2E_DATABASE_URL`, ne izvodi migracije ni E2E testove; report ostaje privremeno na runneru, dok javni job log prikazuje samo aggregate count-e po statusu, bez ID-a, fingerprinta ili regex teksta. Posao pada ako postoji unsafe ACTIVE pattern; unsafe DRAFT/RETIRED se prijavljuju kao count-i bez blokiranja gatea.
 
 ## Kompatibilnost i rollout gate
@@ -33,16 +33,14 @@ Kodni checkpoint uvodi safe-subset zaštitu, obavezni UTF-8 byte cap, fail-close
 4. Tokom miješanog backend rollouta pauzirati service-form schema writeove i config snapshot activation; stara instanca još nema enforcement. Nastaviti tek kada su sve backend instance na novom kodu. Rollback na stari backend ponovo uklanja write/runtime guard i zato zahtijeva pauziranje tih putanja do sigurnog redeploya.
 5. Nema migracije ni DB rollback koraka. Ovo je forward-only aplikacijski rollout; migracija nije potrebna.
 
-Read-only inventuru pokrenuti u odobrenom, mrežno dostupnom build okruženju za ciljnu bazu. Ako Prisma Client nije generisan, prvo ga generisati; to nije migracija i ne mijenja bazu:
+Read-only inventuru pokrenuti sa checkouta na odobrenom hostu koji ima Docker Compose i mrežni pristup ciljnoj bazi. `ops/run-cli.sh` gradi namjenski operator image (uključujući Prisma Client) i ne pokreće migracije. Prije poziva osigurati da Compose `.env`/Coolify okruženje ima odobreni `DATABASE_URL`, stvarni `DEPLOYMENT_ENV` te Redis/TLS postavke i CA mountove koje traži Compose operator servis. Izabrana vrijednost mora se podudarati:
 
 ```bash
-cd backend
-DATABASE_URL="$TARGET_DATABASE_URL" npm run db:generate # samo ako src/generated/prisma nedostaje
-npm run build
-DATABASE_URL="$TARGET_DATABASE_URL" npm run service-forms:patterns:audit -- --output /secure/path/service-form-pattern-inventory.json
+umask 077
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh classify-service-form-patterns > /secure/path/service-form-pattern-inventory.json
 ```
 
-`TARGET_DATABASE_URL` treba postaviti iz odobrenog secret store-a; ne upisivati niti dijeliti credential u terminal logu, chatu ili izvještaju. Izlazni report ne sadrži regex tekst, ali sadrži interne service/form/field identifikatore i mora se čuvati kao operativni artefakt.
+`staging` je primjer; upotrijebiti tačno `development`, `staging` ili `production` koje odgovara `DEPLOYMENT_ENV` ciljane baze. Credential ostaje u odobrenom secret store-u/Compose okruženju — ne upisivati ga u argv, shell history, terminal log, chat ili izvještaj. Izlazni report ne sadrži regex tekst, ali sadrži interne service/form/field identifikatore i mora se čuvati kao operativni artefakt. `umask 077` čuva stdout preusmjeren u privatnu datoteku s owner-only pravima.
 
 Za prod-identičnu `E2E_DATABASE_URL` može se dispatchati izolirani read-only job (browser E2E poslovi su tada eksplicitno preskočeni):
 

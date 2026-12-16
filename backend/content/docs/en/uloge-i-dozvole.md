@@ -70,8 +70,9 @@ sink is unavailable; a **scoped assignment** must cover the requested OU (the ex
 
 - The **Permissions** screen is for **SUPER_ADMIN** only; an ADMIN uses the assigned mapping but cannot change it.
 - The default permission seed is **additive**: it never deletes, but it can restore a grant an administrator
-  removed manually. Before running it on an existing installation, first use
-  `npm run cli:seed-role-permissions --dry-run`.
+  removed manually. Before applying it to an existing installation, review the plan through the
+  `seed-default-role-permissions` command in the isolated ops wrapper. Target pin, plan fingerprint, approval,
+  and apply instructions: `ops/run-cli.md`.
 - The catalogue currently has **63 permissions** and grows with the modules; new/default grants must be part of
   the role mapping or seed. See the full guide for details.
 

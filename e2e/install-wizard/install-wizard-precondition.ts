@@ -37,9 +37,9 @@ export const wizardResetHint =
 
 /** The reopen recipe, spelled the same way `ops/runbook/ponovno-pokretanje-instalacije.md` does. */
 export const wizardReopenHint =
-  'Reopen the wizard with the step markers cleared first (INSTALL_ALLOW_RERUN=true):\n' +
-  '  docker exec -i <backend> node dist/src/cli/install-rerun.js --reason "E2E install wizard" --include-step-markers\n' +
-  'or\n' +
+  'Preview reopening the wizard with step markers cleared first (INSTALL_ALLOW_RERUN=true):\n' +
+  '  OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh install-rerun --include-step-markers\n' +
+  'For apply, follow the operator/target-confirmation steps in ops/runbook/ponovno-pokretanje-instalacije.md. API alternative:\n' +
   '  curl -sS -X POST <api>/install/restart -H "x-install-token: $INSTALL_TOKEN" \\\n' +
   '    -H "content-type: application/json" -d \'{"includeStepMarkers": true}\'\n' +
   'Runbook: ops/runbook/ponovno-pokretanje-instalacije.md';

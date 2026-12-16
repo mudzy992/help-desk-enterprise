@@ -97,26 +97,27 @@ The job first typechecks this project (`npx tsc --noEmit -p tsconfig.json`), the
 
 | Name | Kind | Purpose |
 |---|---|---|
-| `E2E_API_URL` | variable | Base URL of the stack API (e.g. `https://api.desk.ba101.top`). **Empty → the job fails with `E2E did not run`.** |
+| `E2E_API_URL` | variable | Base URL of the stack API (e.g. `https://api.desk.ba101.top`). **Empty → the job fails with `E2E did not run`.** Before setup writes, `/health/e2e-target` must attest the pinned disposable target. |
+| `E2E_TARGET_ID` | variable | Stable ID for the disposable E2E deployment (for example `e2e-staging-20261029`). Must match the backend's `E2E_TARGET_ID` and the API attestation. |
+| `E2E_TARGET_DATABASE_FINGERPRINT` | variable | 12-character lowercase/uppercase hex fingerprint of the backend database coordinates (`host:port/database`, never credentials). Must match the API attestation; required for every E2E run. |
 | `E2E_BASE_URL` | variable | Frontend base URL (e.g. `https://desk.ba101.top`); defaults to `http://localhost:5173`. |
 | `E2E_SUPERADMIN_EMAIL`, `E2E_SUPERADMIN_PASSWORD` | secret | Super admin that already exists on that stack; the harness only signs in (and clears MFA when `E2E_DATABASE_URL` is set). On a fresh stack `ensureInstall` also creates it, and the password must pass the account-security policy (see below). |
 | `E2E_USER_EMAIL`, `E2E_USER_PASSWORD` | secret | Disposable USER account of that stack; created and set up by the harness. |
 | `E2E_AGENT_EMAIL`, `E2E_AGENT_PASSWORD` | secret | Disposable AGENT account of that stack; created and set up by the harness. |
-| `E2E_DATABASE_URL` | secret | Postgres of that stack (same database as the API), used only to clear the super admin's MFA. **The host must resolve from a GitHub runner** — see *Database reachability* below. The workflow also accepts a secret named `DATABASE_URL` as a fallback. |
+| `E2E_DATABASE_URL` | secret | Postgres of that stack (same database as the API), used only to clear the super admin's MFA. Before any DB access its database name and direct-target fingerprint (or explicitly configured SSH-tunnel identity) are checked against the attestation. **The host must resolve from a GitHub runner** — see *Database reachability* below. The workflow also accepts a secret named `DATABASE_URL` as a fallback. |
 | `E2E_SUPERADMIN_TOTP_SECRET` | secret (optional) | Base32 TOTP secret of the test super admin. With it the run does not need database access at all (no MFA reset). |
 | `MFA_ENCRYPTION_KEY` | secret (optional) | Same base64 value as on the API backend. The CI job passes it to Playwright so `global-setup` can repair the super admin `UserMfa` row when a TOTP secret is already known. |
 | `E2E_FORCE_MFA_RESET` | variable (optional) | Set to `1` to delete super-admin MFA in the database on every run even when `E2E_SUPERADMIN_TOTP_SECRET` is set. |
 | `E2E_ALLOW_EMAIL_SEND` | variable (optional) | Set to `1` to let the specs that send a **real** e-mail through the stack's SMTP do it (today: spec 18 „send test to me“). Off by default: the stack sends through Gmail, which has a daily limit, and an exhausted quota must never be confused with a code regression. With the flag off the leg is a **visible skip**, not a pass, and the JSON summary prints it. |
 | `E2E_DISABLE_EMAIL_CHANNEL` | set by the workflow (`1` on `pull_request`, `0` otherwise) | Closes the stack's notification-e-mail channel through the settings API for the duration of the run and restores the previous value in teardown (`e2e/helpers/outbound-email-gate.ts`). Needed because the flag above only guards the explicit send in spec 18, while `01/02/03` create tickets and the stack mailed on its own — every smoke run and every rerun spent the provider quota. Nothing is mocked: in-app notifications, templates, delivery rows and the health panel keep working and report `email_channel_disabled`. The nightly run leaves the channel open, so real sending keeps its coverage there. A cancelled run cannot leave the channel closed: setup restores an interrupted journal first. What the gate decided is written to `test-results/outbound-email-gate.json` (shipped in the `playwright-report` artifact) and reported as the `Outbound e-mail gate` check-run annotation, so the run itself shows whether the channel was closed and restored. |
 | `E2E_SSH_HOST`, `E2E_SSH_PORT`, `E2E_SSH_USER`, `E2E_SSH_PRIVATE_KEY`, `E2E_SSH_DB_PORT` | secrets (optional) | With all of them set, the runner opens an SSH tunnel `127.0.0.1:15432 → <host>:<db port>` before the specs, so Postgres never has to be public. Then `E2E_DATABASE_URL` must point at `127.0.0.1:15432`. |
-| `E2E_ENSURE_ACTORS` | variable (optional) | Set to `true` to create the three actors on the stack before the run (see *Actors that do not exist yet*). Needs the `E2E_SSH_*` secrets and the actor secrets. Off by default. |
-| `E2E_BACKEND_CONTAINER` | variable (optional) | Exact backend container name for that step (`docker ps` on the host). Without it the step picks the first running container whose name contains `backend`. |
+| `E2E_ENSURE_ACTORS` | variable (optional) | Set to `true` to run the test-only actor CLI from the GitHub runner before browser specs. It is built from this checkout and runs only after `/health/e2e-target` pins the disposable stack; direct DB fingerprints or the successfully opened fixed SSH tunnel are validated. It never uses `docker exec` in the deployed API runtime. Off by default. |
 | `E2E_INSTALL_TOKEN` | secret | Only if the stack's install wizard is still open; must match the backend `INSTALL_TOKEN`. |
 
 Steps (repository admin):
 
 1. GitHub → repository → **Settings → Secrets and variables → Actions**.
-2. **Variables** tab → *New repository variable*: add `E2E_API_URL`, `E2E_BASE_URL`.
+2. **Variables** tab → *New repository variable*: add `E2E_API_URL`, `E2E_BASE_URL`, `E2E_TARGET_ID`, and `E2E_TARGET_DATABASE_FINGERPRINT`. On the disposable backend set `DEPLOYMENT_ENV` to `development`, `staging` or `test`, `E2E_TARGET_DISPOSABLE=true`, `E2E_TARGET_ID` to the same ID, and `E2E_TARGET_DATABASE_FINGERPRINT` to the same fingerprint; production/unmarked APIs return 404.
 3. **Secrets** tab → *New repository secret*: add the secrets from the table (use disposable
    `e2e.*@example.com` accounts for user/agent; the passwords must satisfy the local password policy —
    see *Test accounts* below).
@@ -369,8 +370,13 @@ SLA profiles on boot and the wizard's own `seed` step creates everything else.)
 
 To run them against a finished installation, reopen the wizard first (ops only):
 
-```bash
-docker exec -i <backend> node dist/src/cli/install-rerun.js --reason "E2E install wizard" --include-step-markers
+```sh
+# Preview: note the target fingerprint and printed confirmation phrase.
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh install-rerun --include-step-markers
+# Apply only after reviewing the preview; supply the active operator and exact phrase.
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh install-rerun --include-step-markers \
+  --apply --reason "E2E install wizard" --operator admin@example.invalid \
+  --confirm "install-rerun@staging:<12-hex-target-fingerprint>"
 ```
 
 `install-rerun` needs `INSTALL_ALLOW_RERUN=true` and returns the *markers* to their defaults, so the steps whose
@@ -509,43 +515,36 @@ be provisioned and the run dies in `global-setup` — which reads like a product
 the normal state of a stack whose install wizard was completed by hand: the founder account is the super admin,
 and it is not the test one.
 
-Either create the super admin once in the UI (*Korisnici → Novi*, role SUPER_ADMIN, local password =
-`E2E_SUPERADMIN_PASSWORD`) and let the harness do the rest, or run the backend command that ensures all three
-from the environment:
+The normal harness path provisions USER and AGENT through the admin API after the global setup has verified
+`/health/e2e-target`. On an installed stack whose founder account is a different super admin, either create the
+E2E super admin once in the UI (*Korisnici → Novi*, role SUPER_ADMIN, local password =
+`E2E_SUPERADMIN_PASSWORD`) or enable the test-only runner path below.
 
-```bash
-# inside the backend container (shell access is the trust boundary, as with cli/reset-mfa.js)
-docker exec -i <backend> node dist/src/cli/ensure-e2e-actors.js
-# or with the actors as JSON on stdin — passwords never appear in argv
-docker exec -i <backend> node dist/src/cli/ensure-e2e-actors.js --stdin <<'JSON'
-{ "actors": [ { "email": "e2e.superadmin@example.com", "password": "…", "roleKey": "SUPER_ADMIN" } ] }
-JSON
-```
+`E2E_ENSURE_ACTORS=true` is an explicit, optional GitHub Actions variable. When enabled, CI builds
+`backend/src/cli/ensure-e2e-actors.ts` from the checked-out source and runs it on the **GitHub runner**, after the
+API attestation and (when configured) SSH tunnel are verified. It requires a disposable target ID and database
+fingerprint matching the API response, refuses `NODE_ENV=production` regardless of overrides, validates a direct
+database fingerprint or the successful fixed-port tunnel plus attested database name, and sends actor JSON only
+on stdin. It does **not** SSH to the host to run `docker exec`, and the executable is absent from the production
+backend runtime image. If the target pin or database path cannot be verified, the step fails before creating a
+client or reading actor passwords. Leave the variable off when the disposable target is not explicitly configured.
 
-It reads `E2E_SUPERADMIN_*`, `E2E_USER_*` and `E2E_AGENT_*` (same defaults as the harness), creates a missing
-actor as an ordinary local account — system role, home unit = the first node of the unit tree, no forced
-password change — and aligns an existing one (password, unit, role, `mustChangePassword`, `isActive`), through
-the same primitives the API uses, including the SuperAdmin local-only invariant and the authorization-cache
-invalidation. One line per actor plus a summary; exit `0`, or `3` when an actor was refused.
-
-`provisionTestActors` (the API path every run uses) also converges the **roles** of the USER and AGENT actors
-on exactly `USER` / `AGENT`: an extra assignment left behind by another suite, or granted by hand on the test
-stack, is removed through `DELETE /users/:id/roles/:id` and the run warns with the role keys it removed. This
-matters because capabilities are computed from the account's roles — daily run 44699058066 (2026-11-20) failed
+`provisionTestActors` (the ordinary API path every run uses) also converges the roles of USER and AGENT on exactly
+`USER` / `AGENT`: an extra assignment left behind by another suite, or granted by hand on the test stack, is
+removed through `DELETE /users/:id/roles/:id` and the run warns with the role keys it removed. This matters because
+capabilities are computed from the account's roles — daily run 44699058066 (2026-11-20) failed
 `30-problem-lifecycle` with `canManage: true` for the AGENT actor although the product is correct (`AGENT` keeps
 `problem.read`/`problem.report`; `problem.manage` belongs to `PROBLEM_MANAGER` and `ADMIN`, migration
 `20270216090000_problem_groups`). If spec 30 now reports that `problem.manage` comes from the **AGENT role
-itself**, the role matrix of that stack drifted: re-seed it (`node dist/src/cli/seed-default-role-permissions.js`
-in the backend container) or reset the role in *Administracija → Role*. Removing an account's extra role cannot
-repair a role that carries the wrong permissions.
+itself**, the role matrix of that stack drifted: re-seed it from a trusted test-only runner or reset the role in
+*Administracija → Role*. Removing an account's extra role cannot repair a role that carries the wrong permissions.
 
 Refused, on purpose: an address that is not disposable (`e2e.*` / `E2E_ALLOW_REAL_ACCOUNTS`), a
 directory-managed account (`entraObjectId` / `directoryObjectGuid` — its password belongs to Entra/AD), an
-anonymized account, and a password the offline policy rejects (`--allow-policy-violation` overrides, and the
-deployment's own policy is stricter still: organisation words plus the Pwned Passwords check). An enrolled
-second factor is *reported*, not removed — `--reset-mfa` removes it. Setting `E2E_ENSURE_ACTORS=true` runs the
-command from the CI job over the existing SSH access before the specs.
-
+anonymized account, and a password the offline policy rejects (`--allow-policy-violation` is an explicit
+test-only override, and the deployment's own policy is stricter still: organisation words plus the Pwned Passwords
+check). An enrolled second factor is *reported*, not removed — `--reset-mfa` is an explicit test-only switch.
+These switches do not alter the target attestation or production refusal.
 The founder account obeys the same policy as every other local password (paket 5.1, `M1 #1`): at least
 `private.auth.password.minLength` characters (12 by default), not on the common-password list, without the
 product/organisation words and without parts of its own e-mail address. A password that fails is refused with

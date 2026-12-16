@@ -31,9 +31,9 @@ Politika je dio **definicije postavke** (`assertValue`), pa je odbija i admin fo
 Operater ne mora izmišljati tajnu:
 
 ```
-node dist/src/cli/secrets.js webhook-secret            # secret=… key_id=…
-node dist/src/cli/secrets.js webhook-secret --count 2  # par za rotaciju
-node dist/src/cli/secrets.js webhook-secret --check "<secret>"
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh secrets webhook-secret            # secret=… key_id=…
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh secrets webhook-secret --count 2  # par za rotaciju
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh secrets webhook-secret --check "<secret>"
 ```
 
 `--check` nikad ne ispisuje tajnu, samo `ok key_id=…` ili razlog zašto nije u redu.

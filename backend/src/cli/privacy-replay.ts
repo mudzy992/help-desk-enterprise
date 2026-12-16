@@ -1,6 +1,10 @@
 import 'dotenv/config';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client';
+import { cliBudgetFor } from './safety/cli-command-manifest';
+import { assertCliPageSize, createCliPrismaClient } from './safety/cli-database';
+import { resolveCliInvocation } from './safety/cli-invocation';
+import { runCliCommandWithAudit, safeCliErrorMessage, type CliAuditClient } from './safety/cli-operator-audit';
+import { formatCliTarget } from './safety/cli-target';
 import type { PrismaService } from '../common/prisma/prisma.service';
 import { PrincipalContextInvalidator } from '../common/principal-context/principal-context-invalidator.service';
 import { createRedisClient } from '../common/redis/create-redis-client';
@@ -18,9 +22,13 @@ import { resolveUploadRoot } from '../modules/tickets/attachments/resolve-upload
   restore; every entry whose user is not anonymized in the restored database
   is executed again with the same pseudonym.
 
-    docker exec -i <backend> node dist/src/cli/privacy-replay.js            # dry run (default)
-    docker exec -i <backend> node dist/src/cli/privacy-replay.js --apply    # execute
-    docker exec -i <backend> node dist/src/cli/privacy-replay.js --export-ledger
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh privacy-replay  # dry run (default)
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh privacy-replay \\
+      --apply --reason "restore replay" --operator admin@example.invalid \\
+      --confirm "privacy-replay@staging:<fingerprint>"
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh privacy-replay --export-ledger \\
+      --apply --reason "restore ledger" --operator admin@example.invalid \\
+      --confirm "privacy-replay@staging:<fingerprint>"
         # appends COMPLETED erasures from the DB that are missing in the ledger
 
   Exit code 0 = nothing left to do (or everything applied), 2 = some entries
@@ -40,6 +48,7 @@ export async function runPrivacyReplay(
   options: {
     readonly apply: boolean;
     readonly exportLedger: boolean;
+    readonly batchSize?: number;
     /**
      * W3.53 (`BA-privacy-10`): replaying a restored database from a ledger whose
      * chain does not verify would apply whatever an attacker left in the file. The
@@ -54,6 +63,10 @@ export async function runPrivacyReplay(
   log: (line: string) => void = console.log,
 ): Promise<number> {
   const { apply, exportLedger, allowBrokenLedger = false } = options;
+  const batchSize = options.batchSize ?? 1_000;
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 1_000) {
+    throw new Error('PRIVACY_REPLAY_PAGE_SIZE_INVALID');
+  }
   {
     const verification = await ledger.verify();
     const { entries } = verification;
@@ -76,33 +89,48 @@ export async function runPrivacyReplay(
 
     if (exportLedger) {
       const known = new Set(entries.map((entry) => entry.erasureId));
-      const rows = await prisma.privacyErasure.findMany({
-        where: { status: 'COMPLETED' },
-        orderBy: { completedAt: 'asc' },
-        select: {
-          id: true,
-          userId: true,
-          pseudonym: true,
-          tombstones: true,
-          deleteOwnAttachments: true,
-          requestedByUserId: true,
-          completedAt: true,
-        },
-      });
+      let afterId: string | undefined;
+      let missingCount = 0;
       let added = 0;
-      for (const row of rows) {
-        if (known.has(row.id)) continue;
-        await ledger.append({
-          v: 1,
-          erasureId: row.id,
-          userId: row.userId,
-          pseudonym: row.pseudonym,
-          tombstones: row.tombstones,
-          deleteOwnAttachments: row.deleteOwnAttachments,
-          requestedByUserId: row.requestedByUserId,
-          completedAt: (row.completedAt ?? new Date()).toISOString(),
+      for (;;) {
+        const rows = await prisma.privacyErasure.findMany({
+          where: { status: 'COMPLETED', ...(afterId === undefined ? {} : { id: { gt: afterId } }) },
+          orderBy: { id: 'asc' },
+          take: batchSize,
+          select: {
+            id: true,
+            userId: true,
+            pseudonym: true,
+            tombstones: true,
+            deleteOwnAttachments: true,
+            requestedByUserId: true,
+            completedAt: true,
+          },
         });
-        added += 1;
+        if (rows.length === 0) break;
+        for (const row of rows) {
+          if (known.has(row.id)) continue;
+          missingCount += 1;
+          if (!apply) continue;
+          const result = await ledger.append({
+            v: 1,
+            erasureId: row.id,
+            userId: row.userId,
+            pseudonym: row.pseudonym,
+            tombstones: row.tombstones,
+            deleteOwnAttachments: row.deleteOwnAttachments,
+            requestedByUserId: row.requestedByUserId,
+            completedAt: (row.completedAt ?? new Date()).toISOString(),
+          });
+          if (result.appended) added += 1;
+          known.add(row.id);
+        }
+        afterId = rows[rows.length - 1]!.id;
+        if (rows.length < batchSize) break;
+      }
+      if (!apply) {
+        log(`export_ledger dry_run_add=${missingCount}; no entries appended (add --apply after operator approval)`);
+        return 0;
       }
       log(`export_ledger added=${added}`);
       return 0;
@@ -111,12 +139,20 @@ export async function runPrivacyReplay(
     // The last entry per user wins (a user is anonymized at most once).
     const byUser = new Map<string, ErasureLedgerEntry>();
     for (const entry of entries) byUser.set(entry.userId, entry);
+    const candidates = [...byUser.values()];
     const todo: ErasureLedgerEntry[] = [];
-    for (const entry of byUser.values()) {
-      const user = await prisma.user.findUnique({ where: { id: entry.userId }, select: { anonymizedAt: true } });
-      const decision = decideReplay(user);
-      log(`${decision} erasure=${entry.erasureId} user=${entry.userId}`);
-      if (decision === 'replay') todo.push(entry);
+    for (let offset = 0; offset < candidates.length; offset += batchSize) {
+      const page = candidates.slice(offset, offset + batchSize);
+      const users = await prisma.user.findMany({
+        where: { id: { in: page.map((entry) => entry.userId) } },
+        select: { id: true, anonymizedAt: true },
+      });
+      const byId = new Map(users.map((user) => [user.id, user] as const));
+      for (const entry of page) {
+        const decision = decideReplay(byId.get(entry.userId) ?? null);
+        log(`${decision} erasure=${entry.erasureId} user=${entry.userId}`);
+        if (decision === 'replay') todo.push(entry);
+      }
     }
     log(`to_replay=${todo.length}${apply ? '' : ' (dry run; add --apply to execute)'}`);
     if (!apply || todo.length === 0) return 0;
@@ -155,21 +191,37 @@ export async function runPrivacyReplay(
   }
 }
 
-async function main(): Promise<number> {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    console.error('DATABASE_URL is required');
-    return 1;
+async function main(
+  argv: readonly string[] = process.argv.slice(2),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
+  const invocation = resolveCliInvocation({
+    command: 'privacy-replay',
+    argv,
+    env,
+    databaseUrl: env.DATABASE_URL,
+    additionalFlags: ['export-ledger', 'allow-broken-ledger'],
+    supportsApply: true,
+    supportsRemove: false,
+  });
+  const connectionString = env.DATABASE_URL;
+  if (!connectionString) throw new Error('CLI_DATABASE_URL_REQUIRED');
+  if (invocation.apply && (invocation.reason === null || invocation.operatorEmail === null || invocation.confirmation === null)) {
+    throw new Error('CLI_APPLY_AUTHORIZATION_INCOMPLETE');
   }
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
-  const apply = process.argv.includes('--apply');
+  const command = 'privacy-replay';
+  const budget = cliBudgetFor(command);
+  const batchSize = assertCliPageSize(command, budget.maxRowsPerChunk, budget);
+  const { prisma, stats } = createCliPrismaClient({ connectionString, command, budget, env });
+  const apply = invocation.apply;
+  const exportLedger = argv.includes('--export-ledger');
   let redis: ReturnType<typeof createRedisClient> | null = null;
   let principalContextInvalidator:
     | Pick<PrincipalContextInvalidator, 'notifyUserChanged'>
     | undefined;
-  if (apply) {
+  if (apply && !exportLedger) {
     try {
-      redis = createRedisClient(loadRedisConfiguration(process.env));
+      redis = createRedisClient(loadRedisConfiguration(env));
       redis.on('error', (error: Error) => {
         console.warn(`privacy_replay_redis_error type=${error.name}`);
       });
@@ -177,21 +229,42 @@ async function main(): Promise<number> {
         prisma as unknown as PrismaService,
         redis,
       );
-    } catch (error) {
-      console.warn(
-        `privacy_replay_redis_unavailable reason=${String(error)}; durable authzVersion and session checks remain active`,
-      );
+    } catch {
+      console.warn('privacy_replay_redis_unavailable; durable authzVersion and session checks remain active');
     }
   }
+  console.error(`target: ${formatCliTarget(invocation.target)}`);
   try {
-    return await runPrivacyReplay(prisma, new ErasureLedger(), {
+    const run = () => runPrivacyReplay(prisma, new ErasureLedger(), {
       apply,
-      exportLedger: process.argv.includes('--export-ledger'),
-      allowBrokenLedger: process.argv.includes('--allow-broken-ledger'),
-      ...(principalContextInvalidator === undefined
-        ? {}
-        : { principalContextInvalidator }),
+      exportLedger,
+      batchSize,
+      allowBrokenLedger: argv.includes('--allow-broken-ledger'),
+      ...(principalContextInvalidator === undefined ? {} : { principalContextInvalidator }),
     });
+    let code: number;
+    if (apply) {
+      code = await runCliCommandWithAudit<number>(
+        prisma as unknown as CliAuditClient,
+        {
+          command,
+          target: invocation.target,
+          reason: invocation.reason,
+          operatorEmail: invocation.operatorEmail,
+          confirmation: invocation.confirmation,
+          budget,
+          databaseStats: stats,
+          summarize: (result) => ({ outcome: result === 0 ? 'completed' : 'failed', counts: { exitCode: result } }),
+        },
+        run,
+      );
+    } else {
+      code = await run();
+      console.log(`To apply: --apply --reason "<why>" --operator <admin> --confirm "${invocation.expectedConfirmation}"`);
+    }
+    const snapshot = stats();
+    if (snapshot.elapsedMs > budget.maxRuntimeMs || snapshot.statements > budget.maxStatements) throw new Error('CLI_EXECUTION_BUDGET_EXCEEDED');
+    return code;
   } finally {
     await prisma.$disconnect();
     redis?.disconnect();
@@ -202,7 +275,7 @@ if (require.main === module) {
   main().then(
     (code) => process.exit(code),
     (error: unknown) => {
-      console.error(error instanceof Error ? error.message : error);
+      console.error(safeCliErrorMessage(error));
       process.exit(1);
     },
   );

@@ -118,15 +118,18 @@ describe('CLI invocation guard (W1.5, BA-xcut-08)', () => {
     );
   });
 
-  it('lets the environment supply the reason and the operator but never the apply decision', () => {
-    const invocation = invoke(['--confirm', confirmFor('staging')], {
+  it('never lets approval fields silently turn a dry run into an apparent approval', () => {
+    const env = {
       CLI_ENVIRONMENT: 'staging',
       CLI_REASON: 'demo za prezentaciju',
       CLI_OPERATOR: 'admin@example.invalid',
-    });
-    // Everything looks ready, but `--apply` was never typed: no write.
+    };
+    const invocation = invoke(['--environment', 'staging'], env);
     expect(invocation.apply).toBe(false);
     expect(invocation.reason).toBeNull();
+    expect(() => invoke(['--confirm', confirmFor('staging')], env)).toThrow(
+      expect.objectContaining({ reason: 'CLI_APPROVAL_FLAGS_REQUIRE_APPLY' }),
+    );
 
     const applied = invoke([...writeArgs({ environment: 'staging', reason: null, operator: null })], {
       CLI_REASON: 'demo za prezentaciju',

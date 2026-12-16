@@ -1,6 +1,9 @@
 import 'dotenv/config';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../generated/prisma/client';
+import { cliBudgetFor } from './safety/cli-command-manifest';
+import { assertCliPageSize, createCliPrismaClient } from './safety/cli-database';
+import { resolveCliInvocation } from './safety/cli-invocation';
+import { runCliCommandWithAudit, safeCliErrorMessage, type CliAuditClient } from './safety/cli-operator-audit';
+import { formatCliTarget, hasCliFlag } from './safety/cli-target';
 import {
   countChangeLogsDueForRetention,
   dueChangeLogEntityTypes,
@@ -18,10 +21,10 @@ import {
 /*
   W3.76 (`BA-clog-12`): the change-log lifecycle, as a command an operator runs.
 
-    node dist/src/cli/change-log-retention.js preview --days=730 [--entity-types=a,b]
-    node dist/src/cli/change-log-retention.js seal    --days=730 [--entity-types=a,b] [--take=500]
-    node dist/src/cli/change-log-retention.js purge   --days=730 [--entity-types=a,b] [--checkpoint=<id>]
-    node dist/src/cli/change-log-retention.js storage
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh change-log-retention preview --days=730 [--entity-types=a,b]
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh change-log-retention seal --days=730 [--entity-types=a,b] [--take=500]
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh change-log-retention purge --days=730 [--entity-types=a,b] [--checkpoint=<id>]
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh change-log-retention storage
 
   `seal` removes the content of rows whose period has passed and keeps the rows —
   that is the retention decision. `purge` deletes sealed rows, and only rows a
@@ -69,11 +72,33 @@ function parseOptions(argv: readonly string[]): {
   readonly flags: ReadonlyMap<string, string | true>;
 } {
   const [command = '', ...rest] = argv;
+  const valueFlags = new Set(['days', 'entity-types', 'take', 'checkpoint']);
+  const booleanFlags = new Set(['json', 'dry-run']);
+  const commonValueFlags = new Set(['environment', 'reason', 'operator', 'confirm']);
+  const commonBooleanFlags = new Set(['apply', 'remove', 'allow-production']);
   const flags = new Map<string, string | true>();
-  for (const argument of rest) {
-    if (!argument.startsWith('--')) continue;
-    const [name, value] = argument.slice(2).split('=', 2);
-    flags.set(name, value ?? true);
+  const seen = new Set<string>();
+  for (let index = 0; index < rest.length; index += 1) {
+    const argument = rest[index]!;
+    if (!argument.startsWith('--')) throw new Error('CLI_UNEXPECTED_ARGUMENT');
+    const separator = argument.indexOf('=');
+    const name = argument.slice(2, separator < 0 ? undefined : separator);
+    if (seen.has(name)) throw new Error('CLI_DUPLICATE_FLAG');
+    seen.add(name);
+    if (commonBooleanFlags.has(name) || booleanFlags.has(name)) {
+      if (separator >= 0) throw new Error('CLI_BOOLEAN_FLAG_HAS_VALUE');
+      if (booleanFlags.has(name)) flags.set(name, true);
+      continue;
+    }
+    if (!valueFlags.has(name) && !commonValueFlags.has(name)) {
+      throw new Error(`CLI_UNKNOWN_FLAG:--${name.slice(0, 48)}`);
+    }
+    const value = separator < 0 ? rest[index + 1] : argument.slice(separator + 1);
+    if (value === undefined || value.length === 0 || (separator < 0 && value.startsWith('--'))) {
+      throw new Error(`CLI_FLAG_VALUE_REQUIRED:${name}`);
+    }
+    if (separator < 0) index += 1;
+    if (valueFlags.has(name)) flags.set(name, value);
   }
   return { command, flags };
 }
@@ -85,7 +110,7 @@ function flag(flags: ReadonlyMap<string, string | true>, name: string): string |
 
 function scopeFromFlags(flags: ReadonlyMap<string, string | true>): ChangeLogRetentionScope | null {
   const days = Number(flag(flags, 'days') ?? '');
-  if (!Number.isFinite(days) || days <= 0) return null;
+  if (!Number.isSafeInteger(days) || days <= 0) return null;
   const now = new Date();
   const cutoff = new Date(now.getTime() - days * 86_400_000);
   const named = flag(flags, 'entity-types');
@@ -100,26 +125,50 @@ function scopeFromFlags(flags: ReadonlyMap<string, string | true>): ChangeLogRet
   return { entityTypes, cutoff, take };
 }
 
-export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
+export async function main(
+  argv: readonly string[] = process.argv.slice(2),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
   const { command, flags } = parseOptions(argv);
   if (!['preview', 'seal', 'purge', 'storage'].includes(command)) {
     console.error(
-      'upotreba: change-log-retention.js preview --days=<n> [--entity-types=a,b]\n' +
-        '         change-log-retention.js seal    --days=<n> [--entity-types=a,b] [--take=<n>]\n' +
-        '         change-log-retention.js purge   --days=<n> [--entity-types=a,b] [--checkpoint=<id>]\n' +
-        '         change-log-retention.js storage',
+      'upotreba: change-log-retention.js preview --environment=<env> --days=<n> [--entity-types=a,b]\n' +
+        '         change-log-retention.js seal --environment=<env> --days=<n> [--take=<n>] [--apply --reason ... --operator ... --confirm ...]\n' +
+        '         change-log-retention.js purge --environment=<env> --days=<n> [--checkpoint=<id>] [--apply --reason ... --operator ... --confirm ...]\n' +
+        '         change-log-retention.js storage --environment=<env>',
     );
     return 2;
   }
-
-  const client = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL ?? '' }),
-  }) as unknown as RetentionCliClient;
+  const writes = command === 'seal' || command === 'purge';
+  const invocation = resolveCliInvocation({
+    command: 'change-log-retention',
+    argv,
+    env,
+    databaseUrl: env.DATABASE_URL,
+    additionalFlags: ['days', 'entity-types', 'take', 'checkpoint', 'json', 'dry-run'],
+    supportsApply: writes,
+    supportsRemove: false,
+  });
+  const explicitDryRun = hasCliFlag(argv, 'dry-run');
+  if (invocation.apply && explicitDryRun) throw new Error('CLI_APPLY_AND_DRY_RUN_CONFLICT');
+  const budget = cliBudgetFor('change-log-retention');
+  console.error(`target: ${formatCliTarget(invocation.target)}`);
+  const connectionString = env.DATABASE_URL;
+  if (!connectionString) throw new Error('CLI_DATABASE_URL_REQUIRED');
+  const { prisma, stats } = createCliPrismaClient({ connectionString, command: 'change-log-retention', budget, env });
+  const client = prisma as unknown as RetentionCliClient;
+  const assertBudget = () => {
+    const snapshot = stats();
+    if (snapshot.elapsedMs > budget.maxRuntimeMs || snapshot.statements > budget.maxStatements) {
+      throw new Error('CLI_EXECUTION_BUDGET_EXCEEDED');
+    }
+  };
 
   try {
     if (command === 'storage') {
       const report = await readChangeLogStorageReport(client);
-      const assessment = assessChangeLogStorage(report, readChangeLogStorageBudget(process.env));
+      const assessment = assessChangeLogStorage(report, readChangeLogStorageBudget(env));
+      assertBudget();
       if (flags.get('json') === true) {
         console.log(JSON.stringify({ report, assessment }, null, 2));
       } else {
@@ -140,6 +189,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       console.error('--days=<n> je obavezan: period se ne pretpostavlja.');
       return 2;
     }
+    assertCliPageSize('change-log-retention', scope.take, budget);
     if (scope.entityTypes.length === 0) {
       console.error('nijedna entity klasa nije due za taj period; koristi --days ili --entity-types.');
       return 2;
@@ -147,17 +197,41 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     const heldEntityIds = await resolveChangeLogLegalHoldEntityIds(client);
     const scoped = { ...scope, heldEntityIds };
 
-    if (command === 'preview') {
+    if (command === 'preview' || (writes && !invocation.apply)) {
       const due = await countChangeLogsDueForRetention(client, scoped);
+      assertBudget();
       console.log(
         `due: ${due} redova u ${scope.entityTypes.length} klasa prema ${scope.cutoff.toISOString()}` +
           ` (${heldEntityIds.length} subjekata pod legal hold-om je izuzeto)`,
       );
+      if (writes) {
+        const verb = command === 'seal' ? 'seal' : 'purge';
+        console.log(`Dry run: no rows ${verb}ed; maximum batch=${scope.take}.`);
+        console.log(`To apply: --apply --reason "<why>" --operator <admin> --confirm "${invocation.expectedConfirmation}"`);
+      }
       return 0;
     }
 
+    if (invocation.reason === null || invocation.operatorEmail === null || invocation.confirmation === null) {
+      throw new Error('CLI_APPLY_AUTHORIZATION_INCOMPLETE');
+    }
+    const auditClient = prisma as unknown as CliAuditClient;
     if (command === 'seal') {
-      const sealed = await sealChangeLogsForRetention(client, scoped);
+      const sealed = await runCliCommandWithAudit<Awaited<ReturnType<typeof sealChangeLogsForRetention>>>(
+        auditClient,
+        {
+          command: 'change-log-retention',
+          target: invocation.target,
+          reason: invocation.reason,
+          operatorEmail: invocation.operatorEmail,
+          confirmation: invocation.confirmation,
+          budget,
+          databaseStats: stats,
+          summarize: (result) => ({ outcome: 'completed', counts: { sealed: result.sealed } }),
+        },
+        () => sealChangeLogsForRetention(client, scoped),
+      );
+      assertBudget();
       console.log(
         `sealed: ${sealed.sealed} redova` +
           (sealed.oldestAt === null ? '' : ` (${sealed.oldestAt.toISOString()} – ${sealed.newestAt?.toISOString()})`),
@@ -166,14 +240,28 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     }
 
     const checkpointId = flag(flags, 'checkpoint');
-    const purged = await purgeSealedChangeLogs(client, {
-      ...scoped,
-      ...(checkpointId === undefined ? {} : { checkpointId }),
-    });
+    const purged = await runCliCommandWithAudit<Awaited<ReturnType<typeof purgeSealedChangeLogs>>>(
+      auditClient,
+      {
+        command: 'change-log-retention',
+        target: invocation.target,
+        reason: invocation.reason,
+        operatorEmail: invocation.operatorEmail,
+        confirmation: invocation.confirmation,
+        budget,
+        databaseStats: stats,
+        summarize: (result) => ({ outcome: 'completed', counts: { purged: result.purged } }),
+      },
+      () => purgeSealedChangeLogs(client, {
+        ...scoped,
+        ...(checkpointId === undefined ? {} : { checkpointId }),
+      }),
+    );
+    assertBudget();
     console.log(`purged: ${purged.purged} redova, checkpoint ${purged.checkpointId}`);
     return 0;
   } finally {
-    await client.$disconnect();
+    await prisma.$disconnect();
   }
 }
 
@@ -181,7 +269,7 @@ if (require.main === module) {
   main().then(
     (code) => process.exit(code),
     (error: unknown) => {
-      console.error(error);
+      console.error(safeCliErrorMessage(error));
       process.exit(1);
     },
   );

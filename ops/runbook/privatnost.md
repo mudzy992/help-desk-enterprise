@@ -90,10 +90,15 @@ Postavku „četiri oka“ za anonimizaciju (`requireSecondApprover`) uključuje
 Ledger anonimizacija (`uploads/privacy-ledger/erasures.jsonl`) preživi restore baze. Nakon restore-a
 obavezno pokrenuti:
 
-```bash
-docker exec -i "$BACKEND" node dist/src/cli/privacy-replay.js           # pregled
-docker exec -i "$BACKEND" node dist/src/cli/privacy-replay.js --apply   # izvršenje
+```sh
+OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh privacy-replay  # pregled; zabilježi target fingerprint
+OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh privacy-replay \
+  --apply --allow-production --reason "privacy replay nakon restore-a" \
+  --operator admin@example.com --confirm "privacy-replay@production:<12-hex-target-fingerprint>"
 ```
+
+Apply zahtijeva zasebno odobrenje, aktivnog admina i tačnu frazu iz preview-a; ako je restore bio na stagingu,
+zamijeni `production` stvarnim targetom i ne koristi `--allow-production`.
 
 Detalji se nalaze u `ops/DR.md` (Restore, tačka 6).
 

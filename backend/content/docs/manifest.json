@@ -285,7 +285,7 @@
           "id": "povezani-moduli"
         }
       ],
-      "wordCount": 2509,
+      "wordCount": 2521,
       "source": "docs/user-guide/instalacija.md",
       "englishTitle": null
     },
@@ -2066,7 +2066,7 @@
           "id": "povezani-moduli"
         }
       ],
-      "wordCount": 1550,
+      "wordCount": 1582,
       "source": "docs/user-guide/uloge-i-permisije.md",
       "englishTitle": null
     },
@@ -3072,7 +3072,7 @@
           "id": "povezani-moduli"
         }
       ],
-      "wordCount": 671,
+      "wordCount": 677,
       "source": "docs/user-guide/uloge-i-dozvole.md",
       "englishTitle": "Roles and permissions"
     },

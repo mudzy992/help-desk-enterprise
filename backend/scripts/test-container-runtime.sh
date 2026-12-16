@@ -34,6 +34,13 @@ docker run --rm \
     ! command -v npx >/dev/null 2>&1
     test ! -e prisma
     test ! -e src
+    test -f dist/src/cli/worker-health.js
+    test "$(find dist/src/cli -type f | wc -l)" -eq 1
+    for cli in apply-settings assets-directory-sync assets-import assets-seed-demo change-log-integrity change-log-retention classify-service-form-patterns config-package config-version-snapshots ensure-e2e-actors install-rerun privacy-replay rekey-asset-licenses report-role-assignment-anomalies reset-mfa seed-default-role-permissions secrets settings-secret-inventory; do
+      test ! -e "dist/src/cli/$cli.js"
+    done
+    node -e "const scripts=JSON.parse(require('node:fs').readFileSync('package.json','utf8')).scripts||{};const operational=Object.keys(scripts).filter(n=>n.startsWith('cli:')||n==='authz:assignments:report'||n==='service-forms:patterns:audit');if(operational.length!==0)process.exit(1);if(!scripts['db:seed']||!scripts['db:init'])process.exit(1)"
+    test -f dist/src/seed-database.js
     touch /tmp/safety-net
     touch "$UPLOAD_ROOT/safety-net"
     test -f "$UPLOAD_ROOT/safety-net"

@@ -1,9 +1,12 @@
 import 'dotenv/config';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../generated/prisma/client';
 import type { PrismaService } from '../common/prisma/prisma.service';
+import { cliBudgetFor } from './safety/cli-command-manifest';
+import { assertCliPageSize, createCliPrismaClient } from './safety/cli-database';
+import { resolveCliInvocation } from './safety/cli-invocation';
+import { runCliCommandWithAudit, safeCliErrorMessage, sanitizeCliReason, type CliAuditClient } from './safety/cli-operator-audit';
+import { formatCliTarget } from './safety/cli-target';
 import { applicationSettings } from '../modules/settings/definitions/application-settings';
-import { persistSettingValue } from '../modules/settings/persist-setting-value';
+import { persistSettingValues } from '../modules/settings/persist-setting-value';
 import { createSettingsRegistry } from '../modules/settings/registry/create-settings-registry';
 import { isReservedSettingValue } from '../modules/settings/settings.redaction';
 import { validateSettingValue } from '../modules/settings/settings-value';
@@ -14,20 +17,19 @@ import type { SettingDefinition, SettingValue } from '../modules/settings/settin
 /*
   Bulk setting writer for operators: applies a JSON object `{ "<key>": value }`
   read from stdin through the same validation, persistence and change log as
-  `PUT /settings` (actor = null, i.e. "server"). All values are validated
-  before anything is written; `--dry-run` only validates.
+  `PUT /settings`. All values are validated before anything is written; the
+  default is a read-only plan; the accepted pack is committed in one transaction,
+  including its change-log entries, under the common target/operator approval contract.
 
-    docker exec -i <backend> node dist/src/cli/apply-settings.js \
-      --reason "Paket 1.8 test AD" [--dry-run] < settings.json
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh apply-settings < settings.json
+
+    # After reviewing the plan and target, apply with the exact confirmation:
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh apply-settings \
+      --apply --reason "Paket 1.8 test AD" --operator admin@example.invalid \
+      --confirm "apply-settings@staging:<fingerprint>" < settings.json
 
   Running processes pick the values up within the settings snapshot TTL.
 */
-
-function readArgument(name: string): string | null {
-  const index = process.argv.indexOf(`--${name}`);
-  const value = index >= 0 ? process.argv[index + 1] : undefined;
-  return value && !value.startsWith('--') ? value.trim() : null;
-}
 
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
@@ -74,51 +76,78 @@ export function planSettings(
   return plan;
 }
 
-async function main(): Promise<number> {
-  const reason = readArgument('reason');
-  const dryRun = process.argv.includes('--dry-run');
-  if (!reason || reason.length < 3) {
-    console.error('Usage: apply-settings --reason "<why>" [--dry-run] < settings.json');
-    return 2;
-  }
+async function main(argv: readonly string[] = process.argv.slice(2), env: NodeJS.ProcessEnv = process.env): Promise<number> {
+  const invocation = resolveCliInvocation({
+    command: 'apply-settings',
+    argv,
+    env,
+    databaseUrl: env.DATABASE_URL,
+    additionalFlags: ['dry-run'],
+    supportsRemove: false,
+  });
+  const explicitDryRun = argv.includes('--dry-run');
+  if (invocation.apply && explicitDryRun) throw new Error('CLI_APPLY_AND_DRY_RUN_CONFLICT');
+  const dryRun = !invocation.apply;
   const registry = createSettingsRegistry(applicationSettings);
-  let plan: ReturnType<typeof planSettings>;
-  try {
-    plan = planSettings(JSON.parse(await readStdin()), (key) => registry.requireDefinition(key));
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    return 1;
-  }
+  const plan = planSettings(JSON.parse(await readStdin()), (key) => registry.requireDefinition(key));
+  const budget = cliBudgetFor('apply-settings');
+  assertCliPageSize('apply-settings', Math.max(1, plan.length), budget);
+  console.error(`target: ${formatCliTarget(invocation.target)}`);
   for (const { definition } of plan) {
     console.log(`${dryRun ? '[dry-run] ' : ''}${definition.key}${definition.visibility === 'secret' ? ' (secret)' : ''}`);
   }
   if (dryRun) {
     console.log(`${plan.length} setting(s) valid; nothing written.`);
+    if (invocation.reason === null) console.error(`to write: re-run with --apply --reason "<why>" --operator <admin> --confirm "${invocation.expectedConfirmation}"`);
     return 0;
   }
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    console.error('DATABASE_URL is required');
-    return 2;
+
+  const connectionString = env.DATABASE_URL;
+  if (!connectionString) throw new Error('CLI_DATABASE_URL_REQUIRED');
+  const { prisma, stats } = createCliPrismaClient({
+    connectionString,
+    command: 'apply-settings',
+    budget,
+    env,
+  });
+  if (invocation.reason === null || invocation.operatorEmail === null || invocation.confirmation === null) {
+    throw new Error('CLI_APPLY_AUTHORIZATION_INCOMPLETE');
   }
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
-  /*
-    W3.57 (`BA-settings-07`): a CLI run has no HTTP request, so before this its
-    rows carried no correlation at all and ten keys looked like ten unrelated
-    changes. One id for the run — printed, so the operator can find the exact
-    change-log rows it wrote.
-  */
   const requestId = newSettingsCorrelationId('cli');
   console.log(`request id: ${requestId}`);
+  const updatedKeys: string[] = [];
   try {
-    for (const { definition, value } of plan) {
-      await persistSettingValue(prisma as unknown as PrismaService, registry, definition, value, {
-        reason,
-        actorUserId: null,
-        requestId,
-      });
-    }
-    console.log(`${plan.length} setting(s) written.`);
+    await runCliCommandWithAudit<Awaited<ReturnType<typeof persistSettingValues>>>(
+      prisma as unknown as CliAuditClient,
+      {
+        command: 'apply-settings',
+        target: invocation.target,
+        reason: invocation.reason,
+        operatorEmail: invocation.operatorEmail,
+        confirmation: invocation.confirmation,
+        operationId: requestId,
+        budget,
+        databaseStats: stats,
+        summarize: () => ({ outcome: 'completed', counts: { settings: updatedKeys.length } }),
+        summarizeFailure: () => ({ outcome: 'failed', counts: { settingsWritten: updatedKeys.length, settingsNotWritten: plan.length - updatedKeys.length } }),
+      },
+      async ({ operatorUserId, operationId }) => {
+        const result = await persistSettingValues(
+          prisma as unknown as PrismaService,
+          registry,
+          plan,
+          {
+            reason: sanitizeCliReason(invocation.reason as string),
+            actorUserId: operatorUserId,
+            requestId: operationId,
+          },
+          { requestId: operationId },
+        );
+        updatedKeys.push(...result.updatedKeys);
+        return result;
+      },
+    );
+    console.log(`${updatedKeys.length} setting(s) written.`);
     return 0;
   } finally {
     await prisma.$disconnect();
@@ -129,7 +158,7 @@ if (require.main === module) {
   main().then(
     (code) => process.exit(code),
     (error: unknown) => {
-      console.error(error);
+      console.error(safeCliErrorMessage(error));
       process.exit(1);
     },
   );

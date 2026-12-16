@@ -2,16 +2,16 @@
   "schemaVersion": 3,
   "generatedFrom": "backend/src/**/*.controller.ts + explicit guards + backend/route-policy-overrides.json + app.module.ts + worker.module.ts + global-http-policy.module.ts",
   "controllerFiles": 99,
-  "routeCount": 641,
+  "routeCount": 642,
   "classificationCounts": {
     "worker": 1,
     "authenticated": 621,
-    "public": 19,
+    "public": 20,
     "webhook": 1
   },
   "guardBoundaryCounts": {
     "explicit": 621,
-    "inherited-or-public": 20
+    "inherited-or-public": 21
   },
   "routes": [
     {
@@ -3004,6 +3004,19 @@
       "classification": "public",
       "policyOwner": "platform",
       "policyProof": "non-secret liveness probe"
+    },
+    {
+      "source": "backend/src/modules/health/health.controller.ts",
+      "controller": "HealthController",
+      "handler": "getE2ETarget",
+      "method": "GET",
+      "path": "/health/e2e-target",
+      "classGuards": [],
+      "methodGuards": [],
+      "guardBoundary": "inherited-or-public",
+      "classification": "public",
+      "policyOwner": "platform",
+      "policyProof": "only exposes attestation when disposable target pins are valid and production is excluded"
     },
     {
       "source": "backend/src/modules/health/health.controller.ts",

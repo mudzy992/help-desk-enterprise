@@ -75,16 +75,18 @@ docker compose down -v && rm -rf export .env
 
 ## 2. Povezivanje aplikacije s testnim AD-om
 
-**Brže (sve odjednom):** na serveru, iz `ops/dev/samba-ad/`:
+**Brže (sve odjednom):** na serveru, iz `ops/dev/samba-ad/`, samo na disposable development stacku:
 
-```bash
-./apply-settings.sh --dry-run   # validacija
-./apply-settings.sh             # upis (change log: akter „server")
+```sh
+OPS_TARGET_ENVIRONMENT=development ./apply-settings.sh --dry-run
+# Pregledaj target fingerprint/confirmation phrase, pa ponovi za apply:
+OPS_TARGET_ENVIRONMENT=development OPS_OPERATOR=admin@firma.ba \
+  OPS_CONFIRM='apply-settings@development:<fingerprint>' ./apply-settings.sh --apply
 # varijante: ROLE_SOURCE=ad_groups | OU_STRATEGY=by_company_department | STRATEGY=scheduled | COOLDOWN=15
-# ako auto-detekcija ne nađe kontejner: BACKEND_CONTAINER=<ime iz docker ps> ./apply-settings.sh
 ```
 
-Skripta upisuje vrijednosti iz tabele ispod kroz istu validaciju i change log kao UI (`node dist/src/cli/apply-settings.js`). Ručno:
+Skripta upisuje vrijednosti iz tabele ispod kroz istu validaciju i change log kao UI (`ops/run-cli.sh` u
+zasebnom operator imageu); payload/password ne idu u argv. Audit akter je aktivni admin operator. Ručno:
 
 Kao SUPER_ADMIN otvorite **Postavke → Autentikacija** i podesite:
 

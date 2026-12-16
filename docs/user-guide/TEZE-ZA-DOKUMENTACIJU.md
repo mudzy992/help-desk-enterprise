@@ -654,7 +654,7 @@ To je kriterij kompletnosti.
 - **Zašto:** dokumentacija mora pokazati i da su defaulti aktivni odmah i da seed ne „poštuje“ ručno uklonjene
   permisije; to je cijena idempotencije i korisnik je mora znati prije nego pokrene alat.
 - **Primjer:** Svježa instalacija — rola ADMIN odmah nosi `group.manage` i `settings.write` (akcija prolazi
-  ako dodjela role nije ograničena OU scope-om — vidi T28), rola USER nosi `ticket.message.send`. Postojeća instalacija bez permisija — `npm run cli:seed-role-permissions --dry-run`
+  ako dodjela role nije ograničena OU scope-om — vidi T28), rola USER nosi `ticket.message.send`. Postojeća instalacija bez permisija — `OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh seed-default-role-permissions` (preview)
   ispiše npr. `ADMIN: existing 0, would add 58`, pa se bez `--dry-run` upiše i ostavlja audit zapis.
 - **Postavke / permisije:** `defaultRolePermissionKeys`, `authorizationRoleNames`, `permissionKeys.groupManage`,
   `settings.write`.

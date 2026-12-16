@@ -1,19 +1,24 @@
 import 'dotenv/config';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../generated/prisma/client';
+import { randomUUID } from 'node:crypto';
 import {
   DemoInventoryError,
   planDemoInventory,
+  demoInventoryMaxRows,
   runDemoRemoval,
   runDemoSeed,
   type DemoRemovalResult,
   type DemoSeedResult,
 } from './assets-demo-inventory';
 import { CliInvocationError, formatCliTarget, type CliTarget } from './safety/cli-target';
+import { cliBudgetFor } from './safety/cli-command-manifest';
+import { assertCliPageSize, createCliPrismaClient } from './safety/cli-database';
 import { resolveCliInvocation, type CliInvocation } from './safety/cli-invocation';
 import {
   CliOperatorError,
   resolveCliOperatorId,
+  recordCliCommandAudit,
+  safeCliErrorMessage,
+  sanitizeCliReason,
   type CliOperatorClient,
 } from './safety/cli-operator-audit';
 
@@ -27,15 +32,14 @@ import {
   an environment, a reason, an operator and the target fingerprint typed back,
   and every apply leaves a `cli.command.executed` row in the audit chain.
 
-    docker exec -i "$BACKEND" node dist/src/cli/assets-seed-demo.js \
-      --environment <development|staging|production>
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh assets-seed-demo
 
   The dry run prints the plan and the exact `--confirm` phrase for this target.
   Nothing is written until the operator pastes it back:
 
-    ... --apply --reason "<zašto>" --operator <admin adresa> \
-        --confirm "assets-seed-demo@<environment>:<fingerprint>" \
-        [--allow-production] [--remove]
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh assets-seed-demo \
+      --apply --reason "<zašto>" --operator <admin adresa> \
+      --confirm "assets-seed-demo@staging:<fingerprint>" [--remove]
 
   `--remove` is a mode of `--apply`; it cannot skip the guards a write already
   needs. Adding demo data is refused when demo data already exists (run
@@ -125,8 +129,11 @@ function printApplyHint(target: CliTarget, expectedConfirmation: string): void {
   );
 }
 
-async function main(argv: readonly string[]): Promise<number> {
-  if (argv.includes('--help')) {
+async function main(
+  argv: readonly string[] = process.argv.slice(2),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
+  if (argv.length === 1 && argv[0] === '--help') {
     console.log(usage);
     return 0;
   }
@@ -135,8 +142,8 @@ async function main(argv: readonly string[]): Promise<number> {
     invocation = resolveCliInvocation({
       command,
       argv,
-      env: process.env,
-      databaseUrl: process.env.DATABASE_URL,
+      env,
+      databaseUrl: env.DATABASE_URL,
       supportsRemove: true,
     });
   } catch (error) {
@@ -148,37 +155,75 @@ async function main(argv: readonly string[]): Promise<number> {
     throw error;
   }
 
-  const prisma = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL as string }),
-  });
+  const connectionString = env.DATABASE_URL;
+  if (!connectionString) throw new Error('CLI_DATABASE_URL_REQUIRED');
+  const budget = cliBudgetFor(command);
+  const maxRows = assertCliPageSize(command, demoInventoryMaxRows, budget);
+  const { prisma, stats } = createCliPrismaClient({ connectionString, command, budget, env });
+  const assertBudget = () => {
+    const snapshot = stats();
+    if (snapshot.elapsedMs > budget.maxRuntimeMs || snapshot.statements > budget.maxStatements) {
+      throw new Error('CLI_EXECUTION_BUDGET_EXCEEDED');
+    }
+  };
+
   try {
     if (!invocation.apply) {
-      const plan = await planDemoInventory(prisma);
+      const plan = await planDemoInventory(prisma, maxRows);
       printPlan(invocation.target, plan);
       printApplyHint(invocation.target, invocation.expectedConfirmation);
+      assertBudget();
       return 0;
     }
 
+    if (invocation.reason === null || invocation.operatorEmail === null || invocation.confirmation === null) {
+      throw new Error('CLI_APPLY_AUTHORIZATION_INCOMPLETE');
+    }
     const operatorUserId = await resolveCliOperatorId(
       prisma as unknown as CliOperatorClient,
-      invocation.operatorEmail as string,
+      invocation.operatorEmail,
     );
+    const operationId = randomUUID();
     const audit = {
       command,
       target: invocation.target,
-      reason: invocation.reason as string,
+      reason: sanitizeCliReason(invocation.reason),
       operatorUserId,
       confirmation: invocation.expectedConfirmation,
+      operationId,
     };
     console.log(`target: ${formatCliTarget(invocation.target)}`);
     console.log(`mode:   apply${invocation.remove ? ' (remove)' : ''} by operator ${invocation.operatorEmail}`);
     if (invocation.remove) {
-      const result = await runDemoRemoval(prisma, audit);
-      printRemovalResult(invocation.target, result);
+      await recordCliCommandAudit(prisma, { ...audit, outcome: 'started' });
+      try {
+        const result = await runDemoRemoval(prisma, audit, { maxRows, assertBudget });
+        printRemovalResult(invocation.target, result);
+      } catch (error) {
+        try {
+          await recordCliCommandAudit(prisma, { ...audit, outcome: 'failed', counts: { failed: 1 } });
+        } catch {
+          // A failed terminal audit is surfaced by the shared stderr-safe error;
+          // the durable started row still proves the operation began.
+        }
+        throw error;
+      }
+      assertBudget();
       return 0;
     }
-    const result = await runDemoSeed(prisma, audit);
-    printSeedResult(invocation.target, result);
+
+    try {
+      const result = await runDemoSeed(prisma, audit, { maxRows, assertBudget });
+      printSeedResult(invocation.target, result);
+    } catch (error) {
+      try {
+        await recordCliCommandAudit(prisma, { ...audit, outcome: 'failed', counts: { failed: 1 } });
+      } catch {
+        // The started entry remains the durable indication of partial progress.
+      }
+      throw error;
+    }
+    assertBudget();
     return 0;
   } finally {
     await prisma.$disconnect();
@@ -193,7 +238,7 @@ if (require.main === module) {
         console.error(`${command} refused: ${error.reason}`);
         process.exit(error instanceof CliOperatorError ? error.exitCode : 1);
       }
-      console.error(error);
+      console.error(safeCliErrorMessage(error));
       process.exit(1);
     },
   );

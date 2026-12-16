@@ -35,6 +35,7 @@ function readOnlyClient(state: ReadOnly) {
     assetContract: { count: async () => state.contracts, create: write('assetContract.create'), deleteMany: write('assetContract.deleteMany') },
     assetType: {
       findMany: async () => state.typeKeys.map((key) => ({ key })),
+      count: async () => state.typeKeys.length,
       create: write('assetType.create'),
     },
     organizationalUnit: { findFirst: async () => (state.rootPath === null ? null : { ouPath: state.rootPath }) },

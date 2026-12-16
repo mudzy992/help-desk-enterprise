@@ -109,7 +109,7 @@ OU scopea) i `SUPER_ADMIN`. Ako stack nema OU-e, vidi sljedeću sekciju („AD k
 
 1. **Priprema permissione.** Admin → **Permisije** → rola ADMIN → provjeri da lista sadrži
    „user.manage” („…unutar organizacionih jedinica na koje je rola dodijeljena (W2.10)”). Ako je nema, pokreni
-   `npm run cli:seed-role-permissions` (vidi „Operativna napomena”).
+   `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh seed-default-role-permissions` za read-only plan (vidi „Operativna napomena”).
 2. **Scoped admin vidi samo svoje.** Prijavi se kao `admin.a` → Admin → tab **Korisnici i uloge**. Očekivano: u listi
    su samo korisnici iz OU A (i njenih pod-OU); **korisnik iz OU B se ne pojavljuje**, ni kad ga tražiš pretragom po
    imenu/e-mailu. Broj u zaglavlju (ukupno) mora odgovarati vidljivom skupu, ne cijeloj bazi.
@@ -181,7 +181,7 @@ Zatim Admin → **Organizacija (OU)** → **Stablo organizacionih jedinica** mor
 2. `admin.a`: dodijeli rolu ADMIN **sa organizacionom jedinicom `/Users`** (u dijalogu za dodjelu role).
 3. `admin.global`: dodijeli rolu ADMIN **bez organizacione jedinice**.
 4. Provjeri u **Permisije** da rola ADMIN ima `user.manage` i `user.security.manage`; ako nema, pokreni
-   `npm run cli:seed-role-permissions` pa osvježi stranicu.
+   `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh seed-default-role-permissions` za read-only plan, pa osvježi stranicu.
 
 ## Direktni testni dokaz
 
@@ -218,8 +218,11 @@ nepovezanih suiteova padala i **prije** ovog paketa — to je artefakt sandboxa,
 ## Operativna napomena (bez migracije)
 
 ```bash
-npm run cli:seed-role-permissions -- --dry-run   # pokaži šta bi se dodalo
-npm run cli:seed-role-permissions                # dodaj (idempotentno, ništa ne briše)
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh seed-default-role-permissions  # read-only plan
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh seed-default-role-permissions \
+  --apply --reason "restore reviewed role defaults" --operator admin@example.invalid \
+  --confirm-target "seed-default-role-permissions@staging:<target-fingerprint>" \
+  --confirm=<plan-fingerprint>                                                     # idempotent apply
 ```
 
 Do tada ADMIN rola bez novih permissiona **ne može** ući u kontrolnu ravninu korisnika (fail-closed), a unscoped

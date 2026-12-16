@@ -78,7 +78,8 @@ dostupan; **scoped dodjela** mora pokriti traženi OU scope (izuzetak je `oncall
 
 - Ekran **Permisije** je samo za **SUPER_ADMIN**; ADMIN koristi dodijeljeno, ali ne mijenja mapping.
 - Seed default mappinga je **aditivan**: nikad ne briše, ali može vratiti grant koji je administrator ručno
-  uklonio. Prije CLI upisa na postojećoj instalaciji prvo koristite `npm run cli:seed-role-permissions --dry-run`.
+  uklonio. Prije CLI apply-a pregledajte plan kroz `seed-default-role-permissions` u ops wrapperu. Target,
+  fingerprint, dvije potvrde i apply procedura: `ops/run-cli.md`.
 - Katalog ima **63 permisije** i broj raste s modulima; nove/default dodjele moraju biti dio mappinga ili seeda.
   Više detalja ima u punom vodiču.
 

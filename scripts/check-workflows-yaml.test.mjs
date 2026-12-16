@@ -122,7 +122,7 @@ test("CI E2E radi na PR-u, scheduleu, dispatchu i na push u master — uz provje
 
   assert.equal(
     readJobCondition(workflow, "e2e"),
-    "!cancelled() && " +
+    "!cancelled() && inputs.integration_only != true && " +
       "( (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true') || " +
       "(github.event_name == 'push' && github.ref == 'refs/heads/master' && " +
       "needs.changes.outputs.code == 'true') || " +
@@ -158,10 +158,12 @@ test("manual service-form inventory is confirmed, read-only and isolated from E2
 
   assert.equal(
     readJobCondition(workflow, "service-form-audit"),
-    "github.event_name == 'workflow_dispatch' && inputs.service_form_pattern_audit == true",
+    "inputs.integration_only != true && github.event_name == 'workflow_dispatch' && inputs.service_form_pattern_audit == true",
   );
   assert.ok(audit.includes("inputs.confirm_e2e_database_read_only"));
   assert.ok(audit.includes("secrets.E2E_DATABASE_URL"));
+  assert.ok(audit.includes("CLI_ENVIRONMENT: ${{ inputs.e2e_database_environment }}"));
+  assert.ok(audit.includes("DEPLOYMENT_ENV: ${{ inputs.e2e_database_environment }}"));
   assert.ok(audit.includes("npm run service-forms:patterns:audit"));
   assert.ok(audit.includes("RUNNER_TEMP/service-form-pattern-inventory.json"));
   assert.ok(
@@ -175,6 +177,21 @@ test("manual service-form inventory is confirmed, read-only and isolated from E2
   assert.ok(wizard.includes("inputs.service_form_pattern_audit != true"));
   assert.ok(gate.includes("service-form-audit"));
   assert.ok(gate.includes("needs['service-form-audit'].result"));
+});
+
+test("W1.17 settings-secret runner repair is target-bound and uses an audited operator", () => {
+  const workflow = readFileSync(workflowPath, "utf8");
+  const inventory = readJob(workflow, "settings-secret-inventory");
+  assert.ok(readJobCondition(workflow, "settings-secret-inventory").includes("inputs.integration_only != true"));
+  assert.ok(inventory.includes("CLI_ENVIRONMENT: ${{ inputs.e2e_database_environment }}"));
+  assert.ok(inventory.includes("DEPLOYMENT_ENV: ${{ inputs.e2e_database_environment }}"));
+  assert.ok(inventory.includes("CLI_OPERATOR: ${{ inputs.settings_secret_inventory_operator }}"));
+  assert.ok(inventory.includes("TARGET_CONFIRMATION: ${{ inputs.settings_secret_inventory_target_confirmation }}"));
+  assert.ok(workflow.includes("settings-secret-inventory@<environment>:<fingerprint>"));
+  assert.ok(inventory.includes("--confirm \"$TARGET_CONFIRMATION\""));
+  assert.ok(inventory.includes("This runner-side repair is disabled for production targets"));
+  assert.ok(inventory.includes("node dist/src/cli/settings-secret-inventory.js"));
+  assert.ok(!inventory.includes("docker exec"));
 });
 
 // Zajedno se ne smiju pokrenuti: obični E2E bi kroz API završio instalaciju koju
@@ -353,6 +370,33 @@ test("backend integration job ima disposable PostgreSQL/Redis i ulazi u završni
   assert.ok(gate.includes("needs.backend-integration.result"));
 });
 
+test("integration-only dispatch runs the disposable DB job and suppresses every other gate", () => {
+  const workflow = readFileSync(workflowPath, "utf8");
+  const inputs = workflow.slice(
+    workflow.indexOf("  workflow_dispatch:"),
+    workflow.indexOf("concurrency:"),
+  );
+  const integration = readJob(workflow, "backend-integration");
+  const gate = readJob(workflow, "gate");
+
+  assert.ok(inputs.includes("integration_only:"));
+  assert.ok(inputs.includes("default: false"));
+  assert.ok(integration.includes("inputs.integration_only == true"));
+  assert.ok(integration.includes("inputs.backend_integration == 'force'"));
+  for (const job of [
+    "backend", "container", "frontend", "docs-guard", "service-form-audit",
+    "settings-secret-inventory", "e2e", "e2e-install-wizard",
+  ]) {
+    assert.ok(
+      readJob(workflow, job).includes("inputs.integration_only != true"),
+      `${job} must stay out of an integration-only dispatch`,
+    );
+  }
+  assert.ok(gate.includes("INTEGRATION_ONLY"));
+  assert.ok(gate.includes("INTEGRATION_RESULT"));
+  assert.ok(gate.includes("Integration-only dispatch invalid"));
+});
+
 // Stvarna regresija (2026-10-05): korak je dobio drugi `run:` umjesto novog
 // koraka — GitHub je odbio cijeli workflow (run je završio bez ijednog joba).
 test("hvata ponovljeni ključ u istom bloku, a ne u susjednim koracima", () => {
@@ -396,11 +440,52 @@ test("Val 6 inbound E2E reads SMTP fixture secrets first with variable fallback"
 
 test("E2E SSH database tunnel uses keepalives during long browser runs", () => {
   const job = readJob(readFileSync(workflowPath, "utf8"), "e2e");
-  const start = job.indexOf('- name: Open an SSH tunnel to the database (optional)');
-  const end = job.indexOf('- name: Ensure the E2E actors', start);
+  const start = job.indexOf('name: Open an SSH tunnel to the database (optional)');
+  const end = job.indexOf('- name: Build the test-only actor provisioning CLI (opt-in)', start);
   assert.ok(start >= 0 && end > start);
   const step = job.slice(start, end);
   assert.ok(step.includes('-o ExitOnForwardFailure=yes'));
   assert.ok(step.includes('-o ServerAliveInterval=30'));
   assert.ok(step.includes('-o ServerAliveCountMax=6'));
+});
+
+test("W1.17 E2E actor provisioning is runner-only and follows a positive API target pin", () => {
+  const workflow = readFileSync(workflowPath, "utf8");
+  const job = readJob(workflow, "e2e");
+  const attestation = job.indexOf("- id: e2e-target-attestation");
+  const tunnel = job.indexOf("- id: e2e-db-tunnel");
+  const build = job.indexOf("- name: Build the test-only actor provisioning CLI (opt-in)");
+  const provision = job.indexOf("- name: Ensure actors from the attested test runner (opt-in)");
+  const browser = job.indexOf("- run: npx playwright install --with-deps chromium");
+  assert.ok(attestation >= 0 && tunnel > attestation && build > tunnel && provision > build && browser > provision);
+  const actorPath = job.slice(build, browser);
+  assert.ok(actorPath.includes("vars.E2E_ENSURE_ACTORS == 'true'"));
+  assert.ok(actorPath.includes("E2E_DATABASE_TUNNEL_ATTESTED"));
+  assert.ok(actorPath.includes("steps.e2e-target-attestation.outputs.database_fingerprint"));
+  assert.ok(actorPath.includes('node ../backend/dist/src/cli/ensure-e2e-actors.js --stdin'));
+  assert.ok(!actorPath.includes("docker exec"));
+  assert.ok(!actorPath.includes("E2E_SUPERADMIN_PASSWORD:") || actorPath.includes("E2E_SUPERADMIN_PASSWORD: ${{ secrets.E2E_SUPERADMIN_PASSWORD }}"));
+  assert.ok(job.slice(attestation, build).includes("/health/e2e-target"));
+  assert.ok(workflow.includes("E2E_TARGET_DATABASE_NAME: ${{ steps.e2e-target-attestation.outputs.database_name }}"));
+});
+
+test("W1.17 CLI manifest and both image boundaries are required in CI", () => {
+  const workflow = readFileSync(workflowPath, "utf8");
+  const backend = readJob(workflow, "backend");
+  const container = readJob(workflow, "container");
+  assert.ok(backend.includes("npm run cli:safety:check"));
+  assert.ok(backend.includes("npm run cli:safety:test"));
+  assert.ok(container.includes("docker build --pull --target runtime"));
+  assert.ok(container.includes("docker build --pull --target operator"));
+  assert.ok(container.includes("npm run container:operator:test"));
+});
+
+test("install-wizard global setup requires the disposable target pins", () => {
+  const workflow = readFileSync(workflowPath, "utf8");
+  const job = readJob(workflow, "e2e-install-wizard");
+  assert.ok(job.includes("E2E_API_URL: ${{ vars.E2E_API_URL }}"));
+  assert.ok(job.includes("E2E_TARGET_ID: ${{ vars.E2E_TARGET_ID }}"));
+  assert.ok(job.includes("E2E_TARGET_DATABASE_FINGERPRINT: ${{ vars.E2E_TARGET_DATABASE_FINGERPRINT }}"));
+  const setup = readFileSync(new URL("../e2e/install-wizard/playwright.install-global-setup.ts", import.meta.url), "utf8");
+  assert.ok(setup.includes("requireE2ETargetAttestation"));
 });

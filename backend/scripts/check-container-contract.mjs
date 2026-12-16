@@ -8,16 +8,67 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export function validateContainerContract(dockerfile, compose) {
   const problems = [];
   const stages = [...dockerfile.matchAll(/^FROM\s+([^\s]+)(?:\s+AS\s+([^\s]+))?\s*$/gimu)];
-  const finalStage = dockerfile.slice(dockerfile.lastIndexOf("FROM "));
-  const requireFinal = (pattern, message) => {
-    if (!pattern.test(finalStage)) problems.push(`Dockerfile runtime: ${message}`);
-  };
   const digestPattern = /^node:22-alpine@sha256:[a-f0-9]{64}$/u;
+  const namedStages = new Set();
+  let invalidBase = false;
+  for (const stage of stages) {
+    const base = stage[1];
+    if (!digestPattern.test(base) && !namedStages.has(base.toLowerCase())) invalidBase = true;
+    if (stage[2] !== undefined) namedStages.add(stage[2].toLowerCase());
+  }
+  if (stages.length < 6 || invalidBase) {
+    problems.push("Dockerfile supply chain: external bases must be digest-pinned and internal stages may only inherit a declared stage");
+  }
+  const stageText = (name) => {
+    const match = stages.find((stage) => stage[2]?.toLowerCase() === name);
+    if (match === undefined) return "";
+    const next = stages.find((stage) => stage.index > match.index);
+    return dockerfile.slice(match.index, next?.index);
+  };
+  const operatorArtifacts = stageText("operator-artifacts");
+  const runtimeArtifacts = stageText("runtime-artifacts");
+  const runtimeBase = stageText("runtime-base");
+  const operatorStage = stageText("operator");
+  const finalStage = stageText("runtime");
+  const runtimeContract = `${runtimeBase}\n${finalStage}`;
+  const requireFinal = (pattern, message) => {
+    if (!pattern.test(runtimeContract)) problems.push(`Dockerfile runtime: ${message}`);
+  };
+  if (stages.at(-1)?.[2]?.toLowerCase() !== "runtime") {
+    problems.push("Dockerfile runtime: the default build target must remain the production runtime stage");
+  }
+  if (!/^FROM runtime-base AS runtime$/mu.test(finalStage)) {
+    problems.push("Dockerfile runtime: production runtime must inherit the pruned production-dependency base");
+  }
+  if (!/^COPY --chown=node:node --from=runtime-artifacts \/usr\/app\/dist \.\/dist$/mu.test(finalStage)) {
+    problems.push("Dockerfile runtime: final image must copy only the filtered runtime artifacts");
+  }
+  if (/COPY[^\n]*--from=builder[^\n]*\/usr\/app\/dist/u.test(runtimeBase)) {
+    problems.push("Dockerfile runtime-base: unfiltered CLI dist must not enter a shared base layer");
+  }
   if (
-    stages.length < 4 ||
-    stages.some((stage) => !digestPattern.test(stage[1]) && !(stage[1] === "builder" && stage[2]?.toLowerCase() === "migration"))
+    !/^FROM builder AS operator-artifacts$/mu.test(operatorArtifacts) ||
+    !/rm -f \/usr\/app\/dist\/src\/cli\/ensure-e2e-actors\.\*/u.test(operatorArtifacts) ||
+    !/test ! -e \/usr\/app\/dist\/src\/cli\/ensure-e2e-actors\.js/u.test(operatorArtifacts)
   ) {
-    problems.push("Dockerfile supply chain: svaki base stage mora koristiti digest-pinned node:22-alpine");
+    problems.push("Dockerfile operator artifacts: E2E actor provisioning must be removed before any final image layer");
+  }
+  if (
+    !/^FROM builder AS runtime-artifacts$/mu.test(runtimeArtifacts) ||
+    !/cp \/usr\/app\/dist\/src\/cli\/worker-health\.js \/tmp\/runtime-cli\/worker-health\.js/u.test(runtimeArtifacts) ||
+    !/rm -rf \/usr\/app\/dist\/src\/cli/u.test(runtimeArtifacts) ||
+    !/mv \/tmp\/runtime-cli\/worker-health\.js \/usr\/app\/dist\/src\/cli\/worker-health\.js/u.test(runtimeArtifacts) ||
+    !/test -f \/usr\/app\/dist\/src\/seed-database\.js/u.test(runtimeArtifacts)
+  ) {
+    problems.push("Dockerfile runtime artifacts: only worker-health and the separately classified seed may be copied into runtime");
+  }
+  if (
+    !/^FROM runtime-base AS operator$/mu.test(operatorStage) ||
+    !/^COPY --chown=node:node --from=operator-artifacts \/usr\/app\/dist \.\/dist$/mu.test(operatorStage) ||
+    !/^ENTRYPOINT \["node"\]$/mu.test(operatorStage) ||
+    !/^CMD \["--version"\]$/mu.test(operatorStage)
+  ) {
+    problems.push("Dockerfile operator: the separate one-shot target must copy prefiltered artifacts from the non-root production base");
   }
   if (!/^FROM builder AS migration$[\s\S]*?^USER node$[\s\S]*?run-release-migrations\.mjs/mu.test(dockerfile)) {
     problems.push("Dockerfile migration: nedostaje release-only non-root migrator stage");
@@ -35,7 +86,12 @@ export function validateContainerContract(dockerfile, compose) {
   requireFinal(/rm -rf \/usr\/local\/lib\/node_modules\/npm[\s\\]*[\s\S]*\/usr\/local\/bin\/npm[\s\S]*\/usr\/local\/bin\/npx/u, "npm/npx toolchain nije uklonjen iz runtimea");
   requireFinal(/COPY --chown=node:node --from=builder/u, "builder artefakti nisu kopirani kao node owner");
   requireFinal(/COPY --chown=node:node --from=production-deps \/usr\/app\/node_modules \.\/node_modules/u, "runtime ne koristi production-only dependencies");
-  if (/--from=builder \/usr\/app\/node_modules/u.test(finalStage)) {
+  requireFinal(/^COPY --chown=node:node --from=runtime-artifacts \/usr\/app\/dist \.\/dist$/mu, "final runtime must copy the filtered artifact tree");
+  requireFinal(/test -f \/usr\/app\/dist\/src\/cli\/worker-health\.js/u, "worker health probe is missing from runtime");
+  requireFinal(/test "\$\(find \/usr\/app\/dist\/src\/cli -type f \| wc -l\)" -eq 1/u, "runtime CLI directory must contain only worker-health");
+  requireFinal(/test -f \/usr\/app\/dist\/src\/seed-database\.js/u, "separate bootstrap seed is missing from runtime");
+  requireFinal(/^RUN node -e '.*name\.startsWith\("cli:"\).*delete p\.scripts\[name\]/mu, "runtime package must remove operational CLI script aliases while retaining bootstrap scripts");
+  if (/--from=builder \/usr\/app\/node_modules/u.test(runtimeContract)) {
     problems.push("Dockerfile runtime: builder node_modules ne smije u runtime");
   }
   requireFinal(/ENV UPLOAD_ROOT=\/usr\/app\/uploads/u, "UPLOAD_ROOT nije apsolutni persistent path");
@@ -45,8 +101,20 @@ export function validateContainerContract(dockerfile, compose) {
   if (migratorStart < 0 || !/target: migration/u.test(compose.slice(migratorStart, backendStart))) {
     problems.push("compose: nedostaje release-profile migration target");
   }
-  if (/^ {4}command:.*prisma migrate deploy/mu.test(compose.slice(backendStart, compose.indexOf("  worker:")))) {
+  const workerStart = compose.indexOf("  worker:");
+  const backendBlock = compose.slice(backendStart, workerStart);
+  if (/^ {4}command:.*prisma migrate deploy/mu.test(backendBlock)) {
     problems.push("compose backend: runtime replika ne smije pokretati migracije");
+  }
+  for (const declaration of [
+    '      E2E_TARGET_DISPOSABLE: ${E2E_TARGET_DISPOSABLE:-false}',
+    '      E2E_TARGET_ID: ${E2E_TARGET_ID:-}',
+    '      E2E_TARGET_DATABASE_FINGERPRINT: ${E2E_TARGET_DATABASE_FINGERPRINT:-}',
+  ]) {
+    if (!backendBlock.includes(declaration)) {
+      const label = declaration.trim().split(':')[0];
+      problems.push(`compose backend: missing disposable E2E attestation environment ${label}`);
+    }
   }
   const storageStart = compose.indexOf("  storage-init:");
   const frontendStart = compose.indexOf("  frontend:");
@@ -78,6 +146,26 @@ export function validateContainerContract(dockerfile, compose) {
       ],
     ];
     for (const [pattern, label] of checks) if (!pattern.test(block)) problems.push(`compose ${service}: nedostaje ${label}`);
+  }
+  const operatorStart = compose.indexOf("  operator:");
+  if (operatorStart < 0) {
+    problems.push("compose: nedostaje eksplicitni ops-profile operator servis");
+  } else {
+    const next = compose.slice(operatorStart + 2).search(/^ {2}[a-z][a-z0-9-]*:/mu);
+    const operatorBlock = compose.slice(operatorStart, next < 0 ? undefined : operatorStart + 2 + next);
+    const checks = [
+      [/^ {4}profiles: \["ops"\]$/mu, "ops-only profile"],
+      [/^ {4}build:\n {6}context: \.\/backend\n {6}target: operator$/mu, "operator image target"],
+      [/^ {4}entrypoint: \["node"\]$/mu, "direct node entrypoint"],
+      [/^ {4}restart: "no"$/mu, "one-shot restart policy"],
+      [/^ {4}read_only: true$/mu, "read_only"],
+      [/^ {4}cap_drop:\n {6}- ALL$/mu, "cap_drop ALL"],
+      [/^ {4}security_opt:\n {6}- no-new-privileges:true$/mu, "no-new-privileges"],
+      [/^ {4}tmpfs:\n {6}- \/tmp:rw,noexec,nosuid,size=64m,mode=1777$/mu, "bounded /tmp tmpfs"],
+      [/^ {4}networks:\n {6}- default\n {6}- redis_net\n {6}- db_net$/mu, "database/redis/clamav networks"],
+      [/\$\{APP_FILES_ROOT:-\/mnt\/shared-app-files\/service-desk\}:\/usr\/app\/uploads/u, "persistent privacy-ledger/uploads mount"],
+    ];
+    for (const [pattern, label] of checks) if (!pattern.test(operatorBlock)) problems.push(`compose operator: nedostaje ${label}`);
   }
   return problems;
 }

@@ -27,7 +27,7 @@ import { wizardStartFailure } from '../install-wizard/install-wizard-preconditio
   no auto-login (owner decision 1).
 
   Requirements: an empty database (or an installation reopened with
-  `INSTALL_ALLOW_RERUN=true` + `npm run cli:install-rerun -- --include-step-markers`),
+  `INSTALL_ALLOW_RERUN=true` + `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh install-rerun --include-step-markers`),
   `E2E_INSTALL_TOKEN` = the deployment's `INSTALL_TOKEN`, and — for the token
   gate's own step — no session in the browser.
 
@@ -55,9 +55,9 @@ test.describe('51 install wizard — Minimum package', () => {
     }>('/install/status');
     test.skip(
       status.isCompleted,
-      'The stack already has a finished installation. Reset the database, or reopen the ' +
-        'wizard with INSTALL_ALLOW_RERUN=true and `npm run cli:install-rerun -- --reason ... ' +
-        '--include-step-markers` (ops/runbook/ponovno-pokretanje-instalacije.md).',
+      'The stack already has a finished installation. Reset the database, or preview reopening it with ' +
+        'INSTALL_ALLOW_RERUN=true and `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh install-rerun --include-step-markers`; ' +
+        'apply only with the reviewed target/operator confirmation in ops/runbook/ponovno-pokretanje-instalacije.md.',
     );
     // Open is not the same as fresh: a reopened installation keeps its answers, so
     // the wizard sits on the readiness screen. Failing with the command to fix it

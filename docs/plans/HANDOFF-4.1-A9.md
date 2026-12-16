@@ -46,7 +46,7 @@ nije potreban. Komanda i pravila čitanja ispisa ostaju ispod za slučaj da se l
 
 Prvo proba, koja ništa ne mijenja:
 ```
-read -rp "Backend kontejner: " BACKEND && docker exec -i "$BACKEND" node dist/src/cli/rekey-asset-licenses.js --dry-run
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh rekey-asset-licenses --dry-run
 ```
 Ispis: `checked N: X already v2, would re-encrypt Y, Z changed meanwhile (re-run), U unreadable`.
 - `checked 0`: korak je gotov.

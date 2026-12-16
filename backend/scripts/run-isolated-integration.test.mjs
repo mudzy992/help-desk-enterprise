@@ -17,6 +17,7 @@ function discoverIntegrationSpecs(directory) {
 }
 
 test("svaki real-DB suite dobija kratko i sigurno ime baze", () => {
+  assert.ok(integrationSpecs.includes("src/cli/safety/cli-operation-checkpoints.integration.spec.ts"));
   assert.ok(integrationSpecs.includes("src/common/principal-context/role-assignment-analyzer.integration.spec.ts"));
   assert.ok(integrationSpecs.includes("src/common/principal-context/user-role-constraint-migration.integration.spec.ts"));
   assert.ok(integrationSpecs.includes("src/common/idempotency/request-idempotency.integration.spec.ts"));

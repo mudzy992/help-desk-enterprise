@@ -9,6 +9,9 @@ import pg from "pg";
 const { Client } = pg;
 
 export const integrationSpecs = Object.freeze([
+  // W1.17 (BA-xcut-25): PostgreSQL proves target/input/state binding, lease fencing,
+  // atomic domain-chunk/checkpoint/audit commits, and recovery from an expired claim.
+  "src/cli/safety/cli-operation-checkpoints.integration.spec.ts",
   "src/common/principal-context/role-assignment-analyzer.integration.spec.ts",
   "src/common/principal-context/user-role-constraint-migration.integration.spec.ts",
   "src/common/principal-context/principal-authority.integration.spec.ts",

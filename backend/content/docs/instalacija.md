@@ -226,8 +226,9 @@ tikete, servis s formom, routing, SLA profil, sistemske uloge i koraci paketa.
 - **„Kako ponovo pokrenuti instalaciju?“** — Čarobnjak se poslije završetka zaključava (`INSTALL_LOCKED`) i u
   aplikaciji nema dugme za povratak: to je **ops akcija**. Na backendu se uključi `INSTALL_ALLOW_RERUN=true`
   (i vrati `INSTALL_TOKEN`, jer se čarobnjak bez njega ne može ni otvoriti ni zatvoriti), pa se pozove
-  `POST /install/restart` ili pokrene `npm run cli:install-rerun`. Dok je čarobnjak otvoren, aplikacija je
-  nedostupna (`SETUP_REQUIRED`) osim instalacijskih ruta. Recept i opoziv prekidača:
+  `POST /install/restart` ili odobreni ops CLI `ops/run-cli.sh install-rerun` u zasebnom operator imageu.
+  Operational CLI nije u API/worker runtime imageu. Dok je čarobnjak otvoren, aplikacija je nedostupna
+  (`SETUP_REQUIRED`) osim instalacijskih ruta. Recept i opoziv prekidača:
   `ops/runbook/ponovno-pokretanje-instalacije.md`.
 - **„Prekinuo sam instalaciju poslije koraka 4.“** — Osvježavanje vraća na prvi neodgovoreni korak vašeg paketa;
   već sačuvane vrijednosti ostaju (vidi *Poznata ograničenja*).

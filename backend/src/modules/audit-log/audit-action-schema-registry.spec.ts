@@ -25,6 +25,8 @@ const bumpedSchemaVersions = new Map<string, number>([
   // W3.15 (BA-privacy-04): the redaction entry names its chain epoch instead of a
   // truncated id list; completeness lives in `AuditChainEpochEntry`.
   [auditLogActions.auditRedacted, 2],
+  // W1.17: CLI events now pin command version, input/output digests and checkpoints.
+  [auditLogActions.cliCommandExecuted, 2],
   // W3.27 (BA-config-versioning-04): activation and rollback name the version they
   // superseded, so an investigation can follow the chain without the change log.
   [auditLogActions.configVersionActivated, 2],

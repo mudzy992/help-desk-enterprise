@@ -1,10 +1,15 @@
 #!/usr/bin/env sh
-# Paket 2.3: postavke za GreenMail (IMAP bez TLS-a, bez DMARC provjere — GreenMail
-# ne dodaje Authentication-Results). Pokrenuti iz korijena repozitorija na serveru:
-#   sh ops/dev/greenmail/apply-settings.sh <backend-kontejner>
+# Paket 2.3: GreenMail test settings (IMAP bez TLS-a, bez DMARC provjere).
+# Run from a repo checkout with Compose connected to the disposable development stack:
+#   OPS_TARGET_ENVIRONMENT=development sh ops/dev/greenmail/apply-settings.sh
+# First pass previews only. To apply, repeat with OPS_OPERATOR and the exact
+# OPS_CONFIRM phrase from the preview. This script refuses production targets.
 set -eu
-container="$1"
-docker exec -i "$container" node dist/src/cli/apply-settings.js --reason "Paket 2.3 GreenMail test" <<'JSON'
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
+: "${OPS_TARGET_ENVIRONMENT:?Postavi OPS_TARGET_ENVIRONMENT=development}"
+[ "$OPS_TARGET_ENVIRONMENT" != "production" ] || { echo "GreenMail fixture is not for production." >&2; exit 2; }
+
+payload=$(cat <<'JSON'
 {
   "private.inbound.enabled": true,
   "private.inbound.provider": "imap",
@@ -19,3 +24,14 @@ docker exec -i "$container" node dist/src/cli/apply-settings.js --reason "Paket 
   "private.inbound.requireAuthPass": false
 }
 JSON
+)
+printf '%s' "$payload" | OPS_TARGET_ENVIRONMENT="$OPS_TARGET_ENVIRONMENT" \
+  "$ROOT/ops/run-cli.sh" apply-settings --dry-run
+if [ -z "${OPS_CONFIRM:-}" ]; then
+  echo "Preview only; nothing was written. Repeat with OPS_OPERATOR and the exact phrase above to apply."
+  exit 0
+fi
+[ -n "${OPS_OPERATOR:-}" ] || { echo "OPS_OPERATOR must be an active admin email." >&2; exit 2; }
+set -- --apply --reason "Paket 2.3 GreenMail test" --operator "$OPS_OPERATOR" --confirm "$OPS_CONFIRM"
+printf '%s' "$payload" | OPS_TARGET_ENVIRONMENT="$OPS_TARGET_ENVIRONMENT" \
+  "$ROOT/ops/run-cli.sh" apply-settings "$@"

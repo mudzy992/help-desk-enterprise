@@ -1,8 +1,6 @@
 import 'dotenv/config';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../generated/prisma/client';
+import { appendAuditLog } from '../modules/audit-log/append-audit-log';
 import { auditLogActions, auditLogEntityTypes } from '../modules/audit-log/audit-log.constants';
-import { recordAuditEntry } from '../modules/audit-log/record-audit-entry';
 import {
   decryptLicenseKey,
   encryptLicenseKey,
@@ -10,88 +8,143 @@ import {
   readLicenseKeyCipherKey,
   readLicenseKeyDecryptionKeys,
 } from '../modules/assets/asset-license-cipher';
-import type { PrismaService } from '../common/prisma/prisma.service';
+import { cliBudgetFor } from './safety/cli-command-manifest';
+import { assertCliPageSize, createCliPrismaClient } from './safety/cli-database';
+import { resolveCliInvocation } from './safety/cli-invocation';
+import { runCliCommandWithAudit, safeCliErrorMessage, type CliAuditClient } from './safety/cli-operator-audit';
+import { formatCliTarget, hasCliFlag } from './safety/cli-target';
 
 /*
-  Paket 4.1 (§5): one-off re-encryption of CMDB licence keys from the v1 to
-  the v2 key derivation. Idempotent (rows already on v2 are skipped), safe to
-  re-run, and each row is updated only if it did not change meanwhile.
-
-    node dist/src/cli/rekey-asset-licenses.js --dry-run
-    node dist/src/cli/rekey-asset-licenses.js
+  Paket 4.1 (§5): one-off licence-key re-encryption. The default is a dry run;
+  writes require the shared target/operator approval and remain compare-and-set,
+  audited in one per-row transaction, idempotent and safe to resume.
 */
 
-async function main(): Promise<number> {
-  const dryRun = process.argv.includes('--dry-run');
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    console.error('DATABASE_URL is required');
-    return 2;
-  }
+const command = 'rekey-asset-licenses';
+
+type RekeyCounts = { checked: number; current: number; rekeyed: number; failed: number; changed: number };
+
+async function main(argv: readonly string[] = process.argv.slice(2), env: NodeJS.ProcessEnv = process.env): Promise<number> {
+  const invocation = resolveCliInvocation({
+    command,
+    argv,
+    env,
+    databaseUrl: env.DATABASE_URL,
+    additionalFlags: ['dry-run'],
+    supportsRemove: false,
+  });
+  const explicitDryRun = hasCliFlag(argv, 'dry-run');
+  if (invocation.apply && explicitDryRun) throw new Error('CLI_APPLY_AND_DRY_RUN_CONFLICT');
+  const connectionString = env.DATABASE_URL;
+  if (!connectionString) throw new Error('CLI_DATABASE_URL_REQUIRED');
   const current = readLicenseKeyCipherKey();
-  if (current === null) {
-    console.error('MFA_ENCRYPTION_KEY is missing or invalid - licence keys cannot be re-encrypted');
-    return 2;
-  }
+  if (current === null) throw new Error('MFA_ENCRYPTION_KEY_REQUIRED');
   const keys = readLicenseKeyDecryptionKeys();
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
-  const counts = { checked: 0, current: 0, rekeyed: 0, failed: 0, changed: 0 };
-  try {
-    const rows = await prisma.softwareLicense.findMany({
-      where: { keyEncrypted: { not: null } },
-      select: { id: true, keyEncrypted: true },
-    });
-    for (const row of rows) {
-      counts.checked += 1;
-      const stored = row.keyEncrypted as string;
-      if (!needsLicenseRekey(stored)) {
-        counts.current += 1;
-        continue;
-      }
-      let plain: string;
-      try {
-        plain = decryptLicenseKey(stored, keys);
-      } catch {
-        counts.failed += 1;
-        console.error(`licence ${row.id}: cannot be decrypted with the current or legacy key - left unchanged`);
-        continue;
-      }
-      if (dryRun) {
-        counts.rekeyed += 1;
-        continue;
-      }
-      const updated = await prisma.softwareLicense.updateMany({
-        where: { id: row.id, keyEncrypted: stored },
-        data: { keyEncrypted: encryptLicenseKey(plain, current) },
+  const budget = cliBudgetFor(command);
+  const pageSize = assertCliPageSize(command, 1_000, budget);
+  const { prisma, stats } = createCliPrismaClient({ connectionString, command, budget, env });
+  console.error(`target: ${formatCliTarget(invocation.target)}`);
+
+  const scan = async (operatorUserId: string | null, operationId?: string): Promise<RekeyCounts> => {
+    const counts: RekeyCounts = { checked: 0, current: 0, rekeyed: 0, failed: 0, changed: 0 };
+    let afterId: string | undefined;
+    while (true) {
+      const rows = await prisma.softwareLicense.findMany({
+        where: { keyEncrypted: { not: null }, ...(afterId === undefined ? {} : { id: { gt: afterId } }) },
+        orderBy: { id: 'asc' },
+        take: pageSize,
+        select: { id: true, keyEncrypted: true },
       });
-      if (updated.count === 0) {
-        counts.changed += 1;
-        continue;
+      for (const row of rows) {
+        counts.checked += 1;
+        const stored = row.keyEncrypted as string;
+        if (!needsLicenseRekey(stored)) {
+          counts.current += 1;
+          continue;
+        }
+        let plain: string;
+        try {
+          plain = decryptLicenseKey(stored, keys);
+        } catch {
+          counts.failed += 1;
+          console.error(`licence ${row.id}: cannot be decrypted with the current or legacy key - left unchanged`);
+          continue;
+        }
+        if (!invocation.apply) {
+          counts.rekeyed += 1;
+          continue;
+        }
+        const updated = await prisma.$transaction(async (transaction) => {
+          const result = await transaction.softwareLicense.updateMany({
+            where: { id: row.id, keyEncrypted: stored },
+            data: { keyEncrypted: encryptLicenseKey(plain, current) },
+          });
+          if (result.count > 0) {
+            await appendAuditLog(transaction, {
+              action: auditLogActions.assetLicenseSaved,
+              entityType: auditLogEntityTypes.softwareLicense,
+              entityId: row.id,
+              actorUserId: operatorUserId,
+              requestId: operationId,
+              metadata: { via: 'rekey-asset-licenses', kdf: 'v2' } as never,
+            });
+          }
+          return result.count;
+        });
+        if (updated === 0) counts.changed += 1;
+        else counts.rekeyed += 1;
       }
-      counts.rekeyed += 1;
-      await recordAuditEntry(prisma as unknown as PrismaService, {
-        action: auditLogActions.assetLicenseSaved,
-        entityType: auditLogEntityTypes.softwareLicense,
-        entityId: row.id,
-        actorUserId: null,
-        metadata: { via: 'rekey-asset-licenses', kdf: 'v2' } as never,
-      });
+      if (rows.length < pageSize) break;
+      afterId = rows[rows.length - 1]?.id;
     }
+    return counts;
+  };
+
+  try {
+    let counts: RekeyCounts;
+    if (invocation.apply) {
+      if (invocation.reason === null || invocation.operatorEmail === null || invocation.confirmation === null) {
+        throw new Error('CLI_APPLY_AUTHORIZATION_INCOMPLETE');
+      }
+      counts = await runCliCommandWithAudit<RekeyCounts>(
+        prisma as unknown as CliAuditClient,
+        {
+          command,
+          target: invocation.target,
+          reason: invocation.reason,
+          operatorEmail: invocation.operatorEmail,
+          confirmation: invocation.confirmation,
+          budget,
+          databaseStats: stats,
+          summarize: (result) => ({
+            outcome: result.failed > 0 ? 'failed' : 'completed',
+            counts: { checked: result.checked, current: result.current, rekeyed: result.rekeyed, failed: result.failed, changed: result.changed },
+          }),
+          summarizeFailure: () => ({ outcome: 'failed', counts: { failed: 1 } }),
+        },
+        ({ operatorUserId, operationId }) => scan(operatorUserId, operationId),
+      );
+    } else {
+      counts = await scan(null);
+      console.log(`To apply: --apply --reason "<why>" --operator <admin> --confirm "${invocation.expectedConfirmation}"`);
+    }
+    const snapshot = stats();
+    if (snapshot.elapsedMs > budget.maxRuntimeMs || snapshot.statements > budget.maxStatements) throw new Error('CLI_EXECUTION_BUDGET_EXCEEDED');
+    const verb = invocation.apply ? 're-encrypted' : 'would re-encrypt';
+    console.log(
+      `checked ${counts.checked}: ${counts.current} already v2, ${verb} ${counts.rekeyed}, ` +
+        `${counts.changed} changed meanwhile (re-run), ${counts.failed} unreadable`,
+    );
+    return counts.failed > 0 ? 1 : 0;
   } finally {
     await prisma.$disconnect();
   }
-  const verb = dryRun ? 'would re-encrypt' : 're-encrypted';
-  console.log(
-    `checked ${counts.checked}: ${counts.current} already v2, ${verb} ${counts.rekeyed}, ` +
-      `${counts.changed} changed meanwhile (re-run), ${counts.failed} unreadable`,
-  );
-  return counts.failed > 0 ? 1 : 0;
 }
 
-main().then(
+void main().then(
   (code) => process.exit(code),
   (error: unknown) => {
-    console.error(error instanceof Error ? error.message : error);
+    console.error(safeCliErrorMessage(error));
     process.exit(1);
   },
 );

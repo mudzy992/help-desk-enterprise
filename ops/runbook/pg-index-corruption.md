@@ -73,8 +73,8 @@ Zatim u aplikaciji, istim redom (sve tri stvari su nekada padale na istom upisu)
 
 1. `GET /roles/permissions/catalog` kao SuperAdmin → `200` (prije: `503`).
 2. Kreiranje OU iz „Imenika korisnika" → `201` (prije: `500`, ali **drugi** uzrok; vidi `W2.35b`).
-3. Provjera lanca: `node dist/src/cli/verify-audit-chain.js` (ili odgovarajući `cli:*` skript)
-   → `ok`, bez `gap`.
+3. Provjera lanca: kao ADMIN sa `auditExport` pozvati `POST /audit-logs/verify` → rezultat lanca `ok`, bez `gap`.
+   Operativni maintenance CLI nije dio API/worker runtime imagea.
 
 Tek poslije ovoga ima smisla ponoviti noćni E2E: `58-inbound-mailbox-to-ticket` pada kao
 „nema `InboundEmail` reda" i to je isti obrazac kao ovaj — upis u transakciji padne i sve

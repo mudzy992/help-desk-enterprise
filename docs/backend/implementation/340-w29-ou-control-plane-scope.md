@@ -107,7 +107,7 @@ i dva korisnika: `admin.a@…` (ADMIN rola **scoped na A**) i `admin.global@…`
 
 1. **Priprema scopea.** Admin → **Permisije** → rola ADMIN → provjeri da lista sadrži novu stavku
    „organizationalUnit.manage” sa opisom „…unutar organizacionih jedinica na koje je rola dodijeljena”. Ako je nema,
-   rola je starija od paketa — pokreni `npm run cli:seed-role-permissions` (vidi operativnu napomenu).
+   rola je starija od paketa — pokreni `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh seed-default-role-permissions` za read-only plan (vidi operativnu napomenu).
 2. **Scoped admin vidi samo svoje.** Prijavi se kao `admin.a` → Admin → tab **Organizacija (OU)** → sekcija
    **Stablo organizacionih jedinica**. Očekivano: A je korijen prikaza sa svojom djecom; **B se ne vidi**, kao ni
    OU-i iznad A.
@@ -150,8 +150,11 @@ Nova permissiona je **red u podacima**, ne u šemi. Svježa instalacija je dobij
 instalacija (uključujući demo stack) dobija je ponovnim pokretanjem već postojeće komande:
 
 ```
-node dist/src/cli/seed-default-role-permissions.js --dry-run   # pokaži šta bi se dodalo
-node dist/src/cli/seed-default-role-permissions.js             # dodaj (idempotentno, ništa ne briše)
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh seed-default-role-permissions  # read-only plan
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh seed-default-role-permissions \
+  --apply --reason "restore reviewed role defaults" --operator admin@example.invalid \
+  --confirm-target "seed-default-role-permissions@staging:<target-fingerprint>" \
+  --confirm=<plan-fingerprint>                                                     # idempotent apply
 ```
 
 Do tada ADMIN role bez nove permissione **ne mogu** upravljati OU-ima (fail-closed), a unscoped SUPER_ADMIN može.

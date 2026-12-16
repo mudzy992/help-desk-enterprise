@@ -59,11 +59,14 @@ Port 993 koristi implicitni TLS, a ostali portovi STARTTLS kad je `imap.tls = da
 
 Koristi se isti Gmail nalog i isti app password kao za SMTP. U Gmailu mora biti uključen IMAP (Settings → See all settings → Forwarding and POP/IMAP → Enable IMAP; na novijim nalozima je uvijek uključen).
 
-```bash
-bash ops/inbound/apply-gmail-imap.sh <backend-kontejner>
+```sh
+# Preview only; set OPS_CONFIRM on a second run after reviewing the printed target and phrase.
+OPS_TARGET_ENVIRONMENT=staging bash ops/inbound/apply-gmail-imap.sh
+OPS_TARGET_ENVIRONMENT=staging OPS_OPERATOR=admin@firma.ba \
+  OPS_CONFIRM='apply-settings@staging:<fingerprint>' bash ops/inbound/apply-gmail-imap.sh
 ```
 
-Skripta pita samo adresu i app password. Postavlja provider `imap`, `imap.gmail.com:993` s TLS-om, korisnika = adresu i `requireAuthPass = da` (Gmail dodaje `Authentication-Results`). Folderi `HelpDesk/Obradjeno` i `HelpDesk/Odbijeno` se u Gmailu pojavljuju kao labele. U e-mail postavkama treba izabrati „zajednički sandučić” s Reply-To = ta ista adresa.
+Skripta pita samo adresu i app password, prvo radi preview, a apply zahtijeva tačnu target-bound frazu i aktivnog admina. Payload/password ide na stdin u zasebni non-root `operator` image, ne u API runtime ni argv. Postavlja provider `imap`, `imap.gmail.com:993` s TLS-om, korisnika = adresu i `requireAuthPass = da` (Gmail dodaje `Authentication-Results`). Folderi `HelpDesk/Obradjeno` i `HelpDesk/Odbijeno` se u Gmailu pojavljuju kao labele. U e-mail postavkama treba izabrati „zajednički sandučić” s Reply-To = ta ista adresa.
 
 ## 4. Pravila obrade (sažetak)
 
@@ -87,10 +90,12 @@ Skripta pita samo adresu i app password. Postavlja provider `imap`, `imap.gmail.
 
 ## 5. Test bez tenanta — GreenMail na Coolify serveru
 
-```bash
+```sh
 cd ops/dev/greenmail
 docker compose up -d
-sh apply-settings.sh <backend-kontejner>       # IMAP greenmail.test:3143, bez DMARC provjere
+cd ../../..
+OPS_TARGET_ENVIRONMENT=development sh ops/dev/greenmail/apply-settings.sh  # preview-only
+# zatim ponovi sa OPS_OPERATOR i OPS_CONFIRM iz preview izlaza; production target je odbijen
 # u aplikaciji: kartica „Dolazna pošta” → Testiraj konekciju (0 poruka)
 ./send-reply.sh T-000123 <email-postojećeg-korisnika> "Printer radi, hvala."
 # nakon ≤60 s: poruka na tiketu T-000123 s oznakom „Putem e-maila”, citat uklonjen

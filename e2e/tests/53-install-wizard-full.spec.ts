@@ -52,9 +52,9 @@ test.describe('53 install wizard — Full package', () => {
     }>('/install/status');
     test.skip(
       status.isCompleted,
-      'The stack already has a finished installation. Reset the database, or reopen the ' +
-        'wizard with INSTALL_ALLOW_RERUN=true and `npm run cli:install-rerun -- --reason ... ' +
-        '--include-step-markers` (ops/runbook/ponovno-pokretanje-instalacije.md).',
+      'The stack already has a finished installation. Reset the database, or preview reopening it with ' +
+        'INSTALL_ALLOW_RERUN=true and `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh install-rerun --include-step-markers`; ' +
+        'apply only with the reviewed target/operator confirmation in ops/runbook/ponovno-pokretanje-instalacije.md.',
     );
     const startFailure = wizardStartFailure(status);
     if (startFailure !== null) throw new Error(startFailure);

@@ -13,7 +13,7 @@ Dok `private.install.completedAt` nije postavljen:
 - UI: sve rute → `/install`
 - API: sve osim `GET /health` i `/install/*` → `503 SETUP_REQUIRED`
 
-Nakon završetka wizard se **zaključava** (`POST /install/*` osim `complete` → `409 INSTALL_LOCKED`), a izmjene idu kroz Settings (SuperAdmin). Ponovno otvaranje je ops-only i sada **implementirano** (odluka vlasnika 6): `INSTALL_ALLOW_RERUN=true` + install token uz `POST /install/restart` ili `npm run cli:install-rerun`; upis ide u change log kao `install_wizard_rerun`. Recept: `ops/runbook/ponovno-pokretanje-instalacije.md`.
+Nakon završetka wizard se **zaključava** (`POST /install/*` osim `complete` → `409 INSTALL_LOCKED`), a izmjene idu kroz Settings (SuperAdmin). Ponovno otvaranje je ops-only i sada **implementirano** (odluka vlasnika 6): `INSTALL_ALLOW_RERUN=true` + install token uz `POST /install/restart` ili `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh install-rerun`; upis ide u change log kao `install_wizard_rerun`. Recept: `ops/runbook/ponovno-pokretanje-instalacije.md`.
 
 Prvi ekran je **token gate** (`install-token-gate.tsx`): otključava se isključivo na uspješan `GET /install/super-admin`. Token se u `sessionStorage` upisuje **tek nakon** uspješne provjere; mrežna greška, 5xx i timeout ostavljaju gate zatvoren uz poruku `install.tokenUnavailable` i dugme „Pokušaj ponovo“. Sačuvani token se pri mountu provjerava tiho (stanje `checking`), a odbačeni token se briše.
 
@@ -27,7 +27,7 @@ Prvi ekran je **token gate** (`install-token-gate.tsx`): otključava se isključ
   čarobnjaka (`private.install.profile`, `blueprint`, `policyPack`, `slaReview`, sve `steps.<korak>.saved|skipped`). Plan dijele ruta i CLI
   (`plan-install-rerun.ts`), a upis ide kroz `SettingsService` sa `reason = install_wizard_rerun` (validacija + change log + invalidacija keša).
 - Idempotentno: `alreadyOpen: true` ne mijenja ništa. Odgovor nosi `nextStep`, pa operater zna na kojem koraku wizard staje.
-- CLI: `npm run cli:install-rerun -- --reason "<zašto>" [--include-step-markers] [--dry-run]`.
+- CLI preview: `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh install-rerun [--include-step-markers]`. Apply tek nakon pregleda dodaje `--apply --reason "<zašto>" --operator <admin> --confirm "install-rerun@staging:<target-fingerprint>"`.
 - U UI-u nema ničega: nema dugmeta, nema i18n ključa i nema promjene ponašanja za redovne administratore.
 
 ## Readiness (F0.7, F1, F2)
@@ -166,7 +166,7 @@ Ono što je čarobnjak obećao „Podesi kasnije“ ne smije se izgubiti u tiši
 
 - **51 (Minimum):** token gate → paket → SuperAdmin → identitet → lokalna prijava → struktura → odgođeni SMTP i tim → dodaci → provisioning → „Sistem je spreman“, pa prijava na `/login`, checklist sa tačno odgođenim stavkama i **stvarni rutirani tiket** na seedovanom servisu.
 - **52 (Standard):** isto + pravi SMTP test, pozvan član tima, blueprint „IT service desk“ i IT policy pack; bez mail catchera SMTP test pada, korak se **odgodi** i to se zabilježi kao anotacija (preskočena provjera nikad nije zelena). Sigurnosne preporuke se svjesno odgađaju: primjena čini MFA obaveznim za admine, a spec se onda prijavljuje tim istim adminom.
-- Preduslov je **svježa** baza (ili ponovno otvoren čarobnjak: `INSTALL_ALLOW_RERUN=true` + `npm run cli:install-rerun -- --reason ... --include-step-markers`). Specovi se sami preskaču kad `GET /install/status` kaže `isCompleted: true`; između 51 i 52 čarobnjak se mora ponovno otvoriti, jer 51 instalaciju završava.
+- Preduslov je **svježa** baza (ili ponovno otvoren čarobnjak: `INSTALL_ALLOW_RERUN=true` + preview `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh install-rerun --include-step-markers`; zatim primijeni samo prema targetu, operatoru i potvrdi iz runbooka). Specovi se sami preskaču kad `GET /install/status` kaže `isCompleted: true`; između 51 i 52 čarobnjak se mora ponovno otvoriti, jer 51 instalaciju završava.
 - **Otvoren nije isto što i svjež.** Ako čarobnjak ne stoji na prvom koraku (`nextStep !== 'profile'`, npr. `provisioning` nakon ponovnog otvaranja bez brisanja markera), `install-wizard-precondition.ts` prekida spec s receptom (reset baze, pa `--include-step-markers`) umjesto da padne na pogrešnom naslovu 20 s kasnije. Reset je i jedina potpuno čista opcija: ponovno otvaranje čuva postojeće korisnike, a spec 51 tvrdi da checklist imenuje **tačno** dva odgođena koraka.
 - Dugmad se traže po imenu, ali ime je **kopija**: `install-wizard-submit.ts` prvo pokuša po patternu, a ako ime ne razriješi, klikne vlastito submit dugme forme koraka (`form button[type="submit"]`, budžet 15 s). Prvi živi prolaz je pao baš na tome („Dalje“ nije bilo u patternu), pa `install-wizard-e2e-copy.spec.ts` u frontend paketu pinuje da i bs i en vrijednost svakog naslova i dugmeta odgovara patternima specova.
 - `reachStep` u `install-wizard-step-reader.ts` preskače korake koji su već odgovoreni (njihovo stanje živi u stvarnim redovima), pa isti tok radi i na svježoj bazi i na ponovno otvorenoj instalaciji.

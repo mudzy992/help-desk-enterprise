@@ -75,7 +75,7 @@ export function assessAuditWebhookSecret(secret: string): AuditWebhookSecretVerd
   if (secret.length < securityAuditWebhookMinimumSecretLength) {
     return {
       ok: false,
-      reason: `Webhook secret must be at least ${securityAuditWebhookMinimumSecretLength} characters (32 random bytes, e.g. from \`node dist/src/cli/secrets.js webhook-secret\`)`,
+      reason: `Webhook secret must be at least ${securityAuditWebhookMinimumSecretLength} characters (32 random bytes, e.g. from \`OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh secrets webhook-secret\`)`,
     };
   }
   // Digits first: a numeric PIN is a distinct mistake from a pasted placeholder,

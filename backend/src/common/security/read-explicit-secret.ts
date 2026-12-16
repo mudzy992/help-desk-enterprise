@@ -3,7 +3,7 @@
   plain text (>= 16 characters, used as UTF-8 bytes — the historic format) or
   as "base64:<bytes>". The base64 form lets an operator *pin* a key that was so
   far derived from MFA_ENCRYPTION_KEY to the exact same bytes (see
-  `node dist/src/cli/secrets.js pins`), so MFA_ENCRYPTION_KEY can later be
+  `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh secrets pins`), so MFA_ENCRYPTION_KEY can later be
   rotated without silently changing the reply-token, tombstone or export keys.
 */
 export const base64SecretPrefix = 'base64:';

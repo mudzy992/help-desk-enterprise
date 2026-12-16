@@ -1,6 +1,8 @@
 import {
   formatSnapshotIntegrityReport,
   needsBackfill,
+  normalizeSnapshotBackfillOperationId,
+  snapshotBackfillInputDigest,
   summariseSnapshotIntegrity,
 } from './config-version-snapshots';
 import { computeConfigSnapshotIntegrity } from '../modules/config-versioning/config-snapshot-integrity';
@@ -45,6 +47,14 @@ describe('config-version-snapshots CLI (W3.67)', () => {
     expect(lines[0]).toBe('checked=3 ok=1 untracked=1 corrupt=1');
     expect(lines[1]).toContain('CORRUPT versions: 3');
     expect(lines[2]).toContain('backfill');
+  });
+
+  it('normalizes a resumable UUID operation id and binds the backfill page size into its safe input digest', () => {
+    const operationId = 'A1B2C3D4-E5F6-47A8-9B0C-1D2E3F4A5B6C';
+    expect(normalizeSnapshotBackfillOperationId(operationId)).toBe(operationId.toLowerCase());
+    expect(() => normalizeSnapshotBackfillOperationId('not-a-uuid')).toThrow('CLI_CHECKPOINT_OPERATION_ID_INVALID');
+    expect(snapshotBackfillInputDigest(200)).toMatch(/^[a-f0-9]{64}$/u);
+    expect(snapshotBackfillInputDigest(200)).not.toBe(snapshotBackfillInputDigest(100));
   });
 
   it('does not ask for a backfill when everything is fingerprinted', () => {

@@ -5,7 +5,7 @@
 > administrator nema ni rutu ni dugme; u UI-u se za ovu akciju ništa ne mijenja.
 >
 > Implementacija: `POST /install/restart` (`install-rerun.controller.ts`, `install-rerun.service.ts`) i
-> `npm run cli:install-rerun` (`src/cli/install-rerun.ts`). Oba dijele isti plan — `plan-install-rerun.ts`.
+> `ops/run-cli.sh install-rerun` (`src/cli/install-rerun.ts`) kroz odvojeni non-root operator image. Oba dijele isti plan — `plan-install-rerun.ts`.
 
 ## Kada se smije koristiti
 
@@ -17,34 +17,47 @@
 `GET /branding`. Nema prijave ni rada u aplikaciji dok wizard ponovo nije završen. Zato: nikad bez ispravnog
 `INSTALL_TOKEN`-a i nikad bez najave korisnicima.
 
-## Preduslovi (env backenda, pa restart)
+## Preduslovi (env backenda i Compose operator servisa, pa restart)
 
 | Varijabla | Vrijednost | Zašto |
 |---|---|---|
 | `INSTALL_TOKEN` | ≥16 znakova | Bez njega `/install` odbija svaki zahtjev (`403 INSTALL_TOKEN_NOT_CONFIGURED`) — a to je i put kojim se wizard zatvara, pa je token uslov za povratak, ne samo za otvaranje. |
 | `INSTALL_ALLOW_RERUN` | `true` | Ops prekidač. Sve ostalo (prazno, `1`, `yes`, `FALSE`) znači „isključeno“ (`read-install-rerun-allowed.ts`). |
 
-Env se čita pri pokretanju kontejnera: nakon izmjene u Coolify-u (Environment Variables → backend) slijedi
-**restart/redeploy backenda**. Token se poslije instalacije obično ukloni (`docs/user-guide/instalacija.md`), pa
-ga ovdje treba vratiti — i opet ukloniti kad je posao gotov.
+Env se čita pri pokretanju kontejnera: nakon izmjene u Coolify-u (Environment Variables → backend i Compose
+operator servis) slijedi **restart/redeploy backenda**. `docker-compose.yml` prosljeđuje oba prekidača i
+`INSTALL_TOKEN` u odvojeni `operator` servis. Token se poslije instalacije obično ukloni
+(`docs/user-guide/instalacija.md`), pa ga ovdje treba vratiti — i opet ukloniti kad je posao gotov.
+
+Operativni CLI nije u API/worker imageu. Koristi `ops/run-cli.sh`; `OPS_TARGET_ENVIRONMENT` mora odgovarati
+`DEPLOYMENT_ENV` iz Compose okruženja. Za produkciju je `--allow-production` dodatno obavezan na apply pozivu.
 
 ## Korak 1 — proba bez upisa
 
-```bash
-BACKEND=$(docker ps --format '{{.Names}}' | grep '^backend-' | head -1)
-docker exec -it "$BACKEND" node dist/src/cli/install-rerun.js --reason "Ponovno pokretanje instalacije" --dry-run
+```sh
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh install-rerun --include-step-markers
 ```
+
+Zamijeni `staging` stvarnim `DEPLOYMENT_ENV`-om. Nemoj proslijediti `--reason`, `--operator` ili `--confirm`
+u preview komandi.
 
 `--dry-run` ispiše ključeve koje bi obrisao („`private.install.completedAt -> ""`“) i ne piše ništa.
 Ako ispiše `Nothing to clear: the wizard is already open.`, instalacija je već otvorena.
 
 ## Korak 2 — otvaranje wizarda
 
-**CLI (preporučeno, ne treba mreža do API-ja):**
+**CLI (preporučeno, ne treba mreža do API-ja):** prvo u preview izlazu provjeri tačne ključeve, target i
+confirmation phrase. Zatim ponovi sa `--apply`, aktivnim admin operatorom i tom istom frazom:
 
-```bash
-docker exec -it "$BACKEND" node dist/src/cli/install-rerun.js --reason "Ponovno pokretanje instalacije"
+```sh
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh install-rerun --include-step-markers \
+  --apply --reason "Ponovno pokretanje instalacije" --operator admin@example.invalid \
+  --confirm "install-rerun@staging:<12-hex-target-fingerprint>"
 ```
+
+Za produkciju koristi `OPS_TARGET_ENVIRONMENT=production` i dodaj `--allow-production` samo u odobrenom
+maintenance prozoru; fraza mora sadržati stvarni production fingerprint. Operator CLI trajno zapisuje `started`
+audit prije promjene i završni ishod nakon nje.
 
 **API (uz token, npr. sa svoje mašine):**
 

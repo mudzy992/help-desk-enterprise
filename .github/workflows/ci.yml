@@ -28,6 +28,8 @@ name: CI
 #     nightly run keeps it open.
 #   * workflow_dispatch -> targeted E2E (`specs=10,18,22`) or full E2E when
 #     `specs` is empty; reserve the full run for segment closeout.
+#   * workflow_dispatch + `integration_only=true` + `backend_integration=force` ->
+#     samo disposable PostgreSQL + Redis integration job; bez browsera i drugih gateova.
 #   * workflow_dispatch + `service_form_pattern_audit` + explicit confirmation ->
 #     read-only regex inventory against E2E_DATABASE_URL; browser E2E jobs are excluded.
 #   * workflow_dispatch + `install_spec=51|52|53` -> only the F6 install-wizard job on
@@ -96,6 +98,21 @@ on:
         type: choice
         options: [auto, skip, force]
         default: auto
+      integration_only:
+        description: >-
+          Pokreni samo disposable PostgreSQL + Redis integration job; zahtijeva backend_integration=force.
+          Ostali CI gateovi, inventory poslovi i browser E2E ostaju isključeni.
+        required: false
+        type: boolean
+        default: false
+      e2e_database_environment:
+        description: >-
+          Declare the actual environment behind E2E_DATABASE_URL for manual inventory CLIs; the CLI never
+          infers it from a hostname. Production is read-only in these jobs; settings repair is refused.
+        required: false
+        type: choice
+        options: [development, staging, production]
+        default: staging
       service_form_pattern_audit:
         description: >-
           Run only the read-only service-form regex inventory against E2E_DATABASE_URL; no migrations,
@@ -123,10 +140,24 @@ on:
           W3.94: with settings_secret_inventory, encrypt legacy plaintext secret rows (including the
           hand-entered LDAPS bind password) and re-wrap previous-key envelopes. Needs
           SETTINGS_ENCRYPTION_KEY (or MFA_ENCRYPTION_KEY) for the E2E stack, the read-only
-          confirmation, and is verified by reading every written row back.
+          confirmation, and is verified by reading every written row back. Production repairs are refused.
         required: false
         type: boolean
         default: false
+      settings_secret_inventory_operator:
+        description: >-
+          Active administrator email in the selected target database; required only when repair is enabled.
+          It is used as the auditable operator identity and is not printed in the job summary.
+        required: false
+        type: string
+        default: ""
+      settings_secret_inventory_target_confirmation:
+        description: >-
+          Exact settings-secret-inventory@<environment>:<fingerprint> phrase printed by a previous
+          read-only inventory run; required for repair so the write is bound to the reviewed database.
+        required: false
+        type: string
+        default: ""
       settings_secret_inventory_allow_development_key:
         description: >-
           W3.94: acknowledge that the E2E stack boots WITHOUT SETTINGS_ENCRYPTION_KEY/MFA_ENCRYPTION_KEY,
@@ -252,6 +283,7 @@ jobs:
     # `skip_gates` (dispatch only) can skip these checks for manual E2E or
     # read-only inventory; the gate still records them as skipped.
     if: >-
+      inputs.integration_only != true &&
       inputs.skip_gates != true &&
       (github.event_name != 'pull_request' || needs.changes.outputs.code == 'true')
     timeout-minutes: 25
@@ -271,6 +303,10 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
+      - name: Enforce operational CLI safety manifest coverage
+        run: npm run cli:safety:check
+      - name: Test CLI safety manifest negative cases
+        run: npm run cli:safety:test
       - name: Verify backend audit traceability baseline
         run: npm run audit:traceability
       - name: Test the backend audit traceability guard
@@ -355,16 +391,21 @@ jobs:
     #                      evidence stays build/test/container/frontend/docs;
     #   * schedule      -> always (nightly full);
     #   * dispatch      -> `backend_integration=auto|skip|force` (default auto), so a
-    #                      triage run can skip it and a final run can force it.
+    #                      triage run can skip it and a final run can force it;
+    #   * integration-only dispatch -> `integration_only=true` and `force` run this
+    #                      disposable DB job while all other product/browser jobs step aside.
     # Nothing is lost: the PR is the merge gate, and `CI gate` treats a skipped job as
     # acceptable, never as a pass.
     if: >-
-      inputs.skip_gates != true &&
-      inputs.backend_integration != 'skip' &&
-      (github.event_name == 'schedule' ||
-        (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true') ||
-        (github.event_name == 'workflow_dispatch' &&
-          (inputs.backend_integration == 'force' || needs.changes.outputs.code == 'true')))
+      (github.event_name == 'workflow_dispatch' &&
+        inputs.integration_only == true && inputs.backend_integration == 'force') ||
+      (inputs.integration_only != true &&
+        inputs.skip_gates != true &&
+        inputs.backend_integration != 'skip' &&
+        (github.event_name == 'schedule' ||
+          (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true') ||
+          (github.event_name == 'workflow_dispatch' &&
+            (inputs.backend_integration == 'force' || needs.changes.outputs.code == 'true'))))
     # 130 isolated databases are created, migrated and dropped one at a time; the
     # green run 46754999692 measured 18m54s for the suite alone, so a 25-minute
     # ceiling turned ordinary runner variance into a red gate (run 46831256785 was
@@ -518,6 +559,7 @@ jobs:
       id-token: write
       attestations: write
     if: >-
+      inputs.integration_only != true &&
       inputs.skip_gates != true &&
       (github.event_name != 'pull_request' || needs.changes.outputs.code == 'true')
     timeout-minutes: 25
@@ -551,7 +593,9 @@ jobs:
       - name: Audit production dependencies (high/critical gate)
         run: npm audit --omit=dev --audit-level=high --json > backend-production-audit.json
       - name: Build the digest-pinned production runtime image
-        run: docker build --pull --tag help-desk-backend:safety-net .
+        run: docker build --pull --target runtime --tag help-desk-backend:safety-net .
+      - name: Build the separate one-shot operator image
+        run: docker build --pull --target operator --tag help-desk-backend:operator .
       - name: Generate image SBOM
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
@@ -613,6 +657,8 @@ jobs:
             echo "::error title=Backend container runtime failure::$message"
           fi
           exit "$code"
+      - name: Verify the separate operator artifact is one-shot and excludes E2E provisioning
+        run: npm run container:operator:test -- help-desk-backend:operator
       - name: Enforce zero high/critical image vulnerabilities
         if: always() && steps.image-vulnerabilities.outputs.count != '0'
         run: |
@@ -626,6 +672,7 @@ jobs:
     # `skip_gates` (dispatch only) can skip these checks for manual E2E or
     # read-only inventory; the gate still records them as skipped.
     if: >-
+      inputs.integration_only != true &&
       inputs.skip_gates != true &&
       (github.event_name != 'pull_request' || needs.changes.outputs.code == 'true')
     timeout-minutes: 25
@@ -734,7 +781,7 @@ jobs:
     name: Docs guard
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.docs == 'true' || github.event_name != 'pull_request'
+    if: inputs.integration_only != true && (needs.changes.outputs.docs == 'true' || github.event_name != 'pull_request')
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -776,6 +823,7 @@ jobs:
     name: Read-only service-form pattern inventory
     runs-on: ubuntu-latest
     if: >-
+      inputs.integration_only != true &&
       github.event_name == 'workflow_dispatch' &&
       inputs.service_form_pattern_audit == true
     needs: [changes]
@@ -840,6 +888,8 @@ jobs:
       - name: Run inventory and print aggregate counts only
         env:
           DATABASE_URL: ${{ secrets.E2E_DATABASE_URL }}
+          CLI_ENVIRONMENT: ${{ inputs.e2e_database_environment }}
+          DEPLOYMENT_ENV: ${{ inputs.e2e_database_environment }}
           SSH_TUNNEL_ENABLED: ${{ steps.e2e-ssh.outputs.enabled }}
         run: |
           set -euo pipefail
@@ -910,6 +960,7 @@ jobs:
     name: Settings secret inventory
     runs-on: ubuntu-latest
     if: >-
+      inputs.integration_only != true &&
       github.event_name == 'workflow_dispatch' &&
       inputs.settings_secret_inventory == true
     needs: [changes]
@@ -977,6 +1028,10 @@ jobs:
       - name: Inventory, and repair only when asked
         env:
           DATABASE_URL: ${{ secrets.E2E_DATABASE_URL }}
+          CLI_ENVIRONMENT: ${{ inputs.e2e_database_environment }}
+          DEPLOYMENT_ENV: ${{ inputs.e2e_database_environment }}
+          CLI_OPERATOR: ${{ inputs.settings_secret_inventory_operator }}
+          TARGET_CONFIRMATION: ${{ inputs.settings_secret_inventory_target_confirmation }}
           SSH_TUNNEL_ENABLED: ${{ steps.e2e-ssh.outputs.enabled }}
           APPLY: ${{ inputs.settings_secret_inventory_apply }}
           ALLOW_DEVELOPMENT_KEY: ${{ inputs.settings_secret_inventory_allow_development_key }}
@@ -988,6 +1043,23 @@ jobs:
           if [ -z "${DATABASE_URL:-}" ]; then
             echo "::error title=Settings secret inventory unavailable::E2E_DATABASE_URL is not configured; no database query was attempted."
             exit 1
+          fi
+          case "$CLI_ENVIRONMENT" in
+            development|staging|production) ;;
+            *)
+              echo "::error title=Settings secret inventory refused::Choose the actual E2E_DATABASE_URL environment; no database query was attempted."
+              exit 1
+              ;;
+          esac
+          if [ "$APPLY" = "true" ]; then
+            if [ "$CLI_ENVIRONMENT" = "production" ]; then
+              echo "::error title=Settings secret repair refused::This runner-side repair is disabled for production targets. No write was attempted."
+              exit 1
+            fi
+            if [ -z "${CLI_OPERATOR:-}" ] || [ -z "${TARGET_CONFIRMATION:-}" ]; then
+              echo "::error title=Settings secret repair refused::A target administrator email and a typed confirmation from a previous read-only run are required. No write was attempted."
+              exit 1
+            fi
           fi
           # Same refusal as the service-form inventory: with a tunnel configured,
           # the URL must point at it, so a mis-set secret cannot reach another host.
@@ -1019,6 +1091,7 @@ jobs:
           set -e
           printf '%s\n' "$DRY_OUTPUT" | tee -a "$REPORT"
           KEY_ID=$(printf '%s\n' "$DRY_OUTPUT" | sed -n 's/.*key_id=\([0-9a-f]\{12\}\).*/\1/p' | head -n 1)
+          EXPECTED_CONFIRMATION=$(printf '%s\n' "$DRY_OUTPUT" | sed -nE 's/.*--confirm "([^"]*)".*/\1/p' | head -n 1)
           if [ "$APPLY" != "true" ]; then
             if [ "$DRY_CODE" -ne 0 ]; then
               echo "::error title=Settings secret rows need attention::The inventory reported a state the application cannot read. Details are in the log above (values are never printed)."
@@ -1029,6 +1102,10 @@ jobs:
           fi
           if [ -z "${KEY_ID:-}" ]; then
             echo "::error title=Repair needs the settings key::No key id was printed, which means this environment has no settings encryption key. Nothing was written."
+            exit 1
+          fi
+          if [ -z "${EXPECTED_CONFIRMATION:-}" ] || [ "$TARGET_CONFIRMATION" != "$EXPECTED_CONFIRMATION" ]; then
+            echo "::error title=Settings secret repair refused::TARGET_CONFIRMATION must exactly match the phrase printed by the previous dry run for this target. Nothing was written."
             exit 1
           fi
           # The only way this repair can break a working installation is wrapping the
@@ -1047,7 +1124,7 @@ jobs:
           fi
           set +e
           # shellcheck disable=SC2086 # the flag is a fixed literal, never user text
-          run_inventory --apply --confirm-key-id "$KEY_ID" --reason "CI settings secret repair (run ${GITHUB_RUN_ID})" $EXTRA_FLAGS | tee -a "$REPORT"
+          run_inventory --apply --confirm-key-id "$KEY_ID" --reason "CI settings secret repair (run ${GITHUB_RUN_ID})" --operator "$CLI_OPERATOR" --confirm "$TARGET_CONFIRMATION" $EXTRA_FLAGS | tee -a "$REPORT"
           APPLY_CODE=$?
           set -e
           if [ "$APPLY_CODE" -ne 0 ]; then
@@ -1110,6 +1187,7 @@ jobs:
     # (the dispatch ran, skipped backend/frontend — and both E2E jobs with them).
     if: >-
       !cancelled() &&
+      inputs.integration_only != true &&
       (
         (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true') ||
         (github.event_name == 'push' && github.ref == 'refs/heads/master' &&
@@ -1135,6 +1213,8 @@ jobs:
       E2E_SSH_PORT: ${{ secrets.E2E_SSH_PORT }}
       E2E_SSH_USER: ${{ secrets.E2E_SSH_USER }}
       E2E_SSH_DB_PORT: ${{ secrets.E2E_SSH_DB_PORT }}
+      E2E_TARGET_ID: ${{ vars.E2E_TARGET_ID }}
+      E2E_TARGET_DATABASE_FINGERPRINT: ${{ vars.E2E_TARGET_DATABASE_FINGERPRINT }}
     defaults:
       run:
         working-directory: e2e
@@ -1249,9 +1329,40 @@ jobs:
           else
             echo "E2E_BASE_URL: empty — the SPA is not probed before the run (Playwright falls back to http://localhost:5173)."
           fi
+      - id: e2e-target-attestation
+        name: Attest the disposable E2E target before any setup mutation
+        env:
+          E2E_API_URL: ${{ vars.E2E_API_URL }}
+          E2E_TARGET_ID: ${{ vars.E2E_TARGET_ID }}
+          E2E_TARGET_DATABASE_FINGERPRINT: ${{ vars.E2E_TARGET_DATABASE_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${E2E_API_URL:-}" ]; then
+            echo "::error title=E2E target refused::E2E_API_URL is required for target attestation."
+            exit 1
+          fi
+          code=$(curl -sS -o /tmp/e2e-target.json -w '%{http_code}' -m 20 "$E2E_API_URL/health/e2e-target" || echo 000)
+          if [ "$code" != "200" ]; then
+            echo "::error title=E2E target refused::/health/e2e-target returned HTTP $code; only a declared disposable non-production stack may run browser setup."
+            exit 1
+          fi
+          node <<'NODE'
+          const fs = require('node:fs');
+          const body = JSON.parse(fs.readFileSync('/tmp/e2e-target.json', 'utf8'));
+          const id = String(process.env.E2E_TARGET_ID || '').trim();
+          const fingerprint = String(process.env.E2E_TARGET_DATABASE_FINGERPRINT || '').trim().toLowerCase();
+          if (!/^e2e-[a-zA-Z0-9][a-zA-Z0-9._-]{7,59}$/.test(id)) throw new Error('E2E_TARGET_ID repository variable is required');
+          if (!/^[a-f0-9]{12}$/.test(fingerprint)) throw new Error('E2E_TARGET_DATABASE_FINGERPRINT repository variable is required');
+          if (body.disposable !== true || !['development', 'staging', 'test'].includes(body.environment)) throw new Error('API did not attest a disposable non-production target');
+          if (body.targetId !== id || String(body.databaseFingerprint).toLowerCase() !== fingerprint) throw new Error('API target does not match the repository target pin');
+          if (typeof body.databaseName !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(body.databaseName)) throw new Error('API target attestation database name is invalid');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `target_id=${id}\ndatabase_fingerprint=${fingerprint}\nenvironment=${body.environment}\ndatabase_name=${body.databaseName}\n`);
+          console.log(`Verified disposable E2E target ${id} (${body.environment}, ${fingerprint}).`);
+          NODE
       # Optional, only when E2E_SSH_* secrets exist: no public Postgres port is
       # then needed. Point E2E_DATABASE_URL at 127.0.0.1:15432.
-      - name: Open an SSH tunnel to the database (optional)
+      - id: e2e-db-tunnel
+        name: Open an SSH tunnel to the database (optional)
         if: ${{ env.E2E_SSH_PRIVATE_KEY != '' && env.E2E_SSH_HOST != '' }}
         env:
           DATABASE_URL: ${{ secrets.E2E_DATABASE_URL || secrets.DATABASE_URL }}
@@ -1266,6 +1377,7 @@ jobs:
             -L "15432:127.0.0.1:${E2E_SSH_DB_PORT:-5432}" \
             "${E2E_SSH_USER:-root}@${E2E_SSH_HOST}"
           echo "SSH tunnel is up: 127.0.0.1:15432 -> ${E2E_SSH_HOST}:${E2E_SSH_DB_PORT:-5432}."
+          echo "opened=true" >> "$GITHUB_OUTPUT"
           if [ -n "${DATABASE_URL:-}" ]; then
             db_host=$(node -e "process.stdout.write(new URL(process.argv[1]).hostname)" "$DATABASE_URL" 2>/dev/null || echo '?')
             if [ "$db_host" != "127.0.0.1" ] && [ "$db_host" != "localhost" ]; then
@@ -1274,33 +1386,41 @@ jobs:
               echo "E2E_DATABASE_URL points at the tunnel (127.0.0.1:15432)."
             fi
           fi
-      # Opt-in (repository variable E2E_ENSURE_ACTORS=true): creates the three
-      # actors on the stack when the install wizard was completed by hand. The
-      # harness cannot do this itself - `provisionTestActors` needs a super-admin
-      # session, and on such a stack the only super admin is the founder account,
-      # which is not `E2E_SUPERADMIN_EMAIL`. Needs the E2E_SSH_* secrets (the
-      # command runs inside the backend container) and the actor secrets.
-      - name: Ensure the E2E actors exist on the stack (opt-in)
-        # TEMPORARY (Arena session arena/7a60171e): also run on this branch —
-        # the session token cannot set the E2E_ENSURE_ACTORS variable (403).
-        if: ${{ (vars.E2E_ENSURE_ACTORS == 'true' || github.ref == 'refs/heads/arena/7a60171e-help-desk-enterprise') && env.E2E_SSH_PRIVATE_KEY != '' && env.E2E_SSH_HOST != '' }}
+      # The opt-in actor command is built and run on this test runner, never
+      # docker-exec'd in the deployed API runtime. Its target variables come only
+      # from the positive API attestation above; local DB forwarding is accepted
+      # only after this workflow opened the pinned SSH tunnel.
+      - name: Build the test-only actor provisioning CLI (opt-in)
+        if: ${{ vars.E2E_ENSURE_ACTORS == 'true' }}
         env:
+          DATABASE_URL: postgresql://build:build@127.0.0.1:5432/build_only
+        run: |
+          set -euo pipefail
+          npm ci --prefix ../backend
+          npm --prefix ../backend run db:ensure-generated
+          npm --prefix ../backend run build
+      - name: Ensure actors from the attested test runner (opt-in)
+        if: ${{ vars.E2E_ENSURE_ACTORS == 'true' }}
+        env:
+          NODE_ENV: test
+          DEPLOYMENT_ENV: ${{ steps.e2e-target-attestation.outputs.environment }}
+          DATABASE_URL: ${{ secrets.E2E_DATABASE_URL || secrets.DATABASE_URL }}
+          E2E_TARGET_DISPOSABLE: 'true'
+          E2E_TARGET_ID: ${{ steps.e2e-target-attestation.outputs.target_id }}
+          E2E_TARGET_DATABASE_FINGERPRINT: ${{ steps.e2e-target-attestation.outputs.database_fingerprint }}
+          E2E_TARGET_DATABASE_NAME: ${{ steps.e2e-target-attestation.outputs.database_name }}
+          E2E_EXPECTED_TARGET_ID: ${{ steps.e2e-target-attestation.outputs.target_id }}
+          E2E_EXPECTED_TARGET_FINGERPRINT: ${{ steps.e2e-target-attestation.outputs.database_fingerprint }}
+          E2E_DATABASE_TUNNEL_ATTESTED: ${{ steps.e2e-db-tunnel.outputs.opened == 'true' && 'true' || 'false' }}
+          E2E_SSH_HOST: ${{ secrets.E2E_SSH_HOST }}
           E2E_SUPERADMIN_EMAIL: ${{ secrets.E2E_SUPERADMIN_EMAIL }}
           E2E_SUPERADMIN_PASSWORD: ${{ secrets.E2E_SUPERADMIN_PASSWORD }}
           E2E_USER_EMAIL: ${{ secrets.E2E_USER_EMAIL }}
           E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
           E2E_AGENT_EMAIL: ${{ secrets.E2E_AGENT_EMAIL }}
           E2E_AGENT_PASSWORD: ${{ secrets.E2E_AGENT_PASSWORD }}
-          E2E_BACKEND_CONTAINER: ${{ vars.E2E_BACKEND_CONTAINER }}
         run: |
           set -euo pipefail
-          mkdir -p ~/.ssh
-          printf '%s\n' "$E2E_SSH_PRIVATE_KEY" > ~/.ssh/e2e-actors
-          chmod 600 ~/.ssh/e2e-actors
-          ssh_target="${E2E_SSH_USER:-root}@${E2E_SSH_HOST}"
-          ssh_port="${E2E_SSH_PORT:-22}"
-          # The actors travel as JSON on stdin - never in argv, where `ps`, the
-          # shell history and the step log would keep a password.
           actors=$(node -e '
             const wanted = [
               ["E2E_SUPERADMIN_EMAIL", "E2E_SUPERADMIN_PASSWORD", "SUPER_ADMIN", "E2E SuperAdmin", "e2e.superadmin@example.com"],
@@ -1320,25 +1440,7 @@ jobs:
             echo "::warning title=E2E actors not ensured::No E2E_*_PASSWORD secret is set, so there is nothing to create."
             exit 0
           fi
-          container="${E2E_BACKEND_CONTAINER:-}"
-          if [ -z "$container" ]; then
-            container=$(ssh -T -i ~/.ssh/e2e-actors -p "$ssh_port" -o StrictHostKeyChecking=accept-new \
-              "$ssh_target" "docker ps --format '{{.Names}}' | grep -i backend | head -1" || true)
-          fi
-          if [ -z "$container" ]; then
-            echo "::error title=E2E actors not ensured::No backend container found on ${E2E_SSH_HOST}. Set the repository variable E2E_BACKEND_CONTAINER to its exact name (see: docker ps)."
-            exit 1
-          fi
-          echo "Ensuring the actors in container: $container"
-          # TEMPORARY (Arena session): surface the CLI output as an annotation
-          # (job logs are not readable from the sandbox). Behaviour unchanged.
-          set +e
-          printf '%s' "$actors" | ssh -T -i ~/.ssh/e2e-actors -p "$ssh_port" "$ssh_target" \
-            "docker exec -i $container node dist/src/cli/ensure-e2e-actors.js --stdin" > /tmp/ensure.out 2>&1
-          ensure_rc=$?
-          set -e
-          echo "::error title=ensure actors diag::$(tail -c 1400 /tmp/ensure.out | tr '\n' ' ' | sed 's/%/%25/g')"
-          if [ "$ensure_rc" -ne 0 ]; then exit "$ensure_rc"; fi
+          printf '%s' "$actors" | node ../backend/dist/src/cli/ensure-e2e-actors.js --stdin
       - run: npx playwright install --with-deps chromium
       - name: Run E2E (mapped on a pull request and on master, full on schedule / dispatch)
         env:
@@ -1351,6 +1453,10 @@ jobs:
           E2E_AGENT_EMAIL: ${{ secrets.E2E_AGENT_EMAIL }}
           E2E_AGENT_PASSWORD: ${{ secrets.E2E_AGENT_PASSWORD }}
           DATABASE_URL: ${{ secrets.E2E_DATABASE_URL || secrets.DATABASE_URL }}
+          E2E_TARGET_DATABASE_NAME: ${{ steps.e2e-target-attestation.outputs.database_name }}
+          E2E_EXPECTED_TARGET_ID: ${{ steps.e2e-target-attestation.outputs.target_id }}
+          E2E_EXPECTED_TARGET_FINGERPRINT: ${{ steps.e2e-target-attestation.outputs.database_fingerprint }}
+          E2E_DATABASE_TUNNEL_ATTESTED: ${{ steps.e2e-db-tunnel.outputs.opened == 'true' && 'true' || 'false' }}
           MFA_ENCRYPTION_KEY: ${{ secrets.MFA_ENCRYPTION_KEY }}
           E2E_SUPERADMIN_TOTP_SECRET: ${{ secrets.E2E_SUPERADMIN_TOTP_SECRET }}
           E2E_FORCE_MFA_RESET: ${{ vars.E2E_FORCE_MFA_RESET }}
@@ -1574,8 +1680,8 @@ jobs:
   # specs need an installation that is **not** finished, so they run only when a
   # human asked for them (dispatch input `install_spec`) and a human confirmed the
   # stack is at the wizard's first step — a reset database, or a reopened wizard
-  # (`INSTALL_ALLOW_RERUN=true` + `npm run cli:install-rerun -- --reason ...
-  # --include-step-markers`, `ops/runbook/ponovno-pokretanje-instalacije.md`).
+  # with the target-pinned one-shot operator CLI documented in
+  # `ops/runbook/ponovno-pokretanje-instalacije.md`.
   # The Preflight below fails loudly instead of letting the specs report a green
   # run against the wrong state.
   #
@@ -1597,6 +1703,7 @@ jobs:
     # keeps GitHub from skipping this job just because those two were skipped.
     if: >-
       !cancelled() &&
+      inputs.integration_only != true &&
       github.event_name == 'workflow_dispatch' &&
       inputs.install_spec != '' &&
       inputs.service_form_pattern_audit != true &&
@@ -1606,6 +1713,10 @@ jobs:
       )
     needs: [changes, backend, frontend]
     timeout-minutes: 45
+    env:
+      E2E_API_URL: ${{ vars.E2E_API_URL }}
+      E2E_TARGET_ID: ${{ vars.E2E_TARGET_ID }}
+      E2E_TARGET_DATABASE_FINGERPRINT: ${{ vars.E2E_TARGET_DATABASE_FINGERPRINT }}
     defaults:
       run:
         working-directory: e2e
@@ -1676,9 +1787,8 @@ jobs:
                 "::error title=The wizard is closed::This stack has a finished installation. " +
                   "Reset the database (cd backend && npx prisma migrate reset --force, then restart " +
                   "the backend), or reopen the wizard with INSTALL_ALLOW_RERUN=true: " +
-                  "`docker exec -i <backend> node dist/src/cli/install-rerun.js --reason \"...\" " +
-                  "--include-step-markers`. " +
-                  "Runbook: ops/runbook/ponovno-pokretanje-instalacije.md.",
+                  "one-shot operator CLI after reviewing its target, plan and confirmation phrase. " +
+                  "Follow ops/runbook/ponovno-pokretanje-instalacije.md (INSTALL_ALLOW_RERUN=true is required).",
               );
               process.exit(1);
             }
@@ -1692,10 +1802,9 @@ jobs:
                   "This stack already has its answers. Reset the database (cd backend && npx prisma " +
                   "migrate reset --force, then restart the backend) — the only fully clean " +
                   "option, because the specs assert the checklist names exactly the deferred steps — " +
-                  "or reopen the wizard with INSTALL_ALLOW_RERUN=true: `docker exec -i <backend> node " +
-                  "dist/src/cli/install-rerun.js --reason \"...\" --include-step-markers` (a plain " +
-                  "reopen leaves the wizard on the readiness screen). Runbook: " +
-                  "ops/runbook/ponovno-pokretanje-instalacije.md.",
+                  "or reopen it through the one-shot operator CLI after reviewing its target, plan and " +
+                  "confirmation phrase. Follow ops/runbook/ponovno-pokretanje-instalacije.md; a plain reopen " +
+                  "leaves the wizard on the readiness screen.",
               );
               process.exit(1);
             }
@@ -1779,11 +1888,19 @@ jobs:
             echo "| Service-form pattern audit | ${{ needs['service-form-audit'].result }} |"
             echo ""
             echo "Scope: ${{ needs.changes.outputs.scope }} - ${{ needs.changes.outputs.scope_reason }}"
+            echo "Integration-only dispatch: ${{ inputs.integration_only }}"
             echo ""
             echo "E2E specs: ${{ needs.changes.outputs.e2e_specs }} (${{ needs.changes.outputs.e2e_specs_reason }})"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Fail when something actually failed
+        env:
+          INTEGRATION_ONLY: ${{ inputs.integration_only }}
+          INTEGRATION_RESULT: ${{ needs.backend-integration.result }}
         run: |
+          if [ "$INTEGRATION_ONLY" = "true" ] && [ "$INTEGRATION_RESULT" != "success" ]; then
+            echo "::error title=Integration-only dispatch invalid::Set backend_integration=force and require the PostgreSQL + Redis integration job to succeed."
+            exit 1
+          fi
           results="${{ needs.changes.result }} ${{ needs.docs-guard.result }} ${{ needs.backend.result }} ${{ needs.backend-integration.result }} ${{ needs.container.result }} ${{ needs.frontend.result }} ${{ needs.e2e.result }} ${{ needs.e2e-install-wizard.result }} ${{ needs['service-form-audit'].result }}"
           echo "Results: $results"
           for result in $results; do

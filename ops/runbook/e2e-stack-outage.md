@@ -143,7 +143,7 @@ Postupak (jednom, poslije deploya popravke):
 4. Aktiviraj je sa razlogom (`Activate` u UI, ili `POST /config-versions/:id/activate`).
    Aktivacija **ne čita** snapshot prethodnika, pa otrovani red ne blokira ovaj korak —
    samo prestaje biti `ACTIVE`.
-5. Provjeri: `npm run cli:config-version-snapshots verify` i dalje prijavljuje stari red kao
+5. Provjeri: `OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh config-version-snapshots verify` i dalje prijavljuje stari red kao
    `corrupt` (to je tačno: sadržaj mu se promijenio bez prsta), ali novi ACTIVE red je `ok`
    i `shadow` ponovo prolazi. Stari red ostaje kao dokaz i ne koristi se.
 

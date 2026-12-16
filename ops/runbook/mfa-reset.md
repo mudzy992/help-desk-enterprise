@@ -12,12 +12,19 @@
 
 ## 2. Jedini SUPER_ADMIN bez telefona i bez rezervnih kodova
 
-Potreban je shell pristup backend kontejneru (to je granica povjerenja).
+Potreban je odobreni ops pristup hostu/Compose okruženju. Operativni CLI se ne izvršava u API/worker
+runtime imageu; koristi se odvojeni non-root `operator` servis. Prvo provjeri target i account, zatim izvrši
+reset uz eksplicitnu produkcijsku potvrdu:
 
-```bash
-# Coolify → backend → Terminal (ili docker exec -it <backend> sh)
-node dist/src/cli/reset-mfa.js --email admin@example.com --reason "izgubljen telefon, potvrđeno lično"
+```sh
+OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh reset-mfa --email admin@example.com
+OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh reset-mfa --email admin@example.com \
+  --apply --allow-production --reason "izgubljen telefon, potvrđeno lično" \
+  --operator admin@example.com --confirm "reset-mfa@production:<12-hex-target-fingerprint>"
 ```
+
+Zamijeni fingerprint frazom koju je ispisao preview. Produkcijski apply je moguć samo u najavljenom
+maintenance prozoru; operator audit mora prvo moći zapisati `started`.
 
 - Briše MFA i rezervne kodove, opoziva sve sesije (baza + Redis), upisuje audit `auth.mfa_reset` s `via: server`.
 - Ako Redis nije dostupan, sesije su opozvane u bazi, a postojeći tokeni ističu najkasnije za 1 h.

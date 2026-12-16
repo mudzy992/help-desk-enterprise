@@ -1,29 +1,23 @@
 import {
   CliInvocationError,
   confirmationPhrase,
+  hasCliFlag,
   readCliFlag,
   resolveCliTarget,
   type CliTarget,
 } from './cli-target';
 
 /*
-  W1.5 (`BA-xcut-08`): the whole write/no-write decision of a CLI lives in this
-  one function, so it can be tested without a database and so that no command
-  can accidentally skip a guard by forgetting to call one.
-
-  The contract, in order of increasing danger:
-
-    dry run (default)  no flags beyond --environment
-    --apply            --environment E --reason R --operator O --confirm <phrase>
-    production         ... plus --allow-production
-
-  `--remove` is a mode of `--apply`, not an alternative: a destructive command
-  cannot skip the reasons and the confirmation that a write already needs.
+  W1.5 (`BA-xcut-08`) is the common approval contract for an operational write:
+  dry-run by default; explicit --apply; reason; active admin; target-bound typed
+  confirmation; and --allow-production when a command permits production.
 */
-
 export const cliReasonMinimumLength = 5;
 
-const baseFlags = ['environment', 'apply', 'remove', 'reason', 'operator', 'confirm', 'allow-production', 'help'] as const;
+const baseFlags = [
+  'environment', 'apply', 'remove', 'reason', 'operator', 'confirm',
+  'allow-production', 'help',
+] as const;
 
 export type CliInvocation = Readonly<{
   readonly command: string;
@@ -32,29 +26,59 @@ export type CliInvocation = Readonly<{
   readonly remove: boolean;
   readonly reason: string | null;
   readonly operatorEmail: string | null;
+  readonly confirmation: string | null;
   readonly expectedConfirmation: string;
 }>;
 
+/**
+ * Parse and authorize one operational database command. Read-only callers use
+ * the same target resolution but set supportsApply=false; they never need an
+ * operator, reason or step-up phrase. `additionalFlags` admits command-local
+ * flags, which remain validated by the owning command.
+ */
 export function resolveCliInvocation(input: {
   readonly command: string;
   readonly argv: readonly string[];
   readonly env: NodeJS.ProcessEnv;
   readonly databaseUrl: string | undefined;
-  /** Commands that have no destructive mode reject `--remove` outright. */
+  readonly additionalFlags?: readonly string[];
   readonly supportsRemove?: boolean;
+  readonly supportsApply?: boolean;
+  readonly productionPolicy?: 'allow' | 'deny';
+  /** A command with an independent plan fingerprint may reserve --confirm. */
+  readonly confirmationFlag?: string;
 }): CliInvocation {
-  assertKnownFlags(input.argv);
+  const confirmationFlag = (input.confirmationFlag ?? 'confirm').replace(/^--/u, '');
+  assertKnownFlags(input.argv, input.additionalFlags ?? [], confirmationFlag);
+  const apply = hasCliFlag(input.argv, 'apply');
+  const remove = hasCliFlag(input.argv, 'remove');
+  const allowProduction = hasCliFlag(input.argv, 'allow-production');
   const target = resolveCliTarget({ argv: input.argv, env: input.env, databaseUrl: input.databaseUrl });
-  const apply = input.argv.includes('--apply');
-  const remove = input.argv.includes('--remove');
+
   if (remove && input.supportsRemove === false) {
     throw new CliInvocationError(`CLI_COMMAND_HAS_NO_REMOVE_MODE:${input.command}`);
   }
-  if (remove && !apply) {
-    throw new CliInvocationError('CLI_REMOVE_REQUIRES_APPLY');
+  if (remove && !apply) throw new CliInvocationError('CLI_REMOVE_REQUIRES_APPLY');
+  if (apply && input.supportsApply === false) {
+    throw new CliInvocationError(`CLI_COMMAND_READ_ONLY:${input.command}`);
   }
+  if (!apply && allowProduction) throw new CliInvocationError('CLI_ALLOW_PRODUCTION_REQUIRES_APPLY');
+  if (
+    input.productionPolicy === 'deny' &&
+    (target.environment === 'production' || input.env.NODE_ENV?.trim() === 'production' || allowProduction)
+  ) {
+    throw new CliInvocationError('CLI_PRODUCTION_FORBIDDEN');
+  }
+
   const expectedConfirmation = confirmationPhrase({ command: input.command, target });
   if (!apply) {
+    if (
+      readCliFlag(input.argv, 'reason') !== null ||
+      readCliFlag(input.argv, 'operator') !== null ||
+      readCliFlag(input.argv, confirmationFlag) !== null
+    ) {
+      throw new CliInvocationError('CLI_APPROVAL_FLAGS_REQUIRE_APPLY');
+    }
     return {
       command: input.command,
       target,
@@ -62,37 +86,32 @@ export function resolveCliInvocation(input: {
       remove: false,
       reason: null,
       operatorEmail: null,
+      confirmation: null,
       expectedConfirmation,
     };
   }
 
-  const reason = readCliFlag(input.argv, 'reason') ?? (input.env.CLI_REASON?.trim() ?? null);
-  if (reason === null) {
-    throw new CliInvocationError('CLI_APPLY_REQUIRES_REASON');
+  const reason = readCliFlag(input.argv, 'reason') ?? (input.env.CLI_REASON?.trim() || null);
+  if (reason === null || reason.length < cliReasonMinimumLength) {
+    throw new CliInvocationError(reason === null ? 'CLI_APPLY_REQUIRES_REASON' : `CLI_REASON_TOO_SHORT:${cliReasonMinimumLength}`);
   }
-  if (reason.length < cliReasonMinimumLength) {
-    throw new CliInvocationError(`CLI_REASON_TOO_SHORT:${cliReasonMinimumLength}`);
-  }
-
-  const operatorEmail = readCliFlag(input.argv, 'operator') ?? (input.env.CLI_OPERATOR?.trim() ?? null);
-  if (operatorEmail === null || operatorEmail.length === 0) {
-    throw new CliInvocationError('CLI_APPLY_REQUIRES_OPERATOR');
-  }
-  if (!/^[^@\s]+@[^@\s]+$/u.test(operatorEmail)) {
-    throw new CliInvocationError('CLI_OPERATOR_INVALID');
-  }
-
-  const confirmation = readCliFlag(input.argv, 'confirm');
+  const operatorEmail = readCliFlag(input.argv, 'operator') ?? (input.env.CLI_OPERATOR?.trim() || null);
+  if (operatorEmail === null) throw new CliInvocationError('CLI_APPLY_REQUIRES_OPERATOR');
+  if (!/^[^@\s]+@[^@\s]+$/u.test(operatorEmail)) throw new CliInvocationError('CLI_OPERATOR_INVALID');
+  const confirmation = readCliFlag(input.argv, confirmationFlag);
   if (confirmation === null || confirmation.length === 0) {
-    throw new CliInvocationError('CLI_APPLY_REQUIRES_CONFIRMATION');
+    throw new CliInvocationError(
+      confirmationFlag === 'confirm'
+        ? 'CLI_APPLY_REQUIRES_CONFIRMATION'
+        : `CLI_APPLY_REQUIRES_CONFIRMATION:--${confirmationFlag}`,
+    );
   }
   if (confirmation !== expectedConfirmation) {
-    // The expected phrase is printed on purpose: it is the target fingerprint,
-    // not a secret, and the operator cannot type what they cannot see.
+    // The expected phrase contains only command, declared environment and the
+    // non-secret target fingerprint; the supplied value is never echoed.
     throw new CliInvocationError(`CLI_CONFIRMATION_MISMATCH:expected=${expectedConfirmation}`);
   }
-
-  if (target.environment === 'production' && !input.argv.includes('--allow-production')) {
+  if (target.environment === 'production' && !allowProduction) {
     throw new CliInvocationError('CLI_PRODUCTION_REQUIRES_ALLOW_FLAG');
   }
 
@@ -103,19 +122,28 @@ export function resolveCliInvocation(input: {
     remove,
     reason,
     operatorEmail,
+    confirmation,
     expectedConfirmation,
   };
 }
 
-/**
- * A typo must never be mistaken for a mode we do not have: `--aply` would
- * otherwise run as a dry run and look successful while nothing happened.
- */
-function assertKnownFlags(argv: readonly string[]): void {
-  const known = new Set<string>(baseFlags.map((flag) => `--${flag}`));
+function assertKnownFlags(argv: readonly string[], additionalFlags: readonly string[], confirmationFlag: string): void {
+  const known = new Set<string>([
+    ...baseFlags,
+    confirmationFlag,
+    ...additionalFlags.map((flag) => flag.replace(/^--/u, '')),
+  ]);
+  const booleanFlags = new Set<string>(['apply', 'remove', 'allow-production', 'help']);
+  const seen = new Set<string>();
   for (const argument of argv) {
     if (!argument.startsWith('--')) continue;
-    if (known.has(argument)) continue;
-    throw new CliInvocationError(`CLI_UNKNOWN_FLAG:${argument}`);
+    const separator = argument.indexOf('=');
+    const name = argument.slice(2, separator < 0 ? undefined : separator);
+    if (!known.has(name)) throw new CliInvocationError(`CLI_UNKNOWN_FLAG:--${name.slice(0, 48)}`);
+    if (seen.has(name)) throw new CliInvocationError('CLI_DUPLICATE_FLAG');
+    seen.add(name);
+    if (separator >= 0 && booleanFlags.has(name)) {
+      throw new CliInvocationError('CLI_BOOLEAN_FLAG_HAS_VALUE');
+    }
   }
 }

@@ -16,6 +16,7 @@ import { stopRunningTimer } from './helpers/time-tracking';
 import { assertCaptchaOff } from './helpers/assert-captcha-off';
 import { waitForStack } from './helpers/wait-for-stack';
 import { applyOutboundEmailGate } from './helpers/outbound-email-gate';
+import { requireE2ETargetAttestation } from './helpers/e2e-target-attestation';
 
 dotenv.config({ path: path.resolve(__dirname, '.env') });
 
@@ -25,10 +26,20 @@ export default async function globalSetup(): Promise<void> {
   process.env.E2E_FORMS_RECOVERY_JOURNAL = path.join(journalDirectory, 'snapshot.json');
   process.env.E2E_EMAIL_GATE_JOURNAL = path.join(journalDirectory, 'outbound-email.json');
   await waitForStack();
+  const env = readE2EEnvironment();
+  const attestation = await requireE2ETargetAttestation({
+    apiUrl: env.apiUrl,
+    expectedTargetId: process.env.E2E_TARGET_ID?.trim(),
+    expectedDatabaseFingerprint: process.env.E2E_TARGET_DATABASE_FINGERPRINT?.trim(),
+    databaseUrl: env.databaseUrl,
+    sshTunnelHost: process.env.E2E_SSH_HOST,
+    sshTunnelAttested: process.env.E2E_DATABASE_TUNNEL_ATTESTED === 'true',
+    attestedDatabaseName: process.env.E2E_TARGET_DATABASE_NAME,
+  });
+  console.log(`[e2e] verified disposable target ${attestation.targetId} (${attestation.environment}, ${attestation.databaseFingerprint})`);
   await assertCaptchaOff();
   const api = new ApiClient();
   await ensureInstall(api);
-  const env = readE2EEnvironment();
   // Paket 2.1: optional MFA reset; one super-admin login feeds provisioning and cleanup.
   await resetSuperAdminMfa();
   await loginWithRateLimitBackoff(api, env.superAdminEmail, env.superAdminPassword);

@@ -36,7 +36,7 @@ import { wizardStartFailure } from '../install-wizard/install-wizard-preconditio
   The security recommendations stay **deferred** on purpose: applying them makes
   MFA mandatory for administrators, and the spec then has to sign in as that very
   administrator. Reopening the wizard
-  (`npm run cli:install-rerun -- --include-step-markers`) lets this spec walk the
+  (`OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh install-rerun --include-step-markers`) lets this spec walk the
   wizard of a stack that spec 51 already finished.
 */
 
@@ -57,9 +57,9 @@ test.describe('52 install wizard — Standard package', () => {
     );
     test.skip(
       status.isCompleted,
-      'The stack already has a finished installation. Reset the database, or reopen the ' +
-        'wizard with INSTALL_ALLOW_RERUN=true and `npm run cli:install-rerun -- --reason ... ' +
-        '--include-step-markers` (ops/runbook/ponovno-pokretanje-instalacije.md).',
+      'The stack already has a finished installation. Reset the database, or preview reopening it with ' +
+        'INSTALL_ALLOW_RERUN=true and `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh install-rerun --include-step-markers`; ' +
+        'apply only with the reviewed target/operator confirmation in ops/runbook/ponovno-pokretanje-instalacije.md.',
     );
     // See spec 51: an open wizard is not necessarily a fresh one.
     const startFailure = wizardStartFailure(status);

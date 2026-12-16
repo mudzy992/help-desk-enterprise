@@ -1,23 +1,29 @@
 import 'dotenv/config';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../generated/prisma/client';
+import type { PrismaClient } from '../generated/prisma/client';
 import { auditLogActions, auditLogEntityTypes } from '../modules/audit-log/audit-log.constants';
 import { recordAuditEntry } from '../modules/audit-log/record-audit-entry';
 import type { PrismaService } from '../common/prisma/prisma.service';
 import {
   inventorySettingsSecrets,
   repairSettingsSecrets,
+  type SettingsSecretRepairReport,
   type SettingsSecretInventoryState,
   type SettingsSecretInventoryStore,
 } from '../modules/settings/settings-secret-inventory';
+import { cliBudgetFor } from './safety/cli-command-manifest';
+import { assertCliPageSize, createCliPrismaClient } from './safety/cli-database';
+import { resolveCliInvocation } from './safety/cli-invocation';
+import { runCliCommandWithAudit, safeCliErrorMessage, sanitizeCliReason, type CliAuditClient } from './safety/cli-operator-audit';
+import { formatCliTarget, hasCliFlag } from './safety/cli-target';
 
 /*
   W3.94 (`BA-settings-12`): what the database actually holds for the settings the
   application treats as `secret`, and a repair that proves itself.
 
-    node dist/src/cli/settings-secret-inventory.js
-    node dist/src/cli/settings-secret-inventory.js --apply \
-      --confirm-key-id <key id printed by the dry run> --reason "..."
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh settings-secret-inventory
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh settings-secret-inventory --apply \
+      --confirm-key-id <key id from the dry run> --reason "..." \
+      --operator admin@example.invalid --confirm "settings-secret-inventory@staging:<fingerprint>"
 
   The dry run is read-only and safe against a production-equivalent database: it
   opens envelopes (in memory) to decide whether the current key can read them, and
@@ -57,51 +63,44 @@ export function parseSettingsSecretInventoryArgs(
   let reason: string | null = null;
 
   for (let index = 0; index < argv.length; index += 1) {
-    const flag = argv[index];
-    if (flag === undefined || !flag.startsWith('--')) return null;
-    // A flag repeated twice is a typo, not a stronger instruction.
+    const argument = argv[index];
+    if (argument === undefined || !argument.startsWith('--')) return null;
+    const separator = argument.indexOf('=');
+    const flag = argument.slice(0, separator < 0 ? undefined : separator);
+    const inlineValue = separator < 0 ? undefined : argument.slice(separator + 1);
     if (seen.has(flag)) return null;
     seen.add(flag);
     if (booleanFlags.has(flag)) {
+      if (inlineValue !== undefined) return null;
       if (flag === '--apply') apply = true;
       else allowDevelopmentKey = true;
       continue;
     }
     if (!valueFlags.has(flag)) return null;
-    const value = argv[index + 1];
-    if (value === undefined || value.startsWith('--')) return null;
-    index += 1;
-    if (flag === '--confirm-key-id') confirmKeyId = value;
-    else reason = value;
+    const next = inlineValue ?? argv[index + 1];
+    if (next === undefined || (inlineValue === undefined && next.startsWith('--'))) return null;
+    if (inlineValue === undefined) index += 1;
+    if (flag === '--confirm-key-id') confirmKeyId = next;
+    else reason = next;
   }
 
   if (!apply) {
-    // Read-only mode takes no repair arguments at all: silently ignoring one
-    // would let an operator believe a repair ran.
     if (confirmKeyId !== null || reason !== null || allowDevelopmentKey) return null;
     return { apply: false, confirmKeyId: null, reason: null, allowDevelopmentKey: false };
   }
-  if (confirmKeyId === null || reason === null || reason.trim().length < 5) {
-    return null;
-  }
+  if (confirmKeyId === null || reason === null || reason.trim().length < 5) return null;
   return { apply: true, confirmKeyId, reason, allowDevelopmentKey };
 }
 
-function prismaFromEnv(): PrismaClient | null {
-  const connectionString = process.env.DATABASE_URL;
-  return connectionString
-    ? new PrismaClient({ adapter: new PrismaPg({ connectionString }) })
-    : null;
-}
 
-function store(prisma: PrismaClient): SettingsSecretInventoryStore {
+function store(prisma: PrismaClient, budget: ReturnType<typeof cliBudgetFor>): SettingsSecretInventoryStore {
   return {
     listSecretRows: (afterKey, take) =>
       prisma.appSetting.findMany({
         where: { isSecret: true, ...(afterKey === null ? {} : { key: { gt: afterKey } }) },
         select: { key: true, value: true, updatedAt: true },
         orderBy: { key: 'asc' },
-        take,
+        take: assertCliPageSize('settings-secret-inventory', take, budget),
       }),
     readSecretRow: (key) =>
       prisma.appSetting.findUnique({
@@ -157,22 +156,60 @@ export function repairAuditMetadata(input: {
   };
 }
 
+function settingsInventoryLocalArgs(argv: readonly string[], apply: boolean): string[] {
+  const commonValueFlags = new Set(['environment', 'operator', 'confirm']);
+  const result: string[] = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index]!;
+    if (!argument.startsWith('--')) { result.push(argument); continue; }
+    const separator = argument.indexOf('=');
+    const name = argument.slice(2, separator < 0 ? undefined : separator);
+    if (name === 'allow-production') continue;
+    if (commonValueFlags.has(name) || (name === 'reason' && !apply)) {
+      if (separator < 0 && argv[index + 1] !== undefined && !argv[index + 1]!.startsWith('--')) index += 1;
+      continue;
+    }
+    result.push(argument);
+  }
+  return result;
+}
+
 export async function main(
   argv: readonly string[] = process.argv.slice(2),
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<number> {
-  const command = parseSettingsSecretInventoryArgs(argv);
+  const localApply = hasCliFlag(argv, 'apply');
+  const command = parseSettingsSecretInventoryArgs(settingsInventoryLocalArgs(argv, localApply));
   if (command === null) {
     console.error(settingsSecretInventoryUsage);
     return 2;
   }
-  const prisma = prismaFromEnv();
-  if (prisma === null) {
+  if (hasCliFlag(argv, 'allow-development-key') !== command.allowDevelopmentKey) {
+    throw new Error('CLI_BOOLEAN_FLAG_HAS_VALUE');
+  }
+  const connectionString = env.DATABASE_URL;
+  if (!connectionString) {
     console.error('DATABASE_URL is required');
     return 2;
   }
+  const invocation = resolveCliInvocation({
+    command: 'settings-secret-inventory',
+    argv,
+    env,
+    databaseUrl: connectionString,
+    additionalFlags: ['confirm-key-id', 'allow-development-key'],
+    supportsApply: true,
+    supportsRemove: false,
+  });
+  if (invocation.apply !== command.apply) throw new Error('CLI_APPLY_FLAG_REQUIRED');
+  const budget = cliBudgetFor('settings-secret-inventory');
+  const batchSize = assertCliPageSize('settings-secret-inventory', 200, budget);
+  const { prisma, stats } = createCliPrismaClient({ connectionString, command: 'settings-secret-inventory', budget, env });
+  const auditClient = prisma as unknown as CliAuditClient;
+  console.error(`target: ${formatCliTarget(invocation.target)}`);
+
   try {
-    const inventory = await inventorySettingsSecrets({ store: store(prisma), env });
+    const inventory = await inventorySettingsSecrets({ store: store(prisma, budget), env, batchSize });
     console.log(
       `settings-secret-inventory: ${inventory.entries.length} secret row(s) · ` +
         `key_id=${inventory.keyId ?? 'none'} · key_source=${inventory.keySource} · ` +
@@ -181,86 +218,68 @@ export async function main(
     for (const entry of [...inventory.entries].sort(
       (left, right) => stateOrder.indexOf(left.state) - stateOrder.indexOf(right.state),
     )) {
-      console.log(
-        `${entry.key.padEnd(46)} ${entry.state.padEnd(13)} ${entry.updatedAt.toISOString()}`,
-      );
+      console.log(`${entry.key.padEnd(46)} ${entry.state.padEnd(13)} ${entry.updatedAt.toISOString()}`);
     }
-    const counts = stateOrder
-      .map((state) => `${state}=${inventory.counts[state]}`)
-      .join(' ');
+    const counts = stateOrder.map((state) => `${state}=${inventory.counts[state]}`).join(' ');
     console.log(`counts: ${counts}`);
 
     if (!inventory.hasCurrentKey) {
-      console.error(
-        'No settings encryption key in this environment: states were decided from the column only. ' +
-          'Set SETTINGS_ENCRYPTION_KEY (the one the application boots with) to classify and repair.',
-      );
+      console.error('No settings encryption key in this environment: states were decided from the column only. Set SETTINGS_ENCRYPTION_KEY (the one the application boots with) to classify and repair.');
       return 2;
     }
     if (command.apply) {
-      if (
-        inventory.keySource === 'development' &&
-        !command.allowDevelopmentKey
-      ) {
-        console.error(
-          'The current key is the non-production development fallback (no SETTINGS_ENCRYPTION_KEY, ' +
-            'no MFA_ENCRYPTION_KEY): writing envelopes with it only works if the application also ' +
-            'boots without a key. Nothing was written; pass --allow-development-key if that is the case.',
-        );
+      if (inventory.keySource === 'development' && !command.allowDevelopmentKey) {
+        console.error('The current key is the non-production development fallback; nothing was written. Pass --allow-development-key only when the application also boots without a key.');
         return 2;
       }
       if (command.confirmKeyId !== inventory.keyId) {
-        console.error(
-          `--confirm-key-id does not match the current key (${inventory.keyId ?? 'none'}); nothing was written`,
-        );
+        console.error(`--confirm-key-id does not match the current key (${inventory.keyId ?? 'none'}); nothing was written`);
         return 2;
       }
-      const repair = await repairSettingsSecrets({ store: store(prisma), env });
+      if (invocation.reason === null || invocation.operatorEmail === null || invocation.confirmation === null) {
+        throw new Error('CLI_APPLY_AUTHORIZATION_INCOMPLETE');
+      }
+      const repair = await runCliCommandWithAudit<SettingsSecretRepairReport>(
+        auditClient,
+        {
+          command: 'settings-secret-inventory',
+          target: invocation.target,
+          reason: invocation.reason,
+          operatorEmail: invocation.operatorEmail,
+          confirmation: invocation.confirmation,
+          budget,
+          databaseStats: stats,
+          summarize: (result) => ({
+            outcome: result.failed.length === 0 && result.skippedConcurrentChange.length === 0 && result.untouched.length === 0 ? 'completed' : 'failed',
+            counts: { repaired: result.repaired.length, verified: result.verified, concurrentSkip: result.skippedConcurrentChange.length, failed: result.failed.length, untouched: result.untouched.length },
+          }),
+          summarizeFailure: () => ({ outcome: 'failed', counts: { failed: 1 } }),
+        },
+        async ({ operatorUserId, operationId }) => {
+          const result = await repairSettingsSecrets({ store: store(prisma, budget), env, batchSize });
+          try {
+            await recordAuditEntry(prisma as unknown as PrismaService, {
+              action: auditLogActions.securitySettingsSecretsReencrypted,
+              entityType: auditLogEntityTypes.securityKey,
+              entityId: 'SETTINGS_ENCRYPTION_KEY',
+              actorUserId: operatorUserId,
+              requestId: operationId,
+              metadata: repairAuditMetadata({ inventory, repair: result, reason: sanitizeCliReason(command.reason ?? '') }) as never,
+            });
+          } catch {
+            throw new Error('CLI_DOMAIN_AUDIT_WRITE_FAILED');
+          }
+          return result;
+        },
+      );
       console.log(
         `repair: repaired=${repair.repaired.length} verified=${repair.verified} ` +
           `concurrent_skip=${repair.skippedConcurrentChange.length} failed=${repair.failed.length} ` +
           `untouched=${repair.untouched.length}`,
       );
-      for (const key of repair.untouched) {
-        console.log(`untouched key=${key.key} state=${key.state}`);
-      }
+      for (const key of repair.untouched) console.log(`untouched key=${key.key} state=${key.state}`);
       for (const key of repair.failed) console.log(`FAILED key=${key}`);
-      /*
-        W3.94a: audited on **every** `--apply`, exactly like `secrets.js
-        reencrypt-settings` — a run that found nothing to rewrite is still an
-        operator action on the key, and skipping the entry would leave a repair
-        that crashed *after* writing its rows unaudited (which is what happened on
-        2026-10-29: the entry was rejected and there was no second chance, because a
-        re-run has nothing left to repair).
-      */
-      try {
-        await recordAuditEntry(prisma as unknown as PrismaService, {
-          action: auditLogActions.securitySettingsSecretsReencrypted,
-          entityType: auditLogEntityTypes.securityKey,
-          entityId: 'SETTINGS_ENCRYPTION_KEY',
-          actorUserId: null,
-          metadata: repairAuditMetadata({
-            inventory,
-            repair,
-            reason: command.reason,
-          }) as never,
-        });
-      } catch (error) {
-        // The rows are already rewritten and verified; say exactly that, and fail,
-        // because a secret rewrite nobody recorded is not an acceptable outcome.
-        console.error(
-          `The repair itself is verified (repaired=${repair.repaired.length} verified=${repair.verified}), ` +
-            `but the audit entry was rejected: ${(error as Error).message}`,
-        );
-        console.error(
-          'Rows are fine; the record is not. Fix the audit schema and re-run --apply (a no-op run records the entry).',
-        );
-        return 1;
-      }
-      const clean =
-        repair.failed.length === 0 &&
-        repair.skippedConcurrentChange.length === 0 &&
-        repair.untouched.length === 0;
+      const clean = repair.failed.length === 0 && repair.skippedConcurrentChange.length === 0 && repair.untouched.length === 0;
       if (!clean) {
         console.error('Repair finished with rows still needing attention; re-run the dry run.');
         return 1;
@@ -276,23 +295,14 @@ export async function main(
     );
     const pending = inventory.counts.plaintext + inventory.counts['previous-key'];
     if (pending > 0) {
-      console.log(
-        `Re-run with: node dist/src/cli/settings-secret-inventory.js --apply ` +
-          `--confirm-key-id ${inventory.keyId ?? '<key id>'} --reason "..."`,
-      );
+      console.log(`Re-run with: --apply --confirm-key-id ${inventory.keyId ?? '<key id>'} --reason "<why>" --operator <admin> --confirm "${invocation.expectedConfirmation}"`);
     }
-    const blocking =
-      inventory.counts.unreadable +
-      inventory.counts.malformed +
-      inventory.counts['non-string'];
+    const blocking = inventory.counts.unreadable + inventory.counts.malformed + inventory.counts['non-string'];
     if (blocking > 0) {
-      console.error(
-        `${blocking} row(s) no configured key can open; a repair will not touch them — ` +
-          'the key they were written with has to be configured as SETTINGS_ENCRYPTION_KEY_PREVIOUS.',
-      );
+      console.error(`${blocking} row(s) no configured key can open; a repair will not touch them — set the previous key as SETTINGS_ENCRYPTION_KEY_PREVIOUS.`);
     }
-    // A plaintext row still works (W3.24 reads it as-is); it is a finding, not a
-    // failure — which is why only the blocking states fail the command.
+    const snapshot = stats();
+    if (snapshot.elapsedMs > budget.maxRuntimeMs || snapshot.statements > budget.maxStatements) throw new Error('CLI_EXECUTION_BUDGET_EXCEEDED');
     return blocking > 0 ? 1 : 0;
   } finally {
     await prisma.$disconnect();
@@ -303,7 +313,7 @@ if (require.main === module) {
   main()
     .then((code) => process.exit(code))
     .catch((error: unknown) => {
-      console.error(`settings-secret-inventory failed: ${(error as Error).message}`);
+      console.error(`settings-secret-inventory failed: ${safeCliErrorMessage(error)}`);
       process.exit(1);
     });
 }

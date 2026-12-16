@@ -76,6 +76,11 @@
       "owner": "platform",
       "proof": "non-secret liveness probe"
     },
+    "HealthController.getE2ETarget": {
+      "classification": "public",
+      "owner": "platform",
+      "proof": "only exposes attestation when disposable target pins are valid and production is excluded"
+    },
     "HealthController.getReadiness": {
       "classification": "public",
       "owner": "platform",

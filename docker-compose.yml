@@ -149,6 +149,11 @@ services:
       start_period: 120s
     environment:
       <<: [*database-environment, *redis-environment, *app-environment]
+      # Positive-only `/health/e2e-target` attestation; disabled by default and
+      # enabled only on an explicitly disposable non-production E2E deployment.
+      E2E_TARGET_DISPOSABLE: ${E2E_TARGET_DISPOSABLE:-false}
+      E2E_TARGET_ID: ${E2E_TARGET_ID:-}
+      E2E_TARGET_DATABASE_FINGERPRINT: ${E2E_TARGET_DATABASE_FINGERPRINT:-}
     volumes:
       - ${APP_FILES_ROOT:-/mnt/shared-app-files/service-desk}:/usr/app/uploads
       - /data/coolify/ssl/redis-core/redis-ca.crt:/run/secrets/redis-ca.crt:ro
@@ -186,6 +191,44 @@ services:
       INTEGRATION_TERMINAL_RETENTION_ENABLED: ${INTEGRATION_TERMINAL_RETENTION_ENABLED:-false}
       DB_POOL_MAX: ${WORKER_DB_POOL_MAX:-10}
       DB_STATEMENT_TIMEOUT_MS: ${WORKER_DB_STATEMENT_TIMEOUT_MS:-30000}
+    volumes:
+      - ${APP_FILES_ROOT:-/mnt/shared-app-files/service-desk}:/usr/app/uploads
+      - /data/coolify/ssl/redis-core/redis-ca.crt:/run/secrets/redis-ca.crt:ro
+      - /data/coolify/ssl/coolify-ca.crt:/etc/ssl/certs/coolify-ca.crt:ro
+    networks:
+      - default
+      - redis_net
+      - db_net
+
+  # One-shot operator tooling is opt-in only: it has production dependencies and
+  # compiled maintenance CLIs, but is never the API/worker runtime. Use
+  # `ops/run-cli.sh` so each invocation declares its environment and target.
+  # The test-only E2E actor CLI is omitted from this image; CI builds it on the
+  # runner only after the API target has attested the disposable database.
+  operator:
+    profiles: ["ops"]
+    build:
+      context: ./backend
+      target: operator
+    restart: "no"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,mode=1777
+    entrypoint: ["node"]
+    environment:
+      <<: [*database-environment, *redis-environment, *app-environment]
+      NODE_ENV: ${CLI_NODE_ENV:-production}
+      CLI_ENVIRONMENT: ${CLI_ENVIRONMENT:-}
+      CLI_OPERATOR: ${CLI_OPERATOR:-}
+      INSTALL_ALLOW_RERUN: ${INSTALL_ALLOW_RERUN:-false}
+      INSTALL_TOKEN: ${INSTALL_TOKEN:-}
+      E2E_TARGET_DISPOSABLE: ${E2E_TARGET_DISPOSABLE:-false}
+      E2E_TARGET_ID: ${E2E_TARGET_ID:-}
+      E2E_TARGET_DATABASE_FINGERPRINT: ${E2E_TARGET_DATABASE_FINGERPRINT:-}
     volumes:
       - ${APP_FILES_ROOT:-/mnt/shared-app-files/service-desk}:/usr/app/uploads
       - /data/coolify/ssl/redis-core/redis-ca.crt:/run/secrets/redis-ca.crt:ro

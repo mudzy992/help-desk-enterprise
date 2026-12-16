@@ -1,6 +1,5 @@
 import 'dotenv/config';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../generated/prisma/client';
+import type { PrismaClient } from '../generated/prisma/client';
 import { auditLogActions, auditLogEntityTypes } from '../modules/audit-log/audit-log.constants';
 import { recordAuditEntry } from '../modules/audit-log/record-audit-entry';
 import { readMfaEncryptionKey, readPreviousMfaEncryptionKey } from '../modules/authentication/security/mfa-secret-cipher';
@@ -15,6 +14,11 @@ import { deriveTombstoneKey } from '../modules/privacy/anonymization/tombstones'
 import { deriveExportMasterKey } from '../modules/privacy/export/export-cipher';
 import { formatPinnedSecret, readExplicitSecret } from '../common/security/read-explicit-secret';
 import type { PrismaService } from '../common/prisma/prisma.service';
+import { cliBudgetFor } from './safety/cli-command-manifest';
+import { assertCliPageSize, createCliPrismaClient } from './safety/cli-database';
+import { resolveCliInvocation } from './safety/cli-invocation';
+import { runCliCommandWithAudit, safeCliErrorMessage, sanitizeCliReason, type CliAuditClient } from './safety/cli-operator-audit';
+import { formatCliTarget, readCliFlag } from './safety/cli-target';
 import {
   assessAuditWebhookSecret,
   auditWebhookKeyId,
@@ -25,12 +29,15 @@ import {
   Secret rotation helper (ops/runbook/rotacija-tajni.md). Never prints a secret,
   except `pins`, whose whole purpose is to print the derived keys once.
 
-    node dist/src/cli/secrets.js status
-    node dist/src/cli/secrets.js pins
-    node dist/src/cli/secrets.js reencrypt-mfa [--apply] [--reason "..."]
-    node dist/src/cli/secrets.js reencrypt-settings [--apply] [--reason "..."]
-    node dist/src/cli/secrets.js webhook-secret [--count 2]
-    node dist/src/cli/secrets.js webhook-secret --check "<secret>"
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh secrets status
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh secrets pins
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh secrets reencrypt-mfa
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh secrets reencrypt-settings
+    OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh secrets webhook-secret --count 2
+
+  For database subcommands the wrapper keeps the subcommand first and adds its
+  single target flag after it. `pins` and `webhook-secret` are local artifact
+  operations and receive no `--environment` flag.
 
   Exit codes: 0 ok · 1 action needed / failed · 2 usage or configuration error.
 */
@@ -50,12 +57,7 @@ export function describeDependentKey(key: DependentKey, env: Env): 'pinned' | 'e
   return key.derive(env) === null ? 'missing' : 'derived';
 }
 
-function prismaFromEnv(): PrismaClient | null {
-  const connectionString = process.env.DATABASE_URL;
-  return connectionString ? new PrismaClient({ adapter: new PrismaPg({ connectionString }) }) : null;
-}
-
-function mfaStore(prisma: PrismaClient): MfaReencryptStore {
+function mfaStore(prisma: PrismaClient, budget: ReturnType<typeof cliBudgetFor>): MfaReencryptStore {
   return {
     listRows: (afterUserId, take) =>
       prisma.userMfa.findMany({
@@ -65,7 +67,7 @@ function mfaStore(prisma: PrismaClient): MfaReencryptStore {
         },
         select: { userId: true, secretEncrypted: true, pendingSecretEncrypted: true },
         orderBy: { userId: 'asc' },
-        take,
+        take: assertCliPageSize('secrets', take, budget),
       }),
     compareAndSet: async (userId, column, expected, next) => {
       const result = await prisma.userMfa.updateMany({
@@ -77,7 +79,7 @@ function mfaStore(prisma: PrismaClient): MfaReencryptStore {
   };
 }
 
-async function status(env: Env): Promise<number> {
+async function status(env: Env, prisma: PrismaClient | null, budget: ReturnType<typeof cliBudgetFor>): Promise<number> {
   let attention = 0;
   const say = (line: string) => console.log(line);
   const current = readMfaEncryptionKey(env.MFA_ENCRYPTION_KEY);
@@ -97,25 +99,20 @@ async function status(env: Env): Promise<number> {
   const install = readConfiguredInstallToken(env);
   say(`INSTALL_TOKEN                ${install === null ? 'not set (wizard closed — recommended after installation)' : 'set'}`);
 
-  const prisma = prismaFromEnv();
   if (prisma === null) {
     say('DATABASE_URL not set — database checks skipped');
     return attention === 0 ? 0 : 1;
   }
-  try {
-    if (current !== null) {
-      const report = await reencryptMfaSecrets({ store: mfaStore(prisma), currentKey: current, previousKey: previous, apply: false });
+  if (current !== null) {
+      const report = await reencryptMfaSecrets({ store: mfaStore(prisma, budget), currentKey: current, previousKey: previous, apply: false });
       say(`MFA secrets: current_key=${report.alreadyCurrent} previous_key=${report.reencrypted} unreadable=${report.unreadable.length}`);
       for (const row of report.unreadable) say(`  ! unreadable user=${row.userId} column=${row.column} (needs reset-mfa)`);
       if (report.reencrypted > 0 || report.unreadable.length > 0) attention += 1;
     }
-    const erasures = await prisma.privacyErasure.count({ where: { status: 'COMPLETED', NOT: { tombstones: { isEmpty: true } } } });
-    const readyExports = await prisma.privacyExport.count({ where: { status: 'READY', expiresAt: { gt: new Date() } } });
-    say(`Completed erasures with tombstones: ${erasures}${erasures > 0 ? ' (rotating PRIVACY_TOMBSTONE_KEY needs PRIVACY_TOMBSTONE_KEY_PREVIOUS)' : ''}`);
-    say(`Downloadable exports: ${readyExports}${readyExports > 0 ? ' (become unreadable if PRIVACY_EXPORT_KEY changes)' : ''}`);
-  } finally {
-    await prisma.$disconnect();
-  }
+  const erasures = await prisma.privacyErasure.count({ where: { status: 'COMPLETED', NOT: { tombstones: { isEmpty: true } } } });
+  const readyExports = await prisma.privacyExport.count({ where: { status: 'READY', expiresAt: { gt: new Date() } } });
+  say(`Completed erasures with tombstones: ${erasures}${erasures > 0 ? ' (rotating PRIVACY_TOMBSTONE_KEY needs PRIVACY_TOMBSTONE_KEY_PREVIOUS)' : ''}`);
+  say(`Downloadable exports: ${readyExports}${readyExports > 0 ? ' (become unreadable if PRIVACY_EXPORT_KEY changes)' : ''}`);
   say(attention === 0 ? 'status=ok' : `status=attention (${attention})`);
   return attention === 0 ? 0 : 1;
 }
@@ -140,7 +137,7 @@ function pins(env: Env): number {
   return 0;
 }
 
-async function reencryptMfa(env: Env, apply: boolean, reason: string | null): Promise<number> {
+async function reencryptMfa(env: Env, apply: boolean, reason: string | null, prisma: PrismaClient, operatorUserId: string | null, operationId: string | undefined, budget: ReturnType<typeof cliBudgetFor>): Promise<number> {
   const current = readMfaEncryptionKey(env.MFA_ENCRYPTION_KEY);
   const previous = readPreviousMfaEncryptionKey(env.MFA_ENCRYPTION_KEY_PREVIOUS);
   if (current === null) {
@@ -159,13 +156,7 @@ async function reencryptMfa(env: Env, apply: boolean, reason: string | null): Pr
     console.error('--apply needs --reason "<at least 5 characters>"');
     return 2;
   }
-  const prisma = prismaFromEnv();
-  if (prisma === null) {
-    console.error('DATABASE_URL is required');
-    return 2;
-  }
-  try {
-    const report = await reencryptMfaSecrets({ store: mfaStore(prisma), currentKey: current, previousKey: previous, apply });
+  const report = await reencryptMfaSecrets({ store: mfaStore(prisma, budget), currentKey: current, previousKey: previous, apply });
     console.log(
       `scanned=${report.scannedRows} already_current=${report.alreadyCurrent} ${apply ? 'reencrypted' : 'to_reencrypt'}=${report.reencrypted}` +
         ` concurrent_skip=${report.skippedConcurrentChange} unreadable=${report.unreadable.length}${apply ? '' : ' (dry run; add --apply)'}`,
@@ -176,9 +167,10 @@ async function reencryptMfa(env: Env, apply: boolean, reason: string | null): Pr
         action: auditLogActions.securityMfaSecretsReencrypted,
         entityType: auditLogEntityTypes.securityKey,
         entityId: 'MFA_ENCRYPTION_KEY',
-        actorUserId: null,
+        actorUserId: operatorUserId,
+        requestId: operationId,
         metadata: {
-          reason,
+          reason: reason === null ? null : sanitizeCliReason(reason),
           via: 'server',
           reencrypted: report.reencrypted,
           alreadyCurrent: report.alreadyCurrent,
@@ -188,20 +180,17 @@ async function reencryptMfa(env: Env, apply: boolean, reason: string | null): Pr
       });
     }
     // Done only when nothing is left on the old key: a concurrent skip needs a re-run.
-    return report.unreadable.length === 0 && report.skippedConcurrentChange === 0 ? 0 : 1;
-  } finally {
-    await prisma.$disconnect();
-  }
+  return report.unreadable.length === 0 && report.skippedConcurrentChange === 0 ? 0 : 1;
 }
 
-function settingsStore(prisma: PrismaClient): SettingsSecretReencryptStore {
+function settingsStore(prisma: PrismaClient, budget: ReturnType<typeof cliBudgetFor>): SettingsSecretReencryptStore {
   return {
     listRows: (afterKey, take) =>
       prisma.appSetting.findMany({
         where: { isSecret: true, ...(afterKey === null ? {} : { key: { gt: afterKey } }) },
         select: { key: true, value: true, updatedAt: true },
         orderBy: { key: 'asc' },
-        take,
+        take: assertCliPageSize('secrets', take, budget),
       }),
     compareAndSet: async (key, expectedUpdatedAt, nextValue) => {
       const result = await prisma.appSetting.updateMany({
@@ -213,19 +202,13 @@ function settingsStore(prisma: PrismaClient): SettingsSecretReencryptStore {
   };
 }
 
-async function reencryptSettings(env: Env, apply: boolean, reason: string | null): Promise<number> {
+async function reencryptSettings(env: Env, apply: boolean, reason: string | null, prisma: PrismaClient, operatorUserId: string | null, operationId: string | undefined, budget: ReturnType<typeof cliBudgetFor>): Promise<number> {
   if (apply && (!reason || reason.length < 5)) {
     console.error('--apply needs --reason "<at least 5 characters>"');
     return 2;
   }
-  const prisma = prismaFromEnv();
-  if (prisma === null) {
-    console.error('DATABASE_URL is required');
-    return 2;
-  }
-  try {
-    const report = await reencryptSettingsSecrets({
-      store: settingsStore(prisma),
+  const report = await reencryptSettingsSecrets({
+      store: settingsStore(prisma, budget),
       env,
       apply,
     });
@@ -239,9 +222,10 @@ async function reencryptSettings(env: Env, apply: boolean, reason: string | null
         action: auditLogActions.securitySettingsSecretsReencrypted,
         entityType: auditLogEntityTypes.securityKey,
         entityId: 'SETTINGS_ENCRYPTION_KEY',
-        actorUserId: null,
+        actorUserId: operatorUserId,
+        requestId: operationId,
         metadata: {
-          reason,
+          reason: reason === null ? null : sanitizeCliReason(reason),
           via: 'server',
           reencrypted: report.reencrypted,
           alreadyCurrent: report.alreadyCurrent,
@@ -251,10 +235,7 @@ async function reencryptSettings(env: Env, apply: boolean, reason: string | null
       });
     }
     // Done only when nothing is left on another key: a concurrent skip needs a re-run.
-    return report.unreadable.length === 0 && report.skippedConcurrentChange === 0 ? 0 : 1;
-  } finally {
-    await prisma.$disconnect();
-  }
+  return report.unreadable.length === 0 && report.skippedConcurrentChange === 0 ? 0 : 1;
 }
 
 /*
@@ -288,22 +269,130 @@ export function webhookSecret(count: number, check: string | null): number {
   return 0;
 }
 
-function readArgument(name: string): string | null {
-  const index = process.argv.indexOf(`--${name}`);
-  const value = index >= 0 ? process.argv[index + 1] : undefined;
-  return value && !value.startsWith('--') ? value.trim() : null;
+function validateSubcommandFlags(
+  argv: readonly string[],
+  valueFlags: readonly string[],
+  booleanFlags: readonly string[] = [],
+): void {
+  const values = new Set(valueFlags);
+  const booleans = new Set(booleanFlags);
+  const seen = new Set<string>();
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index]!;
+    if (!argument.startsWith('--')) throw new Error('CLI_UNEXPECTED_ARGUMENT');
+    const separator = argument.indexOf('=');
+    const name = argument.slice(2, separator < 0 ? undefined : separator);
+    if (!values.has(name) && !booleans.has(name)) throw new Error(`CLI_UNKNOWN_FLAG:--${name.slice(0, 48)}`);
+    if (seen.has(name)) throw new Error('CLI_DUPLICATE_FLAG');
+    seen.add(name);
+    if (booleans.has(name)) {
+      if (separator >= 0) throw new Error('CLI_BOOLEAN_FLAG_HAS_VALUE');
+      continue;
+    }
+    const value = separator < 0 ? argv[index + 1] : argument.slice(separator + 1);
+    if (value === undefined || value.length === 0 || (separator < 0 && value.startsWith('--'))) {
+      throw new Error(`CLI_FLAG_VALUE_REQUIRED:${name}`);
+    }
+    if (separator < 0) index += 1;
+  }
 }
 
-async function main(): Promise<number> {
-  const command = process.argv[2];
-  if (command === 'status') return status(process.env);
-  if (command === 'pins') return pins(process.env);
-  if (command === 'reencrypt-mfa') return reencryptMfa(process.env, process.argv.includes('--apply'), readArgument('reason'));
-  if (command === 'reencrypt-settings') return reencryptSettings(process.env, process.argv.includes('--apply'), readArgument('reason'));
-  if (command === 'webhook-secret') {
-    const raw = readArgument('count');
-    return webhookSecret(raw === null ? 1 : Number(raw), readArgument('check'));
+async function main(
+  argv: readonly string[] = process.argv.slice(2),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
+  const subcommand = argv[0];
+  const flags = argv.slice(1);
+  const budget = cliBudgetFor('secrets');
+
+  if (subcommand === 'status') {
+    validateSubcommandFlags(flags, ['environment']);
+    if (!env.DATABASE_URL) return status(env, null, budget);
+    const invocation = resolveCliInvocation({
+      command: 'secrets', argv: flags, env, databaseUrl: env.DATABASE_URL,
+      supportsApply: false, supportsRemove: false,
+    });
+    const { prisma, stats } = createCliPrismaClient({
+      connectionString: env.DATABASE_URL, command: 'secrets', budget, env,
+    });
+    console.error(`target: ${formatCliTarget(invocation.target)}`);
+    try {
+      const result = await status(env, prisma, budget);
+      const snapshot = stats();
+      if (snapshot.elapsedMs > budget.maxRuntimeMs || snapshot.statements > budget.maxStatements) throw new Error('CLI_EXECUTION_BUDGET_EXCEEDED');
+      return result;
+    } finally {
+      await prisma.$disconnect();
+    }
   }
+
+  if (subcommand === 'pins') {
+    validateSubcommandFlags(flags, [], []);
+    return pins(env);
+  }
+
+  if (subcommand === 'webhook-secret') {
+    validateSubcommandFlags(flags, ['count', 'check']);
+    const raw = readCliFlag(flags, 'count');
+    const check = readCliFlag(flags, 'check');
+    if (raw !== null && check !== null) throw new Error('CLI_COUNT_AND_CHECK_CONFLICT');
+    const count = raw === null ? 1 : Number(raw);
+    if (raw !== null && (!Number.isSafeInteger(count) || count < 1 || count > 10)) {
+      throw new Error('CLI_COUNT_OUT_OF_RANGE');
+    }
+    return webhookSecret(count, check);
+  }
+
+  if (subcommand === 'reencrypt-mfa' || subcommand === 'reencrypt-settings') {
+    validateSubcommandFlags(flags, ['environment', 'reason', 'operator', 'confirm'], ['apply', 'allow-production']);
+    const invocation = resolveCliInvocation({
+      command: 'secrets',
+      argv: flags,
+      env,
+      databaseUrl: env.DATABASE_URL,
+      supportsApply: true,
+      supportsRemove: false,
+    });
+    const connectionString = env.DATABASE_URL;
+    if (!connectionString) throw new Error('CLI_DATABASE_URL_REQUIRED');
+    const { prisma, stats } = createCliPrismaClient({ connectionString, command: 'secrets', budget, env });
+    console.error(`target: ${formatCliTarget(invocation.target)}`);
+    try {
+      const execute = (operatorUserId: string | null, operationId: string | undefined) =>
+        subcommand === 'reencrypt-mfa'
+          ? reencryptMfa(env, invocation.apply, invocation.reason, prisma, operatorUserId, operationId, budget)
+          : reencryptSettings(env, invocation.apply, invocation.reason, prisma, operatorUserId, operationId, budget);
+      let result: number;
+      if (invocation.apply) {
+        if (invocation.reason === null || invocation.operatorEmail === null || invocation.confirmation === null) {
+          throw new Error('CLI_APPLY_AUTHORIZATION_INCOMPLETE');
+        }
+        result = await runCliCommandWithAudit<number>(
+          prisma as unknown as CliAuditClient,
+          {
+            command: 'secrets',
+            target: invocation.target,
+            reason: invocation.reason,
+            operatorEmail: invocation.operatorEmail,
+            confirmation: invocation.confirmation,
+            budget,
+            databaseStats: stats,
+            summarize: (code) => ({ outcome: code === 0 ? 'completed' : 'failed', counts: { exitCode: code } }),
+          },
+          ({ operatorUserId, operationId }) => execute(operatorUserId, operationId),
+        );
+      } else {
+        result = await execute(null, undefined);
+        console.log(`To apply: --apply --reason "<why>" --operator <admin> --confirm "${invocation.expectedConfirmation}"`);
+      }
+      const snapshot = stats();
+      if (snapshot.elapsedMs > budget.maxRuntimeMs || snapshot.statements > budget.maxStatements) throw new Error('CLI_EXECUTION_BUDGET_EXCEEDED');
+      return result;
+    } finally {
+      await prisma.$disconnect();
+    }
+  }
+
   console.error(
     'Usage: secrets <status | pins | reencrypt-mfa | reencrypt-settings | webhook-secret> [--apply --reason "..." | --count N | --check "<secret>"]',
   );
@@ -314,7 +403,7 @@ if (require.main === module) {
   main()
     .then((code) => process.exit(code))
     .catch((error: unknown) => {
-      console.error(`secrets failed: ${(error as Error).message}`);
+      console.error(`secrets failed: ${safeCliErrorMessage(error)}`);
       process.exit(1);
     });
 }

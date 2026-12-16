@@ -168,10 +168,26 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
     'restricted',
     2,
   ),
-  // W1.5: the operator audit of a destructive CLI. `confirmation` is the phrase
-  // that was typed (the target fingerprint, never a credential), `counts` are the
-  // numbers the run committed and `outcome` separates start from completion.
-  [auditLogActions.cliCommandExecuted]: schema(['command', 'confirmation', 'counts', 'environment', 'mode', 'outcome', 'reason', 'targetFingerprint']),
+  // W1.17: the CLI audit binds a versioned command, target and input-manifest
+  // digest. Checkpoint metadata is aggregate-only (numeric cursor/counts); raw
+  // input rows and values never enter the audit chain.
+  [auditLogActions.cliCommandExecuted]: schema([
+    'afterManifestDigest',
+    'beforeManifestDigest',
+    'checkpointCursor',
+    'checkpointSequence',
+    'command',
+    'commandVersion',
+    'confirmation',
+    'counts',
+    'environment',
+    'inputManifestDigest',
+    'mode',
+    'operationId',
+    'outcome',
+    'reason',
+    'targetFingerprint',
+  ], 'operational', 2),
   [auditLogActions.securityMfaSecretsReencrypted]: schema(['alreadyCurrent', 'concurrentSkip', 'reason', 'reencrypted', 'unreadable', 'via']),
   // W3.94a: the inventory repair reports what the 2026-10-29 run needed and never
   // had — which key did it (`keyId`, a hash prefix, never key material), where that

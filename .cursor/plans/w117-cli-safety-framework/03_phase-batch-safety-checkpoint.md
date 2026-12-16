@@ -1,0 +1,32 @@
+# Faza 3 — Transaction, statement i checkpoint ugovor
+
+**Status (2026-10-29):** CLI budžeti, canonical manifest digest i `cli.command.executed` action-schema v2 postoje. User je odobrio tačno jedan W1.17 prefix izuzetak (`20280118120000`); baseline/order/sentinel su ažurirani, a dedicated `CliOperationCheckpoint` schema/migracija i generički target/input/state-bound store su implementirani u radnom stablu. Shared API ima DB-time lease fencing, version/target/input identity checks, sequence CAS i atomarnu chunk+checkpoint-event+audit transakciju. `config-version-snapshots backfill` je prvi production CLI call-site u radnom stablu koji usvaja API: version-keyset cursor, safe page-size input digest i bounded next-page state manifest. Real-PostgreSQL integration spec za shared store i ovaj caller je registrovan, ali lokalno nije izvršen; drugi command-specific checkpoint systems se ne zamjenjuju. Docker/E2E i CI/PR acceptance ostaju otvoreni.
+
+## Bounded execution
+
+- Svakom mutirajućem CLI-u dodijeliti per-operation policy: `maxStatements`, `maxRowsPerChunk`, `statementTimeoutMs`, `transactionTimeoutMs` i `maxRuntimeMs`, ili obrazložiti zašto je komanda mala/atomska i checkpoint joj nije potreban.
+- Vrijednosti se mjere/kalibrišu prema stvarnom code pathu i postojećem PostgreSQL runtime contractu; ne uvoditi proizvoljne limite ni SQL/parameter payload logging. Statement mjerenje je CLI-local (npr. Prisma query extension/adapter seam) i ne pretvara se u W1.21 common-pool/metrics promjenu.
+- Transakcije su kratke, sa bounded retries samo za klasifikovane retryable greške; timeout/statement budget rollbacka trenutni chunk i vraća stabilan refusal/failure code.
+- Input bytes se hash-uju prije applya; za secret-bearing inputs audit čuva samo digest i veličine. Before/after manifest sadrži aggregate counts + hash, ne redove ili vrijednosti.
+
+## Checkpoint/resume
+
+- Batch job dobija nepredvidiv `operationId`, command/version, target fingerprint, input manifest digest, start audit i typed resume token/ID.
+- Svaki committed chunk ažurira poslovne redove i append-only checkpoint u istoj DB transakciji; checkpoint nosi monotonic sequence, cursor/opaque pointer, rows/counts i manifest digest. Test mora dokazati rollback oba dijela zajedno.
+- Caller ponovno koristi `--operation-id <uuid>` samo uz isti target, registered command/version i input digest; svaki resume ponovo razrješava/operator-authorizuje aktivnog administratora. API poredi command-owned, bounded continuation-boundary state digest iz transakcije. Target/input/state mismatch, completed/failed operation, malformed checkpoint ili audit-write failure = fail-closed prije daljnjeg writea.
+- Chunk processing mora biti idempotent/CAS-safe; dva konkurentna resumea ne smiju primijeniti isti chunk dvaput. Ako to ne može stati u postojeći audit log ugovor, zaustaviti se i tražiti zasebno DB migration odobrenje.
+- Mali atomic mutation može ostati bez resume-a samo uz dokaz da transakcijski timeout i statement/row bounds ne dozvoljavaju nekontrolisan parcijalni apply.
+
+## PostgreSQL dokaz
+
+Real-PostgreSQL integration mora pokriti: prvu uspješnu stranicu, namjerno otkazivanje/prekid poslije commitovanog checkpointa, resume do kompletnog rezultata, restart simulaciju, changed input/target refusal, concurrent resume, rollback kada audit/checkpoint zapis padne, SQL statement timeout i transaction timeout. Provjeriti audit chain hash i da su svi events global-scoped, bounded i bez PII/secret payload.
+
+## Schema gate i odobreni smjer
+
+**Owner decision (2026-10-29):** user je odabrao dedicated persisted checkpoint storage/migration path; `AuditLog` ostaje audit evidence, ne resume source. User je odobrio **tačno jednu** W1.17 chronology iznimku: `20280118120000_w117_cli_operation_checkpoints`, odmah iza dotadašnjeg `20280117120000_w386_audit_webhook_bigint_counters`. To nije opća dozvola za buduće prefikse, backdating ili relabel postojećih migracija, i **nije deployment approval**. `ops/migrations/timeline-baseline.json` zapisuje iznimku, `futureDated.count` je 106 (105 ranijih + 1 iznimka), release order i readiness schema sentinel završavaju na novoj migraciji. Gate hard-codira tačno ime/prefiks i nastavlja odbijati druge nove future prefikse.
+
+**Lokalni schema/store delta:** `CliOperationCheckpoint` veže UUID operation id, registered command/version, environment/target fingerprint, input digest, state digest i status; DB-time lease token/expiry/attempts omogućavaju fenced claim/reclaim. `CliOperationCheckpointEvent` bilježi monotonic sequence, bounded non-sensitive cursor, cumulative counts i before/after digest; UPDATE/DELETE su triggerom odbijeni. `cli-operation-checkpoints.ts` čita current state manifest kroz command-owned callback, a resume dopušta samo isti command version, target fingerprint, input digest i live state digest. Svaki chunk, state digest reread, head CAS, checkpoint event i `cli.command.executed` checkpoint row su u jednoj Prisma transaction; completion/failure su takođe fenced i audited. DB CHECK constraints i runtime validator ograničavaju cursor/counts/digest/status. Callback mora koristiti samo predani transaction za business write i mora zadržati command-specific locking/CAS za competing domain writers.
+
+**Preostalo:** `config-version-snapshots backfill` u radnom stablu sada šalje safe input digest, CLI target/actor/confirmation, transaction-bound next-page state reader i command-owned row CAS kroz shared store; command version je podignut na 2. Treba pregledati ostale primjenjive resumable CLI call-siteove i njihove domain locking/CAS semantike. `assets-import`/change-log imaju postojeće domain-specific checkpoint/idempotency ugovore koji se ne prepisuju blanket API-jem; atomic/small commands nisu kandidati za resumable store bez opravdanja. Real-PostgreSQL spec pokriva shared store restart/expired lease, stale/concurrent claim, target/input/state mismatch, rollback/audit failure i stvarni config-snapshot backfill caller, te je u isolated CI runneru, ali lokalno je preskočen bez `PRIVACY_IT_DATABASE_URL`. DB/CI acceptance i zasebno migration-deployment odobrenje ostaju obavezni.
+
+Audit retention može purge-ati stare audit rows, a privacy redaction može prepisati audit metadata/hash; zato AuditLog ostaje dokaz, ne autoritativni resume store. Checkpoint-event retention nema implementiranu produkcijsku politiku; prije adopcije treba odrediti owner-approved retention/cleanup/backup kriterije.

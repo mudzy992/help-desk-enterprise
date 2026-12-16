@@ -25,7 +25,14 @@ import {
 */
 
 export const demoMarker = 'DEMO';
+export const demoInventoryMaxRows = 200;
 const day = 86_400_000;
+
+function assertDemoInventoryBound(label: string, count: number, maxRows: number): void {
+  if (!Number.isSafeInteger(maxRows) || maxRows < 1 || count > maxRows) {
+    throw new DemoInventoryError(`DEMO_INVENTORY_LIMIT_EXCEEDED:${label}`);
+  }
+}
 
 type Created = { id: string; tag: string; typeKey: string; userId: string | null };
 
@@ -70,9 +77,16 @@ export type DemoRemovalResult = DemoCounts &
  * FK abort the whole run) would make `--remove` fail on exactly the data the
  * seed itself created.
  */
-export async function removeDemoInventory(transaction: Prisma.TransactionClient): Promise<DemoRemovalResult> {
+export async function removeDemoInventory(
+  transaction: Prisma.TransactionClient,
+  maxRows = demoInventoryMaxRows,
+): Promise<DemoRemovalResult> {
+  const demoAssetWhere = { notes: demoMarker, assetTag: { startsWith: 'DEMO-' } };
+  const totalDemoAssets = await transaction.asset.count({ where: demoAssetWhere });
+  assertDemoInventoryBound('assets', totalDemoAssets, maxRows);
   const demoAssets = await transaction.asset.findMany({
-    where: { notes: demoMarker, assetTag: { startsWith: 'DEMO-' } },
+    where: demoAssetWhere,
+    take: maxRows,
     select: {
       id: true,
       // Business references: deleting such an asset would unlink a ticket, a
@@ -108,20 +122,29 @@ export async function removeDemoInventory(transaction: Prisma.TransactionClient)
   const assets = removable.length === 0 ? { count: 0 } : await transaction.asset.deleteMany({ where: { id: { in: removable } } });
 
   // Delete only standalone demo-owned business objects, never their links.
-  const [licenses, contracts, retainedLicences, retainedContracts] = await Promise.all([
-    transaction.softwareLicense.deleteMany({ where: { notes: demoMarker, assignments: { none: {} } } }),
-    transaction.assetContract.deleteMany({ where: { notes: demoMarker, items: { none: {} } } }),
+  const standaloneLicenseWhere = { notes: demoMarker, assignments: { none: {} } };
+  const standaloneContractWhere = { notes: demoMarker, items: { none: {} } };
+  const [licenseCount, contractCount, retainedLicences, retainedContracts] = await Promise.all([
+    transaction.softwareLicense.count({ where: standaloneLicenseWhere }),
+    transaction.assetContract.count({ where: standaloneContractWhere }),
     // Assignments to people are not demo-graph links: unlinking a person is a
     // business decision, so those licences stay and are reported instead.
     transaction.softwareLicense.count({ where: { notes: demoMarker, assignments: { some: {} } } }),
     transaction.assetContract.count({ where: { notes: demoMarker, items: { some: {} } } }),
   ]);
+  assertDemoInventoryBound('licenses', licenseCount, maxRows);
+  assertDemoInventoryBound('contracts', contractCount, maxRows);
+  const [licenses, contracts] = await Promise.all([
+    transaction.softwareLicense.deleteMany({ where: standaloneLicenseWhere }),
+    transaction.assetContract.deleteMany({ where: standaloneContractWhere }),
+  ]);
 
   // Children first (the tree is Restrict on delete).
   let locations = 0;
   for (let pass = 0; pass < 6; pass += 1) {
-    const batch = await transaction.assetLocation.findMany({ where: { code: { startsWith: 'DEMO-' }, children: { none: {} }, assets: { none: {} } }, select: { id: true } });
+    const batch = await transaction.assetLocation.findMany({ where: { code: { startsWith: 'DEMO-' }, children: { none: {} }, assets: { none: {} } }, select: { id: true }, take: maxRows });
     if (batch.length === 0) break;
+    assertDemoInventoryBound('locations', locations + batch.length, maxRows);
     locations += (await transaction.assetLocation.deleteMany({ where: { id: { in: batch.map((row) => row.id) } } })).count;
   }
 
@@ -130,8 +153,8 @@ export async function removeDemoInventory(transaction: Prisma.TransactionClient)
     locations,
     licenses: licenses.count,
     contracts: contracts.count,
-    totalDemoAssets: demoAssets.length,
-    retainedReferencedAssets: demoAssets.length - removable.length,
+    totalDemoAssets,
+    retainedReferencedAssets: totalDemoAssets - removable.length,
     retainedLicenses: retainedLicences,
     retainedContracts: retainedContracts,
   };
@@ -144,9 +167,11 @@ export async function removeDemoInventory(transaction: Prisma.TransactionClient)
 export async function runDemoRemoval(
   prisma: PrismaClient,
   audit: Omit<CliCommandAuditInput, 'outcome' | 'counts'>,
+  options: { readonly maxRows?: number; readonly assertBudget?: () => void } = {},
 ): Promise<DemoRemovalResult> {
   return prisma.$transaction(async (transaction) => {
-    const result = await removeDemoInventory(transaction);
+    const result = await removeDemoInventory(transaction, options.maxRows ?? demoInventoryMaxRows);
+    options.assertBudget?.();
     await appendCliCommandAudit(transaction, {
       ...audit,
       outcome: 'completed',
@@ -198,7 +223,7 @@ const emptySeedResult = (): DemoSeedResult => ({
 });
 
 /** Read-only: what a dry run reports without touching anything. */
-export async function planDemoInventory(prisma: PrismaClient): Promise<{
+export async function planDemoInventory(prisma: PrismaClient, maxRows = demoInventoryMaxRows): Promise<{
   readonly alreadyPresent: boolean;
   readonly demoAssets: number;
   readonly removableAssets: number;
@@ -209,21 +234,27 @@ export async function planDemoInventory(prisma: PrismaClient): Promise<{
   readonly unitPath: string | null;
   readonly missingAssetTypes: readonly string[];
 }> {
-  const [assets, locations, licenses, contracts, types, unit] = await Promise.all([
+  const demoAssetWhere = { notes: demoMarker, assetTag: { startsWith: 'DEMO-' } };
+  const [assets, locations, licenses, contracts, types, unit, assetCount, assetTypeCount] = await Promise.all([
     prisma.asset.findMany({
-      where: { notes: demoMarker, assetTag: { startsWith: 'DEMO-' } },
+      where: demoAssetWhere,
       select: { tickets: { select: { ticketId: true }, take: 1 } },
+      take: maxRows,
     }),
     prisma.assetLocation.count({ where: { code: { startsWith: 'DEMO-' } } }),
     prisma.softwareLicense.count({ where: { notes: demoMarker } }),
     prisma.assetContract.count({ where: { notes: demoMarker } }),
-    prisma.assetType.findMany({ select: { key: true } }),
+    prisma.assetType.findMany({ select: { key: true }, take: maxRows }),
     prisma.organizationalUnit.findFirst({
       where: { parentId: null },
       select: { ouPath: true },
       orderBy: { ouPath: 'asc' },
     }),
+    prisma.asset.count({ where: demoAssetWhere }),
+    prisma.assetType.count(),
   ]);
+  assertDemoInventoryBound('assets', assetCount, maxRows);
+  assertDemoInventoryBound('asset_types', assetTypeCount, maxRows);
   const known = new Set(types.map((type) => type.key));
   const retained = assets.filter((asset) => asset.tickets.length > 0).length;
   return {
@@ -239,7 +270,7 @@ export async function planDemoInventory(prisma: PrismaClient): Promise<{
   };
 }
 
-export async function seedDemoInventory(prisma: PrismaClient): Promise<DemoSeedResult> {
+export async function seedDemoInventory(prisma: PrismaClient, maxRows = demoInventoryMaxRows): Promise<DemoSeedResult> {
   const existingDemoArtifacts = await Promise.all([
     prisma.asset.count({ where: { notes: demoMarker, assetTag: { startsWith: 'DEMO-' } } }),
     prisma.assetLocation.count({ where: { code: { startsWith: 'DEMO-' } } }),
@@ -249,7 +280,9 @@ export async function seedDemoInventory(prisma: PrismaClient): Promise<DemoSeedR
   if (existingDemoArtifacts.some((count) => count > 0)) {
     return emptySeedResult();
   }
-  const types = new Map((await prisma.assetType.findMany({ select: { id: true, key: true } })).map((type) => [type.key, type.id]));
+  const typeCount = await prisma.assetType.count();
+  assertDemoInventoryBound('asset_types', typeCount, maxRows);
+  const types = new Map((await prisma.assetType.findMany({ select: { id: true, key: true }, take: maxRows })).map((type) => [type.key, type.id]));
   const missingAssetTypes = demoAssetTypeKeys.filter((key) => !types.has(key));
   const units = await prisma.organizationalUnit.findMany({ select: { id: true, parentId: true, ouPath: true }, orderBy: { ouPath: 'asc' }, take: 50 });
   const root = units.find((unit) => unit.parentId === null) ?? units[0];
@@ -463,21 +496,22 @@ export async function seedDemoInventory(prisma: PrismaClient): Promise<DemoSeedR
 export async function runDemoSeed(
   prisma: PrismaClient,
   audit: Omit<CliCommandAuditInput, 'outcome' | 'counts'>,
+  options: { readonly maxRows?: number; readonly assertBudget?: () => void } = {},
 ): Promise<DemoSeedResult> {
   await recordCliCommandAudit(prisma, { ...audit, outcome: 'started' });
-  const result = await seedDemoInventory(prisma);
-  if (!result.alreadyPresent) {
-    await recordCliCommandAudit(prisma, {
-      ...audit,
-      outcome: 'completed',
-      counts: {
-        assets: result.assets,
-        locations: result.locations,
-        licenses: result.licenses,
-        contracts: result.contracts,
-        linkedTickets: result.linkedTickets,
-      },
-    });
-  }
+  const result = await seedDemoInventory(prisma, options.maxRows ?? demoInventoryMaxRows);
+  options.assertBudget?.();
+  await recordCliCommandAudit(prisma, {
+    ...audit,
+    outcome: 'completed',
+    counts: {
+      assets: result.assets,
+      locations: result.locations,
+      licenses: result.licenses,
+      contracts: result.contracts,
+      linkedTickets: result.linkedTickets,
+      alreadyPresent: result.alreadyPresent ? 1 : 0,
+    },
+  });
   return result;
 }

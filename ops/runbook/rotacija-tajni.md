@@ -5,14 +5,15 @@
 > `ops/runbook/povreda-podataka.md` §1.
 >
 > **Pravilo:** vrijednosti tajni se nikad ne lijepe u tiket, chat ni commit. Čuvaju se samo u sefu tajni i
-> u okruženju (Coolify → Environment Variables). Alat `secrets.js` ne ispisuje tajne. Izuzetak je komanda
-> `pins`, čija je jedina svrha da ih ispiše.
+> u okruženju (Coolify → Environment Variables). Alat `secrets` ne ispisuje tajne. Izuzetak je komanda
+> `pins`, čija je jedina svrha da ih ispiše. Operativne komande idu kroz `ops/run-cli.sh` u zasebnom non-root
+> operator imageu; API/worker runtime više ne sadrži maintenance CLI-je.
 
 ## 0. Alat i oznake
 
-```bash
-BACKEND=$(docker ps --format '{{.Names}}' | grep '^backend-' | head -1)   # na stagingu: backend-hmlli6jjjun5c49kuprzthai
-docker exec -i "$BACKEND" node dist/src/cli/secrets.js status
+```sh
+OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh secrets status
+OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh secrets pins  # SENSITIVE output: store directly in the secret vault
 ```
 
 `status` prikazuje stanje svakog ključa:
@@ -105,15 +106,17 @@ ili pinovati ključeve (`pins`, upisati vrijednosti, redeploy).
    Uraditi redeploy backenda i workera. Od tog trenutka prijava radi s obje verzije ključa, a nove tajne
    se pišu novim ključem.
 3. Pregled bez izmjena:
-   ```bash
-   docker exec -i "$BACKEND" node dist/src/cli/secrets.js reencrypt-mfa
+   ```sh
+   OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh secrets reencrypt-mfa
    ```
    Očekivano: `to_reencrypt=N unreadable=0`.
    - Ako je `unreadable` veći od 0, te tajne nisu šifrovane nijednim od dva ključa. Tim korisnicima treba
      `reset-mfa` (`ops/runbook/mfa-reset.md`).
 4. Izvršenje:
-   ```bash
-   docker exec -i "$BACKEND" node dist/src/cli/secrets.js reencrypt-mfa --apply --reason "rotacija MFA ključa <datum>"
+   ```sh
+   OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh secrets reencrypt-mfa \
+     --apply --allow-production --reason "rotacija MFA ključa <datum>" \
+     --operator admin@example.invalid --confirm "secrets@production:<12-hex-target-fingerprint>"
    ```
    - Exit 0 znači da je sve prebačeno. Rezultat se upisuje u audit kao `security.mfa_secrets.reencrypted`.
    - `concurrent_skip` veći od 0 znači da je neko baš tada mijenjao MFA. U tom slučaju komandu treba ponoviti.
@@ -134,8 +137,8 @@ Tajne postavke su u bazi `enc:v1:…` (AES-256-GCM, `BA-settings-01`). Ključ se
 
 1. Ako `SETTINGS_ENCRYPTION_KEY` još nije postavljen, tajne se trenutno otvaraju izvedenim ključem iz
    `MFA_ENCRYPTION_KEY`. Prvo pinovati postojeće stanje, da rotacija ne bi bila dvostruka:
-   ```bash
-   docker exec -i "$BACKEND" node dist/src/cli/secrets.js reencrypt-settings
+   ```sh
+   OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh secrets reencrypt-settings
    ```
    Očekivano: `to_reencrypt=0 unreadable=0` (sve je već na izvedenom ključu).
 2. Generisati novi ključ (`openssl rand -base64 32`) i postaviti u okruženje:
@@ -145,16 +148,18 @@ Tajne postavke su u bazi `enc:v1:…` (AES-256-GCM, `BA-settings-01`). Ključ se
    - `SETTINGS_ENCRYPTION_KEY` = novi ključ.
    Redeploy backenda i workera. Od tog trenutka nove tajne se pišu novim ključem, a stare se još otvaraju.
 3. Pregled bez izmjena:
-   ```bash
-   docker exec -i "$BACKEND" node dist/src/cli/secrets.js reencrypt-settings
+   ```sh
+   OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh secrets reencrypt-settings
    ```
    Očekivano: `to_reencrypt=N unreadable=0`.
    - `unreadable > 0` znači da red ne otvara nijedan ključ iz lanca: provjeriti da `_PREVIOUS` i
      `MFA_ENCRYPTION_KEY` odgovaraju verziji iz koje se rotira. Tajnu tada treba ponovo unijeti kroz
      Postavke (ona je i dalje funkcionalna u aplikaciji samo ako se otvori).
 4. Izvršenje:
-   ```bash
-   docker exec -i "$BACKEND" node dist/src/cli/secrets.js reencrypt-settings --apply --reason "rotacija SETTINGS_ENCRYPTION_KEY <datum>"
+   ```sh
+   OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh secrets reencrypt-settings \
+     --apply --allow-production --reason "rotacija SETTINGS_ENCRYPTION_KEY <datum>" \
+     --operator admin@example.invalid --confirm "secrets@production:<12-hex-target-fingerprint>"
    ```
    - Exit 0 znači da je sve prebačeno. Rezultat se upisuje u audit kao `security.settings_secrets.reencrypted`.
    - `concurrent_skip > 0` znači da je neko baš tada mijenjao postavku; komandu treba ponoviti.

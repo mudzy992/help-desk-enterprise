@@ -122,11 +122,13 @@ permisijom i ciljnim OU/resursom. Ako audit zapis nije dostupan, radnja se odbij
   a akcije traže permisiju. Provjerite u **Permisije** šta rola stvarno ima; meni se prilagođava sesiji.
 - **„Nakon instalacije ADMIN ne može otvoriti Grupe/Postavke.“** — Na svježoj instalaciji role dobijaju svoje
   default permisije odmah (korak 4, *Početni podaci*). Ako je instalacija starija, default mapping nije bio
-  upisan: pokrenite seed (`npm run cli:seed-role-permissions --dry-run`, pa bez `--dry-run`) ili neka
-  SuperAdmin sačuva permisije na ekranu **Permisije**. Vidi *Poznata ograničenja*.
+  upisan: SuperAdmin može sačuvati permisije na ekranu **Permisije**; ops može pregledati seed plan u odvojenom
+  operator imageu: `OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh seed-default-role-permissions`. Apply nije
+  „ponavljanje dry-runa“: traži odobreni plan fingerprint, zasebnu target confirmation phrase, razlog i
+  aktivnog admin operatora (detalji: `ops/run-cli.md`). Vidi *Poznata ograničenja*.
 - **„Uklonio sam permisiju roli, a poslije je opet tu.“** — Seed default mappinga je **aditivan**: nikad ne
-  briše, ali vraća ono što nedostaje. Ako permisija ne treba da se vrati, ne pokrećite seed (prvo `--dry-run`
-  ispiše šta bi bilo dodato).
+  briše, ali vraća ono što nedostaje. Ako permisija ne treba da se vrati, ne pokrećite seed; njegov preview
+  ispisuje tačan plan bez upisa.
 - **„Ne mogu sačuvati permisije.“** — Dugme **Potvrdi i sačuvaj** postoji samo nakon **Pregled uticaja** i traži
   upisan **Razlog promjene**; prvo pokrenite pregled i upišite razlog.
 - **„Pregled uticaja je zastario.“** (`PREVIEW_STALE`) — pregled traje 15 minuta i vezan je za tačan skup
@@ -146,7 +148,8 @@ permisijom i ciljnim OU/resursom. Ako audit zapis nije dostupan, radnja se odbij
   može mijenjati.
 - Katalog trenutno ima **63 permisije** i raste s modulima. Za postojeću instalaciju nove/default dodjele treba
   eksplicitno primijeniti kroz mapping ili seed. Seed je aditivan i može vratiti grant koji je administrator ranije
-  uklonio; prije CLI upisa prvo pokrenite `npm run cli:seed-role-permissions --dry-run`.
+  uklonio; prije CLI apply-a pregledajte plan kroz ops wrapper `seed-default-role-permissions`. Za target, plan
+  fingerprint, dodatnu potvrdu i odobreni apply pogledajte `ops/run-cli.md`.
 
 ## Povezani moduli
 

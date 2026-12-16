@@ -1,6 +1,9 @@
 import 'dotenv/config';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../generated/prisma/client';
+import { readE2ETargetAttestation } from '../common/database/e2e-target-attestation';
+import { cliBudgetFor } from './safety/cli-command-manifest';
+import { assertCliPageSize, createCliPrismaClient } from './safety/cli-database';
+import { CliInvocationError } from './safety/cli-target';
+import { safeCliErrorMessage } from './safety/cli-operator-audit';
 import type { PrismaService } from '../common/prisma/prisma.service';
 import { createRedisClient } from '../common/redis/create-redis-client';
 import { loadRedisConfiguration } from '../common/redis/load-redis-configuration';
@@ -28,22 +31,17 @@ import { ensureSystemRole } from '../modules/users/ensure-system-role';
   nobody to sign in as and every run dies in `global-setup` — which reads like a
   product failure and is not one.
 
-  This command closes that gap from the server side: it creates the actors from
-  the environment (or from a JSON document on stdin) when they are missing and
-  aligns them when they exist, through the same primitives the API uses
-  (`ensureSystemRole`, `assignUserRole`, the local-only SuperAdmin invariant, the
-  authorization-cache invalidation), so what it leaves behind are ordinary
-  accounts and not a shortcut around the schema.
+  This test-only command closes that gap from a runner-side build: it creates
+  the actors from the environment (or from a JSON document on stdin) when they
+  are missing and aligns them when they exist, through the same primitives the
+  API uses (`ensureSystemRole`, `assignUserRole`, the local-only SuperAdmin
+  invariant, authorization-cache invalidation). It refuses NODE_ENV=production
+  and requires the same disposable target ID/fingerprint that the API attested.
+  The production runtime image omits this executable; never `docker exec` it in a
+  deployed backend container.
 
-  It runs inside the backend container, where shell access is the trust boundary
-  (the same rule as `cli/reset-mfa.js`):
-
-    docker exec -i <backend> node dist/src/cli/ensure-e2e-actors.js
-    docker exec -i <backend> node dist/src/cli/ensure-e2e-actors.js --stdin < actors.json
-
-  Passwords come from the environment or from stdin, never from argv: a command
-  line is readable in `ps`, lands in shell history and is recorded by the exec
-  session.
+  Passwords come from the environment or stdin, never argv: a command line is
+  readable in `ps` and can land in shell history or a workflow log.
 
   Refused on purpose:
   * an address that is not a disposable test account (`e2e.*`, or listed in
@@ -341,7 +339,7 @@ async function createActor(
   if (!roleExists) {
     notes.push(
       `role_created=${actor.roleKey}: empty until ` +
-        'node dist/src/cli/seed-default-role-permissions.js runs',
+        'OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh seed-default-role-permissions (review the plan first)',
     );
   }
   const isSuperAdmin = actor.roleKey === authorizationRoleKeys.superAdmin;
@@ -542,7 +540,7 @@ async function applyMfaPolicy(
   if (!context.resetMfa) {
     notes.push(
       'mfa_enrolled: sign-in will ask for a second factor — ' +
-        `node dist/src/cli/reset-mfa.js --email ${actor.email} --reason "e2e"`,
+        `OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh reset-mfa --email ${actor.email}`,
     );
     return;
   }
@@ -614,10 +612,90 @@ function formatOutcome(outcome: E2EActorOutcome): string {
   );
 }
 
-async function main(): Promise<number> {
-  const asJson = process.argv.includes('--json');
-  const fromStdin = process.argv.includes('--stdin');
-  const connectionString = process.env.DATABASE_URL;
+export type E2EActorCliOptions = Readonly<{
+  readonly allowPolicyViolation: boolean;
+  readonly fromStdin: boolean;
+  readonly asJson: boolean;
+  readonly resetMfa: boolean;
+  readonly help: boolean;
+}>;
+
+const actorCliFlags = new Set(['allow-policy-violation', 'stdin', 'json', 'reset-mfa', 'help']);
+
+export function parseE2EActorCliOptions(argv: readonly string[]): E2EActorCliOptions {
+  const seen = new Set<string>();
+  const enabled = new Set<string>();
+  for (const argument of argv) {
+    if (!argument.startsWith('--')) throw new CliInvocationError('CLI_UNEXPECTED_ARGUMENT');
+    const separator = argument.indexOf('=');
+    const name = argument.slice(2, separator < 0 ? undefined : separator);
+    if (!actorCliFlags.has(name)) throw new CliInvocationError(`CLI_UNKNOWN_FLAG:--${name.slice(0, 48)}`);
+    if (seen.has(name)) throw new CliInvocationError('CLI_DUPLICATE_FLAG');
+    if (separator >= 0) throw new CliInvocationError('CLI_BOOLEAN_FLAG_HAS_VALUE');
+    seen.add(name);
+    enabled.add(name);
+  }
+  return {
+    allowPolicyViolation: enabled.has('allow-policy-violation'),
+    fromStdin: enabled.has('stdin'),
+    asJson: enabled.has('json'),
+    resetMfa: enabled.has('reset-mfa'),
+    help: enabled.has('help'),
+  };
+}
+
+/** A hard gate before stdin, database or Redis access; no CLI switch overrides it. */
+export function validateE2EActorTarget(env: NodeJS.ProcessEnv = process.env) {
+  if (env.NODE_ENV?.trim().toLowerCase() === 'production') {
+    throw new CliInvocationError('E2E_ACTOR_PROVISIONING_PRODUCTION_FORBIDDEN');
+  }
+  if (env.DEPLOYMENT_ENV?.trim().toLowerCase() === 'production') {
+    throw new CliInvocationError('E2E_ACTOR_PROVISIONING_PRODUCTION_FORBIDDEN');
+  }
+  const attestation = readE2ETargetAttestation(env);
+  if (attestation === null) throw new CliInvocationError('E2E_TARGET_ATTESTATION_REQUIRED');
+  const expectedTargetId = env.E2E_EXPECTED_TARGET_ID?.trim() ?? '';
+  const expectedFingerprint = env.E2E_EXPECTED_TARGET_FINGERPRINT?.trim().toLowerCase() ?? '';
+  if (!/^e2e-[a-zA-Z0-9][a-zA-Z0-9._-]{7,59}$/u.test(expectedTargetId) || !/^[a-f0-9]{12}$/u.test(expectedFingerprint)) {
+    throw new CliInvocationError('E2E_EXPECTED_TARGET_PIN_REQUIRED');
+  }
+  if (expectedTargetId !== attestation.targetId || expectedFingerprint !== attestation.databaseFingerprint) {
+    throw new CliInvocationError('E2E_TARGET_ATTESTATION_MISMATCH');
+  }
+  return attestation;
+}
+
+const actorCliUsage =
+  'Usage: ensure-e2e-actors [--stdin] [--json] [--allow-policy-violation] [--reset-mfa]';
+
+async function main(
+  argv: readonly string[] = process.argv.slice(2),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
+  let options: E2EActorCliOptions;
+  try {
+    options = parseE2EActorCliOptions(argv);
+  } catch (error) {
+    console.error(safeCliErrorMessage(error));
+    console.error(actorCliUsage);
+    return 2;
+  }
+  if (options.help) {
+    console.log(actorCliUsage);
+    return 0;
+  }
+
+  let attestation;
+  try {
+    // This must stay ahead of every client constructor and stdin password read.
+    attestation = validateE2EActorTarget(env);
+  } catch (error) {
+    console.error(safeCliErrorMessage(error));
+    return 2;
+  }
+  console.error(`e2e target: ${attestation.targetId} (${attestation.environment}, ${attestation.databaseFingerprint})`);
+
+  const connectionString = env.DATABASE_URL;
   if (!connectionString) {
     console.error('DATABASE_URL is required');
     return 2;
@@ -625,11 +703,11 @@ async function main(): Promise<number> {
 
   let actors: readonly E2EActorSpec[];
   try {
-    actors = fromStdin
+    actors = options.fromStdin
       ? parseActorsFromJson(await readStdin())
-      : parseActorsFromEnvironment();
+      : parseActorsFromEnvironment(env);
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(error instanceof Error ? error.message : 'E2E_ACTOR_INPUT_INVALID');
     return 2;
   }
   if (actors.length === 0) {
@@ -640,18 +718,28 @@ async function main(): Promise<number> {
     );
     return 2;
   }
+  if (actors.length > 3) {
+    console.error('E2E_ACTOR_LIMIT_EXCEEDED: at most three disposable actors may be provisioned');
+    return 2;
+  }
 
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  const budget = cliBudgetFor('ensure-e2e-actors');
+  assertCliPageSize('ensure-e2e-actors', actors.length, budget);
+  const { prisma, stats } = createCliPrismaClient({
+    connectionString,
+    command: 'ensure-e2e-actors',
+    budget,
+    env,
+  });
   // Created up front but `lazyConnect`: no command, no connection. Assigning it
   // in this scope (and not inside the hook below) is what keeps the type of
   // `redis` honest at the `finally` that disconnects it.
   let redis: ReturnType<typeof createRedisClient> | null = null;
   try {
-    redis = createRedisClient(loadRedisConfiguration(process.env));
+    redis = createRedisClient(loadRedisConfiguration(env));
   } catch (error) {
     console.warn(
-      `Redis configuration unreadable (${String(error)}); the authorization ` +
-        'cache is not invalidated, cached decisions expire on their own',
+      `Redis configuration unreadable (${safeCliErrorMessage(error)}); authorization-cache invalidation is skipped`,
     );
   }
   /**
@@ -677,8 +765,7 @@ async function main(): Promise<number> {
       ]);
     } catch (error) {
       console.warn(
-        `authorization cache not invalidated for ${userId} (${String(error)}); ` +
-          'cached decisions expire on their own',
+        `authorization cache not invalidated for ${userId} (${safeCliErrorMessage(error)}); cached decisions expire on their own`,
       );
       return null;
     }
@@ -686,12 +773,17 @@ async function main(): Promise<number> {
 
   try {
     const outcomes = await ensureE2EActors(prisma as unknown as PrismaService, actors, {
-      allowPolicyViolation: process.argv.includes('--allow-policy-violation'),
-      resetMfa: process.argv.includes('--reset-mfa'),
+      allowPolicyViolation: options.allowPolicyViolation,
+      resetMfa: options.resetMfa,
       invalidatePrincipal,
     });
+    const databaseStats = stats();
+    if (databaseStats.elapsedMs > budget.maxRuntimeMs || databaseStats.statements > budget.maxStatements) {
+      console.error('CLI_EXECUTION_BUDGET_EXCEEDED: E2E actor provisioning exceeded its reviewed database budget');
+      return 2;
+    }
 
-    if (asJson) {
+    if (options.asJson) {
       console.log(JSON.stringify({ actors: outcomes }, null, 2));
     } else {
       for (const outcome of outcomes) {
@@ -717,7 +809,7 @@ if (require.main === module) {
   main().then(
     (code) => process.exit(code),
     (error: unknown) => {
-      console.error(error);
+      console.error(safeCliErrorMessage(error));
       process.exit(1);
     },
   );

@@ -11,6 +11,7 @@ import {
 } from '../integration-queue/integration-queue.constants';
 import { readAuditAnchorRuntimeStatus } from '../audit-log/audit-anchor-runtime.service';
 import { WebsocketAdapterHealthService } from '../websocket/websocket-adapter-health.service';
+import { readE2ETargetAttestation } from '../../common/database/e2e-target-attestation';
 import { probeDatabaseWrite } from './database-write-probe';
 import { probeQueueWrite, queueProbeDependencies } from './queue-write-probe';
 import { readDeployedRevision } from './deployed-revision';
@@ -112,6 +113,21 @@ export class HealthController {
   @Get()
   getHealth(): { readonly status: 'ok'; readonly commit: string | null; readonly startedAt: string } {
     return { status: 'ok', ...readDeployedRevision() };
+  }
+
+  /**
+   * Safe target evidence for E2E runners. Production and unmarked deployments
+   * always return 404; the positive response contains only a disposable-target
+   * id, declared non-production environment, database name and W1.5 fingerprint.
+   */
+  @Get('e2e-target')
+  getE2ETarget(@Res({ passthrough: true }) response: StatusResponse) {
+    const attestation = readE2ETargetAttestation();
+    if (attestation === null) {
+      response.status(404);
+      return { status: 'unavailable' } as const;
+    }
+    return attestation;
   }
 
   @Get('ready')

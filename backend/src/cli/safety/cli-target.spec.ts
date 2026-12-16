@@ -59,16 +59,28 @@ describe('CLI target guard (W1.5, BA-xcut-08)', () => {
   it('accepts the environment from the flag or CLI_ENVIRONMENT and keeps the fingerprint', () => {
     const fromFlag = resolveCliTarget({ argv: ['--environment', 'staging'], env: {}, databaseUrl });
     const fromEnv = resolveCliTarget({ argv: [], env: { CLI_ENVIRONMENT: ' staging ' }, databaseUrl });
+    const fromDeployment = resolveCliTarget({
+      argv: ['--environment', 'staging'],
+      env: { DEPLOYMENT_ENV: 'staging' },
+      databaseUrl,
+    });
     expect(fromFlag).toEqual(fromEnv);
+    expect(fromDeployment).toEqual(fromFlag);
     expect(fromFlag).toMatchObject({ environment: 'staging', host: 'db.internal.example', database: 'helpdesk_prod' });
   });
 
-  it('refuses a production container that claims to be development or staging', () => {
+  it('refuses a production container or deployment that claims to be development or staging', () => {
     expect(() =>
-      resolveCliTarget({ argv: ['--environment', 'development'], env: { NODE_ENV: 'production' }, databaseUrl }),
+      resolveCliTarget({ argv: ['--environment', 'development'], env: { NODE_ENV: 'Production' }, databaseUrl }),
     ).toThrow(expect.objectContaining({ reason: 'CLI_ENVIRONMENT_MISMATCH:development:NODE_ENV=production' }));
+    expect(() =>
+      resolveCliTarget({ argv: ['--environment', 'staging'], env: { DEPLOYMENT_ENV: 'production' }, databaseUrl }),
+    ).toThrow(expect.objectContaining({ reason: 'CLI_ENVIRONMENT_MISMATCH:staging:DEPLOYMENT_ENV=production' }));
+    expect(() =>
+      resolveCliTarget({ argv: ['--environment', 'staging'], env: { DEPLOYMENT_ENV: 'unknown' }, databaseUrl }),
+    ).toThrow(expect.objectContaining({ reason: 'CLI_DEPLOYMENT_ENV_INVALID' }));
     expect(
-      resolveCliTarget({ argv: ['--environment', 'production'], env: { NODE_ENV: 'production' }, databaseUrl }).environment,
+      resolveCliTarget({ argv: ['--environment', 'production'], env: { NODE_ENV: 'production', DEPLOYMENT_ENV: 'production' }, databaseUrl }).environment,
     ).toBe('production');
   });
 

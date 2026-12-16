@@ -67,13 +67,13 @@ Budžet dolazi **od operatera** (`CHANGE_LOG_STORAGE_MAX_ROWS`, `CHANGE_LOG_STOR
 ### 2.7 Operater ima komande
 
 ```bash
-node dist/src/cli/change-log-retention.js preview --days=730
-node dist/src/cli/change-log-retention.js seal    --days=730 [--entity-types=a,b] [--take=500]
-node dist/src/cli/change-log-retention.js purge   --days=730 [--checkpoint=<id>]
-node dist/src/cli/change-log-retention.js storage
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh change-log-retention preview --days=730
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh change-log-retention seal    --days=730 [--entity-types=a,b] [--take=500]
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh change-log-retention purge   --days=730 [--checkpoint=<id>]
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh change-log-retention storage
 ```
 
-`preview` ne mijenja ništa, `seal` uklanja sadržaj, `purge` briše pečaćeno uz checkpoint, `storage` poredi veličinu sa budžetom (izlazni kod 2 kad je prekoračen). `preview` i `seal` uvijek izuzimaju subjekte pod holdom.
+`preview` i `storage` su read-only; `seal` i `purge` bez `--apply` prikazuju samo plan. Za stvarni upis dodaj `--apply --reason "…" --operator <admin> --confirm "change-log-retention@staging:<target-fingerprint>"` nakon pregleda cilja. `seal` uklanja sadržaj, `purge` briše pečaćeno uz checkpoint, `storage` poredi veličinu sa budžetom (izlazni kod 2 kad je prekoračen). `preview` i `seal` uvijek izuzimaju subjekte pod holdom.
 
 ## 3. Šta ovaj paket NE tvrdi
 

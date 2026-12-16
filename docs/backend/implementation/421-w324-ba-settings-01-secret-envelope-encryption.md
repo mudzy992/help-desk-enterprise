@@ -48,11 +48,18 @@ Red 2 je ono što ovaj paket čini **deploy-safe**: postojeća instalacija poči
 
 ### Signali
 
-`settings-secret-metrics.ts` broji `decrypts`/`failures` u procesu; nula je očekivana vrijednost, a svaki `failures` znači da red ne otvara nijedan konfigurisani ključ (nepokrenut backfill ili pogrešan ključ u okruženju) — uz to svako takvo čitanje već pada pozivaocu. Trajni, cross-instance pregled je CLI (`secrets.js status`), a rotacija se upisuje u audit kao `security.settings_secrets.reencrypted`.
+`settings-secret-metrics.ts` broji `decrypts`/`failures` u procesu; nula je očekivana vrijednost, a svaki `failures` znači da red ne otvara nijedan konfigurisani ključ (nepokrenut backfill ili pogrešan ključ u okruženju) — uz to svako takvo čitanje već pada pozivaocu. Trajni, cross-instance pregled je CLI (`OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh secrets status`), a rotacija se upisuje u audit kao `security.settings_secrets.reencrypted`.
 
 ## 3. Rotacija i backfill
 
-`node dist/src/cli/secrets.js reencrypt-settings [--apply --reason "..."]`:
+```sh
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh secrets reencrypt-settings  # dry-run
+OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh secrets reencrypt-settings \
+  --apply --reason "approved secret-key rotation" --operator admin@example.invalid \
+  --confirm "secrets@staging:<target-fingerprint>"
+```
+
+The apply invocation:
 
 1. čita redove sa `isSecret = true` u stranicama (200);
 2. preskače envelope koji se otvara **trenutnim** ključem (`already_current`), pa `updatedAt` ostaje dokaz da je operator mijenjao vrijednost;

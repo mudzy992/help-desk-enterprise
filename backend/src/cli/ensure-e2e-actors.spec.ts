@@ -4,8 +4,11 @@ import {
   isDisposableActorEmail,
   parseActorsFromEnvironment,
   parseActorsFromJson,
+  parseE2EActorCliOptions,
+  validateE2EActorTarget,
   type E2EActorSpec,
 } from './ensure-e2e-actors';
+import { fingerprintDatabaseTarget, parseDatabaseTarget } from '../common/database/database-target';
 import type { PrismaService } from '../common/prisma/prisma.service';
 
 /*
@@ -18,6 +21,18 @@ import type { PrismaService } from '../common/prisma/prisma.service';
 
 const password = 'Zeleni-Kaktus-42x';
 const weakPassword = 'kratka';
+const actorDatabaseUrl = 'postgresql://runner:secret@db.e2e.internal:5432/service_desk_e2e';
+const actorDatabaseFingerprint = fingerprintDatabaseTarget(parseDatabaseTarget(actorDatabaseUrl));
+const attestedActorEnvironment: NodeJS.ProcessEnv = {
+  NODE_ENV: 'test',
+  DEPLOYMENT_ENV: 'staging',
+  DATABASE_URL: actorDatabaseUrl,
+  E2E_TARGET_DISPOSABLE: 'true',
+  E2E_TARGET_ID: 'e2e-staging-2026-10-29',
+  E2E_TARGET_DATABASE_FINGERPRINT: actorDatabaseFingerprint,
+  E2E_EXPECTED_TARGET_ID: 'e2e-staging-2026-10-29',
+  E2E_EXPECTED_TARGET_FINGERPRINT: actorDatabaseFingerprint,
+};
 
 /*
   Real bcrypt hashes at the cheapest cost, because the assertions about "the
@@ -295,6 +310,47 @@ describe('ensure-e2e-actors: reading the actors', () => {
     expect(isDisposableActorEmail('e2e.user@example.com')).toBe(true);
     expect(isDisposableActorEmail('admin@firma.ba')).toBe(false);
     expect(isDisposableActorEmail('admin@firma.ba', 'admin@firma.ba')).toBe(true);
+  });
+});
+
+describe('ensure-e2e-actors: CLI and disposable-target gates', () => {
+  it('accepts only the documented unique boolean switches', () => {
+    expect(parseE2EActorCliOptions(['--stdin', '--json'])).toEqual({
+      allowPolicyViolation: false,
+      fromStdin: true,
+      asJson: true,
+      resetMfa: false,
+      help: false,
+    });
+    expect(() => parseE2EActorCliOptions(['--reset-mfa=true'])).toThrow('CLI_BOOLEAN_FLAG_HAS_VALUE');
+    expect(() => parseE2EActorCliOptions(['--stdin', '--stdin'])).toThrow('CLI_DUPLICATE_FLAG');
+    expect(() => parseE2EActorCliOptions(['--unknown'])).toThrow('CLI_UNKNOWN_FLAG:--unknown');
+  });
+
+  it('requires the API-pinned target and rejects missing or mismatched pins', () => {
+    expect(validateE2EActorTarget(attestedActorEnvironment)).toMatchObject({
+      disposable: true,
+      targetId: 'e2e-staging-2026-10-29',
+      databaseFingerprint: actorDatabaseFingerprint,
+    });
+    expect(() => validateE2EActorTarget({ ...attestedActorEnvironment, E2E_EXPECTED_TARGET_ID: '' })).toThrow(
+      'E2E_EXPECTED_TARGET_PIN_REQUIRED',
+    );
+    expect(() => validateE2EActorTarget({
+      ...attestedActorEnvironment,
+      E2E_EXPECTED_TARGET_FINGERPRINT: '000000000000',
+    })).toThrow('E2E_TARGET_ATTESTATION_MISMATCH');
+  });
+
+  it('refuses NODE_ENV=production even when all actor override switches are enabled', () => {
+    const overrides = parseE2EActorCliOptions(['--allow-policy-violation', '--reset-mfa']);
+    expect(overrides).toMatchObject({ allowPolicyViolation: true, resetMfa: true });
+    expect(() => validateE2EActorTarget({ ...attestedActorEnvironment, NODE_ENV: 'production' })).toThrow(
+      'E2E_ACTOR_PROVISIONING_PRODUCTION_FORBIDDEN',
+    );
+    expect(() => validateE2EActorTarget({ ...attestedActorEnvironment, DEPLOYMENT_ENV: 'production' })).toThrow(
+      'E2E_ACTOR_PROVISIONING_PRODUCTION_FORBIDDEN',
+    );
   });
 });
 
