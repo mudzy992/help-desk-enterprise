@@ -29,8 +29,19 @@ docker run --rm \
       if (!fs.existsSync(path.join(root, `${name}.js`))) throw new Error(`operator CLI missing: ${name}`);
     }
     if (fs.existsSync(path.join(root, "ensure-e2e-actors.js"))) throw new Error("E2E actor command must stay runner-only");
-    if (fs.readdirSync(root).filter((name) => name.endsWith(".js")).length !== expected.length) {
-      throw new Error("operator image has an unclassified CLI entrypoint");
+    const expectedFiles = expected.map((name) => `${name}.js`);
+    // This module is imported by assets-seed-demo; it is support code, not a CLI entrypoint.
+    const supportFiles = ["assets-demo-inventory.js"];
+    for (const name of supportFiles) {
+      if (!fs.existsSync(path.join(root, name))) throw new Error(`operator support module missing: ${name}`);
+    }
+    const actualFiles = fs.readdirSync(root).filter((name) => name.endsWith(".js"));
+    const unclassified = actualFiles.filter((name) => !expectedFiles.includes(name) && !supportFiles.includes(name));
+    if (unclassified.length > 0) {
+      throw new Error(`operator image has an unclassified CLI entrypoint: ${unclassified.join(", ")}`);
+    }
+    if (actualFiles.length !== expectedFiles.length + supportFiles.length) {
+      throw new Error(`operator image CLI file count mismatch: ${actualFiles.length}`);
     }
     if (fs.existsSync("/usr/local/bin/npm") || fs.existsSync("/usr/local/bin/npx") || fs.existsSync("/usr/local/lib/node_modules/npm")) {
       throw new Error("operator image includes npm tooling");
