@@ -109,6 +109,17 @@ export const configVersioningTestMatrix: readonly ConfigVersioningTestMatrixRow[
     ],
   },
   {
+    id: 'concurrency-settings-apply',
+    family: 'concurrency',
+    claim:
+      'Primjena postavki iz snimka uzima isti ConfigRevision redni lock kao obični pisci prije prvog AppSetting upsert-a.',
+    auditFlows: ['concurrency'],
+    specs: ['apply-settings-snapshot.spec.ts'],
+    evidence: [
+      { spec: 'apply-settings-snapshot.spec.ts', test: 'takes the settings revision lock before the first snapshot upsert' },
+    ],
+  },
+  {
     id: 'concurrency-import',
     family: 'concurrency',
     claim:
