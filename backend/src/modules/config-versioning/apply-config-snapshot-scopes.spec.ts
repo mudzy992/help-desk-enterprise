@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common';
+import { logRedactedPlaceholder } from '../../common/logging/log-redaction';
 import { applyConfigSnapshot } from './apply-config-snapshot';
 import { applyCatalogSnapshot } from './apply-catalog-snapshot';
 import { applyRoutingSnapshot } from './apply-routing-snapshot';
@@ -72,6 +74,45 @@ describe('applyConfigSnapshot scoping', () => {
       expect.anything(),
       expect.objectContaining({ domains: ['settings', 'sla'] }),
     );
+  });
+
+  it('keeps the redacted exception detail in the primary phase log message', async () => {
+    const errorLog = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const failure = Object.assign(
+      new Error('database write failed secret=hunter2'),
+      {
+        code: 'P2021',
+        stack: 'Error: database write failed secret=hunter2\n    at appSetting.upsert (fake-prisma.ts:42:13)',
+      },
+    );
+    (applySettingsSnapshot as jest.Mock).mockRejectedValueOnce(failure);
+
+    try {
+      await expect(
+        applyConfigSnapshot({} as never, snapshot, registry, audit, {
+          domains: ['settings'],
+        }),
+      ).rejects.toMatchObject({ code: configVersioningErrorCodes.applyFailed });
+      expect(errorLog).toHaveBeenCalledTimes(1);
+      expect(errorLog.mock.calls[0]).toHaveLength(1);
+      expect(errorLog.mock.calls[0]?.[0]).toEqual(
+        expect.stringContaining('requestId=unavailable config_version_apply_failed phase=settings'),
+      );
+      expect(errorLog.mock.calls[0]?.[0]).toEqual(
+        expect.stringContaining(`secret=${logRedactedPlaceholder}`),
+      );
+      expect(errorLog.mock.calls[0]?.[0]).toEqual(
+        expect.stringContaining('code=P2021'),
+      );
+      expect(errorLog.mock.calls[0]?.[0]).toEqual(
+        expect.stringContaining('at appSetting.upsert (fake-prisma.ts:42:13)'),
+      );
+      expect(errorLog.mock.calls[0]?.[0]).not.toContain('hunter2');
+    } finally {
+      errorLog.mockRestore();
+    }
   });
 
   it('refuses the activation when a phase produced less than the snapshot carried', async () => {

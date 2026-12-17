@@ -121,9 +121,10 @@ async function applyPhase<T>(
   } catch (error) {
     const requestId = getRequestId() ?? 'unavailable';
     const detail = formatExceptionStackForLog(error);
+    // Keep the diagnostic in the primary message. Nest's ConsoleLogger may treat
+    // a trailing string argument as logger context and omit the exception detail.
     logger.error(
-      `requestId=${requestId} config_version_apply_failed phase=${phase}`,
-      detail,
+      `requestId=${requestId} config_version_apply_failed phase=${phase}\n${detail}`,
     );
     if (error instanceof ConfigVersioningError) {
       throw error;
