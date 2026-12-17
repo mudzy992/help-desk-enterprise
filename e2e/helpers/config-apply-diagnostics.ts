@@ -66,12 +66,24 @@ type SettingChangeEvidence = {
   readonly writeSource: string | null;
 };
 
+type ConfigActivationEvidence = {
+  readonly createdAt: Date | string;
+  readonly requestId: string | null;
+  readonly actorUserId: string | null;
+  readonly configVersion: number | string | null;
+  readonly configurationRevision: number | string | null;
+  readonly snapshotContainsSettingKey: boolean | null;
+};
+
 /**
- * Read only the collided row's timestamps, settings-change metadata, and current
- * settings revision. The SQL transaction is explicitly read-only, and output is
+ * Read only the collided row's timestamps, setting-change metadata, recent
+ * successful config activations, and current settings revision. Activation evidence
+ * includes only numeric version/revision fields and whether its snapshot carried the
+ * collided key. The SQL transaction is explicitly read-only, and output is
  * allowlisted: setting values, reasons, actor labels, and raw actor IDs never leave
- * this helper. Database access is refused unless the workflow supplied all three
- * outputs from its disposable-target attestation step.
+ * this helper.
+ * Database access is refused unless the workflow supplied
+ * all three outputs from its disposable-target attestation step.
  */
 export async function readConfigApplyDatabaseDiagnostics(input: {
   readonly databaseUrl: string | null;
@@ -112,10 +124,49 @@ export async function readConfigApplyDatabaseDiagnostics(input: {
               "diff"->'after'->>'writeSource' AS "writeSource"
        FROM "ChangeLog"
        WHERE "entityType" = 'setting' AND "entityId" = $1
-         AND "createdAt" >= $2 AND "createdAt" <= $3
        ORDER BY "createdAt" DESC LIMIT 8`,
-      [input.settingKey, from, to],
+      [input.settingKey],
     );
+    const activationResult = await client.query<ConfigActivationEvidence>(
+      `SELECT audit."createdAt", audit."requestId", audit."actorUserId",
+              version."version" AS "configVersion",
+              audit."metadata"->>'configurationRevision' AS "configurationRevision",
+              (version."snapshot"->'settings' ? $3) AS "snapshotContainsSettingKey"
+       FROM "AuditLog" AS audit
+       LEFT JOIN "ConfigVersion" AS version
+         ON audit."entityType" = 'config_version' AND version."id" = audit."entityId"
+       WHERE audit."action" = 'config_version.activate'
+         AND audit."createdAt" >= $1 AND audit."createdAt" <= $2
+       ORDER BY audit."createdAt" DESC LIMIT 8`,
+      [from, to, input.settingKey],
+    );
+    const lastUpdateAt = settingResult.rows[0]?.updatedAt;
+    const lastUpdateTime =
+      lastUpdateAt === undefined
+        ? Number.NaN
+        : lastUpdateAt instanceof Date
+          ? lastUpdateAt.getTime()
+          : Date.parse(lastUpdateAt);
+    const updateWindow = Number.isNaN(lastUpdateTime)
+      ? { from, to }
+      : {
+          from: new Date(lastUpdateTime - 2 * 60_000),
+          to: new Date(lastUpdateTime + 2 * 60_000),
+        };
+    const activationNearLastUpdateResult =
+      await client.query<ConfigActivationEvidence>(
+        `SELECT audit."createdAt", audit."requestId", audit."actorUserId",
+                version."version" AS "configVersion",
+                audit."metadata"->>'configurationRevision' AS "configurationRevision",
+                (version."snapshot"->'settings' ? $3) AS "snapshotContainsSettingKey"
+         FROM "AuditLog" AS audit
+         LEFT JOIN "ConfigVersion" AS version
+           ON audit."entityType" = 'config_version' AND version."id" = audit."entityId"
+         WHERE audit."action" = 'config_version.activate'
+           AND audit."createdAt" >= $1 AND audit."createdAt" <= $2
+         ORDER BY audit."createdAt" DESC LIMIT 8`,
+        [updateWindow.from, updateWindow.to, input.settingKey],
+      );
     const revisionResult = await client.query<{ readonly revision: string }>(
       'SELECT "revision"::text AS "revision" FROM "ConfigRevision" WHERE "id" = $1 LIMIT 1',
       ["settings"],
@@ -126,6 +177,9 @@ export async function readConfigApplyDatabaseDiagnostics(input: {
       settingKey: input.settingKey,
       setting: settingResult.rows[0] ?? null,
       changes: changeResult.rows,
+      recentConfigActivations: activationResult.rows,
+      configActivationsNearLastSettingUpdate:
+        activationNearLastUpdateResult.rows,
       currentSettingsRevision: revisionResult.rows[0]?.revision ?? null,
     });
   } catch {
@@ -143,6 +197,8 @@ export function summarizeConfigApplyDatabaseEvidence(input: {
   readonly settingKey: string;
   readonly setting: AppSettingEvidence | null;
   readonly changes: readonly SettingChangeEvidence[];
+  readonly recentConfigActivations: readonly ConfigActivationEvidence[];
+  readonly configActivationsNearLastSettingUpdate: readonly ConfigActivationEvidence[];
   readonly currentSettingsRevision: string | null;
 }): string {
   const settingState =
@@ -160,7 +216,7 @@ export function summarizeConfigApplyDatabaseEvidence(input: {
 
   if (input.changes.length === 0) {
     lines.push(
-      "database settingChangeLog=none within the 10-minute diagnostic window",
+      "database settingChangeLog=no retained history rows for this key",
     );
   } else {
     for (const change of input.changes.slice(0, 8)) {
@@ -180,21 +236,72 @@ export function summarizeConfigApplyDatabaseEvidence(input: {
           ? change.requestId
           : "unavailable";
       const source = readWriteSource(change.writeSource, requestId, actorType);
-      const actorFingerprint =
-        typeof change.actorSubject === "string" &&
-        change.actorSubject.length > 0
-          ? createHash("sha256")
-              .update(change.actorSubject)
-              .digest("hex")
-              .slice(0, 12)
-          : "none";
+      const actorFingerprint = fingerprintActor(change.actorSubject);
       lines.push(
         `database settingChange at=${formatTimestamp(change.createdAt)} action=${action} ` +
           `actorType=${actorType} source=${source} requestId=${requestId} actorFingerprint=${actorFingerprint}`,
       );
     }
   }
+
+  if (input.recentConfigActivations.length === 0) {
+    lines.push(
+      "database recentConfigActivations=none in the 10-minute diagnostic window",
+    );
+  } else {
+    for (const activation of input.recentConfigActivations.slice(0, 8)) {
+      lines.push(formatConfigActivation("configActivation", activation));
+    }
+  }
+
+  if (input.configActivationsNearLastSettingUpdate.length === 0) {
+    lines.push("database configActivationsNearLastSettingUpdate=none");
+  } else {
+    for (const activation of input.configActivationsNearLastSettingUpdate.slice(
+      0,
+      8,
+    )) {
+      lines.push(
+        formatConfigActivation(
+          "configActivationNearLastSettingUpdate",
+          activation,
+        ),
+      );
+    }
+  }
+
   return lines.map((line) => `- ${line}`).join("\n");
+}
+
+function formatConfigActivation(
+  label: "configActivation" | "configActivationNearLastSettingUpdate",
+  activation: ConfigActivationEvidence,
+): string {
+  const requestId =
+    typeof activation.requestId === "string" &&
+    requestCorrelationPattern.test(activation.requestId)
+      ? activation.requestId
+      : "unavailable";
+  const actorFingerprint = fingerprintActor(activation.actorUserId);
+  const configVersion = formatSafeCounter(activation.configVersion);
+  const configurationRevision = formatSafeCounter(
+    activation.configurationRevision,
+  );
+  const snapshotContainsSettingKey =
+    activation.snapshotContainsSettingKey === true ? "yes" : "unknown";
+  return (
+    `database ${label} at=${formatTimestamp(activation.createdAt)} ` +
+    `requestId=${requestId} actorFingerprint=${actorFingerprint} ` +
+    `configVersion=${configVersion} configurationRevision=${configurationRevision} ` +
+    `snapshotContainsSettingKey=${snapshotContainsSettingKey}`
+  );
+}
+
+function formatSafeCounter(value: number | string | null): string {
+  const text = typeof value === "number" ? String(value) : value;
+  return typeof text === "string" && /^\d{1,30}$/u.test(text)
+    ? text
+    : "unknown";
 }
 
 function isValidTargetAttestation(
@@ -209,6 +316,12 @@ function isValidTargetAttestation(
     value.databaseName.trim().length > 0 &&
     value.databaseName.length <= 128
   );
+}
+
+function fingerprintActor(value: string | null): string {
+  return typeof value === "string" && value.length > 0
+    ? createHash("sha256").update(value).digest("hex").slice(0, 12)
+    : "none";
 }
 
 function readWriteSource(
