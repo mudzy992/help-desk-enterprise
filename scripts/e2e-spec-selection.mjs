@@ -142,6 +142,13 @@ const rules = [
   { name: 'service-catalog', match: /^backend\/src\/modules\/service-catalog\//, specs: ['42', '01'] },
   { name: 'service-onboarding', match: /^backend\/src\/modules\/service-onboarding\//, specs: ['42'] },
   { name: 'settings', match: /^backend\/src\/modules\/settings\//, specs: ['42', '43'] },
+  // This guard controls when spec 09 may run, so changes to its deployment gate
+  // also require the same SHA-verified config-ops E2E on the master push.
+  {
+    name: 'config-versioning-e2e-gate',
+    match: /^scripts\/check-workflows-yaml\.test\.mjs$/,
+    specs: ['09'],
+  },
   { name: 'config-versioning', match: /^backend\/src\/modules\/config-versioning\//, specs: ['09'] },
   { name: 'ops-health', match: /^backend\/src\/modules\/ops-health\//, specs: ['35'] },
   { name: 'teams', match: /^backend\/src\/modules\/teams\//, specs: ['33'] },

@@ -64,6 +64,12 @@ test('W1.16: API ingress bootstrap and CORS changes use the same security E2E sm
   }
 });
 
+test('CI workflow-guard changes keep config ops spec 09 in the SHA-verified post-merge gate', () => {
+  const selection = selectE2eSpecs(['scripts/check-workflows-yaml.test.mjs']);
+  assert.deepEqual(selection.specs, ['09']);
+  assert.equal(selection.fallback, false);
+});
+
 test('W1.16: deployment, runtime validation, perf-smoke and harness changes retain the mapped ingress smoke', () => {
   for (const file of [
     '.env.example',
