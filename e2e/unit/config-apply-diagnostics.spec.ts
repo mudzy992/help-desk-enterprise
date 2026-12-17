@@ -95,11 +95,22 @@ test("formats only safe database evidence for the collided setting key", () => {
         writeSource: null,
       },
     ],
+    recentConfigActivations: [
+      {
+        createdAt: "2026-12-17T20:43:20.000Z",
+        requestId: "f7503813-9367-4573-88aa-8bece17d960e",
+        actorUserId: "activation-actor-id",
+      },
+    ],
     currentSettingsRevision: "3599",
   });
 
   expect(summary).toContain("row=present createdAt=2026-12-17T20:43:31.000Z");
   expect(summary).toContain("currentSettingsRevision=3599");
+  expect(summary).toContain(
+    "database configActivation at=2026-12-17T20:43:20.000Z requestId=f7503813-9367-4573-88aa-8bece17d960e",
+  );
+  expect(summary).not.toContain("activation-actor-id");
   expect(summary).toContain("action=create actorType=user source=cli");
   expect(summary).toContain(
     "requestId=settings-cli:0b8f31e1-a840-4f30-9b99-6530fb73d11b",

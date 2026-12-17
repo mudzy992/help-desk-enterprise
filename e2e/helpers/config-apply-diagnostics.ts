@@ -66,12 +66,19 @@ type SettingChangeEvidence = {
   readonly writeSource: string | null;
 };
 
+type ConfigActivationEvidence = {
+  readonly createdAt: Date | string;
+  readonly requestId: string | null;
+  readonly actorUserId: string | null;
+};
+
 /**
- * Read only the collided row's timestamps, settings-change metadata, and current
- * settings revision. The SQL transaction is explicitly read-only, and output is
- * allowlisted: setting values, reasons, actor labels, and raw actor IDs never leave
- * this helper. Database access is refused unless the workflow supplied all three
- * outputs from its disposable-target attestation step.
+ * Read only the collided row's timestamps, setting-change metadata, recent
+ * successful config activations, and current settings
+ * revision. The SQL transaction is explicitly read-only, and output is allowlisted:
+ * setting values, reasons, actor labels, and raw actor IDs never leave this helper.
+ * Database access is refused unless the workflow supplied
+ * all three outputs from its disposable-target attestation step.
  */
 export async function readConfigApplyDatabaseDiagnostics(input: {
   readonly databaseUrl: string | null;
@@ -112,9 +119,16 @@ export async function readConfigApplyDatabaseDiagnostics(input: {
               "diff"->'after'->>'writeSource' AS "writeSource"
        FROM "ChangeLog"
        WHERE "entityType" = 'setting' AND "entityId" = $1
-         AND "createdAt" >= $2 AND "createdAt" <= $3
        ORDER BY "createdAt" DESC LIMIT 8`,
-      [input.settingKey, from, to],
+      [input.settingKey],
+    );
+    const activationResult = await client.query<ConfigActivationEvidence>(
+      `SELECT "createdAt", "requestId", "actorUserId"
+       FROM "AuditLog"
+       WHERE "action" = 'config_version.activate'
+         AND "createdAt" >= $1 AND "createdAt" <= $2
+       ORDER BY "createdAt" DESC LIMIT 8`,
+      [from, to],
     );
     const revisionResult = await client.query<{ readonly revision: string }>(
       'SELECT "revision"::text AS "revision" FROM "ConfigRevision" WHERE "id" = $1 LIMIT 1',
@@ -126,6 +140,7 @@ export async function readConfigApplyDatabaseDiagnostics(input: {
       settingKey: input.settingKey,
       setting: settingResult.rows[0] ?? null,
       changes: changeResult.rows,
+      recentConfigActivations: activationResult.rows,
       currentSettingsRevision: revisionResult.rows[0]?.revision ?? null,
     });
   } catch {
@@ -143,6 +158,7 @@ export function summarizeConfigApplyDatabaseEvidence(input: {
   readonly settingKey: string;
   readonly setting: AppSettingEvidence | null;
   readonly changes: readonly SettingChangeEvidence[];
+  readonly recentConfigActivations: readonly ConfigActivationEvidence[];
   readonly currentSettingsRevision: string | null;
 }): string {
   const settingState =
@@ -160,7 +176,7 @@ export function summarizeConfigApplyDatabaseEvidence(input: {
 
   if (input.changes.length === 0) {
     lines.push(
-      "database settingChangeLog=none within the 10-minute diagnostic window",
+      "database settingChangeLog=no retained history rows for this key",
     );
   } else {
     for (const change of input.changes.slice(0, 8)) {
@@ -180,20 +196,33 @@ export function summarizeConfigApplyDatabaseEvidence(input: {
           ? change.requestId
           : "unavailable";
       const source = readWriteSource(change.writeSource, requestId, actorType);
-      const actorFingerprint =
-        typeof change.actorSubject === "string" &&
-        change.actorSubject.length > 0
-          ? createHash("sha256")
-              .update(change.actorSubject)
-              .digest("hex")
-              .slice(0, 12)
-          : "none";
+      const actorFingerprint = fingerprintActor(change.actorSubject);
       lines.push(
         `database settingChange at=${formatTimestamp(change.createdAt)} action=${action} ` +
           `actorType=${actorType} source=${source} requestId=${requestId} actorFingerprint=${actorFingerprint}`,
       );
     }
   }
+
+  if (input.recentConfigActivations.length === 0) {
+    lines.push(
+      "database recentConfigActivations=none in the 10-minute diagnostic window",
+    );
+  } else {
+    for (const activation of input.recentConfigActivations.slice(0, 8)) {
+      const requestId =
+        typeof activation.requestId === "string" &&
+        requestCorrelationPattern.test(activation.requestId)
+          ? activation.requestId
+          : "unavailable";
+      const actorFingerprint = fingerprintActor(activation.actorUserId);
+      lines.push(
+        `database configActivation at=${formatTimestamp(activation.createdAt)} ` +
+          `requestId=${requestId} actorFingerprint=${actorFingerprint}`,
+      );
+    }
+  }
+
   return lines.map((line) => `- ${line}`).join("\n");
 }
 
@@ -209,6 +238,12 @@ function isValidTargetAttestation(
     value.databaseName.trim().length > 0 &&
     value.databaseName.length <= 128
   );
+}
+
+function fingerprintActor(value: string | null): string {
+  return typeof value === "string" && value.length > 0
+    ? createHash("sha256").update(value).digest("hex").slice(0, 12)
+    : "none";
 }
 
 function readWriteSource(
