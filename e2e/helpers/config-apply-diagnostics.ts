@@ -70,13 +70,18 @@ type ConfigActivationEvidence = {
   readonly createdAt: Date | string;
   readonly requestId: string | null;
   readonly actorUserId: string | null;
+  readonly configVersion: number | string | null;
+  readonly configurationRevision: number | string | null;
+  readonly snapshotContainsSettingKey: boolean | null;
 };
 
 /**
  * Read only the collided row's timestamps, setting-change metadata, recent
- * successful config activations, and current settings
- * revision. The SQL transaction is explicitly read-only, and output is allowlisted:
- * setting values, reasons, actor labels, and raw actor IDs never leave this helper.
+ * successful config activations, and current settings revision. Activation evidence
+ * includes only numeric version/revision fields and whether its snapshot carried the
+ * collided key. The SQL transaction is explicitly read-only, and output is
+ * allowlisted: setting values, reasons, actor labels, and raw actor IDs never leave
+ * this helper.
  * Database access is refused unless the workflow supplied
  * all three outputs from its disposable-target attestation step.
  */
@@ -123,12 +128,17 @@ export async function readConfigApplyDatabaseDiagnostics(input: {
       [input.settingKey],
     );
     const activationResult = await client.query<ConfigActivationEvidence>(
-      `SELECT "createdAt", "requestId", "actorUserId"
-       FROM "AuditLog"
-       WHERE "action" = 'config_version.activate'
-         AND "createdAt" >= $1 AND "createdAt" <= $2
-       ORDER BY "createdAt" DESC LIMIT 8`,
-      [from, to],
+      `SELECT audit."createdAt", audit."requestId", audit."actorUserId",
+              version."version" AS "configVersion",
+              audit."metadata"->>'configurationRevision' AS "configurationRevision",
+              (version."snapshot"->'settings' ? $3) AS "snapshotContainsSettingKey"
+       FROM "AuditLog" AS audit
+       LEFT JOIN "ConfigVersion" AS version
+         ON audit."entityType" = 'config_version' AND version."id" = audit."entityId"
+       WHERE audit."action" = 'config_version.activate'
+         AND audit."createdAt" >= $1 AND audit."createdAt" <= $2
+       ORDER BY audit."createdAt" DESC LIMIT 8`,
+      [from, to, input.settingKey],
     );
     const lastUpdateAt = settingResult.rows[0]?.updatedAt;
     const lastUpdateTime =
@@ -145,12 +155,17 @@ export async function readConfigApplyDatabaseDiagnostics(input: {
         };
     const activationNearLastUpdateResult =
       await client.query<ConfigActivationEvidence>(
-        `SELECT "createdAt", "requestId", "actorUserId"
-         FROM "AuditLog"
-         WHERE "action" = 'config_version.activate'
-           AND "createdAt" >= $1 AND "createdAt" <= $2
-         ORDER BY "createdAt" DESC LIMIT 8`,
-        [updateWindow.from, updateWindow.to],
+        `SELECT audit."createdAt", audit."requestId", audit."actorUserId",
+                version."version" AS "configVersion",
+                audit."metadata"->>'configurationRevision' AS "configurationRevision",
+                (version."snapshot"->'settings' ? $3) AS "snapshotContainsSettingKey"
+         FROM "AuditLog" AS audit
+         LEFT JOIN "ConfigVersion" AS version
+           ON audit."entityType" = 'config_version' AND version."id" = audit."entityId"
+         WHERE audit."action" = 'config_version.activate'
+           AND audit."createdAt" >= $1 AND audit."createdAt" <= $2
+         ORDER BY audit."createdAt" DESC LIMIT 8`,
+        [updateWindow.from, updateWindow.to, input.settingKey],
       );
     const revisionResult = await client.query<{ readonly revision: string }>(
       'SELECT "revision"::text AS "revision" FROM "ConfigRevision" WHERE "id" = $1 LIMIT 1',
@@ -268,10 +283,25 @@ function formatConfigActivation(
       ? activation.requestId
       : "unavailable";
   const actorFingerprint = fingerprintActor(activation.actorUserId);
+  const configVersion = formatSafeCounter(activation.configVersion);
+  const configurationRevision = formatSafeCounter(
+    activation.configurationRevision,
+  );
+  const snapshotContainsSettingKey =
+    activation.snapshotContainsSettingKey === true ? "yes" : "unknown";
   return (
     `database ${label} at=${formatTimestamp(activation.createdAt)} ` +
-    `requestId=${requestId} actorFingerprint=${actorFingerprint}`
+    `requestId=${requestId} actorFingerprint=${actorFingerprint} ` +
+    `configVersion=${configVersion} configurationRevision=${configurationRevision} ` +
+    `snapshotContainsSettingKey=${snapshotContainsSettingKey}`
   );
+}
+
+function formatSafeCounter(value: number | string | null): string {
+  const text = typeof value === "number" ? String(value) : value;
+  return typeof text === "string" && /^\d{1,30}$/u.test(text)
+    ? text
+    : "unknown";
 }
 
 function isValidTargetAttestation(
