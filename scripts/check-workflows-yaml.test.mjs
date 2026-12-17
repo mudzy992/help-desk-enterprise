@@ -112,18 +112,18 @@ test("backend findings dokumenti pokreću code i docs gateove", () => {
 // Package-level work uses targeted E2E by workflow_dispatch; full E2E is reserved
 // for segment closeout (empty `specs`) and the nightly run. Since 2026-12-01 (§16)
 // a push to `master` also runs the browser — the **mapped** specs, and only after
-// `/health` names the merged commit. The two guarantees are asserted here, because
-// both are easy to lose: without the ref check a branch push would measure a stack
-// that does not contain the branch, and without the wait the run would describe the
-// container Coolify is replacing. Dispatch with `install_spec` remains isolated
-// from the ordinary E2E job because its global setup would finish the wizard.
-test("CI E2E radi na PR-u, scheduleu, dispatchu i na push u master — uz provjeru deploya", () => {
+// `/health` names the merged commit. Spec 09 exercises the shared deployment, not
+// a PR preview, so changes that select 09 defer browser execution to that verified
+// post-merge run. Dispatch with `install_spec` remains isolated from the ordinary
+// E2E job because its global setup would finish the wizard.
+test("CI odgađa spec 09 do post-merge provjere SHA-a, uz ostale E2E okidače", () => {
   const workflow = readFileSync(workflowPath, "utf8");
 
   assert.equal(
     readJobCondition(workflow, "e2e"),
     "!cancelled() && inputs.integration_only != true && " +
-      "( (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true') || " +
+      "( (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true' && " +
+      "!contains(format(',{0},', needs.changes.outputs.e2e_specs), ',09,')) || " +
       "(github.event_name == 'push' && github.ref == 'refs/heads/master' && " +
       "needs.changes.outputs.code == 'true') || " +
       "github.event_name == 'schedule' || " +
