@@ -6,6 +6,8 @@ export type InstallCompletionPersistResult = {
 };
 
 export type InstallSettingsWriteTransaction = {
+  /** Root PrismaClient runs each statement in autocommit; writers must pass a tx. */
+  readonly $transaction?: never;
   readonly appSetting: {
     findUnique: (args: {
       where: { key: string };

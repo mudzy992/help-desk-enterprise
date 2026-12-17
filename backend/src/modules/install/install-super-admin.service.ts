@@ -13,7 +13,6 @@ import {
 } from './install-super-admin-password-policy';
 import type { InstallPasswordPolicyPublic } from './install-super-admin-password-policy';
 import { seedInstallInternalEmailDomain } from './seed-install-internal-email-domain';
-import type { InstallSettingsWriteTransaction } from './install-complete.types';
 import type {
   CreateInstallSuperAdminInput,
   HashInstallSuperAdminPassword,
@@ -77,7 +76,7 @@ export class InstallSuperAdminService {
         policy,
       );
       if ((this.prisma as { appSetting?: unknown }).appSetting !== undefined) {
-        await seedInstallInternalEmailDomain(this.prisma as unknown as InstallSettingsWriteTransaction, created.email);
+        await seedInstallInternalEmailDomain(this.prisma, created.email);
       }
       return created;
     });
