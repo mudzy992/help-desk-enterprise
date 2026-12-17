@@ -102,6 +102,13 @@ test("formats only safe database evidence for the collided setting key", () => {
         actorUserId: "activation-actor-id",
       },
     ],
+    configActivationsNearLastSettingUpdate: [
+      {
+        createdAt: "2026-12-17T20:43:30.000Z",
+        requestId: "settings-system:0b8f31e1-a840-4f30-9b99-6530fb73d11b",
+        actorUserId: "last-update-actor-id",
+      },
+    ],
     currentSettingsRevision: "3599",
   });
 
@@ -111,6 +118,10 @@ test("formats only safe database evidence for the collided setting key", () => {
     "database configActivation at=2026-12-17T20:43:20.000Z requestId=f7503813-9367-4573-88aa-8bece17d960e",
   );
   expect(summary).not.toContain("activation-actor-id");
+  expect(summary).toContain(
+    "database configActivationNearLastSettingUpdate at=2026-12-17T20:43:30.000Z requestId=settings-system:0b8f31e1-a840-4f30-9b99-6530fb73d11b",
+  );
+  expect(summary).not.toContain("last-update-actor-id");
   expect(summary).toContain("action=create actorType=user source=cli");
   expect(summary).toContain(
     "requestId=settings-cli:0b8f31e1-a840-4f30-9b99-6530fb73d11b",

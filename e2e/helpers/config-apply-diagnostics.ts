@@ -130,6 +130,28 @@ export async function readConfigApplyDatabaseDiagnostics(input: {
        ORDER BY "createdAt" DESC LIMIT 8`,
       [from, to],
     );
+    const lastUpdateAt = settingResult.rows[0]?.updatedAt;
+    const lastUpdateTime =
+      lastUpdateAt === undefined
+        ? Number.NaN
+        : lastUpdateAt instanceof Date
+          ? lastUpdateAt.getTime()
+          : Date.parse(lastUpdateAt);
+    const updateWindow = Number.isNaN(lastUpdateTime)
+      ? { from, to }
+      : {
+          from: new Date(lastUpdateTime - 2 * 60_000),
+          to: new Date(lastUpdateTime + 2 * 60_000),
+        };
+    const activationNearLastUpdateResult =
+      await client.query<ConfigActivationEvidence>(
+        `SELECT "createdAt", "requestId", "actorUserId"
+         FROM "AuditLog"
+         WHERE "action" = 'config_version.activate'
+           AND "createdAt" >= $1 AND "createdAt" <= $2
+         ORDER BY "createdAt" DESC LIMIT 8`,
+        [updateWindow.from, updateWindow.to],
+      );
     const revisionResult = await client.query<{ readonly revision: string }>(
       'SELECT "revision"::text AS "revision" FROM "ConfigRevision" WHERE "id" = $1 LIMIT 1',
       ["settings"],
@@ -141,6 +163,8 @@ export async function readConfigApplyDatabaseDiagnostics(input: {
       setting: settingResult.rows[0] ?? null,
       changes: changeResult.rows,
       recentConfigActivations: activationResult.rows,
+      configActivationsNearLastSettingUpdate:
+        activationNearLastUpdateResult.rows,
       currentSettingsRevision: revisionResult.rows[0]?.revision ?? null,
     });
   } catch {
@@ -159,6 +183,7 @@ export function summarizeConfigApplyDatabaseEvidence(input: {
   readonly setting: AppSettingEvidence | null;
   readonly changes: readonly SettingChangeEvidence[];
   readonly recentConfigActivations: readonly ConfigActivationEvidence[];
+  readonly configActivationsNearLastSettingUpdate: readonly ConfigActivationEvidence[];
   readonly currentSettingsRevision: string | null;
 }): string {
   const settingState =
@@ -210,20 +235,43 @@ export function summarizeConfigApplyDatabaseEvidence(input: {
     );
   } else {
     for (const activation of input.recentConfigActivations.slice(0, 8)) {
-      const requestId =
-        typeof activation.requestId === "string" &&
-        requestCorrelationPattern.test(activation.requestId)
-          ? activation.requestId
-          : "unavailable";
-      const actorFingerprint = fingerprintActor(activation.actorUserId);
+      lines.push(formatConfigActivation("configActivation", activation));
+    }
+  }
+
+  if (input.configActivationsNearLastSettingUpdate.length === 0) {
+    lines.push("database configActivationsNearLastSettingUpdate=none");
+  } else {
+    for (const activation of input.configActivationsNearLastSettingUpdate.slice(
+      0,
+      8,
+    )) {
       lines.push(
-        `database configActivation at=${formatTimestamp(activation.createdAt)} ` +
-          `requestId=${requestId} actorFingerprint=${actorFingerprint}`,
+        formatConfigActivation(
+          "configActivationNearLastSettingUpdate",
+          activation,
+        ),
       );
     }
   }
 
   return lines.map((line) => `- ${line}`).join("\n");
+}
+
+function formatConfigActivation(
+  label: "configActivation" | "configActivationNearLastSettingUpdate",
+  activation: ConfigActivationEvidence,
+): string {
+  const requestId =
+    typeof activation.requestId === "string" &&
+    requestCorrelationPattern.test(activation.requestId)
+      ? activation.requestId
+      : "unavailable";
+  const actorFingerprint = fingerprintActor(activation.actorUserId);
+  return (
+    `database ${label} at=${formatTimestamp(activation.createdAt)} ` +
+    `requestId=${requestId} actorFingerprint=${actorFingerprint}`
+  );
 }
 
 function isValidTargetAttestation(
