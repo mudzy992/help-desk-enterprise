@@ -67,10 +67,10 @@ COPY --chown=node:node --from=builder /usr/app/content ./content
 # libssl3/libcrypto3 are raised to the patched Alpine build because the pinned
 # base still ships 3.5.9-r0 (CVE-2026-95691/95692/107496/88823). The lower bound
 # keeps the build working when Alpine publishes a newer patch.
-# busybox (and its ssl_client/binsh subpackages) are raised the same way: the
-# pinned base ships 1.37.0-r31, which the image scan reports as CVE-2026-140044.
+# busybox (and its ssl_client/binsh subpackages) are raised to r10 to clear
+# CVE-2026-38753, which the image gate found in r9 on the refreshed Node base.
 RUN apk add --no-cache zlib=1.4-r0 'libssl3>=3.5.9-r1' 'libcrypto3>=3.5.9-r1' \
-    'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' && \
+    'busybox>=1.38.0-r10' 'busybox-binsh>=1.38.0-r10' 'ssl_client>=1.38.0-r10' && \
     rm -rf /usr/local/lib/node_modules/npm \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack && \
     mkdir -p /usr/app/uploads && chown node:node /usr/app/uploads
