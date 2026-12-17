@@ -3,6 +3,7 @@ import type { Prisma } from '../../generated/prisma/client';
 import type { SettingsRegistry } from '../settings/settings.types';
 import { getRequestId } from '../../common/request-context/request-context.storage';
 import { formatExceptionStackForLog } from '../../common/logging/describe-exception';
+import { redactAndBoundLogText } from '../../common/logging/log-redaction';
 import {
   applyCatalogSnapshot,
   assertCatalogSnapshotCurrent,
@@ -13,6 +14,7 @@ import { applySettingsSnapshot } from './apply-settings-snapshot';
 import { applySlaSnapshot } from './apply-sla-snapshot';
 import { applyTemplatesSnapshot } from './apply-templates-snapshot';
 import { configVersioningErrorCodes } from './config-versioning.constants';
+import { ConfigSettingsUpsertConflictError } from './config-settings-upsert-conflict';
 import { ConfigVersioningError } from './config-versioning.error';
 import type { ConfigSnapshot } from './config-versioning.types';
 import { validateMandatoryConfigSnapshot } from './validate-config-snapshot';
@@ -120,11 +122,21 @@ async function applyPhase<T>(
     return await operation();
   } catch (error) {
     const requestId = getRequestId() ?? 'unavailable';
-    const detail = formatExceptionStackForLog(error);
+    const settingConflict =
+      error instanceof ConfigSettingsUpsertConflictError ? error : null;
+    const detail = formatExceptionStackForLog(
+      settingConflict?.originalError ?? error,
+    );
+    const settingConflictDetails =
+      settingConflict === null
+        ? ''
+        : ` settingKey=${redactAndBoundLogText(settingConflict.settingKey, 128).replace(/[\r\n\t]/g, ' ')} ` +
+          `settingsLockAcquired=${settingConflict.settingsLockAcquired} ` +
+          `settingsRevision=${settingConflict.settingsRevision.toString()}`;
     // Keep the diagnostic in the primary message. Nest's ConsoleLogger may treat
     // a trailing string argument as logger context and omit the exception detail.
     logger.error(
-      `requestId=${requestId} config_version_apply_failed phase=${phase}\n${detail}`,
+      `requestId=${requestId} config_version_apply_failed phase=${phase}${settingConflictDetails}\n${detail}`,
     );
     if (error instanceof ConfigVersioningError) {
       throw error;

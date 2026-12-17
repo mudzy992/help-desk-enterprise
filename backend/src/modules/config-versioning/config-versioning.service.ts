@@ -58,6 +58,7 @@ import { assertConfigSnapshotRetained } from './config-snapshot-redaction';
 import { configSnapshotLimits } from './config-versioning.constants';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
 import { mapActiveVersionConflict } from './map-active-version-conflict';
+import { retryConfigSettingsUpsertConflictOnce } from './retry-config-settings-upsert-conflict';
 import {
   toConfigVersionDetailResponse,
   toConfigVersionResponse,
@@ -343,27 +344,29 @@ export class ConfigVersioningService {
             issueCount: verdict.waived.length,
             codes: [...new Set(verdict.waived.map((issue) => issue.code))].sort(),
           };
-    await invalidateConfigurationCachesAfter(
-      this.prisma.$transaction((transaction) =>
-        persistActivatedConfigVersion(transaction, {
-          candidateId: record.id,
-          snapshot,
-          previousStatus: 'VALIDATED',
-          reason: normalizedReason,
-          actorUserId,
-          auditAction: 'config_version.activate',
-          registry: this.registry,
-          domains,
-          validationBypass,
-          // W3.64 (`BA-config-versioning-12`): the gate is asked inside the
-          // transaction, where the candidate is read under the activation lock.
-          requireAcceptedShadow: true,
-          shadowConfiguration: configuration,
-          cacheInvalidation: this.cacheInvalidation,
+    await retryConfigSettingsUpsertConflictOnce(() =>
+      invalidateConfigurationCachesAfter(
+        this.prisma.$transaction((transaction) =>
+          persistActivatedConfigVersion(transaction, {
+            candidateId: record.id,
+            snapshot,
+            previousStatus: 'VALIDATED',
+            reason: normalizedReason,
+            actorUserId,
+            auditAction: 'config_version.activate',
+            registry: this.registry,
+            domains,
+            validationBypass,
+            // W3.64 (`BA-config-versioning-12`): the gate is asked inside the
+            // transaction, where the candidate is read under the activation lock.
+            requireAcceptedShadow: true,
+            shadowConfiguration: configuration,
+            cacheInvalidation: this.cacheInvalidation,
+          }),
+        ).catch((error: unknown) => {
+          throw mapActiveVersionConflict(error);
         }),
-      ).catch((error: unknown) => {
-        throw mapActiveVersionConflict(error);
-      }),
+      ),
     );
     return this.get(id);
   }

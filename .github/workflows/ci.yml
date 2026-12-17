@@ -1232,6 +1232,9 @@ jobs:
     # `docs/plans/CI-KVALITETNA-KAPIJA.md`). Package-level E2E runs are manually
     # dispatched with the targeted spec list; an empty list reserves the full run
     # for segment closeout.
+    # Config-versioning's spec 09 exercises activation on the shared E2E deployment,
+    # not a PR preview. Defer it on PRs and run it on the post-merge push, where the
+    # deployment wait below verifies `/health.commit` equals the merged fix SHA.
     # `needs.*.result == 'success'` keeps a red unit job from being followed by a
     # 15-minute browser run — except on a manual dispatch with `skip_gates` (the
     # default), where the two jobs are skipped on purpose so E2E starts right away.
@@ -1242,7 +1245,8 @@ jobs:
       !cancelled() &&
       inputs.integration_only != true &&
       (
-        (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true') ||
+        (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true' &&
+          !contains(format(',{0},', needs.changes.outputs.e2e_specs), ',09,')) ||
         (github.event_name == 'push' && github.ref == 'refs/heads/master' &&
           needs.changes.outputs.code == 'true') ||
         github.event_name == 'schedule' ||

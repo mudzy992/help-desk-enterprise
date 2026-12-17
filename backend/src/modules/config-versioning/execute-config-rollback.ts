@@ -25,6 +25,7 @@ import { assertConfigSnapshotRetained } from './config-snapshot-redaction';
 import { persistActivatedConfigVersion } from './persist-activated-config-version';
 import type { CacheInvalidationService } from '../../common/cache-invalidation/cache-invalidation.service';
 import { mapActiveVersionConflict } from './map-active-version-conflict';
+import { retryConfigSettingsUpsertConflictOnce } from './retry-config-settings-upsert-conflict';
 import { assertConfigActivationHasDomain } from './assert-config-activation-has-domain';
 import {
   configApplyDomainsForScopes,
@@ -85,40 +86,42 @@ export async function executeConfigRollback(input: {
   const domains = configApplyDomainsForScopes(scopes);
   assertConfigActivationHasDomain(domains);
   assertConfigActivationAllowed(snapshot, input.registry, input.configuration, scopes);
-  const activated = await invalidateConfigurationCachesAfter(
-    input.prisma
-      .$transaction((transaction) =>
-        persistActivatedConfigVersion(transaction, {
-          // W3.32 (`BA-config-versioning-10`): the rollback row is created **inside**
-          // the activation transaction, after the activation lock and before the
-          // state machine is read. A failed apply therefore leaves nothing behind -
-          // before, the row survived as an orphan `VALIDATED` version that looked
-          // exactly like a rollback somebody had performed.
-          //
-          // It is created ready to be activated (`VALIDATED`), not `DRAFT`: the
-          // snapshot was checked above, and a `DRAFT` could never be promoted
-          // (`W3.27` re-reads the candidate and refuses anything but
-          // `VALIDATED`/`SHADOW`).
-          createCandidate: (transaction) =>
-            createConfigVersionRow(transaction, {
-              snapshot,
-              releaseNotes: `Rollback of version ${current.version} to ${target.version}`,
-              createdByUserId: input.actorUserId,
-              status: 'VALIDATED',
-            }),
-          snapshot,
-          previousStatus: 'ROLLED_BACK',
-          reason: normalizedReason,
-          actorUserId: input.actorUserId,
-          auditAction: 'config_version.rollback',
-          registry: input.registry,
-          domains,
-          cacheInvalidation: input.cacheInvalidation,
+  const activated = await retryConfigSettingsUpsertConflictOnce(() =>
+    invalidateConfigurationCachesAfter(
+      input.prisma
+        .$transaction((transaction) =>
+          persistActivatedConfigVersion(transaction, {
+            // W3.32 (`BA-config-versioning-10`): the rollback row is created **inside**
+            // the activation transaction, after the activation lock and before the
+            // state machine is read. A failed apply therefore leaves nothing behind -
+            // before, the row survived as an orphan `VALIDATED` version that looked
+            // exactly like a rollback somebody had performed.
+            //
+            // It is created ready to be activated (`VALIDATED`), not `DRAFT`: the
+            // snapshot was checked above, and a `DRAFT` could never be promoted
+            // (`W3.27` re-reads the candidate and refuses anything but
+            // `VALIDATED`/`SHADOW`).
+            createCandidate: (transaction) =>
+              createConfigVersionRow(transaction, {
+                snapshot,
+                releaseNotes: `Rollback of version ${current.version} to ${target.version}`,
+                createdByUserId: input.actorUserId,
+                status: 'VALIDATED',
+              }),
+            snapshot,
+            previousStatus: 'ROLLED_BACK',
+            reason: normalizedReason,
+            actorUserId: input.actorUserId,
+            auditAction: 'config_version.rollback',
+            registry: input.registry,
+            domains,
+            cacheInvalidation: input.cacheInvalidation,
+          }),
+        )
+        .catch((error: unknown) => {
+          throw mapActiveVersionConflict(error);
         }),
-      )
-      .catch((error: unknown) => {
-        throw mapActiveVersionConflict(error);
-      }),
+    ),
   );
   const record = await requireConfigVersionRecord(input.repository, activated.id);
   return toConfigVersionDetailResponse(record, readVerifiedConfigSnapshot(record));
