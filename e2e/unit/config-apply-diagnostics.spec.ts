@@ -1,8 +1,11 @@
 import { expect, test } from "@playwright/test";
 import JSZip from "jszip";
 import {
+  readConfigApplyDatabaseDiagnostics,
   readConfigApplyRequestId,
   readConfigApplyServerDiagnostics,
+  readConfigApplySettingKey,
+  summarizeConfigApplyDatabaseEvidence,
   summarizeConfigApplyLogEntries,
 } from "../helpers/config-apply-diagnostics";
 
@@ -32,6 +35,19 @@ test("reads only the CONFIG_APPLY_FAILED request ID from the response body", () 
   expect(readConfigApplyRequestId("{not json}")).toBeNull();
 });
 
+test("extracts a setting key only from a safe server diagnostic", () => {
+  expect(
+    readConfigApplySettingKey(
+      "- event=apply_failed phase=settings settingKey=private.ticket.broadcast.enabled settingsLock=acquired",
+    ),
+  ).toBe("private.ticket.broadcast.enabled");
+  expect(
+    readConfigApplySettingKey("[server diagnostics unavailable]"),
+  ).toBeNull();
+  expect(readConfigApplySettingKey("settingKey=unknown")).toBeNull();
+  expect(readConfigApplySettingKey("settingKey=key\\nsecret=value")).toBeNull();
+});
+
 test("summarizes only matching config-apply and retry events without raw log text", () => {
   const logs = [
     logEntry(
@@ -52,7 +68,7 @@ test("summarizes only matching config-apply and retry events without raw log tex
   const summary = summarizeConfigApplyLogEntries(logs, requestId);
   expect(summary).toContain("event=retry attempt=1");
   expect(summary).toContain("settingKey=public.branding.appName");
-  expect(summary).toContain("settingsLockAcquired=true settingsRevision=42");
+  expect(summary).toContain("settingsLock=acquired settingsRevision=42");
   expect(summary).toContain("event=apply_failed phase=settings");
   expect(summary).toContain(
     "errorType=PrismaClientKnownRequestError code=P2002",
@@ -60,6 +76,54 @@ test("summarizes only matching config-apply and retry events without raw log tex
   expect(summary).not.toContain("private-value");
   expect(summary).not.toContain("other.key");
   expect(summary).not.toContain("Unique constraint failed");
+});
+
+test("formats only safe database evidence for the collided setting key", () => {
+  const summary = summarizeConfigApplyDatabaseEvidence({
+    settingKey: "private.ticket.bulkActions.broadcast.requirePreview",
+    setting: {
+      createdAt: "2026-12-17T20:43:31.000Z",
+      updatedAt: "2026-12-17T20:43:31.000Z",
+    },
+    changes: [
+      {
+        createdAt: "2026-12-17T20:43:31.000Z",
+        requestId: "settings-cli:0b8f31e1-a840-4f30-9b99-6530fb73d11b",
+        actorType: "user",
+        actorSubject: "user-id-must-not-be-emitted",
+        action: "create",
+        writeSource: null,
+      },
+    ],
+    currentSettingsRevision: "3599",
+  });
+
+  expect(summary).toContain("row=present createdAt=2026-12-17T20:43:31.000Z");
+  expect(summary).toContain("currentSettingsRevision=3599");
+  expect(summary).toContain("action=create actorType=user source=cli");
+  expect(summary).toContain(
+    "requestId=settings-cli:0b8f31e1-a840-4f30-9b99-6530fb73d11b",
+  );
+  expect(summary).toContain("actorFingerprint=");
+  expect(summary).not.toContain("user-id-must-not-be-emitted");
+  expect(summary).not.toContain("setting-value");
+});
+
+test("does not query a database without the disposable-target attestation", async () => {
+  const summary = await readConfigApplyDatabaseDiagnostics({
+    databaseUrl: "postgres://user:password@127.0.0.1/test",
+    settingKey: "private.ticket.broadcast.enabled",
+    targetAttestation: {
+      targetId: null,
+      databaseFingerprint: null,
+      databaseName: null,
+    },
+  });
+
+  expect(summary).toBe(
+    "[database diagnostics skipped: disposable target attestation unavailable]",
+  );
+  expect(summary).not.toContain("password");
 });
 
 test("extracts recent logs in memory and never returns other support-bundle parts", async () => {

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { Client } from "pg";
 import JSZip from "jszip";
 
 /** The E2E client interface, kept small so the diagnostic can be tested offline. */
@@ -9,6 +11,12 @@ const configApplyFailureCode = "CONFIG_APPLY_FAILED";
 const maxSupportBundleBytes = 8 * 1024 * 1024;
 const requestIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const settingKeyPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
+const targetIdPattern = /^e2e-[A-Za-z0-9][A-Za-z0-9._-]{7,59}$/u;
+const databaseFingerprintPattern = /^[a-f0-9]{12}$/iu;
+const requestCorrelationPattern = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/u;
+
+const databaseDiagnosticWindowMs = 10 * 60_000;
 
 /**
  * Read only the request ID from the standard error body; never use arbitrary
@@ -28,6 +36,199 @@ export function readConfigApplyRequestId(responseBody: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Extract one allowlisted AppSetting key from the redacted server summary. */
+export function readConfigApplySettingKey(summary: string): string | null {
+  const match = summary.match(
+    /\bsettingKey=([A-Za-z0-9][A-Za-z0-9._-]{0,127})(?=\s|$)/u,
+  );
+  return match?.[1] === undefined || match[1] === "unknown" ? null : match[1];
+}
+
+export type ConfigApplyDatabaseTargetAttestation = {
+  readonly targetId: string | null;
+  readonly databaseFingerprint: string | null;
+  readonly databaseName: string | null;
+};
+
+type AppSettingEvidence = {
+  readonly createdAt: Date | string;
+  readonly updatedAt: Date | string;
+};
+
+type SettingChangeEvidence = {
+  readonly createdAt: Date | string;
+  readonly requestId: string | null;
+  readonly actorType: string | null;
+  readonly actorSubject: string | null;
+  readonly action: string | null;
+  readonly writeSource: string | null;
+};
+
+/**
+ * Read only the collided row's timestamps, settings-change metadata, and current
+ * settings revision. The SQL transaction is explicitly read-only, and output is
+ * allowlisted: setting values, reasons, actor labels, and raw actor IDs never leave
+ * this helper. Database access is refused unless the workflow supplied all three
+ * outputs from its disposable-target attestation step.
+ */
+export async function readConfigApplyDatabaseDiagnostics(input: {
+  readonly databaseUrl: string | null;
+  readonly settingKey: string;
+  readonly observedAt?: Date;
+  readonly targetAttestation: ConfigApplyDatabaseTargetAttestation;
+}): Promise<string> {
+  if (!isValidTargetAttestation(input.targetAttestation)) {
+    return "[database diagnostics skipped: disposable target attestation unavailable]";
+  }
+  if (input.databaseUrl === null || input.databaseUrl.trim() === "") {
+    return "[database diagnostics unavailable: database URL missing]";
+  }
+  if (!settingKeyPattern.test(input.settingKey)) {
+    return "[database diagnostics unavailable: invalid setting key]";
+  }
+
+  const observedAt = input.observedAt ?? new Date();
+  const from = new Date(observedAt.getTime() - databaseDiagnosticWindowMs);
+  const to = new Date(observedAt.getTime() + 30_000);
+  const client = new Client({
+    connectionString: input.databaseUrl,
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 5_000,
+  });
+  let transactionOpen = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    transactionOpen = true;
+    const settingResult = await client.query<AppSettingEvidence>(
+      'SELECT "createdAt", "updatedAt" FROM "AppSetting" WHERE "key" = $1 LIMIT 1',
+      [input.settingKey],
+    );
+    const changeResult = await client.query<SettingChangeEvidence>(
+      `SELECT "createdAt", "requestId", "actorType", "actorSubject",
+              "diff"->>'action' AS "action",
+              "diff"->'after'->>'writeSource' AS "writeSource"
+       FROM "ChangeLog"
+       WHERE "entityType" = 'setting' AND "entityId" = $1
+         AND "createdAt" >= $2 AND "createdAt" <= $3
+       ORDER BY "createdAt" DESC LIMIT 8`,
+      [input.settingKey, from, to],
+    );
+    const revisionResult = await client.query<{ readonly revision: string }>(
+      'SELECT "revision"::text AS "revision" FROM "ConfigRevision" WHERE "id" = $1 LIMIT 1',
+      ["settings"],
+    );
+    await client.query("COMMIT");
+    transactionOpen = false;
+    return summarizeConfigApplyDatabaseEvidence({
+      settingKey: input.settingKey,
+      setting: settingResult.rows[0] ?? null,
+      changes: changeResult.rows,
+      currentSettingsRevision: revisionResult.rows[0]?.revision ?? null,
+    });
+  } catch {
+    return "[database diagnostics unavailable: read-only query failed; details suppressed]";
+  } finally {
+    if (transactionOpen) {
+      await client.query("ROLLBACK").catch(() => undefined);
+    }
+    await client.end().catch(() => undefined);
+  }
+}
+
+/** Format only a bounded subset of metadata from the collided key's DB history. */
+export function summarizeConfigApplyDatabaseEvidence(input: {
+  readonly settingKey: string;
+  readonly setting: AppSettingEvidence | null;
+  readonly changes: readonly SettingChangeEvidence[];
+  readonly currentSettingsRevision: string | null;
+}): string {
+  const settingState =
+    input.setting === null
+      ? "row=missing"
+      : `row=present createdAt=${formatTimestamp(input.setting.createdAt)} updatedAt=${formatTimestamp(input.setting.updatedAt)}`;
+  const revision =
+    input.currentSettingsRevision !== null &&
+    /^\d{1,30}$/u.test(input.currentSettingsRevision)
+      ? input.currentSettingsRevision
+      : "unknown";
+  const lines = [
+    `database settingKey=${input.settingKey} ${settingState} currentSettingsRevision=${revision}`,
+  ];
+
+  if (input.changes.length === 0) {
+    lines.push(
+      "database settingChangeLog=none within the 10-minute diagnostic window",
+    );
+  } else {
+    for (const change of input.changes.slice(0, 8)) {
+      const actorType =
+        change.actorType === "user" || change.actorType === "system"
+          ? change.actorType
+          : "unknown";
+      const action =
+        change.action === "create" ||
+        change.action === "update" ||
+        change.action === "delete"
+          ? change.action
+          : "unknown";
+      const requestId =
+        typeof change.requestId === "string" &&
+        requestCorrelationPattern.test(change.requestId)
+          ? change.requestId
+          : "unavailable";
+      const source = readWriteSource(change.writeSource, requestId, actorType);
+      const actorFingerprint =
+        typeof change.actorSubject === "string" &&
+        change.actorSubject.length > 0
+          ? createHash("sha256")
+              .update(change.actorSubject)
+              .digest("hex")
+              .slice(0, 12)
+          : "none";
+      lines.push(
+        `database settingChange at=${formatTimestamp(change.createdAt)} action=${action} ` +
+          `actorType=${actorType} source=${source} requestId=${requestId} actorFingerprint=${actorFingerprint}`,
+      );
+    }
+  }
+  return lines.map((line) => `- ${line}`).join("\n");
+}
+
+function isValidTargetAttestation(
+  value: ConfigApplyDatabaseTargetAttestation,
+): boolean {
+  return (
+    typeof value.targetId === "string" &&
+    targetIdPattern.test(value.targetId.trim()) &&
+    typeof value.databaseFingerprint === "string" &&
+    databaseFingerprintPattern.test(value.databaseFingerprint.trim()) &&
+    typeof value.databaseName === "string" &&
+    value.databaseName.trim().length > 0 &&
+    value.databaseName.length <= 128
+  );
+}
+
+function readWriteSource(
+  value: string | null,
+  requestId: string,
+  actorType: "system" | "user" | "unknown",
+): string {
+  if (value === "install" || value === "system") return value;
+  if (requestId.startsWith("settings-cli:")) return "cli";
+  if (requestId.startsWith("settings-install:")) return "install";
+  if (requestId.startsWith("settings-system:")) return "system";
+  if (actorType === "user") return "authenticated-settings-writer";
+  return actorType === "system" ? "system-settings-writer" : "unknown";
+}
+
+function formatTimestamp(value: Date | string): string {
+  const timestamp = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(timestamp.getTime())
+    ? "unknown"
+    : timestamp.toISOString();
 }
 
 /**
@@ -142,11 +343,19 @@ export function summarizeConfigApplyLogEntries(
 function readSettingsContext(message: string): string {
   const settingKey =
     readField(message, /\bsettingKey=([A-Za-z0-9._-]{1,128})\b/u) ?? "unknown";
-  const lockAcquired =
-    readField(message, /\bsettingsLockAcquired=(true|false)\b/u) ?? "unknown";
+  const lockAcquired = readField(
+    message,
+    /\bsettingsLockAcquired=(true|false)\b/u,
+  );
+  const lockState =
+    lockAcquired === "true"
+      ? "acquired"
+      : lockAcquired === "false"
+        ? "not-acquired"
+        : "unknown";
   const revision =
     readField(message, /\bsettingsRevision=(\d{1,30})\b/u) ?? "unknown";
-  return ` settingKey=${settingKey} settingsLockAcquired=${lockAcquired} settingsRevision=${revision}`;
+  return ` settingKey=${settingKey} settingsLock=${lockState} settingsRevision=${revision}`;
 }
 
 function readField(message: string, pattern: RegExp): string | null {

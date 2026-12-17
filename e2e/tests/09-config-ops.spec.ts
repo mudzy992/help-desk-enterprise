@@ -1,8 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ApiClient, ApiRequestError } from "../helpers/api-client";
 import {
+  readConfigApplyDatabaseDiagnostics,
   readConfigApplyRequestId,
   readConfigApplyServerDiagnostics,
+  readConfigApplySettingKey,
 } from "../helpers/config-apply-diagnostics";
 import { readE2EEnvironment } from "../helpers/environment";
 import { dismissAnnouncementModal, signIn } from "../helpers/sign-in";
@@ -108,7 +110,24 @@ async function runConfigFlow(page: Page): Promise<void> {
     const requestId = readConfigApplyRequestId(activationBody);
     if (requestId !== null) {
       const diagnostic = await readConfigApplyServerDiagnostics(api, requestId);
-      serverDiagnostic = `\nredacted server diagnostic for ${requestId}:\n${diagnostic}`;
+      const settingKey = readConfigApplySettingKey(diagnostic);
+      const databaseDiagnostic =
+        settingKey === null
+          ? "[database diagnostics skipped: no valid setting key in server summary]"
+          : await readConfigApplyDatabaseDiagnostics({
+              databaseUrl: env.databaseUrl,
+              settingKey,
+              observedAt: new Date(),
+              targetAttestation: {
+                targetId: process.env.E2E_EXPECTED_TARGET_ID ?? null,
+                databaseFingerprint:
+                  process.env.E2E_EXPECTED_TARGET_FINGERPRINT ?? null,
+                databaseName: process.env.E2E_TARGET_DATABASE_NAME ?? null,
+              },
+            });
+      serverDiagnostic =
+        `\nredacted server diagnostic for ${requestId}:\n${diagnostic}` +
+        `\nredacted database diagnostic for the collided setting:\n${databaseDiagnostic}`;
     }
   }
   expect(
