@@ -1,12 +1,12 @@
 # The digest is intentionally shared by every stage: a tag update cannot silently
 # change either the compiler or runtime base. Renovation requires a reviewed diff.
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS production-deps
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS production-deps
 
 WORKDIR /usr/app
 COPY package*.json ./
 RUN npm ci --omit=dev --omit=optional --ignore-scripts && npm cache clean --force
 
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS builder
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS builder
 
 WORKDIR /usr/app
 COPY package*.json ./
@@ -53,7 +53,7 @@ RUN mkdir -p /tmp/runtime-cli \
 #   * operator: one-shot, non-root maintenance runner (no npm/dev toolchain)
 # It intentionally contains no compiled CLI files; each final target copies a
 # separately filtered `dist` tree from its dedicated intermediate stage.
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS runtime-base
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS runtime-base
 
 WORKDIR /usr/app
 COPY --chown=node:node --from=production-deps /usr/app/node_modules ./node_modules
