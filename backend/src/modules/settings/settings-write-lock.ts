@@ -1,5 +1,9 @@
 import { rawQueryOf } from '../../common/database/raw-query';
-import { readSettingsRevision, settingsRevisionId } from './settings-revision';
+import {
+  readSettingsRevision,
+  settingsRevisionId,
+  settingsRevisionInitialValue,
+} from './settings-revision';
 
 /**
  * W3.26 (`BA-settings-03`): settings writes that depend on each other must
@@ -19,8 +23,10 @@ import { readSettingsRevision, settingsRevisionId } from './settings-revision';
  * really in the table. It also gives an unavoidable ordering: there is exactly
  * one lock row, so two writers cannot deadlock on each other.
  *
- * The lock is a no-op for transaction doubles without raw SQL (the in-memory
- * Prisma is single-writer), so every existing unit spec keeps working unchanged.
+ * A transaction double without the `ConfigRevision` delegate is single-writer
+ * by construction, so it cannot take a database lock and uses the initial
+ * revision. A richer in-memory double can still exercise revision reads without
+ * raw SQL.
  */
 // W3.27: the receiver-preserving helper moved to `common/database/raw-query.ts`,
 // because the config-versioning activation lock needed the same discipline and
@@ -37,6 +43,16 @@ import { readSettingsRevision, settingsRevisionId } from './settings-revision';
 export async function lockSettingsWrites(
   transaction: unknown,
 ): Promise<{ readonly revision: bigint; readonly locked: boolean }> {
+  const configRevision = (
+    transaction as { readonly configRevision?: { readonly findUnique?: unknown } }
+  ).configRevision;
+  // The install-seed double exposes a harmless raw-query stub but no revision
+  // delegate. It is single-writer by construction, so do not mistake that stub
+  // for a lock-capable database transaction.
+  if (typeof configRevision?.findUnique !== 'function') {
+    return { revision: settingsRevisionInitialValue, locked: false };
+  }
+
   const query = rawQueryOf(transaction);
   if (query === null) {
     return {

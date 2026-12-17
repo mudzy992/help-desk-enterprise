@@ -1,4 +1,5 @@
 import type { PrismaService } from '../../common/prisma/prisma.service';
+import { settingKeys } from '../settings/setting-keys';
 import { seedManualDirectoryCatalog } from './seed-manual-directory-catalog';
 
 /**
@@ -21,6 +22,41 @@ describe('seedManualDirectoryCatalog (W2.36c)', () => {
       settings.set(key, 'preexisting');
     }
     const catalogRows: Record<string, unknown>[] = [];
+    const operations: string[] = [];
+    let revision = 1n;
+    const appSetting = {
+      findUnique: jest.fn(async ({ where }: { where: { key: string } }) => {
+        operations.push(`find:${where.key}`);
+        return settings.has(where.key) ? { id: where.key } : null;
+      }),
+      create: jest.fn(
+        async ({ data }: { data: { key: string; value: unknown } }) => {
+          operations.push(`create:${data.key}`);
+          settings.set(data.key, data.value);
+          return data;
+        },
+      ),
+    };
+    const transaction: Record<string, unknown> = {
+      appSetting,
+      $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
+        operations.push(
+          strings.join('').includes('FOR UPDATE') ? 'settings-lock' : 'raw-query',
+        );
+        return [{ revision }];
+      }),
+      configRevision: {
+        findUnique: jest.fn(async () => {
+          operations.push('read-revision');
+          return { revision };
+        }),
+        upsert: jest.fn(async ({ update }: { update: { revision: { increment: bigint } } }) => {
+          operations.push('bump-revision');
+          revision += update.revision.increment;
+          return { revision };
+        }),
+      },
+    };
     const client: Record<string, unknown> = {
       organizationalUnit: {
         findMany: jest.fn(async () => [...(options?.tree ?? [])]),
@@ -35,22 +71,21 @@ describe('seedManualDirectoryCatalog (W2.36c)', () => {
       },
       manualDirectoryUser: { createMany: jest.fn(async () => ({ count: 0 })) },
       manualDirectoryGroup: { createMany: jest.fn(async () => ({ count: 0 })) },
-      appSetting: {
-        findUnique: jest.fn(async ({ where }: { where: { key: string } }) =>
-          settings.has(where.key) ? { id: where.key } : null,
-        ),
-        create: jest.fn(
-          async ({ data }: { data: { key: string; value: unknown } }) => {
-            settings.set(data.key, data.value);
-            return data;
-          },
-        ),
-      },
-      $transaction: jest.fn(async (operations: Promise<unknown>[]) =>
-        Promise.all(operations),
-      ),
+      appSetting,
+      $transaction: jest.fn(async (callbackOrOperations: unknown) => {
+        if (typeof callbackOrOperations === 'function') {
+          return callbackOrOperations(transaction);
+        }
+        return Promise.all(callbackOrOperations as Promise<unknown>[]);
+      }),
     };
-    return { prisma: client as unknown as PrismaService, settings, catalogRows };
+    return {
+      prisma: client as unknown as PrismaService,
+      settings,
+      catalogRows,
+      operations,
+      getRevision: () => revision,
+    };
   }
 
   it('mirrors the existing tree instead of seeding the sample namespace', async () => {
@@ -107,6 +142,25 @@ describe('seedManualDirectoryCatalog (W2.36c)', () => {
         manualDirectoryOrganizationalUnit: { createMany: jest.Mock };
       }).manualDirectoryOrganizationalUnit.createMany,
     ).toHaveBeenCalled();
+  });
+
+  it('takes the shared settings lock before its check-then-create and bumps once', async () => {
+    const harness = createHarness();
+
+    await seedManualDirectoryCatalog(harness.prisma);
+
+    expect(harness.operations).toEqual([
+      'settings-lock',
+      'read-revision',
+      `find:${settingKeys.privateAuthAdReadEnabled}`,
+      `create:${settingKeys.privateAuthAdReadEnabled}`,
+      `find:${settingKeys.privateAuthAdReadUsersBaseDn}`,
+      `create:${settingKeys.privateAuthAdReadUsersBaseDn}`,
+      `find:${settingKeys.privateAuthAdReadGroupsBaseDn}`,
+      `create:${settingKeys.privateAuthAdReadGroupsBaseDn}`,
+      'bump-revision',
+    ]);
+    expect(harness.getRevision()).toBe(2n);
   });
 
   it('never overwrites an existing catalogue or existing settings', async () => {

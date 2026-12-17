@@ -1,4 +1,6 @@
 import { invalidateSharedSettingsSnapshot } from '../settings/settings-snapshot';
+import { bumpSettingsRevision } from '../settings/settings-revision';
+import { lockSettingsWrites } from '../settings/settings-write-lock';
 import type { PrismaService } from '../../common/prisma/prisma.service';
 import type { OrganizationalUnitType } from '../../generated/prisma/enums';
 import { settingKeys } from '../settings/setting-keys';
@@ -164,7 +166,7 @@ function normalizeUnitType(
       : 'BRANCH';
 }
 
-async function ensureManualDirectorySyncSettings(
+export async function ensureManualDirectorySyncSettings(
   prisma: PrismaService,
   bases: {
     readonly usersBaseDistinguishedName: string;
@@ -192,23 +194,38 @@ async function ensureManualDirectorySyncSettings(
       description: 'Groups base DN for manual-only catalog',
     },
   ];
-  for (const setting of defaults) {
-    const existing = await prisma.appSetting.findUnique({
-      where: { key: setting.key },
-      select: { id: true },
-    });
-    if (existing !== null) {
-      continue;
+  const changed = await prisma.$transaction(async (transaction) => {
+    // This bootstrap's former findUnique -> create sequence could race an
+    // activation (or another settings writer) creating the same default key.
+    // The revision row makes the check-and-create atomic with respect to every
+    // other coordinated AppSetting writer.
+    await lockSettingsWrites(transaction);
+    let created = false;
+    for (const setting of defaults) {
+      const existing = await transaction.appSetting.findUnique({
+        where: { key: setting.key },
+        select: { id: true },
+      });
+      if (existing !== null) {
+        continue;
+      }
+      await transaction.appSetting.create({
+        data: {
+          key: setting.key,
+          value: setting.value as never,
+          scope: 'PRIVATE',
+          isSecret: false,
+          description: setting.description,
+        },
+      });
+      created = true;
     }
-    await prisma.appSetting.create({
-      data: {
-        key: setting.key,
-        value: setting.value as never,
-        scope: 'PRIVATE',
-        isSecret: false,
-        description: setting.description,
-      },
-    });
+    if (created) {
+      await bumpSettingsRevision(transaction);
+    }
+    return created;
+  });
+  if (changed) {
     invalidateSharedSettingsSnapshot();
   }
 }

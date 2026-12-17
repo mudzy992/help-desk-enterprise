@@ -70,6 +70,9 @@ export const integrationSpecs = Object.freeze([
   // number is allocated, so one package is exactly one version even under two
   // simultaneous imports - and the loser burns no number.
   "src/modules/config-versioning/package/config-package-import.integration.spec.ts",
+  // W3.27 regression: snapshot upserts queue behind the directory bootstrap's
+  // check-and-create transaction on the shared settings revision row.
+  "src/modules/config-versioning/apply-settings-snapshot.integration.spec.ts",
   // W3.69 (BA-config-versioning-17): the notice an apply owes is written inside the
   // apply transaction, so a rolled-back apply leaves none and a committed one reaches a
   // second instance - which converges on the revision the database holds, not the row's.

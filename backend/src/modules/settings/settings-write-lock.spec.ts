@@ -76,4 +76,13 @@ describe('settings write lock (W3.26, BA-settings-03)', () => {
     });
     expect(locked).toEqual({ revision: 9n, locked: false });
   });
+
+  it('uses the initial revision for a single-writer double without the delegate', async () => {
+    const queryRaw = jest.fn();
+    await expect(lockSettingsWrites({ $queryRaw: queryRaw })).resolves.toEqual({
+      revision: 1n,
+      locked: false,
+    });
+    expect(queryRaw).not.toHaveBeenCalled();
+  });
 });

@@ -112,11 +112,15 @@ export const configVersioningTestMatrix: readonly ConfigVersioningTestMatrixRow[
     id: 'concurrency-settings-apply',
     family: 'concurrency',
     claim:
-      'Primjena postavki iz snimka uzima isti ConfigRevision redni lock kao obični pisci prije prvog AppSetting upsert-a.',
+      'Primjena postavki iz snimka i bootstrap check-then-create pisac uzimaju isti ConfigRevision lock; PostgreSQL potvrđuje da se ne mogu utrkivati na AppSetting ključu.',
     auditFlows: ['concurrency'],
-    specs: ['apply-settings-snapshot.spec.ts'],
+    specs: [
+      'apply-settings-snapshot.spec.ts',
+      'apply-settings-snapshot.integration.spec.ts',
+    ],
     evidence: [
       { spec: 'apply-settings-snapshot.spec.ts', test: 'takes the settings revision lock before the first snapshot upsert' },
+      { spec: 'apply-settings-snapshot.integration.spec.ts', test: 'queues snapshot upserts behind the seed check-and-create transaction' },
     ],
   },
   {
