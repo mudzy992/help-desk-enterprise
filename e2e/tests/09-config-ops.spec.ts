@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ApiClient, ApiRequestError } from "../helpers/api-client";
+import {
+  readConfigApplyRequestId,
+  readConfigApplyServerDiagnostics,
+} from "../helpers/config-apply-diagnostics";
 import { readE2EEnvironment } from "../helpers/environment";
 import { dismissAnnouncementModal, signIn } from "../helpers/sign-in";
 
@@ -98,18 +102,30 @@ async function runConfigFlow(page: Page): Promise<void> {
     .getByRole("button", { name: /Activate|Aktiviraj/i })
     .click();
   const activationResponse = await activationResponsePromise;
+  const activationBody = await activationResponse.text();
+  let serverDiagnostic = "";
+  if (!activationResponse.ok()) {
+    const requestId = readConfigApplyRequestId(activationBody);
+    if (requestId !== null) {
+      const diagnostic = await readConfigApplyServerDiagnostics(api, requestId);
+      serverDiagnostic = `\nredacted server diagnostic for ${requestId}:\n${diagnostic}`;
+    }
+  }
   expect(
     activationResponse.ok(),
-    `activation failed (${activationResponse.status()}): ${await activationResponse.text()}`,
+    `activation failed (${activationResponse.status()}): ${activationBody}${serverDiagnostic}`,
   ).toBe(true);
   await expect(confirmation).toBeHidden();
   await expect
-    .poll(async () => {
-      const version = await api.requestJson<{ status: string }>(
-        `/config-versions/${created.id}`,
-      );
-      return version.status;
-    }, { timeout: 20_000 })
+    .poll(
+      async () => {
+        const version = await api.requestJson<{ status: string }>(
+          `/config-versions/${created.id}`,
+        );
+        return version.status;
+      },
+      { timeout: 20_000 },
+    )
     .toBe("ACTIVE");
 
   const rolled = await api.requestJson<{ id: string }>(
@@ -145,5 +161,8 @@ function isCatalogConflict(error: unknown): boolean {
   // The response body is the only place left when the error came through a
   // helper that flattened it; both markers mean the same thing.
   const text = error instanceof Error ? error.message : String(error);
-  return text.includes(catalogConflictCode) || text.includes(catalogEntitySetChangedCode);
+  return (
+    text.includes(catalogConflictCode) ||
+    text.includes(catalogEntitySetChangedCode)
+  );
 }
