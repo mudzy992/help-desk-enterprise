@@ -215,8 +215,12 @@ try {
     error !== null && typeof error === 'object' && 'code' in error
       ? String(error.code)
       : 'unknown';
+  const column =
+    error !== null && typeof error === 'object' && 'column' in error
+      ? String(error.column)
+      : 'unknown';
   console.error(
-    `Read-only config activation forensic query failed at stage=${stage} (database error code: ${code}).`,
+    `Read-only config activation forensic query failed at stage=${stage} (database error code: ${code}; column: ${column}).`,
   );
   process.exitCode = 1;
 } finally {
