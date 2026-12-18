@@ -89,7 +89,7 @@ try {
   const duplicateSettingKeys = await client.query(
     `SELECT CASE WHEN bool_or("isSecret") THEN '[redacted secret setting key]' ELSE key END AS key,
             count(*)::int AS row_count,
-            count(DISTINCT value)::int AS distinct_value_count,
+            count(DISTINCT value::text)::int AS distinct_value_count,
             bool_or("isSecret") AS has_secret_row,
             min("createdAt") AS first_created_at,
             max("createdAt") AS last_created_at
