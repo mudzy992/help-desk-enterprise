@@ -80,4 +80,4 @@ jobs:
           }
           NODE
           fi
-          node scripts/config-activation-forensics.mjs
+          node scripts/config-activation-forensics.mjs 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"

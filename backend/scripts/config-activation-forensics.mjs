@@ -15,18 +15,23 @@ if (!connectionString) {
 }
 
 const pool = new Pool({ connectionString, max: 1, connectionTimeoutMillis: 15_000 });
-const client = await pool.connect();
+let client;
 let transactionOpen = false;
+let stage = 'connect';
 
 try {
+  client = await pool.connect();
+  stage = 'begin-read-only-transaction';
   await client.query('BEGIN READ ONLY');
   transactionOpen = true;
 
+  stage = 'verify-read-only-transaction';
   const readOnly = await client.query('SHOW transaction_read_only');
   if (readOnly.rows[0]?.transaction_read_only !== 'on') {
     throw new Error('Read-only transaction was not enforced');
   }
 
+  stage = 'target-identity';
   const identity = await client.query(`
     SELECT current_database() AS database_name,
            current_schema() AS schema_name,
@@ -40,6 +45,7 @@ try {
     .digest('hex')
     .slice(0, 16);
 
+  stage = 'app-setting-metadata';
   const setting = await client.query(
     `SELECT key, scope::text AS scope, "isSecret", "createdAt", "updatedAt"
        FROM "AppSetting"
@@ -47,6 +53,7 @@ try {
     [settingKey],
   );
 
+  stage = 'app-setting-unique-index';
   const constraint = await client.query(`
     SELECT i.relname AS index_name,
            pg_get_indexdef(i.oid) AS index_definition
@@ -59,6 +66,7 @@ try {
        AND i.relname = 'AppSetting_key_key'
   `);
 
+  stage = 'app-setting-user-triggers';
   const triggers = await client.query(`
     SELECT tgname AS trigger_name,
            pg_get_triggerdef(oid, true) AS trigger_definition
@@ -68,6 +76,7 @@ try {
      ORDER BY tgname
   `);
 
+  stage = 'config-version-metadata';
   const versions = await client.query(
     `SELECT version, status::text AS status, "createdAt", "updatedAt", "activatedAt",
             COALESCE((snapshot -> 'settings') ? $1, false) AS snapshot_contains_setting_key
@@ -111,7 +120,7 @@ try {
     ),
   );
 } catch (error) {
-  if (transactionOpen) {
+  if (transactionOpen && client !== undefined) {
     await client.query('ROLLBACK').catch(() => undefined);
     transactionOpen = false;
   }
@@ -119,9 +128,11 @@ try {
     error !== null && typeof error === 'object' && 'code' in error
       ? String(error.code)
       : 'unknown';
-  console.error(`Read-only config activation forensic query failed (database error code: ${code}).`);
+  console.error(
+    `Read-only config activation forensic query failed at stage=${stage} (database error code: ${code}).`,
+  );
   process.exitCode = 1;
 } finally {
-  client.release();
+  client?.release();
   await pool.end();
 }
