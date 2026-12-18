@@ -167,19 +167,19 @@ try {
   try {
     const audit = await client.query(
       `SELECT audit.action,
-              audit.entityType AS entity_type,
+              audit."entityType" AS entity_type,
               version.version AS config_version,
-              audit.requestId AS request_id,
+              audit."requestId" AS request_id,
               audit.metadata ->> 'version' AS metadata_version,
               audit.metadata ->> 'status' AS metadata_status,
               audit.metadata ->> 'valid' AS validation_valid,
               audit.metadata ->> 'issueCount' AS validation_issue_count,
-              CASE WHEN audit.actorUserId IS NULL THEN NULL ELSE left(md5(audit.actorUserId), 12) END AS actor_fingerprint,
+              CASE WHEN audit."actorUserId" IS NULL THEN NULL ELSE left(md5(audit."actorUserId"), 12) END AS actor_fingerprint,
               audit."createdAt" AS created_at
          FROM "AuditLog" AS audit
          LEFT JOIN "ConfigVersion" AS version
-           ON audit.entityType = 'config_version' AND audit.entityId = version.id
-        WHERE audit.requestId = ANY($1::text[])
+           ON audit."entityType" = 'config_version' AND audit."entityId" = version.id
+        WHERE audit."requestId" = ANY($1::text[])
            OR version.version IN (306, 308)
         ORDER BY audit."createdAt", audit.id`,
       [forensicRequestIds],
