@@ -155,25 +155,42 @@ try {
   );
 
   stage = 'config-audit-correlation';
-  const audit = await client.query(
-    `SELECT audit.action,
-            audit.entityType AS entity_type,
-            version.version AS config_version,
-            audit.requestId AS request_id,
-            audit.metadata ->> 'version' AS metadata_version,
-            audit.metadata ->> 'status' AS metadata_status,
-            audit.metadata ->> 'valid' AS validation_valid,
-            audit.metadata ->> 'issueCount' AS validation_issue_count,
-            CASE WHEN audit.actorUserId IS NULL THEN NULL ELSE left(md5(audit.actorUserId), 12) END AS actor_fingerprint,
-            audit."createdAt" AS created_at
-       FROM "AuditLog" AS audit
-       LEFT JOIN "ConfigVersion" AS version
-         ON audit.entityType = 'config_version' AND audit.entityId = version.id
-      WHERE audit.requestId = ANY($1::text[])
-         OR version.version IN (306, 308)
-      ORDER BY audit."createdAt", audit.id`,
-    [forensicRequestIds],
+  const auditSchema = await client.query(
+    `SELECT table_name, column_name
+       FROM information_schema.columns
+      WHERE table_schema = current_schema()
+        AND table_name IN ('AuditLog', 'ConfigVersion')
+      ORDER BY table_name, ordinal_position`,
   );
+  let auditRows = [];
+  let auditQueryError = null;
+  try {
+    const audit = await client.query(
+      `SELECT audit.action,
+              audit.entityType AS entity_type,
+              version.version AS config_version,
+              audit.requestId AS request_id,
+              audit.metadata ->> 'version' AS metadata_version,
+              audit.metadata ->> 'status' AS metadata_status,
+              audit.metadata ->> 'valid' AS validation_valid,
+              audit.metadata ->> 'issueCount' AS validation_issue_count,
+              CASE WHEN audit.actorUserId IS NULL THEN NULL ELSE left(md5(audit.actorUserId), 12) END AS actor_fingerprint,
+              audit."createdAt" AS created_at
+         FROM "AuditLog" AS audit
+         LEFT JOIN "ConfigVersion" AS version
+           ON audit.entityType = 'config_version' AND audit.entityId = version.id
+        WHERE audit.requestId = ANY($1::text[])
+           OR version.version IN (306, 308)
+        ORDER BY audit."createdAt", audit.id`,
+      [forensicRequestIds],
+    );
+    auditRows = audit.rows;
+  } catch (error) {
+    auditQueryError = {
+      code: error?.code ? String(error.code) : 'unknown',
+      message: String(error?.message ?? 'unknown').replace(/\s+/g, ' ').slice(0, 180),
+    };
+  }
 
   await client.query('COMMIT');
   transactionOpen = false;
@@ -192,7 +209,9 @@ try {
         uniqueKeyIndexes: constraint.rows,
         constraints: constraints.rows,
         userTriggers: triggers.rows,
-        configAuditCorrelation: audit.rows,
+        configAuditSchema: auditSchema.rows,
+        configAuditCorrelation: auditRows,
+        configAuditQueryError: auditQueryError,
         latestConfigVersions: versions.rows.map((row) => ({
           version: row.version,
           status: row.status,
