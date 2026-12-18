@@ -46,24 +46,66 @@ try {
     .slice(0, 16);
 
   stage = 'app-setting-metadata';
+  stage = 'app-setting-row-identity';
   const setting = await client.query(
-    `SELECT key, scope::text AS scope, "isSecret", "createdAt", "updatedAt"
+    `SELECT tableoid::regclass::text AS source_relation,
+            tableoid::oid AS source_relation_oid,
+            id, key, char_length(key) AS key_characters,
+            octet_length(key) AS key_bytes,
+            encode(convert_to(key, 'UTF8'), 'hex') AS key_utf8_hex,
+            scope::text AS scope, "isSecret", "createdAt", "updatedAt"
        FROM "AppSetting"
-      WHERE key = $1`,
+      WHERE key = $1
+      ORDER BY "createdAt", id`,
     [settingKey],
   );
 
+  stage = 'app-setting-relation-resolution';
+  const relation = await client.query(`
+    SELECT current_schema() AS current_schema,
+           current_schemas(true) AS effective_search_path,
+           resolved.oid AS resolved_relation_oid,
+           namespace.nspname AS resolved_schema,
+           resolved.relname AS resolved_relation,
+           resolved.relkind,
+           resolved.relpersistence,
+           resolved.relispartition
+      FROM (SELECT to_regclass('"AppSetting"')::oid AS oid) AS lookup
+      LEFT JOIN pg_class resolved ON resolved.oid = lookup.oid
+      LEFT JOIN pg_namespace namespace ON namespace.oid = resolved.relnamespace
+  `);
+
   stage = 'app-setting-unique-index';
   const constraint = await client.query(`
-    SELECT i.relname AS index_name,
+    SELECT n.nspname AS schema_name,
+           t.relname AS table_name,
+           t.oid AS table_oid,
+           i.relname AS index_name,
+           i.oid AS index_oid,
+           x.indisunique AS is_unique,
+           x.indisvalid AS is_valid,
+           x.indisready AS is_ready,
+           x.indislive AS is_live,
            pg_get_indexdef(i.oid) AS index_definition
       FROM pg_class t
       JOIN pg_namespace n ON n.oid = t.relnamespace
       JOIN pg_index x ON x.indrelid = t.oid
       JOIN pg_class i ON i.oid = x.indexrelid
-     WHERE n.nspname = current_schema()
-       AND t.relname = 'AppSetting'
-       AND i.relname = 'AppSetting_key_key'
+     WHERE i.relname = 'AppSetting_key_key'
+     ORDER BY n.nspname, t.relname
+  `);
+
+  stage = 'app-setting-constraint-metadata';
+  const constraints = await client.query(`
+    SELECT conname AS constraint_name,
+           contype AS constraint_type,
+           convalidated AS is_validated,
+           condeferrable AS is_deferrable,
+           condeferred AS initially_deferred,
+           pg_get_constraintdef(oid, true) AS definition
+      FROM pg_constraint
+     WHERE conrelid = to_regclass('"AppSetting"')
+     ORDER BY conname
   `);
 
   stage = 'app-setting-user-triggers';
@@ -97,14 +139,10 @@ try {
         serverVersionNum: target.server_version_num,
         schema: target.schema_name,
         settingKey,
-        settingRows: setting.rows.map((row) => ({
-          key: row.key,
-          scope: row.scope,
-          isSecret: row.isSecret,
-          createdAt: row.createdAt,
-          updatedAt: row.updatedAt,
-        })),
-        uniqueKeyIndex: constraint.rows,
+        settingRows: setting.rows,
+        resolvedRelation: relation.rows,
+        uniqueKeyIndexes: constraint.rows,
+        constraints: constraints.rows,
         userTriggers: triggers.rows,
         latestConfigVersions: versions.rows.map((row) => ({
           version: row.version,
