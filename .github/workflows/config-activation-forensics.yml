@@ -112,6 +112,39 @@ jobs:
           printf '%s\n' "$REPORT" | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$RESULT"
 
+      - name: Surface duplicate-key inventory as check annotations
+        if: always()
+        working-directory: .
+        run: |
+          node --input-type=module - "$RUNNER_TEMP/config-activation-forensics.md" <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const report = readFileSync(process.argv[2], 'utf8');
+          const match = report.match(/```text\n([\s\S]*?)\n```/u);
+          if (!match) {
+            console.log('::warning title=Forensics inventory unavailable::No JSON report was written by the read-only query.');
+            process.exit(0);
+          }
+          let data;
+          try { data = JSON.parse(match[1]); } catch {
+            console.log('::warning title=Forensics inventory unavailable::The read-only query output was not valid JSON.');
+            process.exit(0);
+          }
+          for (const row of data.duplicateSettingRows ?? []) {
+            const message = [
+              `key=${row.key}`,
+              `id=${row.id}`,
+              `scope=${row.scope}`,
+              `secret=${row.isSecret}`,
+              `value_fingerprint=${row.value_fingerprint}`,
+              `created=${row.createdAt}`,
+              `updated=${row.updatedAt}`,
+            ].join('; ');
+            const escaped = message.replaceAll('%', '%25').replaceAll('\r', '%0D')
+              .replaceAll('\n', '%0A').replaceAll(':', '%3A').replaceAll(',', '%2C');
+            console.log(`::notice title=Duplicate AppSetting row::${escaped}`);
+          }
+          NODE
+
       - name: Upload forensic report as Markdown
         if: always()
         uses: actions/upload-artifact@v4
