@@ -15,6 +15,7 @@ const forensicRequestIds = [
   '4588c98f-df4d-430b-9b9f-f5723d3de2d3',
   '777a0303-a251-45c4-ac98-ef66be4a0473',
   '508e4040-119a-47a3-a3b2-24f45e74556f',
+  '0dc96fe8-21f9-425d-aa30-4c6141286e6f',
 ];
 const connectionString = process.env.DATABASE_URL;
 
@@ -82,6 +83,21 @@ try {
       WHERE key = $1
       ORDER BY "createdAt", id`,
     [emailSettingKey],
+  );
+
+  stage = 'app-setting-duplicate-key-summary';
+  const duplicateSettingKeys = await client.query(
+    `SELECT CASE WHEN bool_or("isSecret") THEN '[redacted secret setting key]' ELSE key END AS key,
+            count(*)::int AS row_count,
+            count(DISTINCT value)::int AS distinct_value_count,
+            bool_or("isSecret") AS has_secret_row,
+            min("createdAt") AS first_created_at,
+            max("createdAt") AS last_created_at
+       FROM "AppSetting"
+      GROUP BY key
+     HAVING count(*) > 1
+      ORDER BY row_count DESC, key
+      LIMIT 50`,
   );
 
   stage = 'app-setting-relation-resolution';
@@ -361,6 +377,7 @@ try {
         settingKey,
         emailSettingKey,
         settingRows: setting.rows,
+        duplicateSettingKeys: duplicateSettingKeys.rows,
         emailSettingRows: emailSetting.rows,
         resolvedRelation: relation.rows,
         accessPathComparison,
