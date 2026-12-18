@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  checks: write
 
 jobs:
   read-only-e2e-database-forensics:
@@ -53,6 +54,7 @@ jobs:
           E2E_SSH_PORT: ${{ secrets.E2E_SSH_PORT }}
           E2E_SSH_USER: ${{ secrets.E2E_SSH_USER }}
           E2E_SSH_DB_PORT: ${{ secrets.E2E_SSH_DB_PORT }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           set +x
@@ -80,4 +82,17 @@ jobs:
           }
           NODE
           fi
-          node scripts/config-activation-forensics.mjs 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          set +e
+          REPORT=$(node scripts/config-activation-forensics.mjs 2>&1)
+          RESULT=$?
+          set -e
+          printf '%s\n' "$REPORT" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$RESULT" -eq 0 ]; then CONCLUSION=success; else CONCLUSION=failure; fi
+          jq -n --arg sha "$GITHUB_SHA" --arg conclusion "$CONCLUSION" --arg summary "$REPORT" \
+            '{name: "Config activation forensic output", head_sha: $sha,
+              status: "completed", conclusion: $conclusion,
+              output: {title: "Config activation forensic output (read-only)", summary: $summary}}' \
+            > "$RUNNER_TEMP/config-activation-forensics-check-run.json"
+          gh api "repos/${GITHUB_REPOSITORY}/check-runs" --method POST \
+            --input "$RUNNER_TEMP/config-activation-forensics-check-run.json" > /dev/null
+          exit "$RESULT"
