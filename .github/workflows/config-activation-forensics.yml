@@ -74,6 +74,22 @@ jobs:
               > "$RUNNER_TEMP/forensics-ssh/tunnel.log" 2>&1 &
             tunnel_pid=$!
             trap 'kill "$tunnel_pid" 2>/dev/null || true; rm -rf "$RUNNER_TEMP/forensics-ssh"' EXIT
+            tunnel_ready=false
+            for attempt in $(seq 1 30); do
+              if node -e 'const socket = require("node:net").connect(15432, "127.0.0.1"); socket.setTimeout(1000); socket.once("connect", () => { socket.destroy(); process.exit(0); }); socket.once("error", () => process.exit(1)); socket.once("timeout", () => { socket.destroy(); process.exit(1); });'; then
+                tunnel_ready=true
+                break
+              fi
+              if ! kill -0 "$tunnel_pid" 2>/dev/null; then
+                echo "SSH tunnel exited before becoming ready; database query was not attempted."
+                exit 1
+              fi
+              sleep 1
+            done
+            if [ "$tunnel_ready" != "true" ]; then
+              echo "SSH tunnel did not become ready within 30 seconds; database query was not attempted."
+              exit 1
+            fi
             node - <<'NODE'
           const url = new URL(process.env.DATABASE_URL);
           if (!['127.0.0.1', 'localhost'].includes(url.hostname) || url.port !== '15432') {
