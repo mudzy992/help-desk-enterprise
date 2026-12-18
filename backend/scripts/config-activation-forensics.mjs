@@ -229,6 +229,48 @@ try {
        FROM "FormVersion"
       ORDER BY entity_type, id`,
   );
+  const catalogTimeline = await client.query(
+    `SELECT version, status::text AS status, "createdAt" AS created_at,
+            snapshot ->> 'capturedAt' AS captured_at,
+            jsonb_array_length(COALESCE(snapshot -> 'catalog' -> 'services', '[]'::jsonb)) AS service_count,
+            jsonb_array_length(COALESCE(snapshot -> 'forms' -> 'versions', '[]'::jsonb)) AS form_version_count
+       FROM "ConfigVersion"
+      WHERE version BETWEEN 280 AND 340 OR status = 'ACTIVE'
+      ORDER BY version`,
+  );
+  const catalogChangeSummary = await client.query(
+    `SELECT "entityType" AS entity_type, diff ->> 'action' AS action,
+            count(*)::int AS event_count, min("createdAt") AS first_seen,
+            max("createdAt") AS last_seen,
+            count(*) FILTER (WHERE "requestId" IS NOT NULL)::int AS with_request_id
+       FROM "ChangeLog"
+      WHERE "createdAt" >= TIMESTAMPTZ '2026-12-14 00:00:00+00'
+        AND ("entityType" IN ('service', 'service_category', 'service_form', 'service_form_version')
+             OR diff ->> 'action' LIKE 'service.%'
+             OR diff ->> 'action' LIKE 'service_form.%')
+      GROUP BY "entityType", diff ->> 'action'
+      ORDER BY first_seen, entity_type, action`,
+  );
+  const catalogChangeSample = await client.query(
+    `SELECT id, "entityType" AS entity_type, "entityId" AS entity_id,
+            diff ->> 'action' AS action, diff -> 'before' ->> 'name' AS before_name,
+            diff -> 'before' ->> 'slug' AS before_slug, reason, "requestId" AS request_id,
+            "actorType" AS actor_type, "createdAt" AS created_at
+       FROM "ChangeLog"
+      WHERE "createdAt" >= TIMESTAMPTZ '2026-12-14 00:00:00+00'
+        AND (diff ->> 'action' IN ('service.delete', 'service_form.delete', 'service_form.version_delete')
+             OR "entityType" IN ('service', 'service_form', 'service_form_version'))
+      ORDER BY "createdAt" DESC, id DESC
+      LIMIT 150`,
+  );
+  const changeLogMaintenance = await client.query(
+    `SELECT operation, "rowsAffected" AS rows_affected, reason,
+            "dbUser" AS db_user, "statementAt" AS statement_at
+       FROM "ChangeLogMaintenance"
+      WHERE "statementAt" >= TIMESTAMPTZ '2026-12-14 00:00:00+00'
+      ORDER BY "statementAt" DESC
+      LIMIT 100`,
+  );
 
   stage = 'config-snapshot-diff';
   const snapshotDiff = await client.query(
@@ -329,6 +371,10 @@ try {
         configSnapshotSettingDiffs: snapshotDiff.rows,
         configCatalogSnapshots: catalogState.rows,
         currentCatalogEntities: currentCatalog.rows,
+        configCatalogTimeline: catalogTimeline.rows,
+        configCatalogChangeSummary: catalogChangeSummary.rows,
+        configCatalogChangeSample: catalogChangeSample.rows,
+        changeLogMaintenance: changeLogMaintenance.rows,
         configAuditSchema: auditSchema.rows,
         configAuditCorrelation: auditRows,
         configAuditQueryError: auditQueryError,
