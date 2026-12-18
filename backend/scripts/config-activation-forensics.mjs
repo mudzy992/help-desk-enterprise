@@ -75,6 +75,28 @@ try {
       LEFT JOIN pg_namespace namespace ON namespace.oid = resolved.relnamespace
   `);
 
+  stage = 'app-setting-access-path-comparison';
+  await client.query('SET LOCAL enable_seqscan = off');
+  await client.query('SET LOCAL enable_bitmapscan = off');
+  await client.query('SET LOCAL enable_indexonlyscan = off');
+  const indexPathRows = await client.query(
+    `SELECT id FROM "AppSetting" WHERE key = $1 ORDER BY id`,
+    [settingKey],
+  );
+  await client.query('SET LOCAL enable_indexscan = off');
+  await client.query('SET LOCAL enable_seqscan = on');
+  const sequentialPathRows = await client.query(
+    `SELECT id FROM "AppSetting" WHERE key = $1 ORDER BY id`,
+    [settingKey],
+  );
+  const accessPathComparison = {
+    indexPathIds: indexPathRows.rows.map((row) => row.id),
+    sequentialPathIds: sequentialPathRows.rows.map((row) => row.id),
+    sameVisibleRows:
+      JSON.stringify(indexPathRows.rows.map((row) => row.id)) ===
+      JSON.stringify(sequentialPathRows.rows.map((row) => row.id)),
+  };
+
   stage = 'app-setting-unique-index';
   const constraint = await client.query(`
     SELECT n.nspname AS schema_name,
@@ -141,6 +163,7 @@ try {
         settingKey,
         settingRows: setting.rows,
         resolvedRelation: relation.rows,
+        accessPathComparison,
         uniqueKeyIndexes: constraint.rows,
         constraints: constraints.rows,
         userTriggers: triggers.rows,
