@@ -146,13 +146,17 @@ try {
   );
   let appSettingIndexCheck = { available: false, result: null, error: null };
   if (amcheckExtension.rows.length > 0) {
+    await client.query('SAVEPOINT app_setting_index_check');
     try {
       await client.query(
         `SELECT bt_index_check($1::regclass, true)`,
         ['public."AppSetting_key_key"'],
       );
+      await client.query('RELEASE SAVEPOINT app_setting_index_check');
       appSettingIndexCheck = { available: true, result: 'passed', error: null };
     } catch (error) {
+      await client.query('ROLLBACK TO SAVEPOINT app_setting_index_check');
+      await client.query('RELEASE SAVEPOINT app_setting_index_check');
       appSettingIndexCheck = {
         available: true,
         result: 'failed',
