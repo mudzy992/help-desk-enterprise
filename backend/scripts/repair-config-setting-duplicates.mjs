@@ -126,6 +126,10 @@ try {
     throw new Error('API target attestation does not match the pinned disposable E2E database.');
   }
   const isTunnel = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(targetFromUrl.host) && targetFromUrl.port === '15432';
+  const tunnelConfigured = process.env.E2E_DATABASE_TUNNEL_ATTESTED === 'true';
+  if (tunnelConfigured !== isTunnel) {
+    throw new Error('E2E_DATABASE_URL must use the configured SSH tunnel, or the tunnel must be absent.');
+  }
   if (isTunnel) {
     if (process.env.E2E_DATABASE_TUNNEL_ATTESTED !== 'true' || !process.env.E2E_SSH_HOST) {
       throw new Error('Database tunnel was not attested.');
