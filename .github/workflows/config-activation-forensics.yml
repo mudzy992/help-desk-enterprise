@@ -99,9 +99,16 @@ jobs:
           NODE
           fi
           set +e
+          REPORT_PATH="$RUNNER_TEMP/config-activation-forensics.md"
           REPORT=$(node scripts/config-activation-forensics.mjs 2>&1)
           RESULT=$?
           set -e
+          {
+            printf '# Config activation forensics report\n\n'
+            printf -- '- Commit: `%s`\n' "$GITHUB_SHA"
+            printf -- '- Exit code: `%s`\n\n' "$RESULT"
+            printf '```text\n%s\n```\n' "$REPORT"
+          } > "$REPORT_PATH"
           printf '%s\n' "$REPORT" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$RESULT" -eq 0 ]; then CONCLUSION=success; else CONCLUSION=failure; fi
           jq -n --arg sha "$GITHUB_SHA" --arg conclusion "$CONCLUSION" --arg summary "$REPORT" \
@@ -112,3 +119,12 @@ jobs:
           gh api "repos/${GITHUB_REPOSITORY}/check-runs" --method POST \
             --input "$RUNNER_TEMP/config-activation-forensics-check-run.json" > /dev/null
           exit "$RESULT"
+
+      - name: Upload forensic report as Markdown
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: config-activation-forensics-report
+          path: ${{ runner.temp }}/config-activation-forensics.md
+          if-no-files-found: warn
+          retention-days: 7
