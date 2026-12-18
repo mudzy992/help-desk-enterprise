@@ -1,6 +1,7 @@
 name: Config activation forensics (read-only)
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - arena/632fa7fe-help-desk-enterprise
