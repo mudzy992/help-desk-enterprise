@@ -14,6 +14,7 @@ const forensicRequestIds = [
   '4a1a23d4-f98c-4332-9c5d-40347bc6c36e',
   '4588c98f-df4d-430b-9b9f-f5723d3de2d3',
   '777a0303-a251-45c4-ac98-ef66be4a0473',
+  '508e4040-119a-47a3-a3b2-24f45e74556f',
 ];
 const connectionString = process.env.DATABASE_URL;
 
@@ -210,6 +211,25 @@ try {
     [settingKey, emailSettingKey],
   );
 
+  stage = 'config-catalog-current-state';
+  const catalogState = await client.query(
+    `SELECT version.id, version.version, version.status::text AS status,
+            version.snapshot ->> 'capturedAt' AS snapshot_captured_at,
+            COALESCE(version.snapshot -> 'catalog' -> 'services', '[]'::jsonb) AS snapshot_services,
+            COALESCE(version.snapshot -> 'forms' -> 'versions', '[]'::jsonb) AS snapshot_form_versions
+       FROM "ConfigVersion" AS version
+      WHERE version.version IN (307, 308)
+      ORDER BY version.version`,
+  );
+  const currentCatalog = await client.query(
+    `SELECT 'service' AS entity_type, id, slug, lifecycle::text AS lifecycle
+       FROM "Service"
+      UNION ALL
+     SELECT 'formVersion' AS entity_type, id, "serviceId" AS slug, status::text AS lifecycle
+       FROM "FormVersion"
+      ORDER BY entity_type, id`,
+  );
+
   stage = 'config-snapshot-diff';
   const snapshotDiff = await client.query(
     `WITH pairs(left_version, right_version) AS (
@@ -307,6 +327,8 @@ try {
         constraints: constraints.rows,
         userTriggers: triggers.rows,
         configSnapshotSettingDiffs: snapshotDiff.rows,
+        configCatalogSnapshots: catalogState.rows,
+        currentCatalogEntities: currentCatalog.rows,
         configAuditSchema: auditSchema.rows,
         configAuditCorrelation: auditRows,
         configAuditQueryError: auditQueryError,
