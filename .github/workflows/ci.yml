@@ -1241,6 +1241,7 @@ jobs:
     if: >-
       !cancelled() &&
       inputs.integration_only != true &&
+      inputs.specs != 'disable-email-channel' &&
       (
         (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true') ||
         (github.event_name == 'push' && github.ref == 'refs/heads/master' &&
@@ -1728,6 +1729,44 @@ jobs:
       - name: Test the JSON summarizer and the stack watchdog
         if: ${{ always() }}
         run: node --test scripts/summarize-playwright-json.test.mjs scripts/run-e2e.test.mjs scripts/report-stack-outage.test.mjs
+
+  # One-off operator action: close email through the authenticated application API.
+  # It is dispatched only with `specs=disable-email-channel`; the normal E2E suite is
+  # skipped so its global setup/teardown cannot alter the operator's chosen setting.
+  disable-email-channel:
+    name: Disable email channel (attested E2E target)
+    if: github.event_name == 'workflow_dispatch' && inputs.specs == 'disable-email-channel'
+    permissions:
+      contents: read
+    concurrency:
+      group: e2e-shared-stack
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: e2e
+    env:
+      E2E_API_URL: ${{ vars.E2E_API_URL }}
+      E2E_BASE_URL: ${{ vars.E2E_BASE_URL }}
+      E2E_TARGET_ID: ${{ vars.E2E_TARGET_ID }}
+      E2E_TARGET_DATABASE_FINGERPRINT: ${{ vars.E2E_TARGET_DATABASE_FINGERPRINT }}
+      E2E_SUPERADMIN_EMAIL: ${{ secrets.E2E_SUPERADMIN_EMAIL }}
+      E2E_SUPERADMIN_PASSWORD: ${{ secrets.E2E_SUPERADMIN_PASSWORD }}
+      E2E_SUPERADMIN_TOTP_SECRET: ${{ secrets.E2E_SUPERADMIN_TOTP_SECRET }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: Install the locked E2E dependencies
+        run: npm ci
+      - name: Typecheck E2E helper and operator action
+        run: npx tsc --noEmit -p tsconfig.json
+      - name: Disable email through the authenticated settings API and verify read-back
+        run: npx playwright test --config playwright.ops.config.ts
 
   # F6 — the install wizard, through its own UI. Deliberately its own job: the
   # specs need an installation that is **not** finished, so they run only when a
