@@ -1,0 +1,83 @@
+name: Config activation forensics (read-only)
+
+on:
+  push:
+    branches:
+      - arena/632fa7fe-help-desk-enterprise
+    paths:
+      - .github/workflows/config-activation-forensics.yml
+      - backend/scripts/config-activation-forensics.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  read-only-e2e-database-forensics:
+    name: Read-only E2E database forensics
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install the locked PostgreSQL client
+        run: npm ci
+
+      - name: Detect optional E2E SSH tunnel configuration
+        id: e2e-ssh
+        env:
+          E2E_SSH_PRIVATE_KEY: ${{ secrets.E2E_SSH_PRIVATE_KEY }}
+          E2E_SSH_HOST: ${{ secrets.E2E_SSH_HOST }}
+        run: |
+          if [ -n "${E2E_SSH_PRIVATE_KEY:-}" ] && [ -n "${E2E_SSH_HOST:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Query only allowlisted metadata in a read-only transaction
+        env:
+          DATABASE_URL: ${{ secrets.E2E_DATABASE_URL }}
+          CONFIG_ACTIVATION_FORENSICS_READ_ONLY: "true"
+          SSH_TUNNEL_ENABLED: ${{ steps.e2e-ssh.outputs.enabled }}
+          E2E_SSH_PRIVATE_KEY: ${{ secrets.E2E_SSH_PRIVATE_KEY }}
+          E2E_SSH_HOST: ${{ secrets.E2E_SSH_HOST }}
+          E2E_SSH_PORT: ${{ secrets.E2E_SSH_PORT }}
+          E2E_SSH_USER: ${{ secrets.E2E_SSH_USER }}
+          E2E_SSH_DB_PORT: ${{ secrets.E2E_SSH_DB_PORT }}
+        run: |
+          set -euo pipefail
+          set +x
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "::error title=Forensics unavailable::E2E_DATABASE_URL is not configured; no database query was attempted."
+            exit 1
+          fi
+          if [ "$SSH_TUNNEL_ENABLED" = "true" ]; then
+            mkdir -p "$RUNNER_TEMP/forensics-ssh"
+            printf '%s\n' "$E2E_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/forensics-ssh/key"
+            chmod 600 "$RUNNER_TEMP/forensics-ssh/key"
+            ssh -o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes \
+              -i "$RUNNER_TEMP/forensics-ssh/key" \
+              -p "${E2E_SSH_PORT:-22}" -N \
+              -L "15432:127.0.0.1:${E2E_SSH_DB_PORT:-5432}" \
+              "${E2E_SSH_USER:-root}@${E2E_SSH_HOST}" \
+              > "$RUNNER_TEMP/forensics-ssh/tunnel.log" 2>&1 &
+            tunnel_pid=$!
+            trap 'kill "$tunnel_pid" 2>/dev/null || true; rm -rf "$RUNNER_TEMP/forensics-ssh"' EXIT
+            node - <<'NODE'
+          const url = new URL(process.env.DATABASE_URL);
+          if (!['127.0.0.1', 'localhost'].includes(url.hostname) || url.port !== '15432') {
+            console.error('Refusing query: with the SSH tunnel enabled, E2E_DATABASE_URL must target the local tunnel.');
+            process.exit(2);
+          }
+          NODE
+          fi
+          node scripts/config-activation-forensics.mjs
