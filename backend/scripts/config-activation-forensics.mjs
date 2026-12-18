@@ -165,7 +165,7 @@ try {
 
   stage = 'config-version-metadata';
   const versions = await client.query(
-    `SELECT version, status::text AS status, "createdAt", "updatedAt", "activatedAt",
+    `SELECT id, version, status::text AS status, "createdAt", "updatedAt", "activatedAt",
             snapshot ->> 'rollbackOfVersion' AS rollback_of_version,
             snapshot ->> 'capturedAt' AS snapshot_captured_at,
             snapshot -> 'settings' -> $1 AS snapshot_setting_value,
@@ -282,6 +282,7 @@ try {
         configAuditCorrelation: auditRows,
         configAuditQueryError: auditQueryError,
         latestConfigVersions: versions.rows.map((row) => ({
+          id: row.id,
           version: row.version,
           status: row.status,
           createdAt: row.createdAt,
