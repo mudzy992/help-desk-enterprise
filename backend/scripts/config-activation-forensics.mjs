@@ -99,6 +99,28 @@ try {
       LIMIT 50`,
   );
 
+  stage = 'app-setting-duplicate-row-inventory';
+  const duplicateSettingRows = await client.query(
+    `WITH duplicate_keys AS (
+       SELECT key
+         FROM "AppSetting"
+        GROUP BY key
+       HAVING count(*) > 1
+        ORDER BY count(*) DESC, md5(key)
+        LIMIT 50
+     )
+     SELECT setting.key,
+            setting.id,
+            setting.scope::text AS scope,
+            setting."isSecret",
+            md5(setting.value::text) AS value_fingerprint,
+            setting."createdAt",
+            setting."updatedAt"
+       FROM "AppSetting" AS setting
+       JOIN duplicate_keys USING (key)
+      ORDER BY setting.key, setting."createdAt", setting.id`,
+  );
+
   stage = 'app-setting-relation-resolution';
   const relation = await client.query(`
     SELECT current_schema() AS current_schema,
@@ -377,6 +399,7 @@ try {
         emailSettingKey,
         settingRows: setting.rows,
         duplicateSettingKeys: duplicateSettingKeys.rows,
+        duplicateSettingRows: duplicateSettingRows.rows,
         emailSettingRows: emailSetting.rows,
         resolvedRelation: relation.rows,
         accessPathComparison,
