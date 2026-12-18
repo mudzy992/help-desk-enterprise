@@ -140,6 +140,30 @@ try {
      ORDER BY n.nspname, t.relname
   `);
 
+  stage = 'app-setting-index-physical-check';
+  const amcheckExtension = await client.query(
+    `SELECT extversion FROM pg_extension WHERE extname = 'amcheck'`,
+  );
+  let appSettingIndexCheck = { available: false, result: null, error: null };
+  if (amcheckExtension.rows.length > 0) {
+    try {
+      await client.query(
+        `SELECT bt_index_check($1::regclass, true)`,
+        ['public."AppSetting_key_key"'],
+      );
+      appSettingIndexCheck = { available: true, result: 'passed', error: null };
+    } catch (error) {
+      appSettingIndexCheck = {
+        available: true,
+        result: 'failed',
+        error: {
+          code: error?.code ? String(error.code) : 'unknown',
+          message: String(error?.message ?? 'unknown').replace(/\\s+/g, ' ').slice(0, 180),
+        },
+      };
+    }
+  }
+
   stage = 'app-setting-constraint-metadata';
   const constraints = await client.query(`
     SELECT conname AS constraint_name,
@@ -275,6 +299,7 @@ try {
         resolvedRelation: relation.rows,
         accessPathComparison,
         uniqueKeyIndexes: constraint.rows,
+        appSettingIndexCheck,
         constraints: constraints.rows,
         userTriggers: triggers.rows,
         configSnapshotSettingDiffs: snapshotDiff.rows,
