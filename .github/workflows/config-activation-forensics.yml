@@ -129,6 +129,12 @@ jobs:
             console.log('::warning title=Forensics inventory unavailable::The read-only query output was not valid JSON.');
             process.exit(0);
           }
+          const indexCheck = data.appSettingIndexCheck ?? {};
+          const duplicateGroups = data.duplicateSettingKeys ?? [];
+          const checkSummary = `amcheck=${indexCheck.result ?? 'not-run'}; error=${indexCheck.error?.code ?? 'none'}; duplicate-key-groups=${duplicateGroups.length}`;
+          const checkEscaped = checkSummary.replaceAll('%', '%25')
+            .replaceAll(':', '%3A').replaceAll(',', '%2C');
+          console.log(`::notice title=Post-repair AppSetting verification::${checkEscaped}`);
           for (const row of data.duplicateSettingRows ?? []) {
             const message = [
               `key=${row.key}`,
