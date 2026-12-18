@@ -3,6 +3,7 @@ import pg from 'pg';
 
 const { Pool } = pg;
 const settingKey = 'private.ticket.bulkActions.broadcast.requirePreview';
+const emailSettingKey = 'private.notifications.email.enabled';
 const forensicRequestIds = [
   '7dd4a9ec-78ca-45c4-b315-63e537f1049e',
   '3c50c13f-1a9f-4e19-a587-1276e646a07c',
@@ -70,6 +71,16 @@ try {
       WHERE key = $1
       ORDER BY "createdAt", id`,
     [settingKey],
+  );
+
+  stage = 'email-setting-row-state';
+  const emailSetting = await client.query(
+    `SELECT id, key, scope::text AS scope, "isSecret", value AS setting_value,
+            "createdAt", "updatedAt"
+       FROM "AppSetting"
+      WHERE key = $1
+      ORDER BY "createdAt", id`,
+    [emailSettingKey],
   );
 
   stage = 'app-setting-relation-resolution';
@@ -158,6 +169,7 @@ try {
             snapshot ->> 'rollbackOfVersion' AS rollback_of_version,
             snapshot ->> 'capturedAt' AS snapshot_captured_at,
             snapshot -> 'settings' -> $1 AS snapshot_setting_value,
+            snapshot -> 'settings' -> $2 AS snapshot_email_setting_value,
             snapshot -> 'scopes' AS snapshot_scopes,
             "snapshotHash" AS snapshot_hash,
             "snapshotBytes" AS snapshot_bytes,
@@ -167,17 +179,17 @@ try {
       WHERE version BETWEEN 300 AND 340 OR status = 'ACTIVE'
       ORDER BY version DESC
       LIMIT 60`,
-    [settingKey],
+    [settingKey, emailSettingKey],
   );
 
   stage = 'config-snapshot-diff';
   const snapshotDiff = await client.query(
     `WITH pairs(left_version, right_version) AS (
-       VALUES (305, 307), (307, 308), (308, 309)
+       VALUES (305, 306), (306, 307), (307, 308), (308, 309)
      ), snapshots AS (
        SELECT version, COALESCE(snapshot -> 'settings', '{}'::jsonb) AS settings
          FROM "ConfigVersion"
-        WHERE version IN (305, 307, 308, 309)
+        WHERE version IN (305, 306, 307, 308, 309)
      ), keys AS (
        SELECT pairs.left_version, pairs.right_version, setting.key AS setting_key
          FROM pairs
@@ -257,7 +269,9 @@ try {
         serverVersionNum: target.server_version_num,
         schema: target.schema_name,
         settingKey,
+        emailSettingKey,
         settingRows: setting.rows,
+        emailSettingRows: emailSetting.rows,
         resolvedRelation: relation.rows,
         accessPathComparison,
         uniqueKeyIndexes: constraint.rows,
@@ -276,6 +290,7 @@ try {
           rollbackOfVersion: row.rollback_of_version,
           snapshotCapturedAt: row.snapshot_captured_at,
           snapshotSettingValue: row.snapshot_setting_value,
+          snapshotEmailSettingValue: row.snapshot_email_setting_value,
           snapshotScopes: row.snapshot_scopes,
           snapshotHash: row.snapshot_hash,
           snapshotBytes: row.snapshot_bytes,
