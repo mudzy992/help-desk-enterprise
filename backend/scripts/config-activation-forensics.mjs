@@ -87,16 +87,15 @@ try {
 
   stage = 'app-setting-duplicate-key-summary';
   const duplicateSettingKeys = await client.query(
-    `SELECT CASE WHEN bool_or("isSecret") THEN '[redacted secret setting key]' ELSE key END AS key,
+    `SELECT md5(key) AS key_fingerprint,
             count(*)::int AS row_count,
-            count(DISTINCT value::text)::int AS distinct_value_count,
             bool_or("isSecret") AS has_secret_row,
             min("createdAt") AS first_created_at,
             max("createdAt") AS last_created_at
        FROM "AppSetting"
       GROUP BY key
      HAVING count(*) > 1
-      ORDER BY row_count DESC, key
+      ORDER BY row_count DESC, key_fingerprint
       LIMIT 50`,
   );
 
