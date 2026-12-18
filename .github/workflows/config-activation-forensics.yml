@@ -135,6 +135,19 @@ jobs:
           const checkEscaped = checkSummary.replaceAll('%', '%25')
             .replaceAll(':', '%3A').replaceAll(',', '%2C');
           console.log(`::notice title=Post-repair AppSetting verification::${checkEscaped}`);
+          for (const row of data.emailSettingRows ?? []) {
+            const message = `key=${row.key}; value=${JSON.stringify(row.setting_value)}; scope=${row.scope}; secret=${row.isSecret}; updated=${row.updatedAt}`;
+            console.log(`::notice title=Current email setting::${message.replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C')}`);
+          }
+          const activeVersion = (data.latestConfigVersions ?? []).find((version) => version.status === 'ACTIVE');
+          if (activeVersion) {
+            const message = `version=${activeVersion.version}; id=${activeVersion.id}; activated=${activeVersion.activatedAt}; snapshot_email=${JSON.stringify(activeVersion.snapshotEmailSettingValue)}; snapshot_catalog_entries=${activeVersion.snapshotScopes?.join('|') ?? 'unknown'}`;
+            console.log(`::notice title=Current active config version::${message.replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C')}`);
+          }
+          for (const version of (data.latestConfigVersions ?? []).slice(0, 8)) {
+            const message = `version=${version.version}; status=${version.status}; activated=${version.activatedAt ?? 'never'}; rollback_of=${version.rollbackOfVersion ?? 'none'}`;
+            console.log(`::notice title=Recent config history::${message.replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C')}`);
+          }
           for (const row of data.duplicateSettingRows ?? []) {
             const message = [
               `key=${row.key}`,
