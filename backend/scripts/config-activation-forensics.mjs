@@ -64,7 +64,8 @@ try {
             id, key, char_length(key) AS key_characters,
             octet_length(key) AS key_bytes,
             encode(convert_to(key, 'UTF8'), 'hex') AS key_utf8_hex,
-            scope::text AS scope, "isSecret", "createdAt", "updatedAt"
+            scope::text AS scope, "isSecret", value AS setting_value,
+            "createdAt", "updatedAt"
        FROM "AppSetting"
       WHERE key = $1
       ORDER BY "createdAt", id`,
@@ -154,8 +155,16 @@ try {
   stage = 'config-version-metadata';
   const versions = await client.query(
     `SELECT version, status::text AS status, "createdAt", "updatedAt", "activatedAt",
+            snapshot ->> 'rollbackOfVersion' AS rollback_of_version,
+            snapshot ->> 'capturedAt' AS snapshot_captured_at,
+            snapshot -> 'settings' -> $1 AS snapshot_setting_value,
+            snapshot -> 'scopes' AS snapshot_scopes,
+            "snapshotHash" AS snapshot_hash,
+            "snapshotBytes" AS snapshot_bytes,
+            "snapshotRedactedAt" AS snapshot_redacted_at,
             COALESCE((snapshot -> 'settings') ? $1, false) AS snapshot_contains_setting_key
        FROM "ConfigVersion"
+      WHERE version BETWEEN 300 AND 340 OR status = 'ACTIVE'
       ORDER BY version DESC
       LIMIT 60`,
     [settingKey],
@@ -187,7 +196,7 @@ try {
          LEFT JOIN "ConfigVersion" AS version
            ON audit."entityType" = 'config_version' AND audit."entityId" = version.id
         WHERE audit."requestId" = ANY($1::text[])
-           OR version.version IN (306, 308)
+           OR version.version BETWEEN 306 AND 309
         ORDER BY audit."createdAt", audit.id`,
       [forensicRequestIds],
     );
@@ -225,6 +234,13 @@ try {
           createdAt: row.createdAt,
           updatedAt: row.updatedAt,
           activatedAt: row.activatedAt,
+          rollbackOfVersion: row.rollback_of_version,
+          snapshotCapturedAt: row.snapshot_captured_at,
+          snapshotSettingValue: row.snapshot_setting_value,
+          snapshotScopes: row.snapshot_scopes,
+          snapshotHash: row.snapshot_hash,
+          snapshotBytes: row.snapshot_bytes,
+          snapshotRedactedAt: row.snapshot_redacted_at,
           snapshotContainsSettingKey: row.snapshot_contains_setting_key,
         })),
       },
