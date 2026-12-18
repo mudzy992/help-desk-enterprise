@@ -4,6 +4,12 @@ import pg from 'pg';
 const { Pool } = pg;
 const settingKey = 'private.ticket.bulkActions.broadcast.requirePreview';
 const forensicRequestIds = [
+  '7dd4a9ec-78ca-45c4-b315-63e537f1049e',
+  '3c50c13f-1a9f-4e19-a587-1276e646a07c',
+  '370db70a-1b8e-4dfa-ab3f-8db83837ff6f',
+  'a4c84ab6-7993-4f31-9849-e4a9717851a5',
+  '908d1fc8-6e46-4e33-959a-072d91698ef5',
+  '4a1a23d4-f98c-4332-9c5d-40347bc6c36e',
   '4588c98f-df4d-430b-9b9f-f5723d3de2d3',
   '777a0303-a251-45c4-ac98-ef66be4a0473',
 ];
