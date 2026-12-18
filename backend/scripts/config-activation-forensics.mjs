@@ -170,6 +170,44 @@ try {
     [settingKey],
   );
 
+  stage = 'config-snapshot-diff';
+  const snapshotDiff = await client.query(
+    `WITH pairs(left_version, right_version) AS (
+       VALUES (305, 307), (307, 308), (308, 309)
+     ), snapshots AS (
+       SELECT version, COALESCE(snapshot -> 'settings', '{}'::jsonb) AS settings
+         FROM "ConfigVersion"
+        WHERE version IN (305, 307, 308, 309)
+     ), keys AS (
+       SELECT pairs.left_version, pairs.right_version, setting.key AS setting_key
+         FROM pairs
+         JOIN snapshots AS left_snapshot ON left_snapshot.version = pairs.left_version
+         CROSS JOIN LATERAL jsonb_object_keys(left_snapshot.settings) AS setting(key)
+       UNION
+       SELECT pairs.left_version, pairs.right_version, setting.key AS setting_key
+         FROM pairs
+         JOIN snapshots AS right_snapshot ON right_snapshot.version = pairs.right_version
+         CROSS JOIN LATERAL jsonb_object_keys(right_snapshot.settings) AS setting(key)
+     ), differences AS (
+       SELECT keys.left_version, keys.right_version, keys.setting_key,
+              left_snapshot.settings -> keys.setting_key AS left_value,
+              right_snapshot.settings -> keys.setting_key AS right_value
+         FROM keys
+         JOIN snapshots AS left_snapshot ON left_snapshot.version = keys.left_version
+         JOIN snapshots AS right_snapshot ON right_snapshot.version = keys.right_version
+        WHERE left_snapshot.settings -> keys.setting_key
+              IS DISTINCT FROM right_snapshot.settings -> keys.setting_key
+     )
+     SELECT left_version, right_version, setting_key,
+            left_value IS NOT NULL AS left_value_present,
+            right_value IS NOT NULL AS right_value_present,
+            md5(COALESCE(left_value, 'null'::jsonb)::text) AS left_value_fingerprint,
+            md5(COALESCE(right_value, 'null'::jsonb)::text) AS right_value_fingerprint
+       FROM differences
+      ORDER BY left_version, right_version, setting_key
+      LIMIT 500`,
+  );
+
   stage = 'config-audit-correlation';
   const auditSchema = await client.query(
     `SELECT table_name, column_name
@@ -225,6 +263,7 @@ try {
         uniqueKeyIndexes: constraint.rows,
         constraints: constraints.rows,
         userTriggers: triggers.rows,
+        configSnapshotSettingDiffs: snapshotDiff.rows,
         configAuditSchema: auditSchema.rows,
         configAuditCorrelation: auditRows,
         configAuditQueryError: auditQueryError,
