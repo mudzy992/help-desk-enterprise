@@ -123,6 +123,8 @@ test("CI E2E radi na PR-u, scheduleu, dispatchu i na push u master — uz provje
   assert.equal(
     readJobCondition(workflow, "e2e"),
     "!cancelled() && inputs.integration_only != true && " +
+      "inputs.specs != 'disable-email-channel' && " +
+      "inputs.specs != 'repair-appsetting-index-4df52bff0f6b9e11' && " +
       "( (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true') || " +
       "(github.event_name == 'push' && github.ref == 'refs/heads/master' && " +
       "needs.changes.outputs.code == 'true') || " +

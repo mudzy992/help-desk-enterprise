@@ -1,5 +1,8 @@
+/* global AbortSignal, console, fetch */
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
+import process from 'node:process';
+import { URL } from 'node:url';
 import pg from 'pg';
 
 const { Client } = pg;

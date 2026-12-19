@@ -1,4 +1,6 @@
+/* global console */
 import { createHash } from 'node:crypto';
+import process from 'node:process';
 import pg from 'pg';
 
 const { Pool } = pg;
