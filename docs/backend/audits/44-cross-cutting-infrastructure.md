@@ -329,3 +329,7 @@ PR #211 je na `df3236a` dobio zeleni CI run [`49537721179`](https://github.com/m
 ### W1.8 post-review korekcija — 2026-12-19
 
 Nezavisna provjera reprodukovala je lifecycle false negative za contract SQL unutar dollar-quoted `DO` tijela, te utvrdila da `unknown` SQL prolazi validaciju bez upozorenja. Korekcija i regresijski dokaz su evidentirani u [481 §6](../implementation/481-w18-ba-xcut-13-migration-lifecycle.md): executable PL/pgSQL ostaje vidljiv, dinamički `EXECUTE` zahtijeva contract approval, a unknown naredbe odbacuju CI gate. Prethodni opis/rezultati u ovom auditu i implementacijskom izvještaju opisuju originalni merge i nisu dokaz korekcije. Trenutni lokalni korpus: 155 migracija, 17/17 lifecycle testova; PR [#215](https://github.com/mudzy992/help-desk-enterprise/pull/215) otvoren je; CI i redeploy još nisu dokazani.
+
+### W1.9 post-review korekcija — 2026-12-19
+
+Nezavisna reproba je pokazala da novi datum „danas” koji sortira ispred zamrznutog maksimuma prolazi kad se `order.json` ažurira, i da nedostajući/prazan order manifest prolazi kao valjan. U [482 §8](../implementation/482-w19-ba-xcut-14-migration-timeline.md) evidentirana je korekcija: novi prefiks mora biti na dan baseline snapshot-a ili kasniji, bez budućeg datuma; release-order manifest mora biti potpun i tačan, a stale historijsko prihvatanje ne prolazi tiho. Lokalni testsuite je 14/14, stvarni korpus gate je zelen; PR/CI/redeploy korekcije nisu još dokazani. Nema migracije.

@@ -90,3 +90,16 @@ Testovi, na stvarnom korpusu gdje je to ikako moguće:
 - **Dug se ne smanjuje sam**: 105 budućih prefiksa ostaje zamrznuto. Smanjuje se samo tako što nove migracije više nisu buduće — gate to sada čini nemogućim.
 - Prihvaćena 4 defekta ostaju dok se ne odluči namjerna, koordinisana sanacija (npr. jednokratni baseline squash sa eksplicitnim approvalom). To nije posao jednog paketa i ne smije se raditi usput.
 - `scripts/check-client-neutral.mjs` i `perf-smoke.yml` imenuju migration direktorije po imenu; gate ne provjerava te reference. Ako se ikada bude radio rename, to je mjesto gdje treba pogledati — danas je namjerno izvan dosega jer rename nije dozvoljen.
+
+## 8. Nezavisna post-review provjera — 2026-12-19
+
+Ponovna provjera je našla dvije rupe u zatvorenom gateu:
+
+1. **Nov timestamp „danas” mogao je zaobići historijski maksimum.** Reprodukcija sa zamrznutim prefiksima `20260101090000` i `20280117120000` te novim `20261029090000_new_written_today` vratila je `problems: []` kada je `order.json` ažuriran tom sortirajućom listom. Nova migracija nije bila buduća, ali je sortirala prije newest prefiksa. Gate sada dopušta novi prefiks dana baseline snapshot-a ili kasniji, sve dok nije budući; odbija datum prije snapshot-a (`nova-migracija-ne-sortira-poslije-baselinea`). Budući prefiksi u postojećem baselineu su historijski zapisi, ne dokaz da su takve migracije još na čekanju. Test potvrđuje da današnji prefiks prolazi uz postojeći 2028 prefiks, a datum prije snapshot-a pada.
+2. **Nedostajući/nepotpun release-order manifest prolazio je.** I `order = {}` i `{ migrations: [] }` vraćali su `problems: []`; CLI je uz to gutao grešku čitanja `order.json` i zamjenjivao je praznim objektom. Gate sada zahtijeva niz sa tačnim brojem i redom svih migracija, prijavljuje nepotpun manifest, a CLI ne potiskuje I/O/JSON greške.
+
+Stale ili bez razloga prihvaćeni historical defects sada ne nestaju tiho: baseline acceptance mora odgovarati aktivnom problemu, imati reason i koristiti se; zastarjeli waiver je greška. Testovi pokrivaju stale acceptance.
+
+**Operativna posljedica:** najveći zamrznuti prefiks je `20280118120000`, dok je današnji datum `2026-12-19`. Zato trenutno ne postoji legalan obični 14-cifreni prefix koji istovremeno sortira poslije tog maksimuma i nije budući. Korekcija ne uvodi budući prefix, ne preimenuje historiju i ne dodaje migraciju; ona zatvara tihi backdating put i ostavlja svaku novu migration-directory promjenu fail-closed dok se ne odobri zasebna timeline politika. Ovo je posljedica postojeće baseline politike, ne prešutna iznimka.
+
+Lokalni dokaz nakon korekcije: `migration-timestamps.test.mjs` **14/14**; `db:migration-timeline:check` prolazi na 155 migracijama, 106 budućih (baseline freeze), 4 odobrena historijska defekta, 0 novih budućih. Nema schema migracije ni DB izmjena. CI/redeploy za ovu post-review korekciju još nisu potvrđeni.

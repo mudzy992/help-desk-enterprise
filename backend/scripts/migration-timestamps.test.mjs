@@ -19,6 +19,8 @@ import {
 */
 const now = Date.UTC(2026, 9, 29); // 2026-10-29
 const baselineFor = (migrations) => buildBaseline(migrations, now);
+const validateWithOrder = (migrations, baseline, order = { migrations: prismaOrder(migrations) }, at = now) =>
+  validateMigrationTimestamps(migrations, baseline, order, at);
 
 test("14 cifara mora biti stvarni datum i stvarno vrijeme", () => {
   assert.equal(parseMigrationPrefix("20260101120000_ok").valid, true);
@@ -36,11 +38,30 @@ test("novi buduci timestamp je greska, zamrznuti postojeca dug ostaje", () => {
   const migrations = ["20260101090000_a", "20280117120000_z"];
   const baseline = baselineFor(migrations);
   // The snapshot accepts the debt that already exists …
-  assert.deepEqual(validateMigrationTimestamps(migrations, baseline, {}, now).problems, []);
+  assert.deepEqual(validateWithOrder(migrations, baseline).problems, []);
   // … and rejects a brand-new migration that claims a later day.
   const withNew = [...migrations, "20270101090000_b"].sort();
-  const problems = validateMigrationTimestamps(withNew, baseline, {}, now).problems;
+  const problems = validateWithOrder(withNew, baseline).problems;
   assert.ok(problems.some((item) => item.startsWith("20270101090000_b: ") && item.includes(timestampCodes.newMigrationInFuture)));
+});
+
+test("današnji timestamp ostaje dozvoljen uprkos historijskom future-prefiksu; datumi prije baselinea padaju", () => {
+  const migrations = ["20260101090000_a", "20280117120000_z"];
+  const baseline = baselineFor(migrations);
+  const currentDay = [...migrations, "20261029090000_new_written_today"].sort();
+  assert.deepEqual(validateMigrationTimestamps(currentDay, baseline, { migrations: currentDay }, now).problems, []);
+  const beforeBaseline = [...migrations, "20261028090000_backdated"].sort();
+  const problems = validateMigrationTimestamps(beforeBaseline, baseline, { migrations: beforeBaseline }, now).problems;
+  assert.ok(problems.some((item) => item.includes(timestampCodes.newMigrationOutOfOrder)));
+});
+
+test("prazan ili nedostajući release-order manifest se odbija", () => {
+  const migrations = ["20260101090000_a"];
+  const baseline = baselineFor(migrations);
+  for (const order of [{}, { migrations: [] }]) {
+    const problems = validateMigrationTimestamps(migrations, baseline, order, now).problems;
+    assert.ok(problems.some((item) => item.includes("release-order-manifest-nedostaje-ili-je-nepotpun")));
+  }
 });
 
 test("odobren je samo jedan tačno imenovan future-prefix izuzetak; novi future prefiksi i dalje padaju", () => {
@@ -48,38 +69,38 @@ test("odobren je samo jedan tačno imenovan future-prefix izuzetak; novi future 
   const migrations = [exact.previousLatest, exact.migration].sort();
   const baseline = baselineFor(migrations);
   baseline.futurePrefixExceptions = [{ ...exact }];
-  assert.deepEqual(validateMigrationTimestamps(migrations, baseline, {}, now).problems, []);
+  assert.deepEqual(validateWithOrder(migrations, baseline).problems, []);
 
   const arbitrary = [...migrations, "20280119120000_w117_another_operation"].sort();
-  const arbitraryProblems = validateMigrationTimestamps(arbitrary, baseline, {}, now).problems;
+  const arbitraryProblems = validateWithOrder(arbitrary, baseline).problems;
   assert.ok(arbitraryProblems.some((item) => item.startsWith("20280119120000_w117_another_operation: ")
     && item.includes(timestampCodes.newMigrationInFuture)));
   assert.ok(arbitraryProblems.some((item) => item.includes(timestampCodes.futureCountGrew)));
 
   const samePrefixDifferentName = [...migrations, "20280118120000_another_migration"].sort();
-  const collisionProblems = validateMigrationTimestamps(samePrefixDifferentName, baseline, {}, now).problems;
+  const collisionProblems = validateWithOrder(samePrefixDifferentName, baseline).problems;
   assert.ok(collisionProblems.some((item) => item.includes(timestampCodes.duplicatePrefix)));
   assert.ok(collisionProblems.some((item) => item.includes(timestampCodes.newMigrationInFuture)));
 
   const sameNameDifferentPrefix = [exact.previousLatest, "20280119120000_w117_cli_operation_checkpoints"].sort();
-  const changedProblems = validateMigrationTimestamps(sameNameDifferentPrefix, baseline, {}, now).problems;
+  const changedProblems = validateWithOrder(sameNameDifferentPrefix, baseline).problems;
   assert.ok(changedProblems.some((item) => item.includes(timestampCodes.prefixChanged)));
 
   const unrecordedBaseline = { ...baseline };
   delete unrecordedBaseline.futurePrefixExceptions;
-  assert.ok(validateMigrationTimestamps(migrations, unrecordedBaseline, {}, now).problems
+  assert.ok(validateWithOrder(migrations, unrecordedBaseline).problems
     .some((item) => item.includes(timestampCodes.futurePrefixExceptionNotExact)));
 });
 
 test("promjena postojeceg prefiksa je greska — istorija se ne relabeluje", () => {
   const baseline = baselineFor(["20260101090000_a"]);
-  const problems = validateMigrationTimestamps(["20260201090000_a"], baseline, {}, now).problems;
+  const problems = validateWithOrder(["20260201090000_a"], baseline).problems;
   assert.ok(problems.some((item) => item.includes(timestampCodes.prefixChanged)));
 });
 
 test("duplikat prefiksa je prijavljen po imenu, a baseline ga moze prihvatiti tacno", () => {
   const migrations = ["20260101090000_a", "20260101090000_b"];
-  const problems = validateMigrationTimestamps(migrations, baselineFor(migrations), {}, now).problems;
+  const problems = validateWithOrder(migrations, baselineFor(migrations)).problems;
   assert.equal(problems.length, 1);
   assert.ok(problems[0]?.includes(timestampCodes.duplicatePrefix));
 
@@ -87,16 +108,19 @@ test("duplikat prefiksa je prijavljen po imenu, a baseline ga moze prihvatiti ta
   baseline.accepted = [
     { migration: "20260101090000_b", code: timestampCodes.duplicatePrefix, reason: "primijenjeno prije gatea" },
   ];
-  assert.deepEqual(validateMigrationTimestamps(migrations, baseline, {}, now).problems, []);
+  assert.deepEqual(validateWithOrder(migrations, baseline).problems, []);
   // A different code does not match: acceptance is per defect, not per file.
   baseline.accepted = [
     { migration: "20260101090000_b", code: timestampCodes.invalidTime, reason: "pogrešan kod" },
   ];
-  assert.equal(validateMigrationTimestamps(migrations, baseline, {}, now).problems.length, 1);
+  const rejected = validateWithOrder(migrations, baseline).problems;
+  assert.equal(rejected.length, 2);
+  assert.ok(rejected.some((item) => item.includes(timestampCodes.duplicatePrefix)));
+  assert.ok(rejected.some((item) => item.includes(timestampCodes.acceptanceStale)));
 });
 
 test("baseline koji pominje migraciju koje nema je greska", () => {
-  const problems = validateMigrationTimestamps(["20260101090000_a"], baselineFor(["20260101090000_a", "20260201090000_gone"]), {}, now)
+  const problems = validateWithOrder(["20260101090000_a"], baselineFor(["20260101090000_a", "20260201090000_gone"]))
     .problems;
   assert.ok(problems.some((item) => item.includes(timestampCodes.baselineStale)));
 });
@@ -169,15 +193,20 @@ test("negativni dokaz: nova buduca migracija i novi duplikat padaju na stvarnom 
   const baseline = JSON.parse(await readFile(new URL("../../ops/migrations/timeline-baseline.json", import.meta.url), "utf8"));
 
   const future = [...migrations, "20290101090000_brand_new"].sort();
-  const futureProblems = validateMigrationTimestamps(future, baseline, {}, now).problems;
+  const futureProblems = validateWithOrder(future, baseline).problems;
   assert.ok(futureProblems.some((item) => item.includes(timestampCodes.newMigrationInFuture)));
 
+  const baselineDay = baseline.takenAt.slice(0, 10).replaceAll("-", "");
+  const currentDay = [...migrations, `${baselineDay}090000_new_written_today`].sort();
+  const currentDayProblems = validateMigrationTimestamps(currentDay, baseline, { migrations: currentDay }, Date.parse(`${baseline.takenAt.slice(0, 10)}T12:00:00Z`)).problems;
+  assert.deepEqual(currentDayProblems, []);
+
   const duplicate = [...migrations, `${migrations.at(-1)?.slice(0, 14)}_another`].sort();
-  const duplicateProblems = validateMigrationTimestamps(duplicate, baseline, {}, now).problems;
+  const duplicateProblems = validateWithOrder(duplicate, baseline).problems;
   assert.ok(duplicateProblems.some((item) => item.includes(timestampCodes.duplicatePrefix)));
 
   const impossible = [...migrations, "20261231250000_clock_that_never_was"].sort();
-  const timeProblems = validateMigrationTimestamps(impossible, baseline, {}, now).problems;
+  const timeProblems = validateWithOrder(impossible, baseline).problems;
   assert.ok(timeProblems.some((item) => item.includes(timestampCodes.invalidTime)));
 });
 /*

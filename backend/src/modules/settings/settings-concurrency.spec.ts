@@ -43,8 +43,6 @@ describe('settings concurrency and previews (W3.59, BA-settings-09)', () => {
       },
     }) as unknown as AuthenticatedHttpRequest;
   const request = asRequest('admin-1');
-  const reason = { reason: 'izmjena konfiguracije', actorUserId: 'admin-1' };
-
   const createHarness = () => {
     const memory = createInMemorySettingsPrisma();
     const published: SettingsUpdatedRealtimePayload[] = [];

@@ -74,6 +74,9 @@ export const timestampCodes = Object.freeze({
   futurePrefixExceptionNotExact: "izuzetak-buduceg-prefiksa-nije-tacan",
   futurePrefixExceptionMigrationMissing: "migracija-odobrenog-izuzetka-nedostaje",
   orderDrift: "release-redoslijed-se-razlikuje-od-zapisanog",
+  orderManifestIncomplete: "release-order-manifest-nedostaje-ili-je-nepotpun",
+  newMigrationOutOfOrder: "nova-migracija-ne-sortira-poslije-baselinea",
+  acceptanceStale: "baseline-odobrenje-je-zastarjelo-ili-nepotpuno",
   baselineStale: "baseline-pominje-migraciju-koje-nema",
 });
 
@@ -167,9 +170,13 @@ export function validateMigrationTimestamps(migrations, baseline = {}, order = {
   const accepted = new Map(
     (baseline.accepted ?? []).map((item) => [`${item.migration}\u0000${item.code}`, item]),
   );
+  const usedAccepted = new Set();
   const knownDefects = [];
 
   const frozen = baseline.prefixes ?? {};
+  const baselineDay = typeof baseline.takenAt === "string" && /^\d{4}-\d{2}-\d{2}/u.test(baseline.takenAt)
+    ? baseline.takenAt.slice(0, 10).replaceAll("-", "")
+    : null;
   const recordedExceptionValue = baseline.futurePrefixExceptions;
   const recordedExceptions = Array.isArray(recordedExceptionValue) ? recordedExceptionValue : [];
   const exceptionPolicyPresent = Object.prototype.hasOwnProperty.call(baseline, "futurePrefixExceptions");
@@ -196,6 +203,9 @@ export function validateMigrationTimestamps(migrations, baseline = {}, order = {
   for (const [name, result] of parsed) {
     if (!result.valid) continue;
     const known = frozen[migrationSuffix(name)];
+    if (known === undefined && baselineDay !== null && result.prefix.slice(0, 8) < baselineDay) {
+      problems.push(`${name}: ${timestampCodes.newMigrationOutOfOrder} (${result.prefix.slice(0, 8)} < baseline date ${baseline.takenAt})`);
+    }
     if (known !== undefined && known !== result.prefix) {
       // The same migration, a different prefix: Prisma has the old name recorded in
       // `_prisma_migrations` on every database that ran it, and would run it again.
@@ -228,16 +238,27 @@ export function validateMigrationTimestamps(migrations, baseline = {}, order = {
     const [subject, rest] = [problem.slice(0, problem.indexOf(": ")), problem.slice(problem.indexOf(": ") + 2)];
     if (!subject || !rest) continue;
     for (const code of Object.values(timestampCodes)) {
-      if (rest.startsWith(code) && accepted.has(`${subject}\u0000${code}`)) {
-        knownDefects.push({ migration: subject, code, reason: accepted.get(`${subject}\u0000${code}`).reason });
+      const key = `${subject}\u0000${code}`;
+      const acceptance = accepted.get(key);
+      if (rest.startsWith(code) && typeof acceptance?.reason === "string" && acceptance.reason.trim()) {
+        knownDefects.push({ migration: subject, code, reason: acceptance.reason });
+        usedAccepted.add(key);
         problems.splice(problems.indexOf(problem), 1);
         break;
       }
     }
   }
+  for (const [key, acceptance] of accepted) {
+    if (!usedAccepted.has(key)) {
+      problems.push(`${acceptance.migration}: ${timestampCodes.acceptanceStale} (${acceptance.code ?? "missing code or reason"})`);
+    }
+  }
 
   const recorded = Array.isArray(order.migrations) ? order.migrations : [];
-  if (recorded.length > 0 && recorded.join("\n") !== migrations.join("\n")) {
+  if (!Array.isArray(order.migrations) || recorded.length !== migrations.length) {
+    problems.push(`${timestampCodes.orderManifestIncomplete}: ${recorded.length} recorded for ${migrations.length} migrations`);
+  }
+  if (recorded.join("\n") !== migrations.join("\n")) {
     const firstDifference = recorded.findIndex((name, index) => name !== migrations[index]);
     const index = firstDifference === -1 ? Math.min(recorded.length, migrations.length) : firstDifference;
     problems.push(
@@ -303,19 +324,14 @@ async function main() {
   }
 
   const baseline = JSON.parse(await readFile(baselinePath, "utf8"));
-  let order = {};
-  try {
-    order = JSON.parse(await readFile(orderPath, "utf8"));
-  } catch {
-    order = {};
-  }
+  const order = JSON.parse(await readFile(orderPath, "utf8"));
   const result = validateMigrationTimestamps(migrations, baseline, order);
   if (result.problems.length > 0) throw new Error(result.problems.join("\n"));
   console.log(
     `✓ migration timeline: ${migrations.length} migracija, ${result.futureDated} još budućih od ` +
       `${baseline.futureDated?.count ?? 0} zamrznutih baseline-om (${result.knownDefects.length} prihvaćenih ` +
       `istorijskih defekata), 0 novih budućih; ` +
-      `sljedeći prefiks mora biti > ${result.nextMinimumPrefix} i ≤ danas`,
+      `novi prefiks mora biti na dan baseline snapshot-a ili kasnije, najviše danas`,
   );
 }
 

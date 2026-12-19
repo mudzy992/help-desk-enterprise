@@ -1,7 +1,7 @@
 {
   "version": 1,
   "takenAt": "2026-10-29T00:00:00.000Z",
-  "rule": "existing prefixes are frozen; a new migration must be dated the day it is written, must sort after the newest prefix, and may not share its 14 digits with another migration; the sole future-prefix exception is 20280118120000_w117_cli_operation_checkpoints and is not deployment approval",
+  "rule": "existing prefixes are frozen; a new migration must be dated on or after the baseline snapshot day and no later than the day it is written; historical future prefixes do not impose a new-prefix lower bound, and may not share its 14 digits with another migration; the sole future-prefix exception is 20280118120000_w117_cli_operation_checkpoints and is not deployment approval",
   "futureDated": {
     "count": 106,
     "migrations": [

@@ -254,12 +254,10 @@ describe('both shapes of the owner rule agree on stored paths (W7.35)', () => {
     }[];
   };
 
-  type Where = Record<string, Record<string, unknown>>;
-
   const permissionKeysOf = permissionKeys.problemManage;
 
   /** Evaluates exactly the operators `eligibleProblemOwnerWhere` emits. */
-  function matchesFilter(where: unknown, candidate: Candidate, unitPath: string | null, groupId: string): boolean {
+  function matchesFilter(where: unknown, candidate: Candidate): boolean {
     const filter = where as {
       isActive: boolean;
       anonymizedAt: unknown;
@@ -407,7 +405,7 @@ describe('both shapes of the owner rule agree on stored paths (W7.35)', () => {
 
   it.each(cases)('agrees for: $name', ({ candidate }) => {
     const where = eligibleProblemOwnerWhere({ groupId, unitPath });
-    const filter = matchesFilter(where, candidate, unitPath, groupId);
+    const filter = matchesFilter(where, candidate);
     const exact = evaluateProblemOwnerEligibility({
       userId: 'owner-1',
       groupId,
@@ -440,8 +438,6 @@ describe('both shapes of the owner rule agree on stored paths (W7.35)', () => {
         groupIds: [groupId],
         assignments: [manager('/Korisnici')],
       },
-      unitPath,
-      groupId,
     );
     expect(scoped).toBe(true);
   });

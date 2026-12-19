@@ -5,11 +5,7 @@ import { AUTHENTICATED_PRINCIPAL_REQUEST_KEY } from '../authentication/authentic
 import { SessionAuthenticationGuard } from '../authentication/session-authentication.guard';
 import { authorizationDecisionReasons } from './authorization-decision-reason';
 import { authorizationRoleKeys, permissionKeys } from './authorization.constants';
-import { authorizeHttpExecution } from './authorize-http-execution';
 import { readAuthorizationRequirements } from './read-authorization-requirements';
-import { RequireOrganizationalUnitScope } from './require-organizational-unit-scope.decorator';
-import { RequirePermissions } from './require-permissions.decorator';
-import { RequireRoles } from './require-roles.decorator';
 import { RoleGuard } from './role.guard';
 import { SlaComplianceController } from '../sla/sla-compliance.controller';
 import { ReportsController } from '../reports/reports.controller';

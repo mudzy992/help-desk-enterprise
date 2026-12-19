@@ -3,15 +3,26 @@ import { loadBlockedSlaScanTicketIds, recordSlaScanFailure } from './sla-scan-fa
 
 describe('SLA scan failure quarantine', () => {
   it('backs off transient failures and quarantines the third failure', async () => {
-    const rows = new Map<string, any>();
+    type FailureRow = {
+      ticketId: string;
+      phase: 'scan' | 'backfill';
+      attempts: number;
+      lastError: string;
+      lastFailedAt: Date;
+      nextAttemptAt: Date | null;
+      quarantinedAt: Date | null;
+    };
+    type UniqueArgs = { where: { ticketId: string } };
+    type UpsertArgs = UniqueArgs & { create: FailureRow; update: Partial<FailureRow> };
+    const rows = new Map<string, FailureRow>();
     const delegate = {
-      findUnique: jest.fn(async ({ where }: any) => rows.get(where.ticketId) ?? null),
-      upsert: jest.fn(async ({ where, create, update }: any) => {
-        const row = rows.has(where.ticketId) ? { ...rows.get(where.ticketId), ...update } : { ...create };
+      findUnique: jest.fn(async ({ where }: UniqueArgs) => rows.get(where.ticketId) ?? null),
+      upsert: jest.fn(async ({ where, create, update }: UpsertArgs) => {
+        const row = rows.has(where.ticketId) ? { ...rows.get(where.ticketId)!, ...update } : { ...create };
         rows.set(where.ticketId, row);
         return row;
       }),
-      findMany: jest.fn(async () => [...rows.entries()].map(([ticketId, row]) => ({ ticketId, ...row }))),
+      findMany: jest.fn(async () => [...rows.values()]),
       deleteMany: jest.fn(),
     };
     const prisma = { slaScanFailure: delegate } as never;
@@ -22,7 +33,7 @@ describe('SLA scan failure quarantine', () => {
       expect((await loadBlockedSlaScanTicketIds(prisma, ['poison'], now)).has('poison')).toBe(true);
       await recordSlaScanFailure(prisma, { ticketId: 'poison', phase: 'scan', error: new Error('bad'), now });
       expect(await recordSlaScanFailure(prisma, { ticketId: 'poison', phase: 'scan', error: new Error('bad'), now })).toEqual({ attempts: 3, quarantined: true });
-      expect(rows.get('poison').quarantinedAt).toEqual(now);
+      expect(rows.get('poison')?.quarantinedAt).toEqual(now);
     } finally {
       log.mockRestore();
     }
