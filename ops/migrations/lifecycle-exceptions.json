@@ -82,6 +82,14 @@
       "approval": "W1.8 legacy baseline 2026-10-29: izvrsena prije nego je expand/backfill/contract gate postojao; fazni redoslijed unutar jednog fajla prihvacen jer se migracija izvrsava kao one-shot release prije rollouta, ne uporedo sa starom aplikacijom"
     },
     {
+      "migration": "20271221100000_w372_change_log_chain",
+      "sha256": "50412c1f61a8b73b40f27bd29bc2c4494d8f0b360d40eeea5a6482bf21abce1c",
+      "codes": [
+        "mijesane-faze-bez-izuzetka"
+      ],
+      "approval": "BA-xcut-13 retroaktivna lifecycle klasifikacija: postojeći W3.72 migration.sql zamjenjuje pet ChangeLog/maintenance/checkpoint triggera (DROP TRIGGER pa CREATE TRIGGER) uz add-only schema/functione. Ovo je namjerni enforcement cutover u jednom migration deployu; hash veže izuzetak za tačan istorijski fajl. Nema promjene podataka ni nove migracije."
+    },
+    {
       "migration": "20271201170000_report_schedule_run_tombstone",
       "sha256": "7acd144bf81cb17401ba3b82625ce161f7edf02bd1607cd3cbb06f123753990e",
       "codes": [

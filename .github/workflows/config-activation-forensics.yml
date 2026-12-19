@@ -1,0 +1,174 @@
+name: Config activation forensics (read-only)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - arena/632fa7fe-help-desk-enterprise
+    paths:
+      - .github/workflows/config-activation-forensics.yml
+      - backend/scripts/config-activation-forensics.mjs
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  read-only-e2e-database-forensics:
+    name: Read-only E2E database forensics
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install the locked PostgreSQL client
+        run: npm ci
+
+      - name: Detect optional E2E SSH tunnel configuration
+        id: e2e-ssh
+        env:
+          E2E_SSH_PRIVATE_KEY: ${{ secrets.E2E_SSH_PRIVATE_KEY }}
+          E2E_SSH_HOST: ${{ secrets.E2E_SSH_HOST }}
+        run: |
+          if [ -n "${E2E_SSH_PRIVATE_KEY:-}" ] && [ -n "${E2E_SSH_HOST:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Query only allowlisted metadata in a read-only transaction
+        env:
+          DATABASE_URL: ${{ secrets.E2E_DATABASE_URL }}
+          CONFIG_ACTIVATION_FORENSICS_READ_ONLY: "true"
+          SSH_TUNNEL_ENABLED: ${{ steps.e2e-ssh.outputs.enabled }}
+          E2E_SSH_PRIVATE_KEY: ${{ secrets.E2E_SSH_PRIVATE_KEY }}
+          E2E_SSH_HOST: ${{ secrets.E2E_SSH_HOST }}
+          E2E_SSH_PORT: ${{ secrets.E2E_SSH_PORT }}
+          E2E_SSH_USER: ${{ secrets.E2E_SSH_USER }}
+          E2E_SSH_DB_PORT: ${{ secrets.E2E_SSH_DB_PORT }}
+        run: |
+          set -euo pipefail
+          set +x
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "::error title=Forensics unavailable::E2E_DATABASE_URL is not configured; no database query was attempted."
+            exit 1
+          fi
+          if [ "$SSH_TUNNEL_ENABLED" = "true" ]; then
+            mkdir -p "$RUNNER_TEMP/forensics-ssh"
+            printf '%s\n' "$E2E_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/forensics-ssh/key"
+            chmod 600 "$RUNNER_TEMP/forensics-ssh/key"
+            ssh -o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes \
+              -i "$RUNNER_TEMP/forensics-ssh/key" \
+              -p "${E2E_SSH_PORT:-22}" -N \
+              -L "15432:127.0.0.1:${E2E_SSH_DB_PORT:-5432}" \
+              "${E2E_SSH_USER:-root}@${E2E_SSH_HOST}" \
+              > "$RUNNER_TEMP/forensics-ssh/tunnel.log" 2>&1 &
+            tunnel_pid=$!
+            trap 'kill "$tunnel_pid" 2>/dev/null || true; rm -rf "$RUNNER_TEMP/forensics-ssh"' EXIT
+            tunnel_ready=false
+            for attempt in $(seq 1 30); do
+              if node -e 'const socket = require("node:net").connect(15432, "127.0.0.1"); socket.setTimeout(1000); socket.once("connect", () => { socket.destroy(); process.exit(0); }); socket.once("error", () => process.exit(1)); socket.once("timeout", () => { socket.destroy(); process.exit(1); });'; then
+                tunnel_ready=true
+                break
+              fi
+              if ! kill -0 "$tunnel_pid" 2>/dev/null; then
+                echo "SSH tunnel exited before becoming ready; database query was not attempted."
+                exit 1
+              fi
+              sleep 1
+            done
+            if [ "$tunnel_ready" != "true" ]; then
+              echo "SSH tunnel did not become ready within 30 seconds; database query was not attempted."
+              exit 1
+            fi
+            node - <<'NODE'
+          const url = new URL(process.env.DATABASE_URL);
+          if (!['127.0.0.1', 'localhost'].includes(url.hostname) || url.port !== '15432') {
+            console.error('Refusing query: with the SSH tunnel enabled, E2E_DATABASE_URL must target the local tunnel.');
+            process.exit(2);
+          }
+          NODE
+          fi
+          set +e
+          REPORT_PATH="$RUNNER_TEMP/config-activation-forensics.md"
+          REPORT=$(node scripts/config-activation-forensics.mjs 2>&1)
+          RESULT=$?
+          set -e
+          {
+            printf '# Config activation forensics report\n\n'
+            printf -- '- Commit: `%s`\n' "$GITHUB_SHA"
+            printf -- '- Exit code: `%s`\n\n' "$RESULT"
+            printf '```text\n%s\n```\n' "$REPORT"
+          } > "$REPORT_PATH"
+          printf '%s\n' "$REPORT" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$RESULT"
+
+      - name: Surface duplicate-key inventory as check annotations
+        if: always()
+        working-directory: .
+        run: |
+          node --input-type=module - "$RUNNER_TEMP/config-activation-forensics.md" <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const report = readFileSync(process.argv[2], 'utf8');
+          const match = report.match(/```text\n([\s\S]*?)\n```/u);
+          if (!match) {
+            console.log('::warning title=Forensics inventory unavailable::No JSON report was written by the read-only query.');
+            process.exit(0);
+          }
+          let data;
+          try { data = JSON.parse(match[1]); } catch {
+            console.log('::warning title=Forensics inventory unavailable::The read-only query output was not valid JSON.');
+            process.exit(0);
+          }
+          const indexCheck = data.appSettingIndexCheck ?? {};
+          const duplicateGroups = data.duplicateSettingKeys ?? [];
+          const checkSummary = `amcheck=${indexCheck.result ?? 'not-run'}; error=${indexCheck.error?.code ?? 'none'}; duplicate-key-groups=${duplicateGroups.length}`;
+          const checkEscaped = checkSummary.replaceAll('%', '%25')
+            .replaceAll(':', '%3A').replaceAll(',', '%2C');
+          console.log(`::notice title=Post-repair AppSetting verification::${checkEscaped}`);
+          for (const row of data.emailSettingRows ?? []) {
+            const message = `key=${row.key}; value=${JSON.stringify(row.setting_value)}; scope=${row.scope}; secret=${row.isSecret}; updated=${row.updatedAt}`;
+            console.log(`::notice title=Current email setting::${message.replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C')}`);
+          }
+          const activeVersion = (data.latestConfigVersions ?? []).find((version) => version.status === 'ACTIVE');
+          if (activeVersion) {
+            const message = `version=${activeVersion.version}; id=${activeVersion.id}; activated=${activeVersion.activatedAt}; snapshot_email=${JSON.stringify(activeVersion.snapshotEmailSettingValue)}; snapshot_catalog_entries=${activeVersion.snapshotScopes?.join('|') ?? 'unknown'}`;
+            console.log(`::notice title=Current active config version::${message.replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C')}`);
+          }
+          for (const version of (data.latestConfigVersions ?? []).slice(0, 8)) {
+            const message = `version=${version.version}; status=${version.status}; activated=${version.activatedAt ?? 'never'}; rollback_of=${version.rollbackOfVersion ?? 'none'}`;
+            console.log(`::notice title=Recent config history::${message.replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C')}`);
+          }
+          for (const row of data.duplicateSettingRows ?? []) {
+            const message = [
+              `key=${row.key}`,
+              `id=${row.id}`,
+              `scope=${row.scope}`,
+              `secret=${row.isSecret}`,
+              `value_fingerprint=${row.value_fingerprint}`,
+              `created=${row.createdAt}`,
+              `updated=${row.updatedAt}`,
+            ].join('; ');
+            const escaped = message.replaceAll('%', '%25').replaceAll('\r', '%0D')
+              .replaceAll('\n', '%0A').replaceAll(':', '%3A').replaceAll(',', '%2C');
+            console.log(`::notice title=Duplicate AppSetting row::${escaped}`);
+          }
+          NODE
+
+      - name: Upload forensic report as Markdown
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: config-activation-forensics-report
+          path: ${{ runner.temp }}/config-activation-forensics.md
+          if-no-files-found: warn
+          retention-days: 7
