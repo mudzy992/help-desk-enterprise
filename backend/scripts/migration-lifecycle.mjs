@@ -50,6 +50,7 @@ export const lifecycleCodes = Object.freeze({
   exceptionUnknownCode: "izuzetak-ima-nepoznat-kod",
   exceptionWithoutMigration: "izuzetak-nema-migraciju",
   unscopedDelete: "unscoped-delete-bez-approvala",
+  unknownStatement: "nepoznata-sql-naredba",
 });
 
 /**
@@ -107,10 +108,10 @@ export function stripSqlComments(sql) {
       const match = /^\$[A-Za-z_]*\$/u.exec(sql.slice(index));
       if (match) {
         const tag = match[0];
-        const end = sql.indexOf(tag, index + tag.length);
-        const stop = end === -1 ? length : end;
-        out += `${tag} <body> ${tag}`;
-        index = Math.min(stop + tag.length, length);
+        // Keep executable PL/pgSQL; ordinary quoted literals and comments are
+        // still removed by the scanner on subsequent iterations.
+        out += tag;
+        index += tag.length;
         continue;
       }
     }
@@ -172,8 +173,19 @@ function classifyStatementInner(statement) {
   const sql = statement.replace(/\s+/gu, " ").trim();
   if (/^CREATE\s+TABLE/iu.test(sql)) return { phase: "expand", table: tableOf(sql, "CREATE\\s+TABLE"), columns: [] };
   if (/^CREATE\s+(?:UNIQUE\s+)?INDEX/iu.test(sql)) return { phase: "expand", table: tableOf(sql, "ON"), columns: [] };
+  if (/^CREATE\s+SCHEMA\b/iu.test(sql)) return { phase: "expand", table: null, columns: [] };
   if (/^CREATE\s+TYPE/iu.test(sql)) return { phase: "expand", table: null, columns: [] };
-  if (/^ALTER\s+TYPE[\s\S]*\bRENAME\b/iu.test(sql)) return { phase: "contract", table: tableOf(sql, "ALTER\\s+TYPE"), columns: [] };
+  if (/^ALTER\s+TYPE\b[\s\S]*\bRENAME\b/iu.test(sql)) return { phase: "contract", table: tableOf(sql, "ALTER\\s+TYPE"), columns: [] };
+  if (/^ALTER\s+TYPE\b/iu.test(sql)) return { phase: "expand", table: null, columns: [] };
+  if (/^(BEGIN|COMMIT|ROLLBACK)\b/iu.test(sql)) return { phase: "neutral", kinds: [], table: null, columns: [] };
+  if (/^LOCK\s+TABLE\b/iu.test(sql)) return { phase: "neutral", kinds: [], table: tableOf(sql, "LOCK\\s+TABLE"), columns: [] };
+  if (/^DROP\s+TRIGGER\b/iu.test(sql)) return { phase: "contract", table: tableOf(sql, "ON"), columns: [] };
+  if (/^CREATE\s+CONSTRAINT\s+TRIGGER\b/iu.test(sql)) return { phase: "expand", table: tableOf(sql, "ON"), columns: [] };
+  if (/^WITH\b/iu.test(sql)) {
+    if (/\bUPDATE\b/iu.test(sql) || /\bINSERT\s+INTO\b/iu.test(sql)) return { phase: "backfill", table: null, columns: [] };
+    if (/\bDELETE\s+FROM\b/iu.test(sql)) return { phase: "contract", table: null, columns: [], statement: sql };
+  }
+  if (/^SELECT\s+setval\s*\(/iu.test(sql)) return { phase: "backfill", table: null, columns: [] };
   if (/^DROP\s+TABLE/iu.test(sql)) return { phase: "contract", table: tableOf(sql, "DROP\\s+TABLE"), columns: [] };
   if (/^DROP\s+(?:INDEX|TYPE|CONSTRAINT)/iu.test(sql)) return { phase: "contract", table: tableOf(sql, "ON"), columns: [] };
   if (/^TRUNCATE/iu.test(sql)) {
@@ -237,7 +249,18 @@ function classifyStatementInner(statement) {
     }
     return { phase: phase ?? "expand", kinds: kinds.length > 0 ? kinds : ["expand"], table, columns, unscoped, statement: sql };
   }
-  if (/^(DO|CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION|CREATE\s+TRIGGER|CREATE\s+EXTENSION|ALTER\s+SEQUENCE|CREATE\s+SEQUENCE|COMMENT\s+ON|SET\s+|GRANT\s+|REVOKE\s+)/iu.test(sql)) {
+  if (/^DO\b/iu.test(sql)) {
+    // PL/pgSQL bodies are executable code, not comments. Be conservative for
+    // direct destructive DDL; string literals have already been blanked.
+    if (
+      /\bEXECUTE\b/iu.test(sql) ||
+      /\b(?:DROP|TRUNCATE)\s+(?:TABLE|INDEX|TYPE|SCHEMA|SEQUENCE|TRIGGER|CONSTRAINT)\b|\bALTER\s+TABLE\b[^;]*\b(?:DROP|RENAME|SET\s+NOT\s+NULL)\b|\bALTER\s+TYPE\b[^;]*\bRENAME\b|\bDELETE\s+FROM\b[^;]*(?:;|$)/iu.test(sql)
+    ) {
+      return { phase: "contract", table: null, columns: [], statement: sql };
+    }
+    return { phase: "expand", table: null, columns: [] };
+  }
+  if (/^(CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION|CREATE\s+TRIGGER|CREATE\s+EXTENSION|ALTER\s+SEQUENCE|CREATE\s+SEQUENCE|COMMENT\s+ON|SET\s+|GRANT\s+|REVOKE\s+)/iu.test(sql)) {
     return { phase: "expand", table: tableOf(sql, "ON"), columns: [] };
   }
   // Anything this module does not recognise is reported as-is by the caller; it is
@@ -335,6 +358,11 @@ export function validateMigrationLifecycle(migrations, manifest = {}, exceptionM
         );
       } else if (exception.sha256 !== digest) {
         problems.push(`${migration.name}: ${lifecycleCodes.exceptionStale}`);
+      }
+    }
+    for (const statement of analysis.statements) {
+      if (statement.phase === "unknown") {
+        problems.push(`${migration.name}: ${lifecycleCodes.unknownStatement} — ${statement.statement}`);
       }
     }
     for (const finding of analysis.findings) {

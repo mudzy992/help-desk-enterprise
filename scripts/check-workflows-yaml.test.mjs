@@ -122,6 +122,8 @@ test("CI odgađa spec 09 do post-merge provjere SHA-a, uz ostale E2E okidače", 
   assert.equal(
     readJobCondition(workflow, "e2e"),
     "!cancelled() && inputs.integration_only != true && " +
+      "inputs.specs != 'disable-email-channel' && " +
+      "inputs.specs != 'repair-appsetting-index-4df52bff0f6b9e11' && " +
       "( (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true' && " +
       "!contains(format(',{0},', needs.changes.outputs.e2e_specs), ',09,')) || " +
       "(github.event_name == 'push' && github.ref == 'refs/heads/master' && " +
