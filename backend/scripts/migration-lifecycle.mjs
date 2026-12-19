@@ -252,7 +252,10 @@ function classifyStatementInner(statement) {
   if (/^DO\b/iu.test(sql)) {
     // PL/pgSQL bodies are executable code, not comments. Be conservative for
     // direct destructive DDL; string literals have already been blanked.
-    if (/\bEXECUTE\b/iu.test(sql) || /\b(?:DROP|TRUNCATE)\s+(?:TABLE|INDEX|TYPE|SCHEMA|SEQUENCE)\b|\bALTER\s+TABLE\b[^;]*\b(?:DROP|RENAME)\b|\bDELETE\s+FROM\b[^;]*(?:;|$)/iu.test(sql)) {
+    if (
+      /\bEXECUTE\b/iu.test(sql) ||
+      /\b(?:DROP|TRUNCATE)\s+(?:TABLE|INDEX|TYPE|SCHEMA|SEQUENCE|TRIGGER|CONSTRAINT)\b|\bALTER\s+TABLE\b[^;]*\b(?:DROP|RENAME|SET\s+NOT\s+NULL)\b|\bALTER\s+TYPE\b[^;]*\bRENAME\b|\bDELETE\s+FROM\b[^;]*(?:;|$)/iu.test(sql)
+    ) {
       return { phase: "contract", table: null, columns: [], statement: sql };
     }
     return { phase: "expand", table: null, columns: [] };

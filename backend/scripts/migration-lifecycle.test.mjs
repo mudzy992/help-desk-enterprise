@@ -57,6 +57,16 @@ test("DO blok klasifikuje izvrsni contract SQL, ali ne rijeci u literalima i kom
   assert.equal(analyzeMigration(migration("m2", safe)).contracts, 0);
 });
 
+test("DO blok prepoznaje ostale direktne contract oblike", () => {
+  for (const sql of [
+    'DO $$ BEGIN DROP TRIGGER "old_trigger" ON "T"; END $$;',
+    'DO $$ BEGIN ALTER TABLE "T" ALTER COLUMN "a" SET NOT NULL; END $$;',
+    'DO $$ BEGIN ALTER TYPE "Role" RENAME TO "OldRole"; END $$;',
+  ]) {
+    assert.equal(analyzeMigration(migration("m1", sql)).contracts, 1, sql);
+  }
+});
+
 test("DO dinamicni EXECUTE se tretira kao contract koji trazi hashovano odobrenje", () => {
   const sql = `DO $$ BEGIN EXECUTE 'DROP TABLE "CriticalData"'; END $$;`;
   const analysis = analyzeMigration(migration("m1", sql));
