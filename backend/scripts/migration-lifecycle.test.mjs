@@ -36,8 +36,35 @@ test("komentar koji pominje DROP nije destruktivan SQL", () => {
 
 test("string literal se ne cita kao SQL", () => {
   const sql = `DO $$ BEGIN RAISE EXCEPTION 'DROP TABLE "Ticket"' ; END $$;`;
-  assert.doesNotMatch(stripSqlComments(sql).replace(/<body>/gu, ""), /DROP\s+TABLE/u);
+  assert.doesNotMatch(stripSqlComments(sql), /DROP\s+TABLE/u);
   assert.equal(analyzeMigration(migration("m1", sql)).contracts, 0);
+});
+
+test("DO blok klasifikuje izvrsni contract SQL, ali ne rijeci u literalima i komentarima", () => {
+  const destructive = 'DO $$ BEGIN TRUNCATE TABLE "CriticalData"; END $$;';
+  const analysis = analyzeMigration(migration("m1", destructive));
+  assert.equal(analysis.contracts, 1);
+  assert.deepEqual(
+    validateMigrationLifecycle([migration("m1", destructive)]),
+    [`m1: ${lifecycleCodes.contractWithoutApproval}`],
+  );
+
+  const safe = [
+    'DO $$ BEGIN',
+    `  RAISE EXCEPTION 'DROP TABLE "CriticalData"'; -- TRUNCATE TABLE "AnotherTable";`,
+    'END $$;',
+  ].join("\n");
+  assert.equal(analyzeMigration(migration("m2", safe)).contracts, 0);
+});
+
+test("DO dinamicni EXECUTE se tretira kao contract koji trazi hashovano odobrenje", () => {
+  const sql = `DO $$ BEGIN EXECUTE 'DROP TABLE "CriticalData"'; END $$;`;
+  const analysis = analyzeMigration(migration("m1", sql));
+  assert.equal(analysis.contracts, 1);
+  assert.deepEqual(
+    validateMigrationLifecycle([migration("m1", sql)]),
+    [`m1: ${lifecycleCodes.contractWithoutApproval}`],
+  );
 });
 
 test("SET NOT NULL bez upisa u tabelu je nalaz, sa upisom nije", () => {
@@ -149,9 +176,12 @@ test("statement splitter ne lomi se na tacka-zarez unutar funkcije ili stringa",
   assert.match(statements[0] ?? "", /^DO/u);
 });
 
-test("neklasifikovana naredba se ne proglasava aditivnom", () => {
+test("neklasifikovana naredba se ne proglasava aditivnom i gate je odbija", () => {
   assert.equal(classifyStatement("VACUUM FULL").phase, "unknown");
   assert.equal(classifyStatement('CREATE TABLE "x" ("id" TEXT)').phase, "expand");
+  assert.equal(classifyStatement('ALTER TYPE "Role" RENAME TO "RoleOld"').phase, "contract");
+  assert.equal(classifyStatement("BEGIN").phase, "neutral");
+  assert.ok(validateMigrationLifecycle([migration("m1", "VACUUM FULL")]).some((item) => item.includes(lifecycleCodes.unknownStatement)));
 });
 
 /*

@@ -85,3 +85,17 @@ Testovi pokrivaju **oba** pravca stare greške, na stvarnom korpusu:
 - linter je **statički**; ne dokazuje da je backfill pokrio sve redove (to radi migracija sama, ili real-PostgreSQL replay koji već postoji u CI-ju), niti mjeri lock trajanje;
 - fazna pravila pokrivaju obrasce koji u korpusu postoje; nova vrsta naredbe je `unknown` i **prolazi kao `unknown`** samo zato što se ne klasifikuje kao contract — namjerno konzervativno, ali ne potpuno (npr. `CREATE INDEX CONCURRENTLY` vs običan `CREATE INDEX` se ne razlikuju po lock riziku);
 - `BA-xcut-14` (migration timestampi do 2027-10) ostaje sljedeći paket `W1.9`; ovaj paket ne dira hronologiju.
+
+## 6. Ponovna nezavisna provjera i korekcija gatea (2026-12-19)
+
+Nezavisna reproba nakon W1.8 otkrila je dva konkretna propusta u gore navedenoj implementaciji: dollar-quoted tijela su bila zamijenjena sa `<body>` prije klasifikacije, pa se contract naredba unutar `DO $$ ... $$` mogla prijaviti kao expand; te `unknown` naredbe su ostajale bez greške u `validateMigrationLifecycle`, iako su klasifikovane kao unknown. Tvrdnja iz §5 da je to „namjerno konzervativno” nije bila fail-closed i ne zadovoljava nalaz.
+
+Korekcija na aktivnoj grani:
+
+- scanner zadržava PL/pgSQL kod u dollar-quoted tijelu, ali i dalje uklanja SQL komentare i string literale; `DO` contract DDL i svaki dinamički `EXECUTE` zahtijevaju contract approval (dinamički SQL se konzervativno tretira kao contract jer se njegov sadržaj može sastaviti u runtime-u);
+- nepoznata naredba više ne može proći gate: dobija `nepoznata-sql-naredba`; naredbe iz postojećeg korpusa su klasifikovane po stvarnom sadržaju, a `VACUUM FULL` test dokazuje fail-closed ponašanje;
+- klasifikacija `DROP TRIGGER` je contract. Time je otkrivena miješana faza u `20271221100000_w372_change_log_chain`; lifecycle exception manifest sada dokumentuje taj postojeći trigger-enforcement cutover, vezan za SHA-256 `50412c1f61a8b73b40f27bd29bc2c4494d8f0b360d40eeea5a6482bf21abce1c`. SQL migracija nije mijenjana niti se nova migracija dodaje.
+
+Lokalni dokaz nakon korekcije: `migration-lifecycle.test.mjs` **17/17**; lifecycle gate prolazi na **155 migracija**, **1192 expand / 78 backfill / 33 contract**, **12** miješanih faza sa hashovanim izuzecima i bez `set-not-null-bez-backfill`; nepoznatih naredbi u korpusu nema. Regresijski test pokriva `TRUNCATE` u DO tijelu, bezazlene riječi u literalima/komentarima, dinamički `EXECUTE` i odbijanje unknown naredbe.
+
+Bez migracije i DB write operacija. Historijski zelen CI iz §4 dokazuje raniju implementaciju, ne ovu korekciju. Master CI run `50451250682` na `83adb74625f74ccd7bba5bc61aeb5acd022d4f0f` imao je Backend build/test, PostgreSQL+Redis integraciju (uključujući lifecycle gate) i Docs guard zeleni; E2E critical flows još je bio u toku pri provjeri. Run `50237789841` ostaje prethodni crveni baseline (E2E activation `P2002`/stack outage), pa W1.8 closeout/PR zahtijeva zabilježenu trijažu tog runa i zelen PR CI. U ovom korekcijskom zapisu nema tvrdnje da je redeploy proveden.
