@@ -9,7 +9,6 @@ import { ticketChangeLogReasons } from '../tickets.constants';
 import type { TicketMutationContext } from '../tickets.types';
 import type {
   TicketHistoryChange,
-  TicketHistoryEntry,
   TicketHistoryField,
   TicketHistoryResponse,
 } from './context.types';

@@ -161,3 +161,15 @@ Run `49268481877`: **152/153 prošlo, 1 pao** (`change-log-append-only`, gore op
 - `degraded` **ne utiče** na Coolify/Docker rotaciju; operativni signal za degradirano stanje je u tijelu odgovora i u admin „System health" kartici, ne u HTTP statusu. Ko želi tvrdu kapiju može je dobiti na monitoru koji čita `status`, ali instalacija je namjerno fail-open.
 - Write probe koristi `AppSetting` jer je mala, indeksirana tabela koju aplikacija sama piše; nije „testna" tabela i ne zahtijeva migraciju.
 - Outbox/DLQ dubina, worker backlog i `ops-health` signali ostaju izvan ovog nalaza (`BA-xcut-15`/`W1.11` za Redis reconnect/offline queue).
+
+## 7. Post-review korekcija — obavezno queue DI povezivanje
+
+Provjera posljednjeg CI runa i implementacije potvrdila je da je `HealthController` queue zavisnost bila `@Optional()`: ako bi API slučajno montirao `HealthModule` bez registrovanog reda, readiness bi pogrešno prijavio queue kao `ok`. To je protivno namjeni probe-a. Sada `HealthModule` direktno uvozi `IntegrationQueueCoreModule`, a kontroler zahtijeva `@InjectQueue(integrationQueueName)` bez fallbacka. API i dalje ne pokreće queue workera; dobiva samo queue client potreban za `add`/read-back/remove probe. Nedostajuće DI povezivanje sada sprečava boot/test compile umjesto da readiness sakrije grešku.
+
+`AppModule` test eksplicitno razrješava `HealthController` nakon compile-a cijelog modula, uz zamjenski integration queue. Ciljani health probe testovi ostaju 21/21; app-module testovi 2/2. Ciljani ESLint izmijenjenih health fajlova prolazi bez upozorenja. Nije pokrenuta produkcijska migracija niti DB operacija. Nova izmjena čeka CI za svoj commit.
+
+## 8. CI gate i backend upozorenja — 2026-12-19
+
+Backend CI `npm run lint` sada poziva `npm run security:unused-code`, koji izvršava `eslint . --max-warnings=0`. Time neiskorištene deklaracije i argumenti više ne ostaju samo kao GitHub annotations/warnings: svaki warning obara CI. Na osnovu annotations runa `50535152681` uklonjena su preostala dva unused warninga (`TicketHistoryEntry` i argument `where`), a puni backend lint sada prolazi sa nula warninga. Ovo nije zamjena za TypeScript/testove; to je deterministički CI alarm za ESLint prijave.
+
+Na grani su lokalno prošli: health + AppModule testovi **23/23**, wiring guard **14/14**, full backend ESLint sa `--max-warnings=0`. PostgreSQL/Redis integration dokaz za ovu promjenu čeka novi CI run; produkcijska baza nije dirana.

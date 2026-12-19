@@ -1,4 +1,4 @@
-import { Controller, Get, Optional, Res } from '@nestjs/common';
+import { Controller, Get, Res } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import type { Queue } from 'bullmq';
 import { randomUUID } from 'node:crypto';
@@ -63,13 +63,7 @@ export class HealthController {
     prisma: PrismaService,
     redis: RedisService,
     private readonly websocketAdapterHealth: WebsocketAdapterHealthService,
-    /*
-      Optional so the API can boot in the module tests and in deployments that
-      assemble the health module without the queue (the worker owns the processors,
-      the API only enqueues). When it is absent the queue check reports `ok` — the
-      same contract `probeReadiness` has for an uninjected dependency.
-    */
-    @Optional() @InjectQueue(integrationQueueName) private readonly queue?: Queue,
+    @InjectQueue(integrationQueueName) private readonly queue: Queue,
   ) {
     this.readiness = new CachedProbe(
       () =>
@@ -87,10 +81,7 @@ export class HealthController {
           },
           writeDatabase: () => probeDatabaseWrite(prisma, randomUUID()),
           pingRedis: () => redis.getClient().ping(),
-          writeQueue:
-            this.queue === undefined
-              ? undefined
-              : () => probeQueueWrite(queueProbeDependencies(this.queue as Queue)),
+          writeQueue: () => probeQueueWrite(queueProbeDependencies(this.queue)),
           auditAnchorReady: () => readAuditAnchorRuntimeStatus().ready,
         }),
       readinessCacheMs,
