@@ -14,6 +14,7 @@
     "@types/nodemailer": "^7.0.12",
     "@types/pg": "^8.23.1",
     "dotenv": "^17.2.2",
+    "jszip": "^3.10.2",
     "nodemailer": "^7.0.13",
     "pg": "^8.16.0",
     "typescript": "^5.7.2"

@@ -1,5 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ApiClient, ApiRequestError } from "../helpers/api-client";
+import {
+  readConfigApplyDatabaseDiagnostics,
+  readConfigApplyRequestId,
+  readConfigApplyServerDiagnostics,
+  readConfigApplySettingKey,
+} from "../helpers/config-apply-diagnostics";
 import { readE2EEnvironment } from "../helpers/environment";
 import { dismissAnnouncementModal, signIn } from "../helpers/sign-in";
 
@@ -98,18 +104,47 @@ async function runConfigFlow(page: Page): Promise<void> {
     .getByRole("button", { name: /Activate|Aktiviraj/i })
     .click();
   const activationResponse = await activationResponsePromise;
+  const activationBody = await activationResponse.text();
+  let serverDiagnostic = "";
+  if (!activationResponse.ok()) {
+    const requestId = readConfigApplyRequestId(activationBody);
+    if (requestId !== null) {
+      const diagnostic = await readConfigApplyServerDiagnostics(api, requestId);
+      const settingKey = readConfigApplySettingKey(diagnostic);
+      const databaseDiagnostic =
+        settingKey === null
+          ? "[database diagnostics skipped: no valid setting key in server summary]"
+          : await readConfigApplyDatabaseDiagnostics({
+              databaseUrl: env.databaseUrl,
+              settingKey,
+              observedAt: new Date(),
+              targetAttestation: {
+                targetId: process.env.E2E_EXPECTED_TARGET_ID ?? null,
+                databaseFingerprint:
+                  process.env.E2E_EXPECTED_TARGET_FINGERPRINT ?? null,
+                databaseName: process.env.E2E_TARGET_DATABASE_NAME ?? null,
+              },
+            });
+      serverDiagnostic =
+        `\nredacted server diagnostic for ${requestId}:\n${diagnostic}` +
+        `\nredacted database diagnostic for the collided setting:\n${databaseDiagnostic}`;
+    }
+  }
   expect(
     activationResponse.ok(),
-    `activation failed (${activationResponse.status()}): ${await activationResponse.text()}`,
+    `activation failed (${activationResponse.status()}): ${activationBody}${serverDiagnostic}`,
   ).toBe(true);
   await expect(confirmation).toBeHidden();
   await expect
-    .poll(async () => {
-      const version = await api.requestJson<{ status: string }>(
-        `/config-versions/${created.id}`,
-      );
-      return version.status;
-    }, { timeout: 20_000 })
+    .poll(
+      async () => {
+        const version = await api.requestJson<{ status: string }>(
+          `/config-versions/${created.id}`,
+        );
+        return version.status;
+      },
+      { timeout: 20_000 },
+    )
     .toBe("ACTIVE");
 
   const rolled = await api.requestJson<{ id: string }>(
@@ -145,5 +180,8 @@ function isCatalogConflict(error: unknown): boolean {
   // The response body is the only place left when the error came through a
   // helper that flattened it; both markers mean the same thing.
   const text = error instanceof Error ? error.message : String(error);
-  return text.includes(catalogConflictCode) || text.includes(catalogEntitySetChangedCode);
+  return (
+    text.includes(catalogConflictCode) ||
+    text.includes(catalogEntitySetChangedCode)
+  );
 }
