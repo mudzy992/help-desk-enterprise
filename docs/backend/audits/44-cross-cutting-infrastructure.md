@@ -333,3 +333,10 @@ Nezavisna provjera reprodukovala je lifecycle false negative za contract SQL unu
 ### W1.9 post-review korekcija — 2026-12-19
 
 Nezavisna reproba je pokazala da novi datum „danas” koji sortira ispred zamrznutog maksimuma prolazi kad se `order.json` ažurira, i da nedostajući/prazan order manifest prolazi kao valjan. U [482 §8](../implementation/482-w19-ba-xcut-14-migration-timeline.md) evidentirana je korekcija: novi prefiks mora biti na dan baseline snapshot-a ili kasniji, bez budućeg datuma; release-order manifest mora biti potpun i tačan, a stale historijsko prihvatanje ne prolazi tiho. Lokalni testsuite je 14/14, stvarni korpus gate je zelen; PR/CI/redeploy korekcije nisu još dokazani. Nema migracije.
+
+
+### W1.10 post-review korekcija — queue DI fail-closed — 2026-12-19
+
+`HealthController` je primao integration queue kao `@Optional()`, pa pogrešno sastavljen API mogao bi readiness-ju reći da je queue `ok`. [483 §7](../implementation/483-w110-ba-xcut-12-readiness-write-queue.md) bilježi popravku: `HealthModule` uvozi `IntegrationQueueCoreModule`, a kontroler zahtijeva queue token; `AppModule` test razrješava kontroler. Fokusirani health testovi i lint su prošli lokalno; CI za izmjenu još nije potvrđen. Nema migracije ni DB operacije.
+
+W1.10 post-review follow-up uključuje i strict backend lint gate: `npm run security:unused-code` (ESLint `--max-warnings=0`) je sada CI lint komanda. Dva unused-code warninga iz annotations-a runa `50535152681` su očišćena; puni lint prolazi bez upozorenja.

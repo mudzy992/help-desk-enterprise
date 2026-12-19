@@ -1,6 +1,7 @@
 import { getQueueToken } from '@nestjs/bullmq';
 import { Test } from '@nestjs/testing';
 import { AppModule } from './app.module';
+import { HealthController } from './modules/health/health.controller';
 import { integrationQueueName } from './modules/integration-queue/integration-queue.constants';
 import { reportSchedulesQueueName } from './modules/reports/schedules/report-schedule.constants';
 import { privacyQueueName } from './modules/privacy/privacy.constants';
@@ -37,6 +38,7 @@ async function compileAppModule() {
 describe('AppModule', () => {
   it('compiles session authentication injectables for HTTP modules', async () => {
     const moduleRef = await compileAppModule();
+    expect(moduleRef.get(HealthController, { strict: false })).toBeDefined();
     await moduleRef.close();
   });
 

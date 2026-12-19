@@ -31,7 +31,7 @@ function prismaDouble(rows: readonly Record<string, unknown>[], total: number) {
     captured,
     client: {
       changeLog: {
-        count: async ({ where }: { where: Record<string, unknown> }) => total,
+        count: async () => total,
         findMany: async (args: Captured) => {
           captured.push(args);
           return rows;
