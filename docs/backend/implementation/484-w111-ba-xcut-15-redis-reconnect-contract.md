@@ -77,7 +77,7 @@ Prekidac je **instanca na loaderu**, ne modul-level singleton. Prva verzija je b
 
 **Loader (`principal-context.loader.spec.ts`, 28 testova):** novi test dokazuje da nakon prvog Redis kvara sljedeći zahtjevi **ne diraju Redis uopšte** (`redisCalls` ostaje 1) a odgovor je i dalje ispravan iz baze.
 
-**Real-Redis (`scripts/redis-reconnect-contract.mjs`, CI korak u PG+Redis jobu):** mjeri pet stvari na stvarnom serveru — zdravi Redis (uključujući prvu komandu, kontrolna grupa za `enableOfflineQueue` zamku), mrtav port (izmjereno **254 ms**), schedule (brz i ograničen), prekidac (otvori/probu/zatvori) i da je politika **stvarno na klijentu** a ne samo u modulu. Skripta uvozi politiku iz `dist/`, pa ne može odstupiti od proizvoda; zato u CI-ju ide **poslije** builda.
+**Real-Redis (`scripts/redis-reconnect-contract.mjs`, CI korak u PG+Redis jobu):** mjeri zdrav Redis (uključujući prvu komandu i kontrolnu grupu za `enableOfflineQueue`), mrtav port (ranije izmjereno **254 ms**), schedule i breaker. Skripta uvozi politiku iz `dist/`, pa provjerava da su opcije na klijentu, ne samo u modulu. Post-review provjera je kasnije našla da prva verzija **nije stvarno testirala oporavak postojeće ioredis veze** nakon privremenog prekida; sekcija nije dokazivala da konekcija radi bez restarta.
 
 **Guard (`scripts/redis-reconnect-contract.test.mjs`, 4 testa, unit job):** provjerava da je contract korak **vezan u CI** (ista klasa greške kao `W1.10`: dokaz koji postoji a nikad se ne izvršava), da skripta stvarno mjeri (ioredis, mrtav port, `Date.now()`), da uvoz ide iz builda i da CI build stoji **prije** nje, te da unit ugovor pokriva sve tri tvrdnje nalaza.
 
@@ -91,3 +91,12 @@ Prekidac je **instanca na loaderu**, ne modul-level singleton. Prva verzija je b
 ## 6. Šta ovaj paket nije dirao
 
 Namespace dio (`BA-xcut-03`, `BA-xcut-09`, `BA-xcut-30`, `W1.3`/`W1.4`) ostaje kako je zatvoren. TLS/CA ugovor, ACL kanali, `DEPLOYMENT_ENV` prefix i `redis:tls-contract` dokaz se ne mijenjaju — politika iz ovog paketa ide **iznad** njih.
+
+
+## 7. Nezavisna post-review provjera — stvarni reconnect nakon prekida veze
+
+Ponovni pregled koda skripte našao je nesklad između tvrdnje i dokaza: prethodni test provjeravao je samo čistu funkciju `redisReconnectDelayMs()` i breaker model. Nije prekidao TCP put i posmatrao da li isti ioredis klijent zaista uspostavi novu vezu. Zato raniji opis reconnecta kao potvrđenog ponašanja bio je preširok; ovdje ga ispravljamo.
+
+`redis-reconnect-contract.mjs` sada pravi lokalni TCP relay ispred stvarnog Redis servisa. Nakon uspješnog upisa, relay prekine postojeću vezu i privremeno odbacuje novu; zatim ponovo propušta TCP saobraćaj do istog Redis-a. Test zahtijeva da **isti ioredis klijent** ponovo emituje `ready`, izvrši `PING` i to uradi bez `disconnect()`/redeploy ciklusa. Provjera ima rok od 12 sekundi i čisti svoj privremeni ključ. Guard test zahtijeva i nedostupan/dostupan relay scenario, pa se buduća regresija ne može sakriti zadržavanjem samo testa konstanti.
+
+Lokalno: W1.11 ciljani Jest **53/53**, script guard **4/4**, strict ESLint prolazi i `node --check` prolazi. Ovaj sandbox nema lokalni Redis servis (`redis-server` nije instaliran), pa se realni relay test nije lokalno izvršavao; naredni CI PostgreSQL + Redis job je obavezna izvršna potvrda nove skripte. Master CI `50542170547` je prošao, ali njegov PostgreSQL + Redis job bio je **skipped** po change-scopeu, zato se on ne navodi kao reconnect dokaz. Nema produkcijske baze ni migracije.

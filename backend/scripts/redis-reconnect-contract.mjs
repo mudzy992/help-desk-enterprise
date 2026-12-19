@@ -27,7 +27,7 @@
     close again (one probe attempt after the window).
 */
 import Redis from 'ioredis';
-import { createServer } from 'node:net';
+import { createServer, Socket } from 'node:net';
 
 /*
   The policy is imported from the compiled build so the script cannot drift from the
@@ -65,6 +65,50 @@ const deadPort = await new Promise((resolve, reject) => {
 });
 
 const baseOptions = { ...redisClientPolicyOptions(), lazyConnect: true };
+
+/**
+ * TCP relay whose upstream can be toggled off and back on without stopping the
+ * real Redis service. This lets CI prove that an already-connected ioredis client
+ * reconnects itself after a real socket loss, rather than only checking the pure
+ * retry schedule.
+ */
+async function startReconnectProxy() {
+  let available = true;
+  const sockets = new Set();
+  const server = createServer((client) => {
+    sockets.add(client);
+    client.once('close', () => sockets.delete(client));
+    if (!available) {
+      client.destroy();
+      return;
+    }
+    const upstream = new Socket();
+    sockets.add(upstream);
+    upstream.once('close', () => sockets.delete(upstream));
+    upstream.once('connect', () => {
+      client.pipe(upstream);
+      upstream.pipe(client);
+    });
+    upstream.on('error', () => client.destroy());
+    client.on('error', () => upstream.destroy());
+    upstream.connect(port, host);
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return {
+    port: server.address().port,
+    setAvailable(value) {
+      available = value;
+      if (!value) for (const socket of sockets) socket.destroy();
+    },
+    close() {
+      for (const socket of sockets) socket.destroy();
+      server.close();
+    },
+  };
+}
 
 process.stdout.write('\n=== 1. healthy Redis: prva komanda i obicna komanda rade ===\n');
 {
@@ -106,7 +150,41 @@ let measuredMs = 0;
   check('brze od ioredis defaulta (10500 ms)', measuredMs < 10_500, `izmjereno ${measuredMs} ms`);
 }
 
-process.stdout.write('\n=== 3. schedule reconnecta: brz i ogranicen ===\n');
+process.stdout.write('\n=== 3. stvarni oporavak: isti klijent se vraca nakon prekida veze ===\n');
+{
+  const proxy = await startReconnectProxy();
+  const client = new Redis({ host: '127.0.0.1', port: proxy.port, ...baseOptions });
+  client.on('error', () => undefined);
+  try {
+    const key = 'w111:reconnect';
+    check('klijent radi prije prekida', (await client.set(key, 'before')) === 'OK');
+    const reconnected = new Promise((resolve, reject) => {
+      const timeout = globalThis.setTimeout(() => reject(new Error('reconnect nije stigao u 12 s')), 12_000);
+      const onReady = () => {
+        globalThis.clearTimeout(timeout);
+        resolve();
+      };
+      client.on('ready', onReady);
+      client.once('close', () => {
+        // Simuliraj privremeno nedostupan put; sam Redis server ostaje zdrav.
+        proxy.setAvailable(false);
+        globalThis.setTimeout(() => proxy.setAvailable(true), 700).unref();
+      });
+    });
+    proxy.setAvailable(false);
+    await reconnected;
+    check('isti ioredis klijent se ponovo povezao bez disconnect/redeploy', client.status === 'ready', `status=${client.status}`);
+    check('oporavljeni klijent ponovo izvršava komandu', (await client.ping()) === 'PONG');
+    await client.del(key);
+  } catch (error) {
+    check('isti ioredis klijent se ponovo povezao bez disconnect/redeploy', false, String(error));
+  } finally {
+    client.disconnect();
+    proxy.close();
+  }
+}
+
+process.stdout.write('\n=== 4. schedule reconnecta: brz i ogranicen ===\n');
 {
   const firstDelay = redisReconnectDelayMs(1);
   const lateDelay = redisReconnectDelayMs(100);
@@ -118,7 +196,7 @@ process.stdout.write('\n=== 3. schedule reconnecta: brz i ogranicen ===\n');
   );
 }
 
-process.stdout.write('\n=== 4. prekidac: otvori se na kvar, propusti jednu probu, zatvori se ===\n');
+process.stdout.write('\n=== 5. prekidac: otvori se na kvar, propusti jednu probu, zatvori se ===\n');
 {
   let now = 1_000;
   const breaker = new RedisCircuitBreaker(() => now);
@@ -132,7 +210,7 @@ process.stdout.write('\n=== 4. prekidac: otvori se na kvar, propusti jednu probu
   check('zatvara se na uspjeh', breaker.isOpen() === false);
 }
 
-process.stdout.write('\n=== 5. politika je stvarno na klijentu, ne samo u modulu ===\n');
+process.stdout.write('\n=== 6. politika je stvarno na klijentu, ne samo u modulu ===\n');
 {
   const client = new Redis({ host, port, ...baseOptions });
   client.on('error', () => undefined);

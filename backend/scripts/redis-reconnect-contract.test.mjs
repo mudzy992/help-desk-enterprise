@@ -39,6 +39,8 @@ test("contract skripta mjeri ponasanje, a ne prepisuje brojeve iz koda", () => {
   // The measured ceiling has to come from the policy module, not a literal in the script.
   assert.match(source, /redisCommandTimeoutMs/u);
   assert.match(source, /redisBreakerOpenMs/u);
+  assert.match(source, /stvarni oporavak/u, "mora provjeriti oporavak istog klijenta nakon prekida veze");
+  assert.match(source, /setAvailable\(false\)[\s\S]*setAvailable\(true\)/u, "mora vratiti Redis put nakon simuliranog ispada");
 });
 
 test("politika je uvezena iz builda, pa skripta ne moze odstupiti od proizvoda", () => {
