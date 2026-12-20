@@ -3,7 +3,7 @@
 **Datum implementacije:** 2026-12-15
 **Val:** 1, Faza 4 — ostatak Vala 1
 **Nalaz:** `BA-xcut-22` (P2) — „Nema globalnog/distribuiranog inbound rate limit ugovora”
-**Status paketa:** implementacija, PR CI, browser spec `47` i Perf smoke prolaze na head `df3236a`; raniji Perf pad se više ne reprodukuje, ali njegov tačan uzrok nije dokaziv iz nedostupnih logova. PR #211 čeka merge, pa nalaz ostaje otvoren do merge closeouta.
+**Status paketa:** W1.16 je implementiran i PR [#211](https://github.com/mudzy992/help-desk-enterprise/pull/211) je merged na [`953b219`](https://github.com/mudzy992/help-desk-enterprise/commit/953b2191fe1c49b01de06dbbfc204e83dc220e23) (2026-12-15). Nezavisni post-review je evidentiran u §5; raniji Perf pad se više ne reprodukuje, ali njegov tačan uzrok nije dokaziv iz nedostupnih logova.
 **DB migracije:** nema.
 
 ## 1. Acceptance i odluke
@@ -57,7 +57,7 @@ Prekoračenje vraća 429 `GLOBAL_HTTP_RATE_LIMITED`, standardni error envelope s
 - Perf smoke [49537720943](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49537720943) na istom headu je **success**: **12/12 k6 pragova prošlo**, uključujući `http_req_failed` i `service_catalog_contract_failures` (0 contract failures; 0 neočekivanih HTTP/network/catalog failure labela). Query-budget prosjek je **2.683** preko **50.952** application requests, ispod CI kapije **3.24** (cilj 2.0), p95/max **8/60**; `/services` je **7.989 upita/request** kroz 1.262 zahtjeva. API-log sažetak nema non-2xx odgovora.
 - Raniji Perf run [49531504184](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49531504184) ostaje neuspješan historijski: `http_req_failed`, dvije catalog contract failures i query avg **4.974 / 5.717**; njegov artifact/job-log preuzimanje vraća `EOF`, pa se uzrok starog pada ne može pouzdano pripisati. Novi run prolazi uz tagovane HTTP `status`/`error_code` i catalog-field dijagnostike te zaseban throwaway HMAC ključ i Redis-backed CI cap **100.000/IP/60 s**. Taj cap uklanja zajednički loopback limit kao testni confound, ali **nije dokaz da je limiter uzrok ranijeg pada**. Trenutno je Perf kapija zelena, a stari incident ostaje bez konačnog root-cause nalaza.
 
-W1.16 acceptance dokazi na headu `df3236a` su zeleni; `BA-xcut-22` ostaje otvoren do mergea PR #211 i closeouta. Full E2E ostaje po planu odgođen do kraja vala.
+W1.16 acceptance dokazi na headu `df3236a` su zeleni; PR #211 je kasnije ažuriran i merged na `953b219`. Full E2E ostaje po planu odgođen do kraja vala.
 
 ## 4. Rollout i granice
 
@@ -66,3 +66,21 @@ Nema DB sheme ni migracije. Prije produkcijskog deploya generisati jednu vrijedn
 Budžet koristi **fiksni**, ne klizni prozor; zato su mogući kratki burstovi oko granice prozora. Kad se Redis oporavi, lokalni brojači iz outage perioda se ne prenose u Redis; shared enforcement nastavlja sa stanjem koje Redis već ima.
 
 Tokom Redis outage-a aplikacijski proces nastavlja primjenjivati lokalni limit, ali postojeća Redis readiness politika i dalje može vratiti 503 i load balancer može ukloniti instancu iz rotacije. Fallback ne obećava cluster-wide enforcement niti zamjenjuje vraćanje Redisa; incident koraci su u [`ops/runbook/redis-down.md`](../../../ops/runbook/redis-down.md). Break-glass privremeno slabi zaštitu i zahtijeva incident odobrenje.
+
+## 5. Nezavisna post-review provjera
+
+Pregledani su ingress redoslijed u `main.ts`, Express trusted-proxy/IP normalizacija, Redis Lua atomicity i TTL, HMAC pseudonimizacija, local fallback i cardinality cap, circuit-breaker ponašanje, response envelope, runtime secret validation, Redis ACL namespace, Compose wiring i CI/E2E/Perf selekcija.
+
+| Zahtjev / rizik | Nalaz |
+|---|---|
+| Svaki zahtjev prolazi limiter prije skupog rada | `main.ts` montira limiter prije body parsinga i Nest dispatcha; `trust proxy` se postavlja prije njega. CORS preflight također troši budžet, bez health/webhook izuzetaka. Bootstrap spec pokriva parser ordering i potpisani raw-body webhook. |
+| Proxy/IP identitet se ne može birati kroz header | Middleware koristi Express `request.ip` prema `TRUST_PROXY` i normalizira IPv4/IPv6; ne parsira sam `X-Forwarded-For`. Nevalidan IP pada na socket address, zatim `unknown`. |
+| Redis budžet je shared, atomic i ograničen | Lua skripta atomarno inkrementira per-window hash, saturira count, postavlja expiry, i ograničava tracked fields uz shared overflow bucket. Redis field sadrži HMAC, ne IP; runtime validation zahtijeva zajednički 32-byte production secret. |
+| Redis outage ne tvrdi cluster-wide enforcement | Circuit breaker prebacuje na bounded local map i loguje degraded/recovered bez IP-a; docs/runbook izričito navode da se local quota množi po replikama. Samo local store error vraća 503. |
+| Client errors su sigurni i operabilni | 429/503 standardizovani su sa `Retry-After`, `Cache-Control: no-store`, request ID i bez IP-ja u odgovoru. Break-glass je eksplicitan i logovan. |
+| Deployment i test coverage prate ugovor | Centralni policy modul je jedini vlasnik; API-only root wiring i Redis ACL prefix pokriveni su testovima. Real Redis multi-client + ACL dokaz postoji u W1.16 originalnom closeoutu; CI PR #211 PostgreSQL + Redis job i Perf smoke su prošli. |
+| Ograničenja su transparentna | Fiksni prozor dozvoljava boundary burst; outage fallback nije globalan; različit HMAC secret po repliki razbija shared identity; nema migracije. Ovo su dokumentovane trade-offe, ne skrivena garancija. |
+
+**Nezavisne lokalne provjere:** build ✓; ciljane unit/bootstrap/runtime-env suiteove **47 passed / 1 real-Redis integration skipped** (sandbox nema `REDIS_HOST`); wiring check **99 controllera / 642 rute / 3 globalna providera**, wiring test **14/14**; integration harness **30/30**; E2E selector **23/23**; traceability **700/700**; relevantni ESLint `--max-warnings=0`, docs guard i `git diff --check` prošli. Real-Redis ACL/integration prolaz se oslanja na zabilježeni lokalni dokaz iz originalnog W1.16 rada i zeleni CI job, ne na ovaj sandbox run.
+
+**Zaključak:** nisam našao funkcionalni nedostatak u W1.16 implementaciji. Nema potrebe za kodnim fixom; closeout ažurira ranije zastarjele statuse (PR #211 je već merged) i bilježi nezavisnu provjeru. Dokumentacijski post-review je PR [#223](https://github.com/mudzy992/help-desk-enterprise/pull/223); njegov CI se prati zasebno od izvornog PR #211. `BA-xcut-22` se zatvara na finding nivou; ostali rate-limit/observability nalazi izvan ovog paketa ostaju otvoreni.
