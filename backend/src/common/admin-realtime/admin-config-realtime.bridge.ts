@@ -1,9 +1,10 @@
 import type Redis from 'ioredis';
 import { randomUUID } from 'node:crypto';
 import { subscribeRedisChannel } from '../../common/redis/subscribe-redis-channel';
-import type {
-  AdminConfigDomain,
-  AdminConfigUpdatedPayload,
+import {
+  adminConfigDomains,
+  type AdminConfigDomain,
+  type AdminConfigUpdatedPayload,
 } from './admin-config-realtime.types';
 
 /**
@@ -73,13 +74,9 @@ export function encodeAdminConfigRealtimeMessage(
   return JSON.stringify(message);
 }
 
-const knownDomains: ReadonlySet<string> = new Set<AdminConfigDomain>([
-  'routing',
-  'sla',
-  'catalog',
-  'groups',
-  'templates',
-]);
+// Keep the wire allowlist coupled to the public event contract. A domain added to
+// `adminConfigDomains` must not silently work locally while older bridge code rejects it.
+const knownDomains: ReadonlySet<string> = new Set<AdminConfigDomain>(adminConfigDomains);
 
 const knownActions: ReadonlySet<string> = new Set(['create', 'update', 'delete']);
 

@@ -8,7 +8,7 @@ import {
   readAdminConfigRealtimeMetrics,
   resetAdminConfigRealtimeMetricsForTests,
 } from './admin-config-realtime.bridge';
-import type { AdminConfigUpdatedPayload } from './admin-config-realtime.types';
+import { adminConfigDomains, type AdminConfigUpdatedPayload } from './admin-config-realtime.types';
 
 const payload = (
   overrides: Partial<AdminConfigUpdatedPayload> = {},
@@ -47,6 +47,15 @@ describe('admin config realtime bridge (W1.12, BA-xcut-16)', () => {
     // Ovo je pravilo koje sprecava da instanca A dvaput emituje isti dogadjaj svojim
     // socketima: jednom lokalno iz interceptora, jednom iz sopstvene poruke.
     expect(message.originId).toBe(adminConfigRealtimeInstanceId);
+  });
+
+  it('prihvata sve domene iz javnog ugovora (allowlista ne smije driftati)', () => {
+    for (const domain of adminConfigDomains) {
+      const message = buildAdminConfigRealtimeMessage([payload({ domain })]);
+      expect(parseAdminConfigRealtimeMessage(encodeAdminConfigRealtimeMessage(message))).toEqual(
+        message,
+      );
+    }
   });
 
   it('nepoznat domain se odbija, ne nagadja', () => {
