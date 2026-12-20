@@ -304,7 +304,7 @@ Dokaz obuhvata:
 
 Lokalno: `nest build` prošao; `wiring:check` inventariše 99 controllera / 641 rutu i 3 globalna providera; `wiring:test` **13/13**; `test:wiring` **5 suite / 13 testa**; ciljane implementacijske suiteove **6 / 22 testa**; `audit:traceability` **700/700, 475 zatvoreno / 225 otvoreno** — zeleni. ESLint nad izmijenjenim fajlovima: **0 warninga**. Repozitorijski `eslint --max-warnings=0` nije zelen zbog 13 postojećih warninga u nepovezanim suiteovima; nijedan nije mijenjan. Nema DB/Redis promjene ni migracije, pa zaseban integration test nije primjenjiv. Full E2E ostaje odgođen do kraja vala prema planu.
 
-CI/PR/merge dokaz i finalni traceability brojevi dopunjuju se nakon standardnog PR gatea. Ostali globalni infrastrukturalni nalazi iz audita 44 ostaju otvoreni; W1.14 ne mijenja APP_PIPE, middleware, route auth semantiku ni test pragove.
+CI/PR/merge dokaz je evidentiran: PR [#207](https://github.com/mudzy992/help-desk-enterprise/pull/207) je merged na [`469b55d`](https://github.com/mudzy992/help-desk-enterprise/commit/469b55d41d0a9a79f87ba9965394a3e0607bc833), a nezavisni post-review closeout je u članku [487 §6](../implementation/487-w114-ba-xcut-19-central-global-http-policy.md) i PR [#221](https://github.com/mudzy992/help-desk-enterprise/pull/221). Ostali globalni infrastrukturalni nalazi iz audita 44 ostaju otvoreni; W1.14 ne mijenja APP_PIPE, middleware, route auth semantiku ni test pragove.
 
 ## 18. Implementacijski dodatak — W1.15 `BA-xcut-21` (2026-12-15)
 
