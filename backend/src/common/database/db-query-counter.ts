@@ -14,7 +14,7 @@ const queryTraceByRequestId = new Map<string, string[]>();
 let totalQueries = 0;
 
 /**
- * Records one statement. `requestId` is absent for background work (worker
+ * Records one `pg` query invocation. `requestId` is absent for background work (worker
  * jobs, startup checks) — those still count towards the process total.
  */
 export function recordDbQueryTraceLabel(
