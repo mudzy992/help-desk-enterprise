@@ -250,7 +250,7 @@ Nisu izvršeni realni Postgres/Redis integration testovi, migration rehearsal, m
 | BA-xcut-24 | P2 | Production dependency audit ima 4 moderate advisories |zatvoreno |
 | BA-xcut-25 | P2 | CLI-ji nemaju zajednički target fingerprint/operator audit/transaction safety framework | zatvoreno (W1.17, PR #212 merged at `1ceace3`; mapped E2E passed in run `49803689771`) |
 | BA-xcut-26 | P3 | Raw body se kopira za svaki JSON request umjesto samo potpisanih webhook ruta | zatvoreno (W1.18, PR #224 merged at `1e04c21`; master CI `50665155325`, E2E 28/28) |
-| BA-xcut-27 | P3 | Shutdown hooks se uključuju dvaput u API bootstrapu | otvoreno (W1.19 implementacija u toku; [492](../implementation/492-w119-ba-xcut-27-single-shutdown-hook.md)) |
+| BA-xcut-27 | P3 | Shutdown hooks se uključuju dvaput u API bootstrapu | zatvoreno (W1.19, PR #226 merged at `9c06ac4`; CI `50675155796` i post-merge `50677594584` zeleni) |
 | BA-xcut-28 | P3 | Recent request log je samo process-local volatilni buffer | otvoreno |
 | BA-xcut-29 | P3 | Nema SBOM/provenance/signing dokaza u deploy ugovoru |zatvoreno |
 | BA-xcut-30 | P3 | Secret minimum od 16 bajtova i fallback derivacije nisu centralno klasifikovani po purposeu | zatvoreno |
@@ -347,6 +347,6 @@ W1.10 post-review follow-up uključuje i strict backend lint gate: `npm run secu
 Nezavisni pregled `redis-reconnect-contract.mjs` našao je da CI skripta provjerava reconnect schedule kao funkciju, ali ne dokazuje oporavak **iste** ioredis veze nakon pada i povratka TCP puta. Korekcija dodaje reconnect relay test; detalji i granice dokaza su u [484 §7](../implementation/484-w111-ba-xcut-15-redis-reconnect-contract.md). `50542170547` je zelen, ali njegov PostgreSQL + Redis job bio je skipped po change-scopeu; zato se ne računa kao izvršenje nove probe. W1.11 post-review CI potvrda je još otvorena. Nema produkcijske DB operacije.
 
 
-### W1.19 `BA-xcut-27` — implementacija u toku
+### W1.19 `BA-xcut-27` — zatvoreno
 
-`main.ts` je pozivao `enableShutdownHooks()` dva puta. W1.19 uklanja samo kasniji duplikat, čuvajući postojeću registraciju i `beforeExit` cleanup event-loop monitora. Izvršni regression test pada s dvije registracije i prolazi nakon uklanjanja duplikata. Nalaz ostaje otvoren dok CI/PR acceptance nije kompletan; dokaz i faza 0 su u [492](../implementation/492-w119-ba-xcut-27-single-shutdown-hook.md). Nema DB/Redis promjene ni migracije.
+`main.ts` je pozivao `enableShutdownHooks()` dva puta. W1.19 uklanja samo kasniji duplikat, čuvajući postojeću registraciju i `beforeExit` cleanup event-loop monitora. Izvršni regression test je prvo pao s dvije registracije, a nakon izmjene prolazi 1/1. PR #226 je spojen na `master` (`9c06ac4`); PR CI `50675155796` i post-merge CI `50677594584` su zeleni, uključujući mapirani E2E. Detaljni dokaz i ograničenja su u [492](../implementation/492-w119-ba-xcut-27-single-shutdown-hook.md). Nema DB/Redis promjene, migracije ni deploymenta.
