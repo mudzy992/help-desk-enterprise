@@ -82,4 +82,4 @@ Pregledani su ugovor iz ovog članka, PR #203, kontroler-dekoratori, interceptor
 
 **Nezavisni dokazi:** PR #203 je prošao CI gate, Backend build + test i Backend PostgreSQL + Redis integration u runu [49306941743](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49306941743), uključujući stvarni Redis cross-instance test. U ovom post-review prolazu, ciljani bridge i interceptor unit testovi prolaze **17/17**, a ESLint nad bridge, subscriber, interceptor, modul i test fajlovima prolazi. Pokušaj dodatnog `app.module.spec.ts` u istoj Jest invokaciji završio je OOM nakon što su dva ciljana suite-a već prošla; zato se taj lokalni pokušaj ne navodi kao prolazan dokaz. Lokalni Redis servis nije dostupan za novo izvođenje integracionog testa; njegov dokaz je CI run naveden iznad.
 
-**Status:** W1.12 (`BA-xcut-16`) je implementiran i nezavisno pregledan. Nema produkcijske DB operacije ni migracije.
+**Status:** W1.12 (`BA-xcut-16`) je implementiran i nezavisno pregledan. Post-review closeout je evidentiran u [PR #219](https://github.com/mudzy992/help-desk-enterprise/pull/219). Nema produkcijske DB operacije ni migracije.
