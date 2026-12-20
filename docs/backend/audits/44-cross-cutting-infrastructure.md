@@ -340,3 +340,8 @@ Nezavisna reproba je pokazala da novi datum „danas” koji sortira ispred zamr
 `HealthController` je primao integration queue kao `@Optional()`, pa pogrešno sastavljen API mogao bi readiness-ju reći da je queue `ok`. [483 §7](../implementation/483-w110-ba-xcut-12-readiness-write-queue.md) bilježi popravku: `HealthModule` uvozi `IntegrationQueueCoreModule`, a kontroler zahtijeva queue token; `AppModule` test razrješava kontroler. Fokusirani health testovi i lint su prošli lokalno; CI za izmjenu još nije potvrđen. Nema migracije ni DB operacije.
 
 W1.10 post-review follow-up uključuje i strict backend lint gate: `npm run security:unused-code` (ESLint `--max-warnings=0`) je sada CI lint komanda. Dva unused-code warninga iz annotations-a runa `50535152681` su očišćena; puni lint prolazi bez upozorenja.
+
+
+### W1.11 post-review provjera — live reconnect dokaz
+
+Nezavisni pregled `redis-reconnect-contract.mjs` našao je da CI skripta provjerava reconnect schedule kao funkciju, ali ne dokazuje oporavak **iste** ioredis veze nakon pada i povratka TCP puta. Korekcija dodaje reconnect relay test; detalji i granice dokaza su u [484 §7](../implementation/484-w111-ba-xcut-15-redis-reconnect-contract.md). `50542170547` je zelen, ali njegov PostgreSQL + Redis job bio je skipped po change-scopeu; zato se ne računa kao izvršenje nove probe. W1.11 post-review CI potvrda je još otvorena. Nema produkcijske DB operacije.
