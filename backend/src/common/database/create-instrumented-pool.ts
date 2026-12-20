@@ -4,7 +4,7 @@ import { getRequestId } from '../request-context/request-context.storage';
 import { recordDbQuery } from './db-query-counter';
 
 /**
- * Builds the pg pool Prisma talks through and counts every statement it runs.
+ * Builds the pg pool Prisma talks through and counts each `client.query` invocation.
  *
  * Instrumenting `pool.query` alone misses the dedicated clients checked out for
  * Prisma interactive transactions. `pg.Pool` emits `connect` before a new

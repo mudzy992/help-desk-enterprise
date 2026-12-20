@@ -54,3 +54,23 @@ Novi gate je prošao u perf runu [49373117441](https://github.com/mudzy992/help-
 - `DB_QUERY_TRACE` ostaje opt-in i uzorkovan; nema sirovog SQL-a, bind vrijednosti ili visokokardinalnih SQL stringova u logu.
 - DB-side slow-query/lock-age korelacija i distributed trace propagation ostaju odvojeni observability opseg (`BA-xcut-21`), ne dio ovog nalaza.
 - Nema migracije ni promjene šeme.
+
+## 5. Nezavisna post-review provjera (W1.13 closeout)
+
+Pregledani su prvobitni nalaz `BA-xcut-11`, PR #205, `PrismaService`/`PrismaPg` wiring, pool creation, `PoolClient` wrapper, request-ID AsyncLocalStorage, request metrics middleware, timeout config i real-PostgreSQL integration suite.
+
+| Zahtjev | Nalaz pregleda |
+|---|---|
+| Pokriti Prisma interactive transakcije i ordinary pool queries | Pool `connect` event omota svaki novi `PoolClient.query` jednom; `pool.query` delegira na isti client. `WeakSet` čuva idempotentnost, a integration test provjerava tačan broj `BEGIN` + dva upita + `COMMIT`. |
+| Sačuvati korelaciju requesta kroz transakcijske pozive | Query wrapper čita request ID pri samom pozivu `client.query`; real-Prisma test izvršava transakciju unutar AsyncLocalStorage scope-a i provjerava njen zaseban brojač/trace. |
+| Dokazati stvarne timeout vrijednosti i ponašanje | Startup opcije su vezane na svaki pooled connection; real PostgreSQL test čita tri `current_setting` vrijednosti kroz interactive transaction, zatim dokazuje SQLSTATE `57014` za statement timeout i `55P03` za lock timeout. |
+| Ne izložiti SQL ni bind vrijednosti u trace-u | Trace je opt-in, uzorkovan i ograničen na operation/table label; unit i real-DB testovi provjeravaju da bind vrijednosti ne ulaze u output. |
+| Ne brojati isti pool query dvaput | Counting je na `PoolClient.query`, ne istovremeno na poolu i clientu; test pokriva pool i checked-out client put. |
+| Poštovati namjernu granicu | Brojač je broj `pg` `query()` poziva / DB round-trip pokušaja koje koristi Prisma pool, uključujući `BEGIN`/`COMMIT`; ne pokušava parsirati više SQL naredbi spojenih u jedan raw query string u više logičkih iskaza. Ad-hoc `Pool` kreiran van produkcijskog PrismaService nije obuhvaćen. Ove granice su sada eksplicitne, ne predstavljaju neimplementiran produkcijski zahtjev u W1.13. |
+| Opravdati query-budget prag | `3.24` je evidence-based warning prag uz 20% prostor iznad izmjerenog prosjeka nakon ispravke brojača; nije DB timeout ni hard limit. Vlasničko odobrenje i izvorna mjerenja ostaju navedeni u `PERF_BUDGETS.md` §5.5. |
+
+**Zaključak:** nije nađeno funkcionalno odstupanje od traženog nalaza, neprimijenjen timeout ugovor ili neprofesionalna arhitekturna skraćenica. Implementacija ispravno mjeri pozive na Prisma pool granici, a ne pokušava rekonstruisati broj SQL komandi iz proizvoljnog SQL teksta. Nema potrebnog koda za popravku; post-review je pojasnio mjernu jedinicu i ograničenje, čime sprečava pretjerano tumačenje metrike.
+
+**Nezavisni dokazi:** PR #205 je prošao Backend PostgreSQL + Redis integration (run [49373117541](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49373117541), job 151951197633), backend build/test, container, frontend, docs i CI gate; perf smoke [49373117441](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49373117441) prošao je 12/12 k6 pragova uz query budget. U ovom prolazu lokalno su prošla 21 ciljano unit testa; 3 real-PostgreSQL testa su se čisto preskočila jer lokalni `PRIVACY_IT_DATABASE_URL` nije postavljen. ESLint nad relevantnim fajlovima i isolated integration harness 30/30 su prošli. CI run #49373117541 je stvarni DB dokaz; lokalno preskakanje nije predstavljeno kao prolaz integracije.
+
+**Status:** W1.13 (`BA-xcut-11`) je implementiran i nezavisno pregledan. Post-review closeout je evidentiran u [PR #220](https://github.com/mudzy992/help-desk-enterprise/pull/220). Nema produkcijske DB operacije ni migracije.
