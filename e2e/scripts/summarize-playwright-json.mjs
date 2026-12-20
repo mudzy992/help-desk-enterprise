@@ -75,6 +75,7 @@ export function stackOutageWindow(watch) {
     recovered: outage.recovered === true,
     aborted: watch?.aborted === true,
     apiUrl: typeof watch?.apiUrl === 'string' && watch.apiUrl.length > 0 ? watch.apiUrl : null,
+    probes: Array.isArray(watch?.probes) ? watch.probes.slice(-8) : [],
   };
 }
 
@@ -220,11 +221,11 @@ export function collectFlaky(report) {
 export function stackOutageLines(stackOutage, failures) {
   const stack = failures.filter((failure) => failure.kind === 'stack');
   const suspect = failures.filter((failure) => failure.kind === 'stack-suspect');
-  const lines = ['STACK OUTAGE — infrastructure, not a code regression.'];
+  const lines = ['E2E health-probe prekid — rezultat vrijedi za mrežni put s GitHub runnera; nije dokaz dostupnosti ili nedostupnosti iz korisničkih mreža.'];
   if (stackOutage === null) {
     lines.push(
       '  No stack-watch.json for this run (Playwright was not started through scripts/run-e2e.mjs), ' +
-        "so the outage window is unknown — the messages below are the hosting layer's own answer.",
+        'zato nema mjerenja watchdog-a za taj pokušaj.',
     );
   } else {
     const duration = Math.max(0, Date.parse(stackOutage.lastAt) - Date.parse(stackOutage.firstAt));
@@ -234,12 +235,23 @@ export function stackOutageLines(stackOutage, failures) {
         `${stackOutage.lastAt} (${minutes >= 1 ? `${minutes} min` : `${duration} ms`}); ` +
         `recovered before the job ended: ${stackOutage.recovered ? 'yes' : 'no'}.`,
     );
+    const lastProbe = [...(stackOutage.probes ?? [])].reverse().find((probe) => probe?.ok === false);
+    if (lastProbe !== undefined) {
+      if (lastProbe.httpStatus === null) {
+        const dns = lastProbe.dns?.addresses?.length
+          ? `; DNS=${lastProbe.dns.addresses.map(({ address, family }) => `${family === 6 ? 'IPv6' : 'IPv4'} ${address}`).join(', ')}`
+          : '';
+        lines.push(`  Posljednja neuspješna proba s runnera: bez HTTP odgovora za ${lastProbe.durationMs ?? 'nepoznato'} ms (${lastProbe.error ?? 'nepoznat uzrok'})${dns}.`);
+      } else {
+        lines.push(`  Posljednja neuspješna proba s runnera dobila je HTTP ${lastProbe.httpStatus}${lastProbe.proxyPage ? ` od posrednika (${lastProbe.title ?? 'bez naslova'})` : ''}.`);
+      }
+    }
   }
   if (stackOutage?.aborted === true) {
     lines.push('  Playwright was stopped by the stack watchdog (scripts/run-e2e.mjs) — the rest of the suite did not run.');
   }
   if (stack.length > 0) {
-    lines.push(`  ${stack.length} failure(s) carry the hosting layer's error page or an unreachable API.`);
+    lines.push(`  ${stack.length} test failure(s) odgovaraju greškama posrednika ili mrežnog puta.`);
   }
   if (suspect.length > 0) {
     const where = suspect.map((failure) => `${failure.file}:${failure.line}`).join(', ');
@@ -253,8 +265,8 @@ export function stackOutageLines(stackOutage, failures) {
     );
   } else {
     lines.push(
-      '  No code change is implied: wait until $E2E_API_URL/health answers 200 with {"status":"ok"}, ' +
-        'check the stack\'s deploy/restart history for that interval, then re-run the same specs.',
+      '  CI runner nije dobio valjan odgovor. To samo po sebi ne dokazuje da je endpoint nedostupan korisniku ili drugim mrežama; ' +
+        'uporediti DNS adrese i historiju hostinga/pokretanja za taj interval prije zaključka o uzroku.',
     );
   }
   return lines;

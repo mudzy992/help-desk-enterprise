@@ -32,7 +32,17 @@ import { fileURLToPath } from 'node:url';
 export function summarizeWatch(report) {
   const probes = Array.isArray(report?.probes) ? report.probes : [];
   const outage = report?.outage ?? null;
-  const failedProbes = probes.filter((probe) => probe?.ok === false).length;
+  const failed = probes.filter((probe) => probe?.ok === false);
+  const failedProbes = failed.length;
+  const lastFailure = failed.at(-1) ?? null;
+  const dnsAddresses = Array.isArray(lastFailure?.dns?.addresses)
+    ? lastFailure.dns.addresses.map(({ address, family }) => `${family === 6 ? 'IPv6' : 'IPv4'}=${address}`)
+    : [];
+  const socketAttempts = Array.isArray(lastFailure?.networkError)
+    ? lastFailure.networkError
+        .filter(({ address }) => address !== null && address !== undefined)
+        .map(({ code, address, port }) => `${code ?? 'socket error'} ${address}:${port ?? '?'}`)
+    : [];
   const episodes = countEpisodes(probes);
   const apiUrl =
     typeof report?.apiUrl === 'string' && report.apiUrl.length > 0
@@ -46,6 +56,14 @@ export function summarizeWatch(report) {
     probes: probes.length,
     failedProbes,
     episodes,
+    lastProbe: lastFailure === null ? null : {
+      httpStatus: lastFailure.httpStatus ?? null,
+      durationMs: lastFailure.durationMs ?? null,
+      error: lastFailure.error ?? null,
+      dnsAddresses,
+      socketAttempts,
+      dnsError: lastFailure.dns?.error ?? null,
+    },
     outage:
       outage === null
         ? null
@@ -74,6 +92,15 @@ export function countEpisodes(probes) {
   return episodes;
 }
 
+function describeLastProbe(probe) {
+  if (probe === null) return 'No failed probe diagnostics were retained.';
+  if (probe.httpStatus !== null) return `Last failed probe received HTTP ${probe.httpStatus}.`;
+  const dns = probe.dnsAddresses.length > 0 ? ` DNS answers: ${probe.dnsAddresses.join(', ')}.` : '';
+  const dnsError = probe.dnsError ? ` DNS lookup: ${probe.dnsError}.` : '';
+  const sockets = probe.socketAttempts.length > 0 ? ` Socket attempts: ${probe.socketAttempts.join(', ')}.` : '';
+  return `Last failed probe received no HTTP response after ${probe.durationMs ?? 'unknown'} ms (${probe.error ?? 'unknown cause'}).${dns}${dnsError}${sockets}`;
+}
+
 /** `null` when the stack stayed healthy: nothing to annotate. */
 export function outageAnnotation(summary) {
   if (summary.outage === null) return null;
@@ -85,24 +112,24 @@ export function outageAnnotation(summary) {
   if (summary.aborted) {
     return {
       level: 'error',
-      title: 'E2E stack unavailable (infrastructure, not a code regression)',
+      title: 'E2E health probe failed from GitHub runner',
       message:
         `${failureDescription} (${window}). The stack watchdog stopped the run after ` +
         `${summary.threshold ?? 'the configured'} consecutive failures, so the remaining ` +
-        'tests never ran. Match the window against the deploy/restart history of the ' +
-        'stack, then re-run: Actions -> CI -> Run workflow.',
+        'tests never ran. This proves only that the GitHub runner did not receive a valid response; ' +
+        'it does not prove the endpoint is unavailable from other networks. ' +
+        describeLastProbe(summary.lastProbe) + ' Compare DNS answers and hosting records for the window.',
     };
   }
   return {
     level: 'warning',
-    title: 'E2E stack outage (infrastructure, not a code regression)',
+    title: 'E2E health probe failed from GitHub runner',
     message:
       `${failureDescription} (${window}); the stack answered again before the job ended ` +
       `(recovered: ${summary.outage.recovered}, run stopped by the watchdog: ` +
-      `${summary.aborted}). The tests still decided this job: failures marked [stack] ` +
-      'or [stack-suspect] in the summary and flaky results inside the window describe ' +
-      'the outage, not the product. Match the window against the deploy/restart history ' +
-      'of the stack before treating anything as a regression.',
+      `${summary.aborted}). Failures in the interval may be related, but the probe alone does not prove ` +
+      'the endpoint was unavailable from a user network. ' + describeLastProbe(summary.lastProbe) +
+      ' Compare DNS answers and hosting records before treating this as a product regression.',
   };
 }
 

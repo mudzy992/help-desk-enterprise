@@ -33,7 +33,7 @@ function healthyProbe(at) {
 }
 
 function failedProbe(at) {
-  return { at, ok: false, httpStatus: 503, proxyPage: true, title: 'Site not available', error: null };
+  return { at, ok: false, httpStatus: 503, durationMs: 1000, proxyPage: true, title: 'Site not available', error: null, dns: { hostname: 'api.desk.ba101.top', addresses: [{ address: '192.0.2.10', family: 4 }] }, networkError: [{ code: 'UND_ERR_CONNECT_TIMEOUT', address: '192.0.2.10', port: 443 }] };
 }
 
 function report(overrides = {}) {
@@ -101,11 +101,12 @@ test('an outage that recovered without stopping the run is a warning, not a fail
   });
   const { status, stdout } = runCli(JSON.stringify(flapping));
   assert.equal(status, 0, 'the reporter must never be the reason a run is red');
-  assert.match(stdout, /::warning title=E2E stack outage \(infrastructure, not a code regression\)::/);
+  assert.match(stdout, /::warning title=E2E health probe failed from GitHub runner::/);
   assert.doesNotMatch(stdout, /::error/);
   assert.match(stdout, /3 of the last 6 GET https:\/\/api\.desk\.ba101\.top\/health probes failed in 2 episodes/);
   assert.match(stdout, /recovered: true, run stopped by the watchdog: false/);
-  assert.match(stdout, /\[stack\] or \[stack-suspect\]/);
+  assert.match(stdout, /Last failed probe received HTTP 503/);
+  assert.match(stdout, /probe alone does not prove the endpoint was unavailable from a user network/);
   assert.doesNotMatch(stdout, /E2E_API_URL/);
 });
 
@@ -127,8 +128,9 @@ test('an outage that stopped the run is an error annotation and still exits 0', 
   });
   const { status, stdout } = runCli(JSON.stringify(aborted));
   assert.equal(status, 0);
-  assert.match(stdout, /::error title=E2E stack unavailable \(infrastructure, not a code regression\)::/);
+  assert.match(stdout, /::error title=E2E health probe failed from GitHub runner::/);
   assert.match(stdout, /stopped the run after 4 consecutive failures/);
+  assert.match(stdout, /does not prove the endpoint is unavailable from other networks/);
 });
 
 test('one failing streak is one episode, however long it is', () => {
