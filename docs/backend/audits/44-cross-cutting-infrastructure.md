@@ -249,7 +249,7 @@ Nisu izvršeni realni Postgres/Redis integration testovi, migration rehearsal, m
 | BA-xcut-23 | P2 | Runtime image nema read-only FS/capability/no-new-privileges hardening ni storage permission preflight | zatvoreno |
 | BA-xcut-24 | P2 | Production dependency audit ima 4 moderate advisories |zatvoreno |
 | BA-xcut-25 | P2 | CLI-ji nemaju zajednički target fingerprint/operator audit/transaction safety framework | zatvoreno (W1.17, PR #212 merged at `1ceace3`; mapped E2E passed in run `49803689771`) |
-| BA-xcut-26 | P3 | Raw body se kopira za svaki JSON request umjesto samo potpisanih webhook ruta | otvoreno |
+| BA-xcut-26 | P3 | Raw body se kopira za svaki JSON request umjesto samo potpisanih webhook ruta | zatvoreno (W1.18, PR #224 merged at `1e04c21`; master CI `50665155325`, E2E 28/28) |
 | BA-xcut-27 | P3 | Shutdown hooks se uključuju dvaput u API bootstrapu | otvoreno |
 | BA-xcut-28 | P3 | Recent request log je samo process-local volatilni buffer | otvoreno |
 | BA-xcut-29 | P3 | Nema SBOM/provenance/signing dokaza u deploy ugovoru |zatvoreno |
