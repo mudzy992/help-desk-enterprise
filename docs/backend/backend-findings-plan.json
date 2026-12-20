@@ -5524,7 +5524,7 @@
     {
       "id": "BA-xcut-22",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W1.16, PR #211 merged at `953b219`; post-review PR #223)",
       "source": "44-cross-cutting-infrastructure.md",
       "owner": "WS-G",
       "wave": 1
