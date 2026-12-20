@@ -115,7 +115,6 @@ async function bootstrap(): Promise<void> {
   const stopEventLoopLagMonitor = startEventLoopLagMonitor(
     requestContextLogger,
   );
-  application.enableShutdownHooks();
   process.once('beforeExit', stopEventLoopLagMonitor);
   const port = Number(process.env.PORT ?? 10001);
   await application.listen(port);

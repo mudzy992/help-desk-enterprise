@@ -56,6 +56,7 @@ test('W1.16: global HTTP policy changes run the existing login security E2E smok
 test('W1.16: API ingress bootstrap and CORS changes use the same security E2E smoke', () => {
   for (const file of [
     'backend/src/main.ts',
+    'backend/src/main-shutdown-hooks.spec.ts',
     'backend/src/common/cors/configure-application-cors.ts',
   ]) {
     const selection = selectE2eSpecs([file]);
