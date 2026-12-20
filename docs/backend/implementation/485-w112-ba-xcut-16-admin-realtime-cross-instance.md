@@ -63,3 +63,23 @@ Spec je registrovan u `run-isolated-integration.mjs` (W1.10 guard to i zahtijeva
 - **Instanca koja se upravo diže** neće dobiti poruke objavljene prije pretplate; admin ekran ionako učitava stanje pri otvaranju.
 - **`GroupScopeRealtimeHub`** nije mijenjan — njegov cross-replica put (`serverSideEmit` kroz adapter) je zaseban i pokriven svojim testovima.
 - **Worker** ne montira WS gateway, pa mu pretplata ne služi ničemu; servis je u globalnom modulu iz istog razloga kao settings pretplatnik — graf modula, ne ručna lista, odlučuje ko sluša.
+
+## 5. Nezavisna post-review provjera (W1.12 closeout)
+
+Pregledani su ugovor iz ovog članka, PR #203, kontroler-dekoratori, interceptor, lokalni hub, Redis most/pretplatnik, Socket.IO broadcast i testna registracija.
+
+| Zahtjev | Nalaz pregleda |
+|---|---|
+| Izmjena na A osvježava admin socket-e na B | Put je potpun: dekorator → interceptor → lokalni hub → Redis Pub/Sub → pretplatnik → B-ov hub → globalni `role:admins` broadcast. Cross-instance integracioni test koristi dva Socket.IO servera, stvarni Redis Pub/Sub i adapter. |
+| Lokalni događaj se ne duplira | Lokalni emit ostaje na origin instanci; njen Redis povratni događaj se odbacuje po `originId`. Integracioni test provjerava tačno jedan emit. |
+| Redis ne postaje izvor istine ni uslov za admin mutaciju | Mutacija i lokalni emit ne zavise od uspjeha cross-instance publish-a; `ready` provjera i rok od 500 ms su fail-open. Gubitak Pub/Sub poruke je eksplicitno ograničen na osvježavanje pri sljedećem učitavanju, ne na gubitak trajnih podataka. |
+| Payload ne prenosi konfiguracijske vrijednosti | Parser rekonstruiše allowlist polja (`domain`, `action`, actor i vrijeme); dodatna polja iz Redis poruke se ne prosljeđuju. Test zaključava oblik payload-a. |
+| Samo predviđeni admini dobijaju događaj | Broadcast koristi postojeću globalnu `role:admins` sobu; W1.12 ne mijenja članstvo ni dodjelu soba. |
+| Svih pet domena radi preko istog zatvorenog ugovora | Pregledani su route dekoratori za `routing`, `sla`, `catalog`, `groups` i `templates`. Dodatno, parserova allowlista je vezana direktno za `adminConfigDomains`, a test potvrđuje da prihvata svaki član javnog ugovora — uklanja mogućnost tihog drifta između tipa i wire parsera. |
+| Redis inicijalna greška/reconnect | Pretplatnik koristi zajednički `subscribeRedisChannel` sa error listenerom, hvatanjem početne subscribe greške, ponovnim pokušajem i urednim zatvaranjem; reconnect ugovor je centralizovan u tom helperu. |
+
+**Zaključak:** pregled nije našao funkcionalno odstupanje od traženog nalaza niti razlog za promjenu arhitekture. Pub/Sub ostaje at-most-once i nije garancija isporuke tokom prekida brokera; ta granica je namjerna i dokumentovana. Pronađen je manji rizik održavanja: ručno duplirana lista domena mogla bi zastarjeti. Post-review izmjena je uklanja i dodaje test koji zaključava usklađenost s javnim ugovorom.
+
+**Nezavisni dokazi:** PR #203 je prošao CI gate, Backend build + test i Backend PostgreSQL + Redis integration u runu [49306941743](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49306941743), uključujući stvarni Redis cross-instance test. U ovom post-review prolazu, ciljani bridge i interceptor unit testovi prolaze **17/17**, a ESLint nad bridge, subscriber, interceptor, modul i test fajlovima prolazi. Pokušaj dodatnog `app.module.spec.ts` u istoj Jest invokaciji završio je OOM nakon što su dva ciljana suite-a već prošla; zato se taj lokalni pokušaj ne navodi kao prolazan dokaz. Lokalni Redis servis nije dostupan za novo izvođenje integracionog testa; njegov dokaz je CI run naveden iznad.
+
+**Status:** W1.12 (`BA-xcut-16`) je implementiran i nezavisno pregledan. Nema produkcijske DB operacije ni migracije.
