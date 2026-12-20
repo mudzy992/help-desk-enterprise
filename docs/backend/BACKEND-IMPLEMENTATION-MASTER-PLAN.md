@@ -2,7 +2,7 @@
 
 **Status:** aktivan — paketni closeout nije isto što i zatvaranje cijelog vala. Presjek po izvornim audit-nalazima i trenutno stanje nalaze se ispod.<br>
 **Datum ažuriranja:** 2026-12-15<br>
-**Ulaz:** 44 audit-izvora, 700 jedinstvenih nalaza; aktuelne zbirove drži [generisani blok](#zbirni-status-generisano). Izvorne tabele, plan i globalni registar su usklađeni na 476 zatvoreno / 224 otvoreno; historijske razlike su sačuvane u [audit README-u](audits/README.md#trenutni-status-nalaza-i-kompletni-scopeovi).<br>
+**Ulaz:** 44 audit-izvora, 700 jedinstvenih nalaza; aktuelne zbirove drži [generisani blok](#zbirni-status-generisano). Izvorne tabele, plan i globalni registar su usklađeni na 478 zatvoreno / 222 otvoreno; historijske razlike su sačuvane u [audit README-u](audits/README.md#trenutni-status-nalaza-i-kompletni-scopeovi).<br>
 **Cilj:** sigurno, dokazivo i fazno zatvaranje 175 P1, 372 P2 i 153 P3 nalaza
 
 ## Trenutni status, tumačenje završetka i handoff (Val 6 closeout)
@@ -16,7 +16,7 @@ Ovaj master plan je kanonski za **redoslijed, sadržaj valova/paketa, zbirni sta
 | Val | Dodijeljeni audit obuhvat (jedinice)                                                                           | Paketni dnevnik                                                                           | Izvorni nalazi zatvoreno / ukupno | Otvoreno (P1/P2/P3) | Zaključak                                                                                                                                                                                                                                                                    |
 | --- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------: | ------------------: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0   | reprodukcija i audit safety net                                                                                | W0.1–W0.7 završeni                                                                        |                                 — |                   — | Osnovni harness/checker je završen.                                                                                                                                                                                                                                          |
-| 1   | 44 — cross-cutting infrastruktura (container/supply chain, DB/migracije, Redis/tajne, workers)                 | W1.1–W1.16 završeni; W1.16 post-review je evidentiran u PR #223; PR #211 / CI + Perf dokazi ostaju u članku 489 | 27 / 32 | 5 (0/1/4) | Aktivni paket W1.16; ostali dodijeljeni nalazi ostaju otvoreni. |
+| 1   | 44 — cross-cutting infrastruktura (container/supply chain, DB/migracije, Redis/tajne, workers)                 | W1.1–W1.17 zatvoreni; W1.17 post-review je u članku 490; W1.18 `BA-xcut-26` je u implementaciji (PR #224) | 28 / 32 | 4 (0/0/4) | Aktivni paket W1.18; ostali dodijeljeni nalazi ostaju otvoreni. |
 | 2   | 01–06, 09 (authentication, authorization, RBAC, users, OU/groups, security)                                    | W2.1–W2.8 završeni                                                                        | 66 / 66 | 0 (0/0/0) | Paketi završeni; wave scope nije zatvoren.                                                                                                                                                                                                                                   |
 | 3   | 07–08, 10–11, 30, 43 (settings, audit, webhook, privacy, config, change-log)                                   | W3.1–W3.11 završeni                                                                       | 87 / 87 | 0 (0/0/0) | Zatvoreno je svih 11 nalaza iz `08 — audit-log`; ostali dodijeljeni scopeovi ostaju otvoreni.                                                                                                                                                                                |
 | 4   | zajednički idempotency/outbox/concurrency/storage/cache primitives; nema direktnog BA wave assignmenta         | W4.1–W4.7 završeni                                                                        |                                 — |                   — | Platformska osnova završena; sama po sebi ne zatvara domenske BA ID-eve.                                                                                                                                                                                                     |
@@ -41,8 +41,8 @@ iz 44 audit tabele; ručno uređivanje pada na `audit:traceability` u CI-ju i u 
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **700** (P1 175 · P2 372 · P3 153)
-- Zatvoreno: **477**
-- Otvoreno: **223** (P1 54 / P2 116 / P3 53)
+- Zatvoreno: **478**
+- Otvoreno: **222** (P1 54 / P2 115 / P3 53)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->
 

@@ -10,6 +10,10 @@ import {
   verifySimulatorActivity,
 } from '../../modules/teams/simulator-signature';
 import { mountGlobalHttpRateLimitIngress } from './global-http-rate-limit.bootstrap';
+import {
+  createSelectiveRawBodyJsonParser,
+  createUrlencodedBodyParser,
+} from '../request-context/selective-raw-body-parser';
 import { GlobalHttpRateLimiter } from './global-http-rate-limit';
 import { GlobalHttpRateLimitMiddleware } from './global-http-rate-limit.middleware';
 import {
@@ -37,7 +41,18 @@ class GlobalHttpRateLimitBootstrapProbeController {
     response.status(201).json({ body: request.body });
   }
 
-  @Post('signed-webhook')
+  @Post('ordinary-json')
+  ordinaryJson(
+    @Req() request: RawBodyRequest,
+    @Res() response: Response,
+  ): void {
+    response.status(200).json({
+      body: request.body,
+      rawBodyPresent: request.rawBody !== undefined,
+    });
+  }
+
+  @Post('integrations/teams/messages')
   signedWebhook(
     @Req() request: RawBodyRequest,
     @Res() response: Response,
@@ -49,7 +64,7 @@ class GlobalHttpRateLimitBootstrapProbeController {
         timestamp: request.headers[simulatorTimestampHeader] as string | undefined,
         rawBody: request.rawBody?.toString('utf8') ?? '',
       });
-      response.status(204).end();
+      response.status(200).json({ rawBody: request.rawBody?.toString('utf8') ?? null });
     } catch {
       response.status(401).end();
     }
@@ -75,16 +90,17 @@ async function createApplication(): Promise<{
 }> {
   const application = await NestFactory.create<NestExpressApplication>(
     GlobalHttpRateLimitBootstrapProbeModule,
-    { rawBody: true, logger: false },
+    { bodyParser: false, logger: false },
   );
+  application.getHttpAdapter().getInstance().set('trust proxy', true);
   mountGlobalHttpRateLimitIngress(
     application,
     application.get(GlobalHttpRateLimitMiddleware),
   );
-  // This mirrors main.ts: install the size-bounded parser only after the shared
-  // ingress middleware. Nest's automatic urlencoded parser is registered later
-  // during init(), after these explicit app.use() layers.
-  application.useBodyParser('json', { limit: '512kb' });
+  // Match main.ts: parsers follow the shared ingress limiter; only the exact
+  // signed webhook route retains the parser's raw input buffer.
+  application.use(createSelectiveRawBodyJsonParser());
+  application.use(createUrlencodedBodyParser());
   await application.listen(0, '127.0.0.1');
   const address = application.getHttpServer().address() as AddressInfo | null;
   if (address === null || typeof address === 'string') {
@@ -136,6 +152,48 @@ describe('W1.16 Nest ingress bootstrap', () => {
     }
   });
 
+  it('retains raw JSON bytes only for the signed Teams webhook path', async () => {
+    const { application, url } = await createApplication();
+    try {
+      const ordinaryBody = '{"safe":"parsed-only"}';
+      const ordinary = await fetch(`${url}/ordinary-json`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': '203.0.113.10',
+        },
+        body: ordinaryBody,
+      });
+      expect(ordinary.status).toBe(200);
+      await expect(ordinary.json()).resolves.toEqual({
+        body: { safe: 'parsed-only' },
+        rawBodyPresent: false,
+      });
+
+      const signedBody = '{ "activity" : "keep exact bytes" }';
+      const signedTimestamp = String(Math.floor(Date.now() / 1_000));
+      const signedSignature = signSimulatorActivity(
+        simulatorSecret,
+        signedTimestamp,
+        signedBody,
+      );
+      const signed = await fetch(`${url}/integrations/teams/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': '203.0.113.11',
+          [simulatorTimestampHeader]: signedTimestamp,
+          [simulatorSignatureHeader]: signedSignature,
+        },
+        body: signedBody,
+      });
+      expect(signed.status).toBe(200);
+      await expect(signed.json()).resolves.toEqual({ rawBody: signedBody });
+    } finally {
+      await application.close();
+    }
+  });
+
   it('preserves the exact raw JSON bytes used to verify a signed webhook', async () => {
     const { application, url } = await createApplication();
     try {
@@ -146,7 +204,7 @@ describe('W1.16 Nest ingress bootstrap', () => {
         timestamp,
         rawBody,
       );
-      const response = await fetch(`${url}/signed-webhook`, {
+      const response = await fetch(`${url}/integrations/teams/messages`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -156,7 +214,8 @@ describe('W1.16 Nest ingress bootstrap', () => {
         body: rawBody,
       });
 
-      expect(response.status).toBe(204);
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({ rawBody });
     } finally {
       await application.close();
     }

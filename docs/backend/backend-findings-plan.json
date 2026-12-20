@@ -5548,7 +5548,7 @@
     {
       "id": "BA-xcut-25",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W1.17, PR #212 merged at `1ceace3`; mapped E2E passed in run `49803689771`)",
       "source": "44-cross-cutting-infrastructure.md",
       "owner": "WS-G",
       "wave": 1
