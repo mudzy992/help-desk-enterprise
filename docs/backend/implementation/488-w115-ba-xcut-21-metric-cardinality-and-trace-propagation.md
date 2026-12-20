@@ -74,3 +74,20 @@ Nema PostgreSQL migracije ni schema promjene. Promijenjeni event-loop i WebSocke
 Ovaj paket dokazuje bounded metric label/keyspace i W3C context propagation, ali ne uvodi span exporter, sampling policy, collector endpoint ili external tracing backend. Lokalni sandbox nije imao Redis servis; realni enqueue/worker put je pokrenut u zelenom pre-merge PostgreSQL + Redis integration jobu [`152366967964`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49493830184/job/152366967964). PR #209 je mergean na [`3703c31`](https://github.com/mudzy992/help-desk-enterprise/commit/3703c31ca600a7e2a321f134a7ed2383f641d784), a post-merge master run [`49497720912`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49497720912) prošao je; njegov PG+Redis job je preskočen po change-scopeu. Full E2E ostaje odgođen do kraja vala. Ostali cross-cutting nalazi (uključujući inbound rate limit) ostaju izvan ovog paketa.
 
 PR/CI, merge SHA i post-merge rezultat sada su zabilježeni iznad. `BA-xcut-21` je zatvoren nakon mergea; ostali nalazi iz audita 44 ostaju prema svojim statusima.
+
+## 5. Nezavisna post-review provjera
+
+Pregledani su centralni metric contract i svi njegovi writeri, route-label normalizer, static cardinality gate, OpenTelemetry context manager, HTTP middleware ordering, BullMQ telemetry adapter, real-Redis integration spec i CI suite registration.
+
+| Acceptance / granica | Nalaz |
+|---|---|
+| Kardinalnost je konačna i centralna | Label enums, TTL-ovi i key budget nalaze se u `metric-cardinality.contract.ts`; runtime writeri koriste te konstante. Budžet je rezerviran i za `__unmatched__`, a gate računa iz aktualnog route manifest-a. |
+| Route label ne sadrži request vrijednosti | Normalizer uzima samo framework route template; URL/query i literal UUID/numeric ID ne prolaze gate. Nepoznata ruta mapira se na bounded fallback. |
+| W3C kontekst se validira i ograničava | `trace-context.ts` odbacuje netipične i prevelike headere, koristi W3C propagator za sintaksu i pravi non-recording child context; tracestate i serialized BullMQ metadata imaju dužinske granice. |
+| Granica API → job → worker je minimalna | BullMQ adapter serijalizira samo `traceparent`/`tracestate`; worker obnavlja parent context, a neispravan metadata fail-closed na kontekstualno stajanje (bez povjerenja u proizvoljna polja). Nema kopiranja request headera, bodyja ili job payloada. |
+| Real Redis test nije tiho izostavljen | Propagation integration spec je u isolated integration runneru; harness test potvrđuje registraciju. CI finalni PR run imao je uspješan PostgreSQL + Redis job. Lokalno je taj spec očekivano skipped jer nema `REDIS_HOST`; ne tvrdim lokalni real-Redis prolaz. |
+| Scope ostaje precizan | Implementacija propagira context, ali ne dodaje span exporter, collector, sampling policy ili vanjski tracing backend. Nema DB migracije ni produkcijske DB operacije. |
+
+**Nezavisni lokalni dokaz:** `nest build` prošao; `metrics:cardinality:check` prošao na aktualnom manifestu (**514 jedinstvenih ruta + fallback = 515/768**, HTTP series **36.864/40.000**, Redis keys **1.754/2.000**); cardinality guard **3/3**, integration harness **30/30**, wiring check (**99 controllera / 642 rute / 3 globalna providera**), wiring tests **14/14**, traceability **700/700**. Ciljani observability Jest selection imao je **13 passed / 1 skipped** (real Redis integration spec); ESLint nad relevantnim fajlovima `--max-warnings=0` čist. PR #209 CI i real-Redis pre-merge integration su nezavisno potvrđeni na GitHubu kao zeleni.
+
+Kombinovani pregled nije našao regresiju ni konkretan nedostatak koji bi tražio funkcionalni fix. Post-review closeout i aktuelni test brojevi evidentirani su u ovom odjeljku; W1.15 implementacijski scope nije proširen. Dokumentacijski post-review je otvoren kao PR [#222](https://github.com/mudzy992/help-desk-enterprise/pull/222); CI se prati odvojeno od historijskog PR #209.
