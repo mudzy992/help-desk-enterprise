@@ -7,8 +7,7 @@ import { expect, test } from '@playwright/test';
 
 /*
   Daily CI 48820204800 (2026-12-11): `/health` was down for 50 minutes, the probe
-  threshold tripped at 17:03:56 (`STACK OUTAGE — infrastructure, not a code
-  regression`, `results.json` never written), and the job was still running at
+  threshold tripped at 17:03:56 (runner health-probe failure, `results.json` never written), and the job was still running at
   17:39:58 when the 90-minute ceiling cancelled it. A cancelled step reads as
   "somebody stopped it"; it does not name the stack.
 
@@ -87,10 +86,14 @@ test.describe('run-e2e wrapper ends a run it stopped', () => {
     expect(outcome.code, outcome.output).toBe(86);
     // The whole point is the bound: a few seconds, not the job's 90 minutes.
     expect(outcome.elapsedMs).toBeLessThan(60_000);
-    expect(outcome.output).toContain('E2E stack unavailable (infrastructure, not a code regression)');
+    expect(outcome.output).toContain('E2E health probe failed from GitHub runner');
     expect(outcome.output).toContain('exit 86');
     expect(outcome.report?.stopReason).toBe('stack-outage');
     expect(outcome.report?.aborted).toBe(true);
+    const probes = outcome.report?.probes as Array<Record<string, unknown>>;
+    expect(probes[0]?.durationMs).toEqual(expect.any(Number));
+    expect(probes[0]?.networkError).toEqual(expect.any(Array));
+    expect(probes[0]?.dns).toMatchObject({ hostname: '127.0.0.1' });
   });
 
   test('leaves with 86 when a flapping stack never trips the threshold', async () => {

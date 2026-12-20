@@ -258,33 +258,41 @@ HTTP 503) for **both** `E2E_API_URL` and `E2E_BASE_URL`. Thirteen specs died on 
 got the install-status gate error instead of the login form, two more timed out, and the job ended 47 minutes
 later with "18 failed" — which reads like 18 regressions. The stack did not come back before the run ended.
 
-Three mechanisms now keep that from being reported as product failures:
+The watchdog measures the GitHub runner's network path to the API; it does not measure availability from a user's device. An HTTP proxy page is positive evidence that the proxy answered; a connection timeout means only that the runner got no response. Three mechanisms keep these cases from being reported as product failures:
 
 | Mechanism | Where | Effect |
 |---|---|---|
-| **Watchdog** | `scripts/run-e2e.mjs` | probes `$E2E_API_URL/health` every 15 s; 4 consecutive failures (~45 s) stop Playwright with one `::error title=E2E stack unavailable (infrastructure, not a code regression)` annotation and write `stack-watch.json` |
+| **Watchdog** | `scripts/run-e2e.mjs` | probes `$E2E_API_URL/health` every 15 s from the GitHub runner; 4 consecutive failures (~45 s) stop Playwright and write `stack-watch.json` with duration, network error, DNS answers, HTTP status and proxy-page details |
 | **Classification** | `scripts/summarize-playwright-json.mjs` | a failure whose message carries a proxy/an HTML body/an unreachable-API signature is tagged `[stack]`; a timeout that ran inside the recorded outage window is tagged `[stack-suspect]`; the *triage* line only lists product failures |
 | **Probe timeline** | `stack-watch.json` + the `Report the stack probe timeline` step | the exact `firstAt`–`lastAt` interval, whether it recovered, and every probe — match it against the stack's deploy/restart history |
 
-`stack-watch.json` is uploaded with the report on every run. `E2E_STACK_WATCHDOG=off` disables the watchdog
+The probe describes only the network path from the GitHub runner. A runner timeout does not prove the same URL is unavailable from a user's browser or another network; compare its DNS answers and timing with the hosting logs. `stack-watch.json` is uploaded with the report on every run. `E2E_STACK_WATCHDOG=off` disables the watchdog
 (a local run against a machine that is still booting); `E2E_STACK_WAIT_MS` (default `120000`) sets the global-setup
 wait; `E2E_STACK_FAILURES_TO_ABORT` (default `4`) and `E2E_STACK_PROBE_INTERVAL_MS` (default `15000`) tune the trip.
 
 Reading a red run with an outage in it:
 
 ```
-STACK OUTAGE — infrastructure, not a code regression.
-  GET https://api.example/health failed from 2026-11-17T09:14:02.118Z to 2026-11-17T09:38:41.004Z (25 min); recovered before the job ended: no.
+E2E health-probe prekid — rezultat vrijedi za mrežni put s GitHub runnera; nije dokaz dostupnosti ili nedostupnosti iz korisničkih mreža.
+  GET https://api.example/health probe failed from 2026-11-17T09:14:02.118Z to 2026-11-17T09:38:41.004Z (25 min); recovered before the job ended: no.
   Playwright was stopped by the stack watchdog (scripts/run-e2e.mjs) — the rest of the suite did not run.
   13 failure(s) carry the hosting layer's error page or an unreachable API.
   2 further failure(s) timed out inside that window and are probably the same outage: 42-catalog-sla-routing-ux.spec.ts:686, 49-docs-smoke.spec.ts:6.
-  No code change is implied: wait until $E2E_API_URL/health answers 200 with {"status":"ok"}, check the stack's deploy/restart history for that interval, then re-run the same specs.
+  CI runner nije dobio valjan odgovor. To samo po sebi ne dokazuje da je endpoint nedostupan korisniku ili drugim mrežama; uporediti DNS adrese i historiju hostinga/pokretanja za taj interval prije zaključka o uzroku.
 ```
 
 A failure that is **not** tagged is the one to fix. In that same run exactly one existed: spec 30 asserted the
 problem number on the ticket page without opening the rail section that holds it — `DetailSection` starts
 `problems`, `links` and `formData` collapsed (`frontend/src/lib/tickets/detail-sections.ts`), so the link resolved
 to a `<a>` that was `hidden`. Use `openDetailSection(panel)` from `helpers/ticket-detail-sections.ts`.
+
+### Provjera zdravstvene rute iz CI-ja — razlika u odnosu na korisnikov pregled
+
+E2E watchdog ne čita stanje iz korisnikovog preglednika. GitHub runner samostalno poziva `${E2E_API_URL}/health` Node `fetch`-om svakih 15 sekundi; zahtjev ima rok 10 sekundi i smatra se uspješnim samo kad dobije uspješan HTTP odgovor i JSON `{ "status": "ok" }`. Četiri uzastopna neuspjeha zaustavljaju Playwright kako se mrežni prekid ne bi prikazao kao greška proizvoda. Zbog toga korisnik može istovremeno otvoriti `/health`, dok je mrežni put s runnera u kvaru.
+
+Runovi `50595851236` i ponovljeni pokušaj dnevnog runa `50588051579` bilježe vremenska prekoračenja s GitHub runnera; prijavljeni periodi su bili približno 8, odnosno 24 minute. Preflight i ciljno odobrenje prošli su ranije u tim runovima, što znači da problem nije bio stalni neispravan URL, već kasniji prekid puta ili dostupnosti. CI zapisi sami ne dokazuju da li su uzrok DNS, IPv4/IPv6, pravila pristupa, posrednik ili aplikacijski resursi, i ne omogućavaju povezivanje s hosting deploy/restart evidencijom.
+
+Watchdog sada za neuspješnu probu bilježi trajanje, vrstu greške, DNS adrese i dostupne podatke o pokušanim socket adresama. Sažetak razlikuje „runner nije dobio HTTP odgovor” od slučaja kad je posrednik zaista vratio HTTP stranicu; ne zaključuje da je URL nedostupan svim korisnicima. Ove izmjene poboljšavaju dijagnostiku, ali **ne popravljaju** nepoznati mrežni/hosting uzrok. W1.12 ostaje na čekanju dok se uzrok ne utvrdi i provjera iz runnera ne prođe.
 
 ## The install wizard (F6) — a project of its own
 

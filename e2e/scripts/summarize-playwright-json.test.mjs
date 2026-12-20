@@ -277,13 +277,16 @@ test('formatSummary names the outage window instead of 18 regressions', () => {
       ],
     }),
     'results.json',
-    { stackOutage: outageWindow },
+    { stackOutage: { ...outageWindow, probes: [{ ok: false, httpStatus: null, durationMs: 10000, error: 'UND_ERR_CONNECT_TIMEOUT', dns: { addresses: [{ address: '192.0.2.10', family: 4 }] } }] } },
   );
-  assert.match(text, /STACK OUTAGE — infrastructure, not a code regression\./);
+  assert.match(text, /E2E health-probe prekid — rezultat vrijedi za mrežni put s GitHub runnera/);
   assert.match(text, /https:\/\/api\.example\.test\/health failed from 2026-11-17T09:14:00\.000Z/);
   assert.match(text, /recovered before the job ended: no/);
+  assert.match(text, /bez HTTP odgovora za 10000 ms/);
+  assert.match(text, /IPv4 192\.0\.2\.10/);
+  assert.match(text, /nije dokaz dostupnosti ili nedostupnosti iz korisničkih mreža/);
   assert.match(text, /stopped by the stack watchdog/);
-  assert.match(text, /1 failure\(s\) carry the hosting layer's error page/);
+  assert.match(text, /1 test failure\(s\) odgovaraju greškama posrednika ili mrežnog puta/);
   assert.match(text, /probably the same outage: 20-privacy\.spec\.ts:6/);
   assert.match(text, /FAIL 20-privacy\.spec\.ts:130 .*\[stack\]/);
   assert.match(text, /FAIL 20-privacy\.spec\.ts:6 .*\[stack-suspect\]/);
@@ -298,7 +301,7 @@ test('formatSummary keeps the product triage line off stack-only failures', () =
     stackOutage: outageWindow,
   });
   assert.doesNotMatch(text, /NEXT TRIAGE RUN/);
-  assert.match(text, /No code change is implied/);
+  assert.match(text, /CI runner nije dobio valjan odgovor/);
 });
 
 test('formatSummary prints the outage even when not one test failed', () => {
@@ -306,12 +309,12 @@ test('formatSummary prints the outage even when not one test failed', () => {
     stackOutage: { ...outageWindow, aborted: false, recovered: true },
   });
   assert.match(text, /No test failed in that window/);
-  assert.doesNotMatch(text, /No code change is implied/);
+  assert.doesNotMatch(text, /CI runner nije dobio valjan odgovor/);
 });
 
 test('formatSummary still labels a proxy page when no watchdog report exists', () => {
   const text = formatSummary(reportWith({ specs: [failedSpec('catalog', 130, proxyPageMessage)] }));
-  assert.match(text, /STACK OUTAGE — infrastructure, not a code regression\./);
+  assert.match(text, /E2E health-probe prekid — rezultat vrijedi za mrežni put s GitHub runnera/);
   assert.match(text, /No stack-watch\.json for this run/);
   assert.match(text, /\[stack\]/);
   assert.doesNotMatch(text, /\[stack-suspect\]/, 'without a window a timeout is never called a suspect');
@@ -345,6 +348,7 @@ test('stackOutageWindow maps the watchdog report and tolerates what is not there
     recovered: false,
     aborted: true,
     apiUrl: 'https://api.example.test',
+    probes: [],
   });
 
   const broken = path.join(dir, 'broken.json');

@@ -43,7 +43,7 @@ test('describeProbe names the proxy page instead of a bare status code', () => {
   assert.equal(describeProbe(proxyOutage(0)), 'HTTP 503, proxy page "Site not available"');
   assert.equal(
     describeProbe({ at: at(0), ok: false, httpStatus: null, proxyPage: false, title: null, error: 'ENOTFOUND' }),
-    'network error (ENOTFOUND)',
+    'CI runner received no HTTP response after unknown ms (ENOTFOUND)',
   );
 });
 

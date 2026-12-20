@@ -15,7 +15,7 @@
 
     { startedAt, finishedAt, apiUrl, aborted, threshold, intervalMs,
       outage: { firstAt, lastAt, durationMs, recovered } | null,
-      probes: [ { at, ok, httpStatus, proxyPage, title, error } … ] }
+      probes: [ { at, ok, httpStatus, proxyPage, title, durationMs, error, dns, networkError } … ] }
 
   The file is uploaded with the report, so the outage *window* can be matched
   against the hosting layer's deploy/restart history. `E2E_STACK_WATCHDOG=off`
@@ -65,6 +65,7 @@
 */
 
 import { spawn } from 'node:child_process';
+import { lookup } from 'node:dns/promises';
 import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -94,7 +95,9 @@ export function looksLikeProxyPage(text) {
 /** One line for the log: what the probe saw, in the operator's terms. */
 export function describeProbe(result) {
   if (result.httpStatus === null) {
-    return `network error (${result.error ?? 'unknown'})`;
+    const dns = result.dns?.addresses?.length ? `; DNS ${result.dns.addresses.map(({ address, family }) => `${family === 6 ? 'IPv6' : 'IPv4'}=${address}`).join(', ')}` : '';
+    const dnsError = result.dns?.error ? `; DNS lookup ${result.dns.error}` : '';
+    return `CI runner received no HTTP response after ${result.durationMs ?? 'unknown'} ms (${result.error ?? 'unknown'})${dns}${dnsError}`;
   }
   const proxy = result.proxyPage ? `, proxy page "${result.title ?? 'untitled'}"` : '';
   return `HTTP ${result.httpStatus}${proxy}`;
@@ -304,8 +307,49 @@ function playwrightCli() {
   return candidates.find((candidate) => existsSync(candidate)) ?? null;
 }
 
+async function dnsSnapshot(apiUrl, timeoutMs = 1_500) {
+  const hostname = new URL(apiUrl).hostname;
+  let timer;
+  try {
+    const addresses = await Promise.race([
+      lookup(hostname, { all: true, verbatim: true }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('lookup timeout')), timeoutMs);
+      }),
+    ]);
+    return { hostname, addresses: addresses.map(({ address, family }) => ({ address, family })) };
+  } catch (error) {
+    return { hostname, addresses: [], error: String(error?.code ?? error?.message ?? error) };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+function networkErrorDetails(error) {
+  const details = [];
+  let current = error;
+  for (let depth = 0; current != null && depth < 4; depth += 1) {
+    details.push({
+      name: current.name ?? null,
+      code: current.code ?? null,
+      message: String(current.message ?? current).slice(0, 300),
+      address: current.address ?? null,
+      port: current.port ?? null,
+    });
+    current = current.cause;
+  }
+  const nested = error?.cause?.errors;
+  if (Array.isArray(nested)) {
+    for (const item of nested.slice(0, 6)) {
+      details.push({ name: item?.name ?? null, code: item?.code ?? null, address: item?.address ?? null, port: item?.port ?? null });
+    }
+  }
+  return details;
+}
+
 async function probe(apiUrl, timeoutMs) {
   const at = new Date().toISOString();
+  const startedAt = Date.now();
   try {
     const response = await fetch(`${apiUrl}/health`, { signal: AbortSignal.timeout(timeoutMs) });
     let body = '';
@@ -322,21 +366,27 @@ async function probe(apiUrl, timeoutMs) {
     }
     return {
       at,
+      durationMs: Date.now() - startedAt,
       ok: response.ok && health === 'ok',
       httpStatus: response.status,
       proxyPage: looksLikeProxyPage(body),
       title: pageTitle(body),
       error: null,
+      dns: null,
+      networkError: null,
     };
   } catch (error) {
     const cause = error?.cause;
     return {
       at,
+      durationMs: Date.now() - startedAt,
       ok: false,
       httpStatus: null,
       proxyPage: false,
       title: null,
       error: String(cause?.code ?? cause?.message ?? error?.message ?? error),
+      dns: await dnsSnapshot(apiUrl),
+      networkError: networkErrorDetails(error),
     };
   }
 }
@@ -456,7 +506,7 @@ async function runWatchedAttempt({
     }
 
     console.log(
-      `::error title=E2E stack unavailable (infrastructure, not a code regression)::GET ${apiUrl}/health failed ${state.consecutiveFailures} times since ${state.outage?.firstAt} (${describeProbe(result)}). The hosting layer answered instead of the application, so the rest of this run would describe the outage, not the product. Stopping Playwright. Check the deploy/restart history of the stack for ${state.outage?.firstAt}–${state.outage?.lastAt}, then re-run: Actions -> CI -> Run workflow (specs from the failure summary).`,
+      `::error title=E2E health probe failed from GitHub runner::GET ${apiUrl}/health failed ${state.consecutiveFailures} times since ${state.outage?.firstAt} (${describeProbe(result)}). This proves only that this runner did not receive a valid health response; it does not establish reachability from a user's network. Stopping Playwright to avoid misclassifying infrastructure failures as product failures. Check the deploy/restart history of the stack for ${state.outage?.firstAt}–${state.outage?.lastAt}, then re-run: Actions -> CI -> Run workflow (specs from the failure summary).`,
     );
     stop('stack-outage');
   };
