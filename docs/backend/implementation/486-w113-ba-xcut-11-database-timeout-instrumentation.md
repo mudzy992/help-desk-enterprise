@@ -73,4 +73,4 @@ Pregledani su prvobitni nalaz `BA-xcut-11`, PR #205, `PrismaService`/`PrismaPg` 
 
 **Nezavisni dokazi:** PR #205 je prošao Backend PostgreSQL + Redis integration (run [49373117541](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49373117541), job 151951197633), backend build/test, container, frontend, docs i CI gate; perf smoke [49373117441](https://github.com/mudzy992/help-desk-enterprise/actions/runs/49373117441) prošao je 12/12 k6 pragova uz query budget. U ovom prolazu lokalno su prošla 21 ciljano unit testa; 3 real-PostgreSQL testa su se čisto preskočila jer lokalni `PRIVACY_IT_DATABASE_URL` nije postavljen. ESLint nad relevantnim fajlovima i isolated integration harness 30/30 su prošli. CI run #49373117541 je stvarni DB dokaz; lokalno preskakanje nije predstavljeno kao prolaz integracije.
 
-**Status:** W1.13 (`BA-xcut-11`) je implementiran i nezavisno pregledan. Nema produkcijske DB operacije ni migracije.
+**Status:** W1.13 (`BA-xcut-11`) je implementiran i nezavisno pregledan. Post-review closeout je evidentiran u [PR #220](https://github.com/mudzy992/help-desk-enterprise/pull/220). Nema produkcijske DB operacije ni migracije.
