@@ -76,7 +76,7 @@ const rules = [
   { name: 'authentication', match: /^backend\/src\/modules\/authentication\//, specs: ['37', '39'] },
   // W1.16: policy, API ingress ordering, and CORS preflight changes run the security/login flow smoke.
   { name: 'global-http-policy', match: /^backend\/src\/common\/global-http-policy\//, specs: ['47'] },
-  { name: 'global-http-ingress-bootstrap', match: /^(?:backend\/src\/main\.ts|backend\/src\/common\/cors\/)/, specs: ['47'] },
+  { name: 'global-http-ingress-bootstrap', match: /^backend\/src\/(?:main\.ts|main-shutdown-hooks\.spec\.ts|common\/cors\/)/, specs: ['47'] },
   // W1.16: deployment/runtime validation, Redis ACL, perf-smoke config/diagnostics, and integration/wiring guards belong to this ingress contract.
   {
     name: 'global-http-deployment-contract',

@@ -5564,7 +5564,7 @@
     {
       "id": "BA-xcut-27",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "otvoreno (W1.19 implementacija u toku; [492](../implementation/492-w119-ba-xcut-27-single-shutdown-hook.md))",
       "source": "44-cross-cutting-infrastructure.md",
       "owner": "WS-G",
       "wave": 1
