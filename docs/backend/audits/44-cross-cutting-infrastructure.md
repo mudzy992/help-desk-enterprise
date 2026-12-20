@@ -35,12 +35,12 @@ Direktni presjek izvršio je 31 suite: **25 suiteova je prošlo, 6 je compile-bl
 
 ## 3. API bootstrap i globalni HTTP ugovor
 
-`main.ts` uključuje raw-body capture, JSON limit 512 KiB, optional `TRUST_PROXY`, Helmet, allowlist CORS, global validation, request-ID middleware, request/query metrike i event-loop monitor. Ovo je dobra centralizovana baza. Validation pipe koristi transform/whitelist/forbid režim i error mapping ne vraća stack klijentu.
+`main.ts` koristi JSON limit 512 KiB, optional `TRUST_PROXY`, Helmet, allowlist CORS, global validation, request-ID middleware, request/query metrike i event-loop monitor. Nakon W1.18, raw body se zadržava samo za potpisani Teams webhook; ostali JSON requesti zadržavaju parsirani body bez raw buffer reference. Validation pipe koristi transform/whitelist/forbid režim i error mapping ne vraća stack klijentu.
 
 Nedostaci:
 
 - `TRUST_PROXY` je permissive numeric/string konfiguracija bez startup validacije očekivane proxy topologije; pogrešna vrijednost utiče na IP-based kontrole i secure-cookie semantiku;
-- raw body se zadržava za svaki JSON zahtjev, ne samo webhook rute, pa svaki request ima dodatnu memorijsku kopiju;
+- W1.18 je zatvorio raw-body retention nalaz; samo signed Teams webhook zadržava sirove bajtove, ostali JSON zahtjevi ne;
 - request ID prihvata proizvoljan nonempty client string bez max dužine, charseta ili regeneracije na vanjskom trust boundaryju; može povećati log/metric payload i unijeti kontrolne znakove;
 - `enableShutdownHooks()` se poziva dvaput;
 - nema globalnog HTTP rate-limitera; Teams inbound koristi process-local mapu koja se resetuje po replici/restartu i lako se zaobilazi horizontalnim skaliranjem;
@@ -189,7 +189,7 @@ Pozitivno je što nekoliko CLI-ja ima dry-run, explicit `--apply`, reason i audi
 
 `BA-xcut-08` je zatvoren u [`337-w15-cli-target-guard-operator-audit.md`](../implementation/337-w15-cli-target-guard-operator-audit.md): `assets-seed-demo` je od write-by-default postao **dry-run-by-default**, a write traži deklarisano okruženje, `--reason`, administrativnog operatora, otkucanu potvrdu sa target fingerprintom (i `--allow-production` za produkciju). `--remove` je režim `--apply` i ne može preskočiti te guardove. Svaki apply ostavlja `cli.command.executed` u audit lancu (globalna particija): `started` prije prvog write-a, `completed` sa brojevima — kod `--remove` u **istoj transakciji** kao delete-i. Uklanjanje briše u redoslijedu zavisnosti (demo-graf pa imovina pa lokacije) i zadržava ono što referencira tiket, prenosnica, problem ili promjena — kao i licence dodijeljene ljudima — i to prijavljuje, umjesto da FK obori cijelu komandu.
 
-Granica: zajednički framework za **sve** CLI-jeve (target fingerprint svuda, checkpoint/statement budžet, transaction safety), kao i produkcijska zabrana za `ensure-e2e-actors` koja ne zavisi od allowliste, ostaju `BA-xcut-25` (W1.17); seed client kroz common pool/metrics ostaje `BA-xcut-32` (W1.21). Ovdje je isporučen guard modul i njegova primjena na komandu iz nalaza.
+Granica: W1.15 je isporučio CLI guard i njegovu primjenu na jednu komandu; zajednički framework, target fingerprint, checkpoint/budžet, transaction safety i `ensure-e2e-actors` production boundary zatvoreni su naknadno u W1.17 (`BA-xcut-25`, [490](../implementation/490-w117-ba-xcut-25-cli-safety-framework.md)). Seed client kroz common pool/metrics ostaje `BA-xcut-32` (W1.21).
 
 ### Implementacijski dodatak — W1.8, 2026-10-29
 
@@ -248,7 +248,7 @@ Nisu izvršeni realni Postgres/Redis integration testovi, migration rehearsal, m
 | BA-xcut-22 | P2 | Nema globalnog/distribuiranog inbound rate limit ugovora | zatvoreno (W1.16, PR #211 merged at `953b219`; post-review PR #223) |
 | BA-xcut-23 | P2 | Runtime image nema read-only FS/capability/no-new-privileges hardening ni storage permission preflight | zatvoreno |
 | BA-xcut-24 | P2 | Production dependency audit ima 4 moderate advisories |zatvoreno |
-| BA-xcut-25 | P2 | CLI-ji nemaju zajednički target fingerprint/operator audit/transaction safety framework | otvoreno |
+| BA-xcut-25 | P2 | CLI-ji nemaju zajednički target fingerprint/operator audit/transaction safety framework | zatvoreno (W1.17, PR #212 merged at `1ceace3`; mapped E2E passed in run `49803689771`) |
 | BA-xcut-26 | P3 | Raw body se kopira za svaki JSON request umjesto samo potpisanih webhook ruta | otvoreno |
 | BA-xcut-27 | P3 | Shutdown hooks se uključuju dvaput u API bootstrapu | otvoreno |
 | BA-xcut-28 | P3 | Recent request log je samo process-local volatilni buffer | otvoreno |

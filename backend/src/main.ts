@@ -11,6 +11,10 @@ import { RecentRequestLogBuffer } from './common/request-context/recent-request-
 import { RequestContextLogger } from './common/request-context/request-context.logger';
 import { RequestIdMiddleware } from './common/request-context/request-id.middleware';
 import { RequestMetricsMiddleware } from './common/request-context/request-metrics.middleware';
+import {
+  createSelectiveRawBodyJsonParser,
+  createUrlencodedBodyParser,
+} from './common/request-context/selective-raw-body-parser';
 import { createGlobalValidationPipe } from './common/validation/create-global-validation-pipe';
 import { startEventLoopLagMonitor } from './modules/observability/metrics/event-loop-lag.monitor';
 import {
@@ -18,13 +22,11 @@ import {
   HttpMetricsService,
 } from './modules/ops-health/http-metrics.service';
 
-const jsonBodyLimit = '512kb';
-
 async function bootstrap(): Promise<void> {
   const application = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
-    // Paket 3.1: the Teams simulator HMAC is computed over the exact request bytes.
-    rawBody: true,
+    // W1.18: install explicit parsers below; only signed JSON webhook bytes are retained.
+    bodyParser: false,
   });
   // Extract W3C context at ingress so body-parser errors and downstream handlers
   // both execute inside the request context.
@@ -103,11 +105,11 @@ async function bootstrap(): Promise<void> {
     application.get(GlobalHttpRateLimitMiddleware),
   );
 
-  // Paket 4.1: the branding logo travels as a base64 data URL (≤200 KB file ≈
-  // 270 KB text). Express's default 100 KB JSON limit rejected larger logos;
-  // 512 KB covers it with headroom while still bounding request bodies. This is
-  // intentionally registered after W1.16 ingress limiting.
-  application.useBodyParser('json', { limit: jsonBodyLimit });
+  // W1.18: explicitly mount parsers after ingress limiting. Only the signed
+  // Teams webhook retains raw JSON bytes; all other JSON requests are parsed
+  // under the same 512 KB cap without keeping a second body representation.
+  application.use(createSelectiveRawBodyJsonParser());
+  application.use(createUrlencodedBodyParser());
   application.useGlobalPipes(createGlobalValidationPipe());
 
   const stopEventLoopLagMonitor = startEventLoopLagMonitor(
