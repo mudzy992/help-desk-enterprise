@@ -73,9 +73,33 @@ describe('RecentRequestLogStore (W1.20, BA-xcut-28)', () => {
     });
     expect(findMany).toHaveBeenCalledWith({
       where: { createdAt: { gte: since } },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 50_000,
     });
+  });
+
+  it('returns the newest capped rows in chronological order', async () => {
+    const recent = {
+      id: randomUUID(),
+      createdAt: new Date('2026-12-20T12:02:00.000Z'),
+      level: 'log',
+      context: 'RequestMetrics',
+      message: 'recent request',
+      requestId: 'request-latest',
+    };
+    const older = {
+      ...recent,
+      id: randomUUID(),
+      createdAt: new Date('2026-12-20T12:01:00.000Z'),
+      message: 'older request',
+      requestId: 'request-older',
+    };
+    findMany.mockResolvedValue([recent, older]);
+
+    await expect(store.listSince(new Date('2026-12-20T12:00:00.000Z'))).resolves.toEqual([
+      expect.objectContaining({ requestId: 'request-older' }),
+      expect.objectContaining({ requestId: 'request-latest' }),
+    ]);
   });
 
   it('retries a failed database batch without losing queued entries', async () => {

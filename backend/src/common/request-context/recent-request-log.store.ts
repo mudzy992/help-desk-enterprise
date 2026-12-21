@@ -78,10 +78,13 @@ export class RecentRequestLogStore
     await this.pruneExpiredAndExcess();
     const rows = await this.prisma.recentRequestLog.findMany({
       where: { createdAt: { gte: since } },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      // Prefer the newest rows before applying the safety cap. An ascending
+      // query can fill the cap with old startup traffic and omit the request
+      // that caused the support bundle to be generated.
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: recentRequestLogMaxEntries,
     });
-    return rows.map((row) => ({
+    return rows.reverse().map((row) => ({
       timestamp: row.createdAt.toISOString(),
       level: row.level as RecentRequestLogEntry['level'],
       context: row.context,
