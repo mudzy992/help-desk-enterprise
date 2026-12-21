@@ -163,6 +163,7 @@ test("manual service-form inventory is confirmed, read-only and isolated from E2
     "inputs.integration_only != true && github.event_name == 'workflow_dispatch' && inputs.service_form_pattern_audit == true",
   );
   assert.ok(audit.includes("inputs.confirm_e2e_database_read_only"));
+  assert.ok(audit.includes("vars.E2E_DATABASE_URL"));
   assert.ok(audit.includes("secrets.E2E_DATABASE_URL"));
   assert.ok(audit.includes("CLI_ENVIRONMENT: ${{ inputs.e2e_database_environment }}"));
   assert.ok(audit.includes("DEPLOYMENT_ENV: ${{ inputs.e2e_database_environment }}"));

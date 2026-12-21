@@ -940,7 +940,7 @@ jobs:
           fi
       - name: Run inventory and print aggregate counts only
         env:
-          DATABASE_URL: ${{ secrets.E2E_DATABASE_URL }}
+          DATABASE_URL: ${{ vars.E2E_DATABASE_URL || secrets.E2E_DATABASE_URL }}
           CLI_ENVIRONMENT: ${{ inputs.e2e_database_environment }}
           DEPLOYMENT_ENV: ${{ inputs.e2e_database_environment }}
           SSH_TUNNEL_ENABLED: ${{ steps.e2e-ssh.outputs.enabled }}
@@ -1080,7 +1080,7 @@ jobs:
           fi
       - name: Inventory, and repair only when asked
         env:
-          DATABASE_URL: ${{ secrets.E2E_DATABASE_URL }}
+          DATABASE_URL: ${{ vars.E2E_DATABASE_URL || secrets.E2E_DATABASE_URL }}
           CLI_ENVIRONMENT: ${{ inputs.e2e_database_environment }}
           DEPLOYMENT_ENV: ${{ inputs.e2e_database_environment }}
           CLI_OPERATOR: ${{ inputs.settings_secret_inventory_operator }}
@@ -1321,7 +1321,7 @@ jobs:
           E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
           E2E_AGENT_EMAIL: ${{ secrets.E2E_AGENT_EMAIL }}
           E2E_AGENT_PASSWORD: ${{ secrets.E2E_AGENT_PASSWORD }}
-          DATABASE_URL: ${{ secrets.E2E_DATABASE_URL || secrets.DATABASE_URL }}
+          DATABASE_URL: ${{ vars.E2E_DATABASE_URL || secrets.E2E_DATABASE_URL || secrets.DATABASE_URL }}
           E2E_INSTALL_TOKEN: ${{ secrets.E2E_INSTALL_TOKEN }}
           MFA_ENCRYPTION_KEY: ${{ secrets.MFA_ENCRYPTION_KEY }}
           E2E_SUPERADMIN_TOTP_SECRET: ${{ secrets.E2E_SUPERADMIN_TOTP_SECRET }}
@@ -1424,7 +1424,7 @@ jobs:
         name: Open an SSH tunnel to the database (optional)
         if: ${{ env.E2E_SSH_PRIVATE_KEY != '' && env.E2E_SSH_HOST != '' }}
         env:
-          DATABASE_URL: ${{ secrets.E2E_DATABASE_URL || secrets.DATABASE_URL }}
+          DATABASE_URL: ${{ vars.E2E_DATABASE_URL || secrets.E2E_DATABASE_URL || secrets.DATABASE_URL }}
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
@@ -1463,7 +1463,7 @@ jobs:
         env:
           NODE_ENV: test
           DEPLOYMENT_ENV: ${{ steps.e2e-target-attestation.outputs.environment }}
-          DATABASE_URL: ${{ secrets.E2E_DATABASE_URL || secrets.DATABASE_URL }}
+          DATABASE_URL: ${{ vars.E2E_DATABASE_URL || secrets.E2E_DATABASE_URL || secrets.DATABASE_URL }}
           E2E_TARGET_DISPOSABLE: 'true'
           E2E_TARGET_ID: ${{ steps.e2e-target-attestation.outputs.target_id }}
           E2E_TARGET_DATABASE_FINGERPRINT: ${{ steps.e2e-target-attestation.outputs.database_fingerprint }}
@@ -1511,7 +1511,7 @@ jobs:
           E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
           E2E_AGENT_EMAIL: ${{ secrets.E2E_AGENT_EMAIL }}
           E2E_AGENT_PASSWORD: ${{ secrets.E2E_AGENT_PASSWORD }}
-          DATABASE_URL: ${{ secrets.E2E_DATABASE_URL || secrets.DATABASE_URL }}
+          DATABASE_URL: ${{ vars.E2E_DATABASE_URL || secrets.E2E_DATABASE_URL || secrets.DATABASE_URL }}
           E2E_TARGET_DATABASE_NAME: ${{ steps.e2e-target-attestation.outputs.database_name }}
           E2E_EXPECTED_TARGET_ID: ${{ steps.e2e-target-attestation.outputs.target_id }}
           E2E_EXPECTED_TARGET_FINGERPRINT: ${{ steps.e2e-target-attestation.outputs.database_fingerprint }}
@@ -1835,7 +1835,7 @@ jobs:
           echo "E2E_DATABASE_TUNNEL_ATTESTED=true" >> "$GITHUB_ENV"
       - name: Run the guarded repair and verify the rebuilt index
         env:
-          DATABASE_URL: ${{ secrets.E2E_DATABASE_URL }}
+          DATABASE_URL: ${{ vars.E2E_DATABASE_URL || secrets.E2E_DATABASE_URL }}
           APPSETTING_REPAIR_CONFIRM: ${{ inputs.specs }}
           E2E_DATABASE_TUNNEL_ATTESTED: ${{ steps.e2e-ssh.outputs.enabled == 'true' && 'true' || 'false' }}
           E2E_SSH_HOST: ${{ secrets.E2E_SSH_HOST }}

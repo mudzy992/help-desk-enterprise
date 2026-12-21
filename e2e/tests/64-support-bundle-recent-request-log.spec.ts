@@ -14,12 +14,12 @@ test("support bundle includes recent logs from the shared durable store", async 
   const health = await api.request("/health", {
     headers: { "x-request-id": requestId },
   });
-  expect(health.ok(), `GET /health returned ${health.status}`).toBe(true);
+  expect(health.ok, `GET /health returned ${health.status}`).toBe(true);
   await health.arrayBuffer();
 
   const bundleResponse = await api.request("/support-bundle");
   expect(
-    bundleResponse.ok(),
+    bundleResponse.ok,
     `GET /support-bundle returned ${bundleResponse.status}`,
   ).toBe(true);
   const archive = await JSZip.loadAsync(
