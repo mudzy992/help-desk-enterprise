@@ -1,39 +1,42 @@
 # W1.20 — `BA-xcut-28`: recent request log pohranjen u PostgreSQL
 
-**Status: implementacija u toku; paket nije zatvoren.** Izvorni paket i svi obavezni audit/registry/master-plan/generated-plan/ledger zapisi su u zajedničkom commit-u `f9de18e1`; post-commit E2E typecheck popravka, nightly triage i Actions variable wiring se završavaju kao dopunski closeout na istom PR-u.
+**Status: zatvoreno.** Paket je implementiran i potvrđen kroz PostgreSQL/Redis integration, PR CI, k6 perf i korisnički vidljivi post-merge E2E spec 64. Kod ostaje bez raw search terms u telemetryju. Migration prefix `20280119120000_w120_recent_request_log` zadržan je po odobrenju vlasnika; korisnik je potvrdio da je migracija primijenjena i da je redeploy završen. Agent nije pokretao produkcijski deploy niti primjenjivao migraciju.
 
-## Nalaz i odluka
+## Nalaz i odluke
 
-Procesni `RecentRequestLogBuffer` nije dijeljen među API instancama i nestaje pri restartu, pa support bundle može izostaviti logove nastale na drugoj instanci. Korisnik je odobrio PostgreSQL kao trajno, dijeljeno spremište i zasebno odobrio tačno imenovani izuzetak budućeg prefiksa za migraciju `20280119120000_w120_recent_request_log`. Ovo odobrenje nije odobrenje za deploy ili primjenu migracije.
+Procesni `RecentRequestLogBuffer` nije dijeljen među API instancama i nestaje pri restartu, pa support bundle može izostaviti logove nastale na drugoj instanci. Korisnik je odobrio PostgreSQL kao trajno, dijeljeno spremište i zasebno odobrio tačno imenovani izuzetak budućeg prefiksa za migraciju `20280119120000_w120_recent_request_log`. Ovaj izuzetak nije odobrenje za deploy ili primjenu migracije.
 
-## Implementacija u radnom stablu
+## Implementacija
 
-- Dodan je Prisma model i migracija za operativne recent request log zapise.
-- `RecentRequestLogStore` upisuje u ograničenim batch-ovima, zadržava neuspjele zapise u ograničenom retry baferu i provodi retention i maksimalan broj redova.
-- `RequestContextLogger` prosljeđuje samo sanitizirani zapis; support bundle čita dijeljeno spremište.
-- Dodani su unit testovi, test integracije PostgreSQL-a preko dvije instance i E2E test support bundlea. Korisnik je potvrdio da se zadržava `20280119120000_w120_recent_request_log`: današnji datum bi bio prije postojeće `20280118120000` migracije i ne bi bio posljednji u Prisma redoslijedu.
-- Migration chronology checker/baseline/order i schema sentinel su ažurirani za odobreni migration prefix.
+- Dodani Prisma model i migracija za operativne recent request log zapise; upis ide u ograničenim batch-ovima, sa bounded retry bufferom, retentionom i gornjom granicom redova.
+- `RequestContextLogger` prosljeđuje samo sanitizirani zapis, a support bundle čita shared PostgreSQL store.
+- Post-merge E2E triage otkrio je dva produkcijska kvara: limitirani support-bundle upit mogao je dati prednost starijim logovima, a `DB_QUERY_METRICS=false` je gasio i request completion log koji je potreban support bundleu. Upit sada prvo uzima najnovijih 50.000 redova pa ih vraća hronološki; completion zapis ostaje aktivan uz query count označen kao `disabled`. `e2e/tests/64-support-bundle-recent-request-log.spec.ts` nije mijenjan.
+- Migration chronology checker/baseline/order i schema sentinel ažurirani su za odobreni prefix.
 
-## Dokazi do sada
+## Dokazi
 
-- `npm run db:validate`: prošao.
-- `npm run db:migration-lifecycle:check`: prošao (156 migracija).
-- `npm run db:migration-timeline:check`: prošao (156 migracija; dva tačno odobrena izuzetka; drugi budući prefiksi odbijeni).
-- `npm run db:migration-timeline:test`: 14/14 prošlo.
-- Fokusirani Jest za store/logger/sanitizaciju/support bundle/schema sentinel: 5 suiteova, 17 testova prošlo.
-- `npm run build` (`nest build`): prošao.
-- `npm run wiring:check`: prošao (99 controllera, 642 ruta).
-- `npm run audit:traceability`: prošao (700/700; 175 P1, 372 P2, 153 P3; 480 zatvoreno, 220 otvoreno).
-- Puni backend `npm run lint -- --max-warnings=0`: prošao; selekcijski testovi E2E-a 24/24 prošli. Izmijenjeni E2E spec se kompilira/lista (`playwright test --list`: 1 test), ali runtime E2E nije pokrenut.
-- Trenutna E2E selekcija nad promijenjenim fajlovima: `specs=42,43,47,64`, `fallback=false`; to je selekcija, ne rezultat dispatch izvršenja.
-- Ciljani ESLint direktno u `e2e/` nije izvršen: E2E paket nema ESLint konfiguraciju; `npx` je pokušao povući ESLint 10 izvan deklarisanog paketa i odbio legacy config. Playwright paket instaliran iz lockfilea; npm audit prijavio 1 high advisory.
-- `npm run test:integration-harness`: 30/30 prošlo; time je potvrđena registracija integracijskog suitea, ne njegova realna PostgreSQL izvršivost.
-- Real PostgreSQL integracija je prošla u PR CI runu `50757409997`, job `156628392925` (uključujući replay svih migracija kroz disposable release migrator i real integration suites), te u dnevnom CI runu `50745870867`, job `156623596274`. To potvrđuje migracijski rehearsal u disposable CI bazi, ne produkcijsku primjenu.
-- Dnevni full E2E run `50745870867` bio je `131 passed / 1 failed / 1 flaky / 2 skipped`; jedini finalni pad bio je nezavisni spec 58, a `/health` imao je jedan oporavljeni timeout od 15 s. Ciljani retry `specs=58`, `retries=0` u runu `50766835039` prošao je `1/1` prvi pokušaj. Dnevni run je zato i dalje formalno crven; triage je zabilježen u §2.4 plana, bez izmjene speca.
-- PR E2E run `50757409997`, job `156632272312`, pao je na TypeScript compile grešci u novom specu (`Response.ok` boolean je bio pozvan kao funkcija). Ispravljeno; `npx tsc --noEmit -p tsconfig.json` sada prolazi lokalno. PR CI treba ponovo pokrenuti nakon ovog popravka.
-- GitHub Actions workflow sada daje prednost repository variable `vars.E2E_DATABASE_URL`, uz backward-compatible secret fallback; workflow guard test to provjerava.
-- E2E runtime za W1.20 još nije validan do primjene migracije na disposable E2E bazi i redeploya; korisnik je rekao da će to uraditi nakon PR mergea uz izričit upit. Nema produkcijskog deploya niti primjene migracije.
+### Lokalni backend i audit
 
-## Preostalo prije zatvaranja
+- Fokusirani request-log store Jest: 4/4; nakon korekcije i `RequestMetricsMiddleware` zajedno sa storeom: **13/13**.
+- `npm run db:validate`: prošao; migration lifecycle/timeline: **156 migracija**, chronology testovi **14/14**.
+- `nest build`: prošao.
+- Backend ESLint `--max-warnings=0`: prošao.
+- `wiring:check`: **99 controllera, 642 ruta**.
+- `npm run audit:traceability`: **700/700**, P1=175, P2=372, P3=153; **481 zatvoreno / 219 otvoreno** nakon regeneracije findings plana.
 
-Ponovo pokrenuti PR CI nakon TypeScript ispravke i workflow var promjene; spojiti PR po korisnikovom nalogu; zatim tražiti od korisnika da primijeni migraciju na odobrenu bazu i sačekati redeploy prije stvarnog W1.20 E2E dispatcha (`64`). Zatvaranje paketa ostaje blokirano dok se ne potvrdi E2E nakon migracije/redeploya, te se ne dobije konačan zeleni CI/dispatch dokaz. Paketu se ne smije dodijeliti status zatvoreno prije tih dokaza.
+### CI, PostgreSQL/Redis i perf
+
+- PR #228 run [`50767550866`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/50767550866): završio zeleno prema provjeri i potvrdi korisnika.
+- PR #230 run [`50786339931`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/50786339931): CI gate zelen; backend/frontend/container checks i PostgreSQL + Redis integration prošli. PG+Redis job `156725635407` replayovao migracije kroz disposable release migrator i izvršio stvarne integration suites.
+- k6 perf run [`50786339910`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/50786339910): zelen, smoke i query-budget korak prošli.
+- PR #230 je spojen u `master` merge commit `64481e867c9b796f0b27b7d9014f449554883d8e`.
+
+### Zvanični E2E
+
+- Nakon korisnikove potvrde da je server ponovo dostupan, pokrenut je targeted dispatch `specs=64`, `max_failures=8`, `retries=0` nad `master` SHA `64481e867c9b796f0b27b7d9014f449554883d8e`.
+- Run [`50803928780`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/50803928780), E2E job `156784906227`: **1 passed / 0 failed / 0 flaky / 0 skipped**. Playwright izvještaj bilježi `expected=1`, `unexpected=0`; target attestation i preflight prošli.
+- Raniji post-merge run `50790315764` prvo je pao na deploy wait dok server nije odgovarao, a naredni pokušaj dosegao je E2E setup tokom oporavka servera i pao na super-admin MFA autentifikaciji. To nije rezultat konačnog spec 64 dispatcha; poslije korisnikove potvrde servera, ciljani run iznad prošao je kompletno.
+
+## Closeout
+
+Migracija `20280119120000_w120_recent_request_log` je, prema korisnikovoj potvrdi, primijenjena; cilj je bio redeployan i verifikovani disposable E2E target uspješno je izvršio spec 64. Audit, registry, master plan, generisani findings plan i execution ledger zatvoreni su zajedno u closeout commitu. Nema otvorene W1.20 stavke.
