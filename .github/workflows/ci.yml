@@ -1247,8 +1247,9 @@ jobs:
       inputs.specs != 'disable-email-channel' &&
       inputs.specs != 'repair-appsetting-index-4df52bff0f6b9e11' &&
       (
-        (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true' &&
-          !contains(format(',{0},', needs.changes.outputs.e2e_specs), ',09,')) ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true' &&
+       !contains(format(',{0},', needs.changes.outputs.e2e_specs), ',09,') &&
+       !contains(format(',{0},', needs.changes.outputs.e2e_specs), ',64,')) ||
         (github.event_name == 'push' && github.ref == 'refs/heads/master' &&
           needs.changes.outputs.code == 'true') ||
         github.event_name == 'schedule' ||
@@ -1564,7 +1565,26 @@ jobs:
           fi
           case "${{ github.event_name }}" in
             pull_request)
-              specs="$smoke_specs"
+              # Spec 64 verifies code that is only live after the merge-triggered
+              # deployment. The PR's shared E2E target still serves master, so
+              # defer that one check to the post-merge gate (which waits for the
+              # merged SHA) instead of treating the old deployment as a code failure.
+              pr_specs=()
+              IFS=',' read -ra selected_specs <<< "$smoke_specs"
+              for selected_spec in "${selected_specs[@]}"; do
+                selected_spec="$(echo "$selected_spec" | tr -d '[:space:]')"
+                [ -z "$selected_spec" ] && continue
+                if [ "$selected_spec" = "64" ]; then
+                  echo "PR gate: deferring spec 64 until the merged revision is deployed."
+                  continue
+                fi
+                pr_specs+=("$selected_spec")
+              done
+              specs="$(IFS=,; echo "${pr_specs[*]}")"
+              if [ -z "$specs" ]; then
+                specs="01,02,03,15,22,54"
+                echo "PR gate: only post-merge specs were mapped; running smoke fallback ($specs)."
+              fi
               retries="0"
               max_failures="1"
               echo "PR gate: smoke subset ($specs), retries=0, fail fast."

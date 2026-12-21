@@ -116,7 +116,7 @@ test("backend findings dokumenti pokreću code i docs gateove", () => {
 // a PR preview, so changes that select 09 defer browser execution to that verified
 // post-merge run. Dispatch with `install_spec` remains isolated from the ordinary
 // E2E job because its global setup would finish the wizard.
-test("CI odgađa spec 09 do post-merge provjere SHA-a, uz ostale E2E okidače", () => {
+test("CI odgađa deployment-dependent specs 09 and 64 do post-merge provjere SHA-a", () => {
   const workflow = readFileSync(workflowPath, "utf8");
 
   assert.equal(
@@ -125,7 +125,8 @@ test("CI odgađa spec 09 do post-merge provjere SHA-a, uz ostale E2E okidače", 
       "inputs.specs != 'disable-email-channel' && " +
       "inputs.specs != 'repair-appsetting-index-4df52bff0f6b9e11' && " +
       "( (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true' && " +
-      "!contains(format(',{0},', needs.changes.outputs.e2e_specs), ',09,')) || " +
+      "!contains(format(',{0},', needs.changes.outputs.e2e_specs), ',09,') && " +
+      "!contains(format(',{0},', needs.changes.outputs.e2e_specs), ',64,')) || " +
       "(github.event_name == 'push' && github.ref == 'refs/heads/master' && " +
       "needs.changes.outputs.code == 'true') || " +
       "github.event_name == 'schedule' || " +

@@ -198,7 +198,7 @@ describe('RequestMetricsMiddleware', () => {
     expect(warning).toContain('path=/tickets');
   });
 
-  it('is a no-op passthrough when disabled', () => {
+  it('keeps request completion logs when query metrics are disabled', () => {
     const logger = createLogger();
     const response = createResponse();
     const middleware = new RequestMetricsMiddleware(logger, {
@@ -208,11 +208,19 @@ describe('RequestMetricsMiddleware', () => {
     });
     const next = jest.fn();
 
-    middleware.use({ headers: {}, method: 'GET', url: '/' }, response, next);
+    middleware.use(
+      { headers: { 'x-request-id': 'request-disabled' }, method: 'GET', url: '/' },
+      response,
+      next,
+    );
     response.emit('finish');
 
     expect(next).toHaveBeenCalledTimes(1);
-    expect(logger.log).not.toHaveBeenCalled();
+    expect(logger.log).toHaveBeenCalledWith(
+      expect.stringContaining('db_queries_per_request=disabled'),
+      'RequestMetrics',
+    );
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 });
 
