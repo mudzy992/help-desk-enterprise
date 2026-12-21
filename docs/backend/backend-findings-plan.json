@@ -5604,7 +5604,7 @@
     {
       "id": "BA-xcut-32",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W1.21, [494](../implementation/494-w121-ba-xcut-32-shared-seed-prisma-client.md), PR #232 CI/PG+Redis/E2E i Perf zeleni)",
       "source": "44-cross-cutting-infrastructure.md",
       "owner": "WS-G",
       "wave": 1

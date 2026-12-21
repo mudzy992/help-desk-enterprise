@@ -1,25 +1,24 @@
-import 'dotenv/config';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from './generated/prisma/client';
-import type { PrismaService } from './common/prisma/prisma.service';
-import { seedManualDirectoryCatalog } from './modules/directory-sync/seed-manual-directory-catalog';
-import { seedStartingSlaProfiles } from './modules/sla/seed-starting-sla-profiles';
+import "dotenv/config";
+import { PrismaService } from "./common/prisma/prisma.service";
+import type { PrismaService as PrismaServiceType } from "./common/prisma/prisma.service";
+import { seedManualDirectoryCatalog } from "./modules/directory-sync/seed-manual-directory-catalog";
+import { seedStartingSlaProfiles } from "./modules/sla/seed-starting-sla-profiles";
 
-async function main(): Promise<void> {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    throw new Error('DATABASE_URL is required');
-  }
-  const prisma = new PrismaClient({
-    adapter: new PrismaPg({ connectionString }),
-  });
+export async function runDatabaseSeed(
+  createClient: () => PrismaServiceType = () => new PrismaService(),
+): Promise<void> {
+  const prisma = createClient();
   try {
-    const prismaService = prisma as unknown as PrismaService;
-    await seedStartingSlaProfiles(prismaService);
-    await seedManualDirectoryCatalog(prismaService);
+    // Match application startup: fail before any seed writes if the DB is not
+    // reachable, and use the shared pool sizing, transport checks and metrics.
+    await prisma.$connect();
+    await seedStartingSlaProfiles(prisma);
+    await seedManualDirectoryCatalog(prisma);
   } finally {
     await prisma.$disconnect();
   }
 }
 
-void main();
+if (require.main === module) {
+  void runDatabaseSeed();
+}
