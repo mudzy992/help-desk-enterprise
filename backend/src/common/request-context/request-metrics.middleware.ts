@@ -76,10 +76,9 @@ export class RequestMetricsMiddleware {
     response: MetricsOutgoing,
     next: () => void,
   ): void {
-    if (!this.options.enabled) {
-      next();
-      return;
-    }
+    // DB_QUERY_METRICS controls query-count instrumentation, not whether HTTP
+    // requests are recorded in the recent request log. Keep the lightweight
+    // completion record available for support bundles when query metrics are off.
     const startedAt = process.hrtime.bigint();
     // W1.6: the same policy as the middleware — a hostile id never reaches a log line.
     const requestId = readRequestIdHeader(request.headers);
@@ -95,17 +94,23 @@ export class RequestMetricsMiddleware {
     requestId: string | null,
     startedAt: bigint,
   ): void {
-    const queryCount = requestId === null ? 0 : takeDbQueryCount(requestId);
+    const queryCount =
+      !this.options.enabled || requestId === null
+        ? 0
+        : takeDbQueryCount(requestId);
     const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
     const message =
-      `db_queries_per_request=${queryCount}` +
+      `db_queries_per_request=${this.options.enabled ? queryCount : 'disabled'}` +
       ` duration_ms=${durationMs.toFixed(1)}` +
       ` status=${response.statusCode ?? 0}` +
       ` status_class=${normalizeHttpStatusClass(response.statusCode)}` +
       ` method=${normalizeHttpMethodLabel(request.method)}` +
       ` path=${normalizeHttpRouteLabel(request)}`;
     this.logger.log(message, requestMetricsLogContext);
-    const trace = requestId === null ? [] : takeDbQueryTrace(requestId);
+    const trace =
+      !this.options.enabled || requestId === null
+        ? []
+        : takeDbQueryTrace(requestId);
     if (process.env.DB_QUERY_TRACE === 'true' && trace.length > 0) {
       const route = normalizeHttpRouteLabel(request);
       const method = normalizeHttpMethodLabel(request.method);
