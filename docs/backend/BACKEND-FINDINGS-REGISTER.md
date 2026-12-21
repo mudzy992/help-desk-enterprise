@@ -850,7 +850,7 @@ Ovaj registar je kanonski indeks nalaza iz pojedinačnih audita. Detaljni dokaz,
 |       44 | `cross-cutting-infrastructure` | `BA-xcut-29`                   |    P3     | Nema SBOM/provenance/signing dokaza u deploy ugovoru                                                                                     | zatvoreno                                                                                                                 | [44-cross-cutting-infrastructure.md](audits/44-cross-cutting-infrastructure.md)                               |
 |       44 | `cross-cutting-infrastructure` | `BA-xcut-30`                   |    P3     | Secret minimum od 16 bajtova i fallback derivacije nisu centralno klasifikovani po purposeu                                              | zatvoreno                                                                                                                 | [44-cross-cutting-infrastructure.md](audits/44-cross-cutting-infrastructure.md)                               |
 |       44 | `cross-cutting-infrastructure` | `BA-xcut-31`                   |    P3     | 6/31 direktnih suiteova compile-blokirano je bez generated Prisma artefakta                                                              | zatvoreno                                                                                                                 | [44-cross-cutting-infrastructure.md](audits/44-cross-cutting-infrastructure.md)                               |
-|       44 | `cross-cutting-infrastructure` | `BA-xcut-32`                   |    P3     | Seed koristi zaseban client mimo common pool/metrics/startup konfiguracije                                                               | otvoreno                                                                                                                  | [44-cross-cutting-infrastructure.md](audits/44-cross-cutting-infrastructure.md)                               |
+|       44 | `cross-cutting-infrastructure` | `BA-xcut-32`                   |    P3     | Seed koristi zaseban client mimo common pool/metrics/startup konfiguracije                                                               | zatvoreno (W1.21; [494](implementation/494-w121-ba-xcut-32-shared-seed-prisma-client.md); PR #232 CI/PG+Redis/E2E/Perf zeleni) | [44-cross-cutting-infrastructure.md](audits/44-cross-cutting-infrastructure.md)                               |
 
 ## Implementacijska napomena — Backend Val 2 / W2.1
 
@@ -976,7 +976,7 @@ Targeted `RoleGuard` testovi su potvrdili da service-scoped i OU-scoped ADMIN ve
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **700** (P1 175 · P2 372 · P3 153)
-- Zatvoreno: **481**
-- Otvoreno: **219** (P1 54 / P2 115 / P3 50)
+- Zatvoreno: **482**
+- Otvoreno: **218** (P1 54 / P2 115 / P3 49)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->
