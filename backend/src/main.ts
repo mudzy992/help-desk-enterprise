@@ -8,6 +8,7 @@ import { mountGlobalHttpRateLimitIngress } from './common/global-http-policy/glo
 import { GlobalHttpRateLimitMiddleware } from './common/global-http-policy/global-http-rate-limit.middleware';
 import { createIncomingTraceContextMiddleware } from './common/observability/trace-context';
 import { RecentRequestLogBuffer } from './common/request-context/recent-request-log.buffer';
+import { RecentRequestLogStore } from './common/request-context/recent-request-log.store';
 import { RequestContextLogger } from './common/request-context/request-context.logger';
 import { RequestIdMiddleware } from './common/request-context/request-id.middleware';
 import { RequestMetricsMiddleware } from './common/request-context/request-metrics.middleware';
@@ -23,11 +24,14 @@ import {
 } from './modules/ops-health/http-metrics.service';
 
 async function bootstrap(): Promise<void> {
-  const application = await NestFactory.create<NestExpressApplication>(AppModule, {
-    bufferLogs: true,
-    // W1.18: install explicit parsers below; only signed JSON webhook bytes are retained.
-    bodyParser: false,
-  });
+  const application = await NestFactory.create<NestExpressApplication>(
+    AppModule,
+    {
+      bufferLogs: true,
+      // W1.18: install explicit parsers below; only signed JSON webhook bytes are retained.
+      bodyParser: false,
+    },
+  );
   // Extract W3C context at ingress so body-parser errors and downstream handlers
   // both execute inside the request context.
   application.use(createIncomingTraceContextMiddleware());
@@ -70,6 +74,7 @@ async function bootstrap(): Promise<void> {
 
   const requestContextLogger = new RequestContextLogger(
     application.get(RecentRequestLogBuffer),
+    application.get(RecentRequestLogStore),
   );
   application.useLogger(requestContextLogger);
   const requestMetricsMiddleware = new RequestMetricsMiddleware(
@@ -112,9 +117,8 @@ async function bootstrap(): Promise<void> {
   application.use(createUrlencodedBodyParser());
   application.useGlobalPipes(createGlobalValidationPipe());
 
-  const stopEventLoopLagMonitor = startEventLoopLagMonitor(
-    requestContextLogger,
-  );
+  const stopEventLoopLagMonitor =
+    startEventLoopLagMonitor(requestContextLogger);
   process.once('beforeExit', stopEventLoopLagMonitor);
   const port = Number(process.env.PORT ?? 10001);
   await application.listen(port);

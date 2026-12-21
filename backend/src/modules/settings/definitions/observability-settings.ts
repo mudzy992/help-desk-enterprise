@@ -22,7 +22,8 @@ export const observabilitySettings: readonly SettingDefinition[] = [
     key: settingKeys.privateObservabilityRequestLogRetentionDays,
     categoryId: settingCategoryIds.privateObservability,
     valueType: 'number',
-    description: 'How many days of in-process request logs the API retains',
+    description:
+      'How many days of persisted operational request logs to retain',
     isRequired: true,
     defaultValue: defaultObservabilityRequestLogRetentionDays,
     assertValue: assertPositiveInteger,
@@ -37,7 +38,12 @@ export const observabilitySettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateObservabilitySupportBundleIncludeConfigSnapshot,
-    requires: [{ key: settingKeys.privateObservabilitySupportBundleEnabled, equals: true }],
+    requires: [
+      {
+        key: settingKeys.privateObservabilitySupportBundleEnabled,
+        equals: true,
+      },
+    ],
     categoryId: settingCategoryIds.privateObservability,
     valueType: 'boolean',
     description: 'Include the current config snapshot in the support bundle',
@@ -46,7 +52,12 @@ export const observabilitySettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateObservabilitySupportBundleIncludeRecentLogs,
-    requires: [{ key: settingKeys.privateObservabilitySupportBundleEnabled, equals: true }],
+    requires: [
+      {
+        key: settingKeys.privateObservabilitySupportBundleEnabled,
+        equals: true,
+      },
+    ],
     categoryId: settingCategoryIds.privateObservability,
     valueType: 'boolean',
     description: 'Include recent in-process request logs in the support bundle',
@@ -55,7 +66,12 @@ export const observabilitySettings: readonly SettingDefinition[] = [
   }),
   definePrivateSetting({
     key: settingKeys.privateObservabilitySupportBundleIncludeAuditExport,
-    requires: [{ key: settingKeys.privateObservabilitySupportBundleEnabled, equals: true }],
+    requires: [
+      {
+        key: settingKeys.privateObservabilitySupportBundleEnabled,
+        equals: true,
+      },
+    ],
     categoryId: settingCategoryIds.privateObservability,
     valueType: 'boolean',
     description: 'Include the audit log export in the support bundle',
@@ -66,7 +82,8 @@ export const observabilitySettings: readonly SettingDefinition[] = [
     key: settingKeys.privateObservabilitySupportBundleRecentLogsMinutes,
     categoryId: settingCategoryIds.privateObservability,
     valueType: 'number',
-    description: 'How many minutes of recent logs to include in the support bundle',
+    description:
+      'How many minutes of recent logs to include in the support bundle',
     isRequired: true,
     defaultValue: defaultSupportBundleRecentLogsMinutes,
     assertValue: assertPositiveInteger,
@@ -75,6 +92,8 @@ export const observabilitySettings: readonly SettingDefinition[] = [
 
 function assertPositiveInteger(value: SettingValue): void {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
-    throw new SettingsError('Observability numeric settings must be positive integers');
+    throw new SettingsError(
+      'Observability numeric settings must be positive integers',
+    );
   }
 }

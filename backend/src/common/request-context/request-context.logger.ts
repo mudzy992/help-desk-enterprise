@@ -5,10 +5,14 @@ import {
 } from '../logging/sanitize-log-value';
 import { getRequestId } from './request-context.storage';
 import { RecentRequestLogBuffer } from './recent-request-log.buffer';
+import { RecentRequestLogStore } from './recent-request-log.store';
 import type { RecentRequestLogLevel } from './recent-request-log.types';
 
 export class RequestContextLogger extends ConsoleLogger {
-  constructor(private readonly requestLogBuffer: RecentRequestLogBuffer) {
+  constructor(
+    private readonly requestLogBuffer: RecentRequestLogBuffer,
+    private readonly requestLogStore?: RecentRequestLogStore,
+  ) {
     super();
   }
 
@@ -38,9 +42,9 @@ export class RequestContextLogger extends ConsoleLogger {
 
   /**
    * W1.7 (`BA-xcut-20`): the single place where a log line is produced. Both the
-   * container sink and the in-memory buffer receive the sanitized form, so no
-   * caller can leak a connection string or a token by interpolating it, and a
-   * 10 MB dependency error cannot become a 10 MB log line.
+   * container sink, bounded local buffer, and PostgreSQL write-behind store receive
+   * the sanitized form, so no caller can leak a connection string or token by
+   * interpolating it, and a 10 MB dependency error cannot become a 10 MB log line.
    */
   private emit(
     level: RecentRequestLogLevel,
@@ -49,13 +53,15 @@ export class RequestContextLogger extends ConsoleLogger {
   ): void {
     const safeMessage = sanitizeLogMessage(message);
     const safeParams = sanitizeLogArguments(optionalParams);
-    this.requestLogBuffer.append({
+    const entry = {
       timestamp: new Date().toISOString(),
       level,
       context: readLogContext(safeParams),
       message: safeMessage,
       requestId: getRequestId() ?? null,
-    });
+    };
+    this.requestLogBuffer.append(entry);
+    this.requestLogStore?.append(entry);
     const prefixed = prefixRequestId(safeMessage);
     switch (level) {
       case 'log':

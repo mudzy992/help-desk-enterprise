@@ -5572,7 +5572,7 @@
     {
       "id": "BA-xcut-28",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "otvoreno (implementacija u toku W1.20; [493](../implementation/493-w120-ba-xcut-28-postgres-recent-request-log.md); PostgreSQL integration, E2E i CI dokazi nedostaju)",
       "source": "44-cross-cutting-infrastructure.md",
       "owner": "WS-G",
       "wave": 1

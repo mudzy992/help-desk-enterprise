@@ -15,8 +15,8 @@
   the audit knew:
 
     * **105 of 154** original migrations carried a date in the future (up to
-      2028-01-17); the recorded baseline is now 106 of 155 after the one approved
-      W1.17 exception at `20280118120000`;
+      2028-01-17); the recorded baseline now carries two explicitly approved
+      exceptions: W1.17 at `20280118120000` and W1.20 at `20280119120000`;
     * **two of them carry an impossible time** — `20271130240000` and
       `20271130250000` are "24:00:00" and "25:00:00", which no clock produces;
     * **two pairs share one prefix** — `20260910200000` and `20260911210000` each
@@ -34,19 +34,18 @@
     * **the past cannot be back-dated or rewritten** — an existing prefix is
       frozen by a snapshot file, and a changed prefix fails the gate with the exact
       pair of names;
-    * **the future cannot grow** — the count of future-dated prefixes may not
-      increase over the recorded baseline, and a *new* migration may not be
-      future-dated except for the exact, code-pinned W1.17 name/prefix recorded in
-      the baseline; a second exception or a different future prefix fails;
+    * **the future cannot grow silently** — a *new* migration may not be
+      future-dated except for exact, code-pinned, owner-approved names recorded in
+      the baseline; any different future prefix fails;
     * **the format is enforced** — 14 digits, a real calendar date and a real time
       (`00`–`23` hours), unique prefix;
     * **the release order is a checked-in list** — `ops/migrations/order.json`
       holds the exact order Prisma will use, so a reorder is a visible diff.
 
-  The baseline numbers and the sole exception are deliberately recorded, not
-  hidden. The exception solves only W1.17; it does not authorize another future
-  prefix. A later migration still needs a separately valid chronology decision,
-  and no applied migration may be relabelled to manufacture an earlier slot.
+  The baseline numbers and each owner-approved exception are deliberately recorded,
+  not hidden. W1.20 is the only additional exception authorized for its additive
+  recent-log table; it does not authorize later future prefixes. No applied
+  migration may be relabelled to manufacture an earlier slot.
 */
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -55,13 +54,25 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const prefixPattern = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})_/u;
 
-export const approvedFuturePrefixException = Object.freeze({
-  migration: "20280118120000_w117_cli_operation_checkpoints",
-  prefix: "20280118120000",
-  previousLatest: "20280117120000_w386_audit_webhook_bigint_counters",
-  approvedAt: "2026-10-29",
-  deploymentApproved: false,
-});
+export const approvedFuturePrefixExceptions = Object.freeze([
+  Object.freeze({
+    migration: "20280118120000_w117_cli_operation_checkpoints",
+    prefix: "20280118120000",
+    previousLatest: "20280117120000_w386_audit_webhook_bigint_counters",
+    approvedAt: "2026-10-29",
+    deploymentApproved: false,
+  }),
+  Object.freeze({
+    migration: "20280119120000_w120_recent_request_log",
+    prefix: "20280119120000",
+    previousLatest: "20280118120000_w117_cli_operation_checkpoints",
+    approvedAt: "2026-12-17",
+    deploymentApproved: false,
+  }),
+]);
+
+// Kept as the original named approval for callers/tests that refer specifically to W1.17.
+export const approvedFuturePrefixException = approvedFuturePrefixExceptions[0];
 
 export const timestampCodes = Object.freeze({
   malformed: "timestamp-nije-14-cifara-datum-vrijeme",
@@ -72,7 +83,8 @@ export const timestampCodes = Object.freeze({
   newMigrationInFuture: "nova-migracija-ima-buduci-timestamp",
   futureCountGrew: "broj-buducih-timestampa-je-porastao",
   futurePrefixExceptionNotExact: "izuzetak-buduceg-prefiksa-nije-tacan",
-  futurePrefixExceptionMigrationMissing: "migracija-odobrenog-izuzetka-nedostaje",
+  futurePrefixExceptionMigrationMissing:
+    "migracija-odobrenog-izuzetka-nedostaje",
   orderDrift: "release-redoslijed-se-razlikuje-od-zapisanog",
   orderManifestIncomplete: "release-order-manifest-nedostaje-ili-je-nepotpun",
   newMigrationOutOfOrder: "nova-migracija-ne-sortira-poslije-baselinea",
@@ -100,16 +112,23 @@ export function migrationSuffix(name) {
 export function parseMigrationPrefix(name) {
   const match = prefixPattern.exec(name);
   if (!match) return null;
-  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number);
-  if (month < 1 || month > 12) return { prefix: name.slice(0, 14), valid: false, reason: "month" };
-  if (day < 1 || day > 31) return { prefix: name.slice(0, 14), valid: false, reason: "day" };
+  const [year, month, day, hour, minute, second] = match
+    .slice(1, 7)
+    .map(Number);
+  if (month < 1 || month > 12)
+    return { prefix: name.slice(0, 14), valid: false, reason: "month" };
+  if (day < 1 || day > 31)
+    return { prefix: name.slice(0, 14), valid: false, reason: "day" };
   const date = new Date(Date.UTC(year, month - 1, day));
   if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
     return { prefix: name.slice(0, 14), valid: false, reason: "day" };
   }
-  if (hour > 23) return { prefix: name.slice(0, 14), valid: false, reason: "hour", hour };
-  if (minute > 59) return { prefix: name.slice(0, 14), valid: false, reason: "minute" };
-  if (second > 59) return { prefix: name.slice(0, 14), valid: false, reason: "second" };
+  if (hour > 23)
+    return { prefix: name.slice(0, 14), valid: false, reason: "hour", hour };
+  if (minute > 59)
+    return { prefix: name.slice(0, 14), valid: false, reason: "minute" };
+  if (second > 59)
+    return { prefix: name.slice(0, 14), valid: false, reason: "second" };
   return {
     prefix: name.slice(0, 14),
     valid: true,
@@ -129,7 +148,12 @@ export function parseMigrationPrefix(name) {
  * @param order        `ops/migrations/order.json`
  * @param now          the reference instant ("future" is relative to it)
  */
-export function validateMigrationTimestamps(migrations, baseline = {}, order = {}, now = Date.now()) {
+export function validateMigrationTimestamps(
+  migrations,
+  baseline = {},
+  order = {},
+  now = Date.now(),
+) {
   const problems = [];
   const parsed = new Map();
   const byPrefix = new Map();
@@ -142,7 +166,9 @@ export function validateMigrationTimestamps(migrations, baseline = {}, order = {
     }
     parsed.set(name, result);
     if (!result.valid) {
-      problems.push(`${name}: ${timestampCodes.invalidTime} (${result.reason})`);
+      problems.push(
+        `${name}: ${timestampCodes.invalidTime} (${result.reason})`,
+      );
       continue;
     }
     if (!byPrefix.has(result.prefix)) byPrefix.set(result.prefix, []);
@@ -155,7 +181,9 @@ export function validateMigrationTimestamps(migrations, baseline = {}, order = {
       // migration name like every other defect, instead of as an anonymous prefix.
       const [first, ...rest] = names;
       for (const name of rest) {
-        problems.push(`${name}: ${timestampCodes.duplicatePrefix} (${prefix}, dijeli sa ${first})`);
+        problems.push(
+          `${name}: ${timestampCodes.duplicatePrefix} (${prefix}, dijeli sa ${first})`,
+        );
       }
     }
   }
@@ -168,34 +196,61 @@ export function validateMigrationTimestamps(migrations, baseline = {}, order = {
     same defect matches nothing and fails.
   */
   const accepted = new Map(
-    (baseline.accepted ?? []).map((item) => [`${item.migration}\u0000${item.code}`, item]),
+    (baseline.accepted ?? []).map((item) => [
+      `${item.migration}\u0000${item.code}`,
+      item,
+    ]),
   );
   const usedAccepted = new Set();
   const knownDefects = [];
 
   const frozen = baseline.prefixes ?? {};
-  const baselineDay = typeof baseline.takenAt === "string" && /^\d{4}-\d{2}-\d{2}/u.test(baseline.takenAt)
-    ? baseline.takenAt.slice(0, 10).replaceAll("-", "")
-    : null;
+  const baselineDay =
+    typeof baseline.takenAt === "string" &&
+    /^\d{4}-\d{2}-\d{2}/u.test(baseline.takenAt)
+      ? baseline.takenAt.slice(0, 10).replaceAll("-", "")
+      : null;
   const recordedExceptionValue = baseline.futurePrefixExceptions;
-  const recordedExceptions = Array.isArray(recordedExceptionValue) ? recordedExceptionValue : [];
-  const exceptionPolicyPresent = Object.prototype.hasOwnProperty.call(baseline, "futurePrefixExceptions");
-  const exceptionMigrationPresent = migrations.includes(approvedFuturePrefixException.migration);
-  if (exceptionPolicyPresent || exceptionMigrationPresent) {
-    const recorded = recordedExceptions[0];
-    const expectedFields = Object.keys(approvedFuturePrefixException);
-    const exactRecord = recordedExceptions.length === 1
-      && recorded !== null
-      && typeof recorded === "object"
-      && Object.keys(recorded).length === expectedFields.length
-      && expectedFields.every((key) => recorded[key] === approvedFuturePrefixException[key]);
-    if (!exactRecord) {
-      problems.push(`${timestampCodes.futurePrefixExceptionNotExact}: only ${approvedFuturePrefixException.migration}@${approvedFuturePrefixException.prefix} is approved`);
+  const recordedExceptions = Array.isArray(recordedExceptionValue)
+    ? recordedExceptionValue
+    : [];
+  const exceptionPolicyPresent = Object.prototype.hasOwnProperty.call(
+    baseline,
+    "futurePrefixExceptions",
+  );
+  const hasApprovedException = approvedFuturePrefixExceptions.some((item) =>
+    migrations.includes(item.migration),
+  );
+  if (exceptionPolicyPresent || hasApprovedException) {
+    const exactRecords =
+      recordedExceptions.length === approvedFuturePrefixExceptions.length &&
+      approvedFuturePrefixExceptions.every((expected, index) => {
+        const recorded = recordedExceptions[index];
+        const fields = Object.keys(expected);
+        return (
+          recorded !== null &&
+          typeof recorded === "object" &&
+          Object.keys(recorded).length === fields.length &&
+          fields.every((key) => recorded[key] === expected[key])
+        );
+      });
+    if (!exactRecords) {
+      problems.push(
+        `${timestampCodes.futurePrefixExceptionNotExact}: baseline must list exactly the owner-approved migrations and prefixes`,
+      );
     }
-    const exceptionIndex = migrations.indexOf(approvedFuturePrefixException.migration);
-    const previousIndex = migrations.indexOf(approvedFuturePrefixException.previousLatest);
-    if (exceptionIndex < 0 || previousIndex < 0 || previousIndex >= exceptionIndex) {
-      problems.push(`${timestampCodes.futurePrefixExceptionMigrationMissing}: ${approvedFuturePrefixException.migration} must sort after ${approvedFuturePrefixException.previousLatest}`);
+    for (const exception of approvedFuturePrefixExceptions) {
+      const exceptionIndex = migrations.indexOf(exception.migration);
+      const previousIndex = migrations.indexOf(exception.previousLatest);
+      if (
+        exceptionIndex < 0 ||
+        previousIndex < 0 ||
+        previousIndex >= exceptionIndex
+      ) {
+        problems.push(
+          `${timestampCodes.futurePrefixExceptionMigrationMissing}: ${exception.migration} must sort after ${exception.previousLatest}`,
+        );
+      }
     }
   }
   const today = new Date(now).setUTCHours(0, 0, 0, 0);
@@ -203,21 +258,36 @@ export function validateMigrationTimestamps(migrations, baseline = {}, order = {
   for (const [name, result] of parsed) {
     if (!result.valid) continue;
     const known = frozen[migrationSuffix(name)];
-    if (known === undefined && baselineDay !== null && result.prefix.slice(0, 8) < baselineDay) {
-      problems.push(`${name}: ${timestampCodes.newMigrationOutOfOrder} (${result.prefix.slice(0, 8)} < baseline date ${baseline.takenAt})`);
+    if (
+      known === undefined &&
+      baselineDay !== null &&
+      result.prefix.slice(0, 8) < baselineDay
+    ) {
+      problems.push(
+        `${name}: ${timestampCodes.newMigrationOutOfOrder} (${result.prefix.slice(0, 8)} < baseline date ${baseline.takenAt})`,
+      );
     }
     if (known !== undefined && known !== result.prefix) {
       // The same migration, a different prefix: Prisma has the old name recorded in
       // `_prisma_migrations` on every database that ran it, and would run it again.
-      problems.push(`${name}: ${timestampCodes.prefixChanged} (${known} -> ${result.prefix})`);
+      problems.push(
+        `${name}: ${timestampCodes.prefixChanged} (${known} -> ${result.prefix})`,
+      );
       continue;
     }
     if (result.day > today) {
       futureNow.push(name);
-      if (known === undefined) {
-        // A migration that did not exist when the baseline was taken has no excuse
-        // for claiming a later date than the day it was written.
-        problems.push(`${name}: ${timestampCodes.newMigrationInFuture} (${result.prefix})`);
+      if (
+        known === undefined &&
+        !approvedFuturePrefixExceptions.some(
+          (item) => item.migration === name && item.prefix === result.prefix,
+        )
+      ) {
+        // A new future date is rejected unless this exact migration and prefix have
+        // an owner-approved, predecessor-fenced exception in the baseline.
+        problems.push(
+          `${name}: ${timestampCodes.newMigrationInFuture} (${result.prefix})`,
+        );
       }
     }
   }
@@ -231,17 +301,31 @@ export function validateMigrationTimestamps(migrations, baseline = {}, order = {
 
   const suffixesNow = new Set(migrations.map(migrationSuffix));
   for (const suffix of Object.keys(frozen)) {
-    if (!suffixesNow.has(suffix)) problems.push(`${suffix}: ${timestampCodes.baselineStale} (migracija je obrisana)`);
+    if (!suffixesNow.has(suffix))
+      problems.push(
+        `${suffix}: ${timestampCodes.baselineStale} (migracija je obrisana)`,
+      );
   }
 
   for (const problem of [...problems]) {
-    const [subject, rest] = [problem.slice(0, problem.indexOf(": ")), problem.slice(problem.indexOf(": ") + 2)];
+    const [subject, rest] = [
+      problem.slice(0, problem.indexOf(": ")),
+      problem.slice(problem.indexOf(": ") + 2),
+    ];
     if (!subject || !rest) continue;
     for (const code of Object.values(timestampCodes)) {
       const key = `${subject}\u0000${code}`;
       const acceptance = accepted.get(key);
-      if (rest.startsWith(code) && typeof acceptance?.reason === "string" && acceptance.reason.trim()) {
-        knownDefects.push({ migration: subject, code, reason: acceptance.reason });
+      if (
+        rest.startsWith(code) &&
+        typeof acceptance?.reason === "string" &&
+        acceptance.reason.trim()
+      ) {
+        knownDefects.push({
+          migration: subject,
+          code,
+          reason: acceptance.reason,
+        });
         usedAccepted.add(key);
         problems.splice(problems.indexOf(problem), 1);
         break;
@@ -250,17 +334,29 @@ export function validateMigrationTimestamps(migrations, baseline = {}, order = {
   }
   for (const [key, acceptance] of accepted) {
     if (!usedAccepted.has(key)) {
-      problems.push(`${acceptance.migration}: ${timestampCodes.acceptanceStale} (${acceptance.code ?? "missing code or reason"})`);
+      problems.push(
+        `${acceptance.migration}: ${timestampCodes.acceptanceStale} (${acceptance.code ?? "missing code or reason"})`,
+      );
     }
   }
 
   const recorded = Array.isArray(order.migrations) ? order.migrations : [];
-  if (!Array.isArray(order.migrations) || recorded.length !== migrations.length) {
-    problems.push(`${timestampCodes.orderManifestIncomplete}: ${recorded.length} recorded for ${migrations.length} migrations`);
+  if (
+    !Array.isArray(order.migrations) ||
+    recorded.length !== migrations.length
+  ) {
+    problems.push(
+      `${timestampCodes.orderManifestIncomplete}: ${recorded.length} recorded for ${migrations.length} migrations`,
+    );
   }
   if (recorded.join("\n") !== migrations.join("\n")) {
-    const firstDifference = recorded.findIndex((name, index) => name !== migrations[index]);
-    const index = firstDifference === -1 ? Math.min(recorded.length, migrations.length) : firstDifference;
+    const firstDifference = recorded.findIndex(
+      (name, index) => name !== migrations[index],
+    );
+    const index =
+      firstDifference === -1
+        ? Math.min(recorded.length, migrations.length)
+        : firstDifference;
     problems.push(
       `${timestampCodes.orderDrift} na poziciji ${index + 1}: zapisano "${recorded[index] ?? "—"}", ` +
         `na disku "${migrations[index] ?? "—"}" (regeneriši sa --write-order i pregledaj diff)`,
@@ -308,7 +404,10 @@ export function buildBaseline(migrations, now = Date.now()) {
 }
 
 async function main() {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  const root = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../..",
+  );
   const migrationRoot = path.join(root, "backend/prisma/migrations");
   const names = (await readdir(migrationRoot, { withFileTypes: true }))
     .filter((item) => item.isDirectory())
@@ -318,8 +417,13 @@ async function main() {
   const orderPath = path.join(root, "ops/migrations/order.json");
 
   if (process.argv.includes("--write-order")) {
-    await writeFile(orderPath, `${JSON.stringify({ version: 1, migrations }, null, 2)}\n`);
-    console.log(`✓ zapisan release redoslijed: ${orderPath} (${migrations.length} migracija)`);
+    await writeFile(
+      orderPath,
+      `${JSON.stringify({ version: 1, migrations }, null, 2)}\n`,
+    );
+    console.log(
+      `✓ zapisan release redoslijed: ${orderPath} (${migrations.length} migracija)`,
+    );
     return;
   }
 
@@ -329,13 +433,15 @@ async function main() {
   if (result.problems.length > 0) throw new Error(result.problems.join("\n"));
   console.log(
     `✓ migration timeline: ${migrations.length} migracija, ${result.futureDated} još budućih od ` +
-      `${baseline.futureDated?.count ?? 0} zamrznutih baseline-om (${result.knownDefects.length} prihvaćenih ` +
-      `istorijskih defekata), 0 novih budućih; ` +
-      `novi prefiks mora biti na dan baseline snapshot-a ili kasnije, najviše danas`,
+      `${baseline.futureDated?.count ?? 0} zamrznutih baselineom, ${approvedFuturePrefixExceptions.length} tačno odobrenih izuzetaka ` +
+      `(${result.knownDefects.length} prihvaćenih istorijskih defekata); drugi budući prefiksi nisu dozvoljeni`,
   );
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   main().catch((error) => {
     console.error(error.message);
     process.exit(1);

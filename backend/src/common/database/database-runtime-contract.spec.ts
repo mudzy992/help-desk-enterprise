@@ -56,7 +56,7 @@ describe('database runtime contract', () => {
     // W1.17's prefix exception is chronology-only; this pin does not authorize applying it.
     // Keep the literal in sync with the latest registered migration so readiness cannot drift silently.
     expect(expectedSchemaMigration).toBe(
-      '20280118120000_w117_cli_operation_checkpoints',
+      '20280119120000_w120_recent_request_log',
     );
   });
 });

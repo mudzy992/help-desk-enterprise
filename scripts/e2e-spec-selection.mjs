@@ -76,7 +76,22 @@ const rules = [
   { name: 'authentication', match: /^backend\/src\/modules\/authentication\//, specs: ['37', '39'] },
   // W1.16: policy, API ingress ordering, and CORS preflight changes run the security/login flow smoke.
   { name: 'global-http-policy', match: /^backend\/src\/common\/global-http-policy\//, specs: ['47'] },
+  {
+    name: 'recent-request-log-bootstrap',
+    match: /^(?:backend\/src\/main\.ts|backend\/src\/common\/request-context\/recent-request-log\.(?:buffer|store|types)(?:\.spec|\.integration\.spec)?\.ts)$/,
+    specs: ['47', '64'],
+  },
+  {
+    name: 'recent-request-log-persistence-contract',
+    match: /^(?:backend\/prisma\/(?:schema\/ops\.prisma|migrations\/20280119120000_w120_recent_request_log(?:\/migration\.sql|\/)?)|backend\/scripts\/migration-timestamps(?:\.test)?\.mjs|backend\/src\/common\/(?:database\/database-runtime-contract(?:\.spec)?\.ts|request-context\/request-context\.logger\.ts)|ops\/migrations\/(?:order|timeline-baseline)\.json)$/,
+    specs: ['64'],
+  },
   { name: 'global-http-ingress-bootstrap', match: /^backend\/src\/(?:main\.ts|main-shutdown-hooks\.spec\.ts|common\/cors\/)/, specs: ['47'] },
+  {
+    name: 'support-bundle-export',
+    match: /^backend\/src\/modules\/observability\//,
+    specs: ['64'],
+  },
   // W1.16: deployment/runtime validation, Redis ACL, perf-smoke config/diagnostics, and integration/wiring guards belong to this ingress contract.
   {
     name: 'global-http-deployment-contract',
@@ -186,11 +201,6 @@ export const moduleRuleExemptions = Object.freeze([
     module: 'health',
     kind: 'infra',
     reason: '`/health*` is the liveness probe: Preflight and the post-merge deploy gate call it, no browser does',
-  },
-  {
-    module: 'observability',
-    kind: 'infra',
-    reason: '`/support-bundle` is an operator download, not a page flow',
   },
   {
     module: 'edge-extension',

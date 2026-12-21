@@ -251,7 +251,7 @@ Nisu izvršeni realni Postgres/Redis integration testovi, migration rehearsal, m
 | BA-xcut-25 | P2 | CLI-ji nemaju zajednički target fingerprint/operator audit/transaction safety framework | zatvoreno (W1.17, PR #212 merged at `1ceace3`; mapped E2E passed in run `49803689771`) |
 | BA-xcut-26 | P3 | Raw body se kopira za svaki JSON request umjesto samo potpisanih webhook ruta | zatvoreno (W1.18, PR #224 merged at `1e04c21`; master CI `50665155325`, E2E 28/28) |
 | BA-xcut-27 | P3 | Shutdown hooks se uključuju dvaput u API bootstrapu | zatvoreno (W1.19, PR #226 merged at `9c06ac4`; CI `50675155796` i post-merge `50677594584` zeleni) |
-| BA-xcut-28 | P3 | Recent request log je samo process-local volatilni buffer | otvoreno |
+| BA-xcut-28 | P3 | Recent request log je samo process-local volatilni buffer | otvoreno (implementacija u toku W1.20; [493](../implementation/493-w120-ba-xcut-28-postgres-recent-request-log.md); PostgreSQL integration, E2E i CI dokazi nedostaju) |
 | BA-xcut-29 | P3 | Nema SBOM/provenance/signing dokaza u deploy ugovoru |zatvoreno |
 | BA-xcut-30 | P3 | Secret minimum od 16 bajtova i fallback derivacije nisu centralno klasifikovani po purposeu | zatvoreno |
 | BA-xcut-31 | P3 | 6/31 direktnih suiteova compile-blokirano je bez generated Prisma artefakta | zatvoreno |

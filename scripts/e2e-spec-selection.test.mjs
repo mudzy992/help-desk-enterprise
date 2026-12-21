@@ -45,6 +45,19 @@ test('authorization and principal-context changes use the same pair', () => {
   }
 });
 
+test('W1.20: durable request-log storage and its migration run support-bundle E2E', () => {
+  for (const file of [
+    'backend/prisma/schema/ops.prisma',
+    'backend/prisma/migrations/20280119120000_w120_recent_request_log/migration.sql',
+    'backend/src/common/database/database-runtime-contract.ts',
+    'ops/migrations/timeline-baseline.json',
+  ]) {
+    const selection = selectE2eSpecs([file]);
+    assert.deepEqual(selection.specs, ['64']);
+    assert.equal(selection.fallback, false);
+  }
+});
+
 test('W1.16: global HTTP policy changes run the existing login security E2E smoke', () => {
   const selection = selectE2eSpecs([
     'backend/src/common/global-http-policy/global-http-rate-limit.middleware.ts',
@@ -60,7 +73,7 @@ test('W1.16: API ingress bootstrap and CORS changes use the same security E2E sm
     'backend/src/common/cors/configure-application-cors.ts',
   ]) {
     const selection = selectE2eSpecs([file]);
-    assert.deepEqual(selection.specs, ['47']);
+    assert.deepEqual(selection.specs, file === 'backend/src/main.ts' ? ['47', '64'] : ['47']);
     assert.equal(selection.fallback, false);
   }
 });

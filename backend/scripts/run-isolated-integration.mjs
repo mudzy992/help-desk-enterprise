@@ -93,6 +93,8 @@ export const integrationSpecs = Object.freeze([
   // dedicated transaction client, actual statement/lock cancellation, and exact query
   // counts for both pool queries and interactive transactions.
   "src/common/database/database-instrumentation.integration.spec.ts",
+  // W1.20 (BA-xcut-28): one replica writes and a second reads the durable recent-log store.
+  "src/common/request-context/recent-request-log.store.integration.spec.ts",
   "src/common/bulk-command/bulk-command.integration.spec.ts",
   "src/common/storage-write/storage-write.integration.spec.ts",
   "src/common/cache-invalidation/cache-invalidation.integration.spec.ts",
@@ -361,7 +363,10 @@ export async function runIsolatedIntegration(
         );
         await runJest(spec, withDatabaseName(connectionString, databaseName));
       } catch (error) {
-        failures.push({ spec, message: error instanceof Error ? error.message : String(error) });
+        failures.push({
+          spec,
+          message: error instanceof Error ? error.message : String(error),
+        });
         console.log(`\n!!! isolated integration FAILED: ${spec}`);
       } finally {
         await admin.query(`DROP DATABASE IF EXISTS ${identifier} WITH (FORCE)`);
@@ -371,7 +376,8 @@ export async function runIsolatedIntegration(
       console.log(
         `\n✗ isolated PostgreSQL integration: ${specs.length - failures.length}/${specs.length} proslo, ${failures.length} palo:`,
       );
-      for (const failure of failures) console.log(`  - ${failure.spec}: ${failure.message}`);
+      for (const failure of failures)
+        console.log(`  - ${failure.spec}: ${failure.message}`);
       throw new Error(
         `isolated integration: ${failures.length} od ${specs.length} suiteova nije proslo`,
       );

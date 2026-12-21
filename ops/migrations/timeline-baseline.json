@@ -1,9 +1,9 @@
 {
   "version": 1,
   "takenAt": "2026-10-29T00:00:00.000Z",
-  "rule": "existing prefixes are frozen; a new migration must be dated on or after the baseline snapshot day and no later than the day it is written; historical future prefixes do not impose a new-prefix lower bound, and may not share its 14 digits with another migration; the sole future-prefix exception is 20280118120000_w117_cli_operation_checkpoints and is not deployment approval",
+  "rule": "Existing prefixes are frozen. New migrations use the day written and may not be future-dated, except for exact owner-approved entries in futurePrefixExceptions. W1.20 is an explicit, additive exception required because the frozen historical maximum is 20280118120000; this does not authorize later future prefixes.",
   "futureDated": {
-    "count": 106,
+    "count": 107,
     "migrations": [
       "20261101090000_reporting_trends",
       "20261110090000_privacy",
@@ -110,7 +110,8 @@
       "20280115120000_w351_export_truncation",
       "20280116120000_w385_audit_webhook_reconciliation",
       "20280117120000_w386_audit_webhook_bigint_counters",
-      "20280118120000_w117_cli_operation_checkpoints"
+      "20280118120000_w117_cli_operation_checkpoints",
+      "20280119120000_w120_recent_request_log"
     ]
   },
   "prefixes": {
@@ -296,6 +297,13 @@
       "prefix": "20280118120000",
       "previousLatest": "20280117120000_w386_audit_webhook_bigint_counters",
       "approvedAt": "2026-10-29",
+      "deploymentApproved": false
+    },
+    {
+      "migration": "20280119120000_w120_recent_request_log",
+      "prefix": "20280119120000",
+      "previousLatest": "20280118120000_w117_cli_operation_checkpoints",
+      "approvedAt": "2026-12-17",
       "deploymentApproved": false
     }
   ]

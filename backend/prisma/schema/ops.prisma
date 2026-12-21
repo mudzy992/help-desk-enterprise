@@ -126,6 +126,19 @@ model NotificationDigestItem {
   @@index([createdAt])
 }
 
+/// W1.20 (`BA-xcut-28`): bounded, sanitized recent application logs shared by API replicas.
+/// These are operational diagnostics, not security audit events; retention is capped by time and row count.
+model RecentRequestLog {
+  id        String   @id @db.Uuid
+  level     String   @db.VarChar(16)
+  context   String?  @db.VarChar(2000)
+  message   String   @db.VarChar(2000)
+  requestId String?  @db.VarChar(128)
+  createdAt DateTime @db.Timestamp(3)
+
+  @@index([createdAt, id], map: "recent_request_log_created_at_id_idx")
+}
+
 model AuditLog {
   id                     String              @id @default(cuid())
   action                 String

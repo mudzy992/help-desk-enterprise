@@ -155,6 +155,7 @@
     "20280115120000_w351_export_truncation",
     "20280116120000_w385_audit_webhook_reconciliation",
     "20280117120000_w386_audit_webhook_bigint_counters",
-    "20280118120000_w117_cli_operation_checkpoints"
+    "20280118120000_w117_cli_operation_checkpoints",
+    "20280119120000_w120_recent_request_log"
   ]
 }

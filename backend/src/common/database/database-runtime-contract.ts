@@ -1,7 +1,7 @@
 import type { PoolConfig } from 'pg';
 
 export const expectedSchemaMigration =
-  '20280118120000_w117_cli_operation_checkpoints';
+  '20280119120000_w120_recent_request_log';
 
 export function assertDatabaseTransport(
   connectionString: string,

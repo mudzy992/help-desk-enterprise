@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { RecentRequestLogBuffer } from '../../common/request-context/recent-request-log.buffer';
+import { RecentRequestLogStore } from '../../common/request-context/recent-request-log.store';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { collectConfigSnapshot } from '../config-versioning/collect-config-snapshot';
 import { configVersioningScopeValues } from '../config-versioning/config-versioning.constants';
@@ -26,7 +26,7 @@ export class SupportBundleService {
     private readonly settingsService: SettingsService,
     private readonly auditLogService: AuditLogService,
     private readonly configurationLoader: ObservabilityConfigurationLoader,
-    private readonly requestLogBuffer: RecentRequestLogBuffer,
+    private readonly requestLogStore: RecentRequestLogStore,
   ) {}
 
   async createArchive(input: {
@@ -37,11 +37,16 @@ export class SupportBundleService {
     if (!configuration.supportBundleEnabled) {
       throw new ObservabilityError(observabilityErrorCodes.disabled);
     }
-    this.requestLogBuffer.setRetentionDays(configuration.requestLogRetentionDays);
+    this.requestLogStore.setRetentionDays(
+      configuration.requestLogRetentionDays,
+    );
     const generatedAt = new Date();
     const configSnapshotJson = await this.readConfigSnapshot(configuration);
     const auditExportJson = await this.readAuditExport(configuration);
-    const recentLogsJsonl = this.readRecentLogs(configuration, generatedAt);
+    const recentLogsJsonl = await this.readRecentLogs(
+      configuration,
+      generatedAt,
+    );
     const parts = listSupportBundleParts({
       configSnapshotJson,
       auditExportJson,
@@ -91,19 +96,19 @@ export class SupportBundleService {
     return this.auditLogService.snapshotExportJson();
   }
 
-  private readRecentLogs(
+  private async readRecentLogs(
     configuration: SupportBundleConfiguration,
     generatedAt: Date,
-  ): string | null {
+  ): Promise<string | null> {
     if (!configuration.includeRecentLogs) {
       return null;
     }
     const since = new Date(
       generatedAt.getTime() - configuration.recentLogsMinutes * 60_000,
     );
-    const lines = this.requestLogBuffer
-      .listSince(since)
-      .map((entry) => JSON.stringify(entry));
+    const lines = (await this.requestLogStore.listSince(since)).map((entry) =>
+      JSON.stringify(entry),
+    );
     return lines.length === 0 ? '' : `${lines.join('\n')}\n`;
   }
 }
