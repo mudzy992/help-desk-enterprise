@@ -451,14 +451,84 @@ Ako se u Fazi 5 pokaže da je nalaz nerazdvojiv od Val 9 koda (npr. readiness iz
 
 ## 7. Faza 5 — Val 9 (70 nalaza, plan paket prvi)
 
-`W9.0` = **W9 plan paket** (owner, BA ID lista, zavisnosti od Vala 1/2/3, dokaz po nalazu). Bez njega se ne otvara nijedan W9.x paket. Zatim moduli, **P1 → P2 → P3, ID rastuće** unutar modula:
+`W9.0` = **W9 plan paket** (owner, tačna BA ID lista, zavisnosti od Vala 1/2/3, dokaz po svakom nalazu), definisan u [`495-w90-val9-execution-plan.md`](implementation/495-w90-val9-execution-plan.md). Plan je kompletiran dokumentacijski; nijedan W9.x implementacijski paket nije započet. Prije prvog W9.x provjeriti aktuelne owner/status/dependency vrijednosti iz generisanog plana. Zatim moduli, **P1 → P2 → P3, ID rastuće** unutar modula:
 
-| Red | Modul                                              | Otvoreno (P1/P2/P3) | Zašto taj red                                                         |
-| --- | -------------------------------------------------- | ------------------: | --------------------------------------------------------------------- |
-| 1   | [`39 — health`](audits/39-health.md)               |          14 (1/9/4) | readiness/liveness ugovor je preduslov za install acceptance u Valu 8 |
-| 2   | [`40 — observability`](audits/40-observability.md) |         18 (4/10/4) | metrike/trace prije nego ops-health počne da ih tumači                |
-| 3   | [`41 — ops-health`](audits/41-ops-health.md)       |         24 (7/12/5) | najviše P1; troši health+observability primitive                      |
-| 4   | [`42 — docs`](audits/42-docs.md)                   |          14 (1/8/5) | dokumentacija prati zatvorene ugovore, ne pretječe ih                 |
+### Matrica realizacije W9
+
+Svaki red je zaseban paket. Naslov je direktno vezan na izvorni audit; kriterij prihvatanja navodi ciljanu provjeru, a detalj/obavezni dokaz ostaje u [W9.0 planu](implementation/495-w90-val9-execution-plan.md). Nakon zatvaranja paketa, ćelija dokaza se ažurira vezom na implementacijski zapis, CI/run ID i rezultat; ne označavati zatvoreno bez tog traga. Redoslijed je paketni red i obavezan. `BA-docs-01` je ranije zatvoren u W2.7 pa nije novi W9 paket.
+
+| Paket | Nalaz | Prioritet / tačan nalaz iz audita | Dokaz prihvatanja po nalazu |
+|---|---|---|---|
+| `W9.1` | `BA-health-01` (P1) | `withTimeout` ne otkazuje DB/Redis work; javni periodični probe može akumulirati hung operacije | Real DB + Redis cancellation/deadline test; repeated timed-out probes stop accumulating clients/commands; outage/recovery integration. |
+| `W9.2` | `BA-health-02` (P2) | CachedProbe pokreće novi work nakon TTL-a i kada je prethodni underlying probe još pending | Deterministic pending-probe-across-TTL test proving no overlapping underlying work and recovery after settle/cancel. |
+| `W9.3` | `BA-health-03` (P2) | Budući heartbeat timestamp clampuje se na age 0 i može prikriti mrtav worker | Clock/future timestamp boundary tests prove corrupt/future worker heartbeat cannot be healthy. |
+| `W9.4` | `BA-health-04` (P2) | Worker endpoint/CLI hardkodira 120 s i može proturječiti konfigurisanom ops heartbeat pragu | Shared configured stale threshold contract tested in endpoint and worker CLI; boundary matrix. |
+| `W9.5` | `BA-health-05` (P2) | `/health/worker` nije setup-gate exempt i tokom setup/DB outagea ne daje nezavisan worker signal | Controller/bootstrap test proves worker signal remains available through setup and DB outage without leaking dependencies. |
+| `W9.6` | `BA-health-06` (P2) | Readiness `SELECT 1` ne dokazuje schema/migration kompatibilnost ni aplikacijski query | Real PostgreSQL migration/schema sentinel and application capability test; old/missing schema fails readiness safely. |
+| `W9.7` | `BA-health-07` (P2) | Redis `PING` ne dokazuje write/TTL/pubsub/BullMQ capability potreban aplikaciji | Real Redis write/TTL/read/delete plus required queue/pub-sub capability integration; cleanup/namespace isolation. |
+| `W9.8` | `BA-health-08` (P2) | Nema startup-complete/draining readiness statea za siguran rolling deploy | Startup-ready/draining lifecycle tests through Nest bootstrap and shutdown, including readiness transitions. |
+| `W9.9` | `BA-health-09` (P2) | Anonimne health rute nemaju edge/rate abuse ugovor ni hard HTTP resource budget | HTTP resource/rate/edge policy contract, bounded-load test, and anonymous route guard/wiring assertion. |
+| `W9.10` | `BA-health-10` (P2) | Nema controller/deployment/cancellation/resource-leak integration dokaza | Controller + disposable PostgreSQL/Redis cancellation/resource-leak and deployment-health contract suite. |
+| `W9.11` | `BA-health-11` (P3) | Health odgovori ne postavljaju eksplicitni `Cache-Control: no-store` | Controller response header assertions for every health route, including error responses. |
+| `W9.12` | `BA-health-12` (P3) | CachedProbe koristi wall clock; rollback može produžiti cache, a replike nemaju jitter | Monotonic-clock rollback and bounded replica jitter tests with deterministic clock/random source. |
+| `W9.13` | `BA-health-13` (P3) | Public worker ruta otkriva tačnu heartbeat starost i ne razdvaja Redis failure od missing heartbeata | Response projection tests hide exact heartbeat age and distinguish unavailable from absent/stale state without raw internals. |
+| `W9.14` | `BA-health-14` (P3) | Probe failure category/duration/cache/cancel metrike i lokalni transition logovi nedostaju | Metric/log transition tests for bounded failure class, duration, cache, cancellation; cardinality and redaction checks. |
+| `W9.15` | `BA-obs-01` (P1) | Globalni config/audit/log dataset se učitava, serializuje i ZIP-kompresuje u memoriji API procesa | Large support-bundle fixture proves bounded/streamed memory behavior and complete/consistent output. |
+| `W9.16` | `BA-obs-02` (P1) | Nema concurrency/rate/byte/time limita; paralelni exporti mogu izazvati memory/CPU/event-loop DoS | Parallel requests prove admission, rate, byte, and wall-time caps; over-budget requests terminate without resource growth. |
+| `W9.17` | `BA-obs-03` (P1) | Recent logs i audit metadata izvoze se bez centralne PII/credential redakcije | Secret/PII canary tests across log, request and audit export prove redaction before serialization. |
+| `W9.18` | `BA-obs-04` (P1) | Default-on globalni sensitive export nema MFA/re-auth, reason, approval ni scoped/time-bounded command | Privileged export policy tests for MFA/re-auth, reason, approval, scope and expiry; user-visible admin E2E for changed flow. |
+| `W9.19` | `BA-obs-05` (P2) | Config snapshot nema dedicated allowlist/registry secret invariant i uključuje širok poslovni sadržaj | Snapshot allowlist/secret-canary tests reject undeclared settings and business payload. |
+| `W9.20` | `BA-obs-06` (P2) | Audit export je cijeli chain bez scope/date/record/byte limita i integrity summaryja | Audit export bounds and integrity summary tested against real records, date/scope filters, and limit boundaries. |
+| `W9.21` | `BA-obs-07` (P2) | Export audit nastaje tek poslije generacije; failed/aborted attempt i download lifecycle nisu evidentirani | Durable audit lifecycle tests for successful, failed, aborted and downloaded export attempts. |
+| `W9.22` | `BA-obs-08` (P2) | GET pokreće skupu auditiranu operaciju i izložen je prefetch/CSRF-style resource triggeru | HTTP/API tests prove GET/prefetch cannot trigger sensitive expensive mutation; CSRF/auth boundary and E2E if UI changes. |
+| `W9.23` | `BA-obs-09` (P2) | Retention/recent-minutes nemaju maksimum; audit retention je neuvezan, request retention kasno primijenjen | Maximum retention/recent-window settings boundary and effective DB/request retention tests. |
+| `W9.24` | `BA-obs-10` (P2) | Configuration read nije atomarni revision snapshot | Two-connection PostgreSQL test proves export reads one consistent config revision under concurrent writer. |
+| `W9.25` | `BA-obs-11` (P2) | ZIP nema per-part hash/signature/encryption/size manifest ni managed expiry/revocation | Artifact contract verifies per-part size/hash/signature/encryption and managed expiry/revocation; negative tamper tests. |
+| `W9.26` | `BA-obs-12` (P2) | Event-loop i WS “metrics” su best-effort log linije, ne pouzdan typed/exported metric ugovor | Typed event-loop/WS metric scrape tests with stable labels, no log-only substitute, cardinality budget. |
+| `W9.27` | `BA-obs-13` (P2) | Event-loop monitor nije dokazano aktivan u workeru; WS reporter se trajno gasi ako engine kasni | Worker integration proves monitor activation and WS reporter recovery after delayed event-loop tick. |
+| `W9.28` | `BA-obs-14` (P2) | Nema service/controller/load/concurrency/redaction/export-failure integration testova | Service/controller/load/concurrency/redaction/export-failure matrix; no compile-blocked suite remains. |
+| `W9.29` | `BA-obs-15` (P3) | Recent log entry nema per-message size/depth limit i buffer retention nije stvarno day-guaranteed | Oversized/deep message rejection and deterministic buffer-age/retention tests. |
+| `W9.30` | `BA-obs-16` (P3) | Reporter callbackovi ne izoluju logger exception i option vrijednosti nisu validirane | Throwing logger and invalid option matrix prove callback isolation and strict validation. |
+| `W9.31` | `BA-obs-17` (P3) | WS client count je per-instance/debug-level i nema unavailable/cluster-total semantiku | Two-instance WebSocket integration distinguishes local count from cluster total/unavailable; metric semantics/cardinality. |
+| `W9.32` | `BA-obs-18` (P3) | 1/5 suiteova compile-blockiran zbog generated Prisma/authorization tipova | Generated-Prisma offline build plus all formerly blocked observability suites compile and pass. |
+| `W9.33` | `BA-ops-01` (P1) | Periodični probe timeoutovi ne otkazuju DB/Redis/BullMQ work i mogu akumulirati hung operacije | Real PG/Redis/BullMQ timeout cancellation test proves no stranded operation and bounded recovery. |
+| `W9.34` | `BA-ops-02` (P1) | Notification se claimuje prije send-a; crash poslije claima može trajno izgubiti početni alarm | Crash-after-claim/restart test proves initial alert is retried/delivered, never silently lost. |
+| `W9.35` | `BA-ops-03` (P1) | Uspjeh jednog kanala zatvara događaj; neuspjeli email/Teams kanal nema vlastiti retry | Per-channel state/retry integration proves one channel success cannot close another failed channel. |
+| `W9.36` | `BA-ops-04` (P1) | Recipient query tiho ograničava primaoce na prvih 50 i preskače ostale ovlaštene primaoce | More-than-50 recipients integration proves complete bounded fan-out and explicit coverage. |
+| `W9.37` | `BA-ops-05` (P1) | Fallback alarm lifecycle/dedupe je samo u memory Mapama i gubi se/duplira pri restartu/replikama | Restart/two-instance test proves fallback alert dedupe and lifecycle are durable and singular. |
+| `W9.38` | `BA-ops-06` (P1) | Teams/uptime outbound URL nema host/IP allowlist; operativni payload/requests imaju SSRF egress rizik | SSRF suite covers DNS/IP allowlist, private/reserved ranges, redirects and rebinding; outbound calls stay blocked. |
+| `W9.39` | `BA-ops-07` (P1) | Silence/DLQ baseline mijenjaju Redis prije audita; audit failure ostavlja neauditiranu globalnu promjenu | Audit failure injection proves silence/DLQ mutation is denied or rolled back before Redis change. |
+| `W9.40` | `BA-ops-08` (P2) | Silence je Redis-only i može nestati/ignorirati se tokom outagea, restorea ili flush-a | Durable silence tests across Redis outage, flush/restore and multiple runners. |
+| `W9.41` | `BA-ops-09` (P2) | Extra email i Teams deliveries nemaju durable per-recipient/channel ledger | Durable per-recipient/channel ledger, lease/retry and partial-delivery PostgreSQL integration. |
+| `W9.42` | `BA-ops-10` (P2) | Prvi nonzero DLQ baseline se prihvata bez alarma; manual baseline koristi vremenski torn snapshot | First nonzero DLQ baseline and stale/torn snapshot tests prove alarm is not suppressed. |
+| `W9.43` | `BA-ops-11` (P2) | HTTP/WS metric batch se trajno odbacuje na Redis grešci; pipeline partial errors se ne provjeravaju | Redis failure/partial batch injection proves metrics are retained or explicitly counted as loss/degraded, not silently dropped. |
+| `W9.44` | `BA-ops-12` (P2) | Redis keyPrefix handling za WS heartbeat SCAN/MGET je nedosljedan i može proizvesti lažni unknown | Real prefixed Redis namespace test for WS heartbeat SCAN/MGET, with isolated cleanup. |
+| `W9.45` | `BA-ops-13` (P2) | SCAN failure se tretira kao heartbeat seen, pa metrics outage može izgledati kao nula | Redis SCAN failure injection yields unknown/degraded state, never false zero/healthy. |
+| `W9.46` | `BA-ops-14` (P2) | Ručna queue lista i parcijalni probe failure ne izlažu kompletan expected-vs-observed coverage | Partial-probe matrix checks expected vs observed queue coverage and surfaced gaps. |
+| `W9.47` | `BA-ops-15` (P2) | OpsAlert nema enum/check/details schema-size invariant; state/Redis/delivery nisu atomski | DB constraint/schema and concurrent transition tests for enum, JSON size/schema, atomic alert+delivery state (migration approval first if needed). |
+| `W9.48` | `BA-ops-16` (P2) | Unknown signal često postaje inactive bez posebnog collector-degraded alarma | Unknown signal contract emits collector-degraded alert; recovery clears it only on verified data. |
+| `W9.49` | `BA-ops-17` (P2) | Dashboard vraća raw inbound `lastError`/mailbox detalje view permission holderima | Permission-scoped dashboard tests prove raw inbound `lastError`/mailbox details never serialize. |
+| `W9.50` | `BA-ops-18` (P2) | History purge je best-effort, neauditiran i nema legal-hold/export checkpoint | Retention/delete failure, audit, legal-hold/export checkpoint tests; owner retention decision precedes code. |
+| `W9.51` | `BA-ops-19` (P2) | 7/12 suiteova compile-blockirano; nema crash/failover/multi-replica/outage-drill dokaza | Compile all 12 suites and run crash/failover/multi-replica/outage-drill matrix against disposable PG/Redis/BullMQ. |
+| `W9.52` | `BA-ops-20` (P3) | Event-loop koristi mean umjesto p95/max i aborted HTTP responses nisu brojani | Metric unit/scrape tests verify p95/max and aborted HTTP-response semantics with cardinality bound. |
+| `W9.53` | `BA-ops-21` (P3) | Acknowledge mutacija koristi view permission umjesto zasebne explicit capability | Permission manifest/guard tests distinguish acknowledge capability from view; E2E for visible action. |
+| `W9.54` | `BA-ops-22` (P3) | Alert settings se čitaju bez atomarne revision granice; invalid values padaju na default | Revision-fenced settings integration and invalid-value boundary tests; no silent fallback. |
+| `W9.55` | `BA-ops-23` (P3) | Extra recipienti nemaju domain/ownership verifikaciju ni truncation/coverage indikator | Recipient ownership/domain and truncation/coverage contract tests, including unauthorized recipient rejection. |
+| `W9.56` | `BA-ops-24` (P3) | `sendTest` vanjski side-effect nastaje prije audita i nema idempotency key iz requesta | Audit-failure and idempotent send tests prove audit precedes external send; transport mock confirms no duplicate side effect. |
+| `W9.57` | `BA-docs-02` (P1) | Manifest nema unique/schema invariant; duplicate slug može spojiti unrestricted metadata i restricted body | Manifest duplicate/schema uniqueness tests prove restricted metadata/body cannot be merged by duplicate slug. |
+| `W9.58` | `BA-docs-03` (P2) | Runtime manifest validation provjerava samo `pages` array, ne shape/role/part/slug/file integritet | Runtime parser negative matrix for roles, part, slug, file path and full page schema. |
+| `W9.59` | `BA-docs-04` (P2) | Missing BS/EN fajlovi se tiho preskaču i partial mirror ostaje “loaded” | Missing BS/EN artifact fails atomically; startup and mirror state never reports partial-loaded success. |
+| `W9.60` | `BA-docs-05` (P2) | Artifact nema schemaVersion/build SHA/per-file hash/signature ni revision u API-ju | Artifact version/build SHA/per-file hash/signature/API revision tamper and stale-artifact tests. |
+| `W9.61` | `BA-docs-06` (P2) | Manifest slug nije validiran prije filesystem join/read; root selection ima više implicit fallbacka | Path traversal/root-selection tests reject invalid slug before filesystem access. |
+| `W9.62` | `BA-docs-07` (P2) | Manifest/page/translation/total bytes i startup work nemaju hard limite | Large manifest/page/translation/total-byte fixtures prove bounded startup time and memory. |
+| `W9.63` | `BA-docs-08` (P2) | Search score/excerpt obrađuje restricted sadržaj prije authorization filtera | Authorization-before-search/excerpt tests prove restricted text cannot affect visible results, score or snippets. |
+| `W9.64` | `BA-docs-09` (P2) | Search je linearni full-corpus scan bez rate limita ili permission-aware indeksa | Full corpus/rate-limit/search-index tests prove bounded indexed search and permission-aware filtering. |
+| `W9.65` | `BA-docs-10` (P2) | Raw markdown sigurnost zavisi od neversioniranog frontend sanitization/CSP ugovora | Browser/CSP/sanitizer contract tests for hostile Markdown and version skew; no executable content. |
+| `W9.66` | `BA-docs-11` (P3) | Search nema locale indeks; EN navigation/page i BS search nisu konzistentni | Locale-index tests prove BS/EN navigation, page lookup and search are consistent. |
+| `W9.67` | `BA-docs-12` (P3) | `englishTitle` se koristi i kada translation file nije učitan | Missing/unloaded translation test proves `englishTitle` is not exposed as an unintended fallback. |
+| `W9.68` | `BA-docs-13` (P3) | Search `total` je broj nakon slice-a, ne ukupan broj pogodaka | Pagination/API test proves `total` is the full match count before slicing. |
+| `W9.69` | `BA-docs-14` (P3) | Ručni `parseInt` prihvata djelimične vrijednosti poput `10junk`; nema search DTO-a | Strict DTO tests reject partial integers (`10junk`, decimals, overflow) and invalid paging values. |
+| `W9.70` | `BA-docs-15` (P3) | 1/4 suitea compile-blockiran; nema scoped-role/manifest-security/load/E2E dokaza | Unblock all four suites; scoped-role, manifest-security, load and browser E2E tests pass on correct stack. |
 
 ## 8. Faza 6 — Val 8 (148 nalaza, plan paket prvi)
 

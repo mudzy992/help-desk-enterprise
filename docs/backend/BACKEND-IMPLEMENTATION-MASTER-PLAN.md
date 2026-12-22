@@ -1041,7 +1041,7 @@ Prije prvog paketa napraviti W8 plan vođen zavisnostima, sa primarnim ownerom, 
 
 ## 13. Val 9 — health, observability, ops-health i docs
 
-**Status:** scope je mapiran na jedinice 39–42; nema još W9.x package plana. Generisani plan pokazuje **1/71 zatvoreno, 70 otvorenih (13 P1, 39 P2, 18 P3)**. `BA-docs-01` je zatvoren ranijim W2.7 paketom, ali se i dalje broji u Valu 9 prema direktnom wave assignmentu.
+**Status:** W9.0 plan paket je razrađen u [495](implementation/495-w90-val9-execution-plan.md); implementacija W9.x još nije počela. Generisani plan pokazuje **1/71 zatvoreno, 70 otvorenih (13 P1, 39 P2, 18 P3)**. `BA-docs-01` je zatvoren ranijim W2.7 paketom, ostaje u W9 inventoryju i ne dobija novi W9.x broj.
 
 | Audit izvor                                        | Zatvoreno / ukupno | Otvoreno |
 | -------------------------------------------------- | -----------------: | -------: |
