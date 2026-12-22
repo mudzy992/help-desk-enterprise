@@ -1,4 +1,4 @@
-# Backend audit 41 — `ops-health`
+# Pozadinski audit 41 — `ops-health`
 
 **Status:** audit završen  
 **Datum:** 2026-10-23  
@@ -6,7 +6,7 @@
 **Baseline ocjena:** **3,68/10**  
 **Nalazi:** 7 P1, 12 P2, 5 P3
 
-## 1. Executive summary
+## 1. Izvršni sažetak
 
 `ops-health` je centralni operativni control plane: prikuplja DB/Redis/disk/ClamAV/BullMQ/scheduler/DLQ/HTTP/WebSocket/security/inbound-email/LDAPS signale, evaluira pragove i hysteresis, održava alarm state machine, šalje email/in-app/Teams/fallback upozorenja, čuva snapshot i baseline u Redis-u, vodi Postgres alarm historiju, pokreće worker health rundu i API watchdog te izlaže administratorski dashboard i akcije acknowledge/silence/test/DLQ-reviewed.
 
@@ -20,7 +20,7 @@ Teams webhook setting prihvata bilo koji HTTPS URL, a uptime push bilo koji HTTP
 
 Direktni test rezultat: 5/12 suiteova prošlo, 7/12 compile-blockirano, 44/44 izvršena testa zelena. Blokade potiču iz nepotpunog generated Prisma clienta. Popravke nisu implementirane.
 
-## 2. Scope i inventar
+## 2. Opseg i inventar
 
 - 25 produkcijskih TypeScript fajlova;
 - 12 direktnih specova;
@@ -33,7 +33,7 @@ Direktni test rezultat: 5/12 suiteova prošlo, 7/12 compile-blockirano, 44/44 iz
 - Prisma `OpsAlert` model sa partial unique indeksom za jedan otvoreni alarm po ključu;
 - Redis state: streaks, silence, DLQ baseline, snapshot, watchdog lock/canary i metric buckets.
 
-## 3. Authorization i administratorske akcije
+## 3. Autorizacija i administratorske radnje
 
 Read rute zahtijevaju `ops.health.view`; silence, unsilence, test i DLQ baseline zahtijevaju `ops.alerts.manage`. Acknowledge koristi view permission jer samo zaustavlja remindere. Session i centralni RoleGuard su prisutni. DTO silence ograničava 15–480 minuta i zahtijeva reason od 5–300 znakova; history limit je 1–500.
 
@@ -41,7 +41,7 @@ Acknowledge koristi transakciju: conditional `FIRING -> ACKNOWLEDGED`, row read 
 
 `sendTest` prvo šalje vanjske poruke, zatim audituje. Audit failure poslije slanja vraća grešku i operator može ponoviti test, stvarajući dodatne poruke bez jasnog first-attempt zapisa. Sve mutation rute trebaju idempotency key i command lifecycle.
 
-## 4. Alarm notification claim i trajni gubitak
+## 4. Preuzimanje upozorenja i trajni gubitak
 
 `announce()` radi CAS update `notifyCount + 1` i `lastNotifiedAt=now` prije poziva notifiera. To sprečava dvije replike da istovremeno pošalju isti događaj. Međutim DB claim nije delivery outbox:
 
@@ -55,7 +55,7 @@ Ako notifier vrati nula isporuka, engine pokušava vratiti `notifyCount`, ali i 
 
 Potreban je durable `OpsAlertDelivery` outbox po alarm eventu i kanalu, sa statusom, attemptom, leaseom, nextAttemptAt, provider ID-em i DLQ-em. Claim treba biti lease koji se može reclaimati, a `OpsAlert.notifyCount` derived summary nakon confirmed delivery.
 
-## 5. Multi-channel semantika
+## 5. Značenje više kanala
 
 Notifier paralelno šalje email, in-app i Teams. Engine smatra event delivered ako je bilo koji kanal isporučio barem jednu poruku. Uobičajeni slučaj je da in-app uspije, a email/Teams pager ne uspije. Pošto je globalni event označen isporučenim, neuspjeli kanal nema retry. In-app poruka koju niko ne vidi može time spriječiti retry stvarnog on-call kanala.
 
@@ -63,7 +63,7 @@ Delivery correctness mora biti po kanalu i recipientu. Required escalation chann
 
 Email delivery za user recipients koristi ledger helper i dedupe key, što je pozitivno. Extra recipient adrese idu direktno transportu bez ledger-a. Teams takođe nema durable ledger/provider ID. Fallback state je memorijski.
 
-## 6. Recipient completeness
+## 6. Potpunost primalaca
 
 Recipient query uzima aktivne, neanonimizirane korisnike sa SuperAdmin rolom ili eksplicitnim receive permissionom, ali završava sa `take: 50`, sortiranjem po ID-u. Ako permission ima više od 50 korisnika:
 
@@ -75,7 +75,7 @@ Recipient query uzima aktivne, neanonimizirane korisnike sa SuperAdmin rolom ili
 
 Komentar kaže da bi više od 50 značilo preširoku permission dodjelu, ali kod to ne provodi niti upozorava. Sigurnosna pretpostavka ne smije biti tihi data-loss branch. Treba ili odbiti/alertirati invalid configuration ili paginirano fan-outati uz bounded batch i eksplicitni recipient policy.
 
-## 7. Fallback reliability
+## 7. Pouzdanost rezervnog mehanizma
 
 Kada DB nije dostupan, engine koristi environment SMTP/Teams fallback. Ovo je dobra nezavisna linija odbrane. Međutim open alarms, pending history i dedupe timestampovi žive samo u Mapama procesa. Restart/redeploy:
 
@@ -89,7 +89,7 @@ Ako fallback nije konfigurisan, DB outage — jedan od najvažnijih alarma — n
 
 Potreban je nezavisan durable store ili eksterni pager koji ne zavisi od istog DB/Redis failure domaina, cluster-wide idempotency i production readiness policy koja potvrđuje barem jedan fallback kanal.
 
-## 8. SSRF i outbound trust
+## 8. SSRF i povjerenje u izlazni saobraćaj
 
 Settings loader prihvata Teams webhook ako string počinje `https://`; environment fallback radi isto. Nema canonical URL parse/hostname allowliste, DNS/IP/private-network provjere niti re-resolve zaštite. `postTeamsWebhook` doduše koristi 5 s AbortController i `redirect:'error'`, što je pozitivno, ali može POST-ovati operativne detalje na proizvoljan HTTPS host.
 
@@ -97,7 +97,7 @@ Settings loader prihvata Teams webhook ako string počinje `https://`; environme
 
 Potrebni su Teams/approved provider hostname allowlist, HTTPS-only, port policy, DNS resolution sa private/link-local/loopback zabrandom i egress firewall. Uptime push treba canonical HTTPS allowlist i token-safe logging. Response body se ne čita, što ograničava exfil, ali timing/status ostaje SSRF signal.
 
-## 9. Probe timeout i resource leakage
+## 9. Istek provjere i curenje resursa
 
 Modul masovno koristi `withTimeout()` iz `health`, koji je samo `Promise.race` i ne otkazuje underlying work. Periodični worker, API watchdog i admin overview mogu ostaviti hanging Prisma, Redis i BullMQ operacije. Queue inspection otvara 20 Queue objekata i svaki timeout može ostaviti internu komandu aktivnom.
 
@@ -105,7 +105,7 @@ Health runda se izvršava svake minute sa BullMQ lockom 45 s. Ako runner traje d
 
 Potrebni su driver-native deadlines/AbortSignal, global round deadline kraći od locka, lock renewal dokaz, cancellation i in-flight metric. Nijedan novi round ne smije početi dok prethodni underlying probes nisu završili/otkazani.
 
-## 10. Silence, acknowledge i escalation
+## 10. Utišavanje, potvrda i eskalacija
 
 Silence se čuva samo u Redis-u sa TTL-om. Redis outage znači da engine ne može pouzdano vidjeti silence; fallback path može slati poruke uprkos operatorovom globalnom silenceu. Suprotno, Redis restore/flush može prerano ukloniti silence. Dashboard može prikazati null bez razloga.
 
@@ -121,7 +121,7 @@ Operator “pregledano” prepisuje baseline trenutnim countovima. Snapshot queu
 
 Treba koristiti versionirani acknowledgement record u DB-u po queueu sa observedAt, actor, reason i source snapshot ID-em. Baseline initialization sa nonzero vrijednostima mora proizvesti visible informational/critical review event.
 
-## 12. Metrics tačnost
+## 12. Tačnost mjernih pokazatelja
 
 HTTP i WebSocket servisi premjeste pending mapu u lokalni `batch`, postave novu praznu mapu, pa kod Redis/pipeline failurea batch trajno odbace. Upravo tokom Redis incidenta graf i alarm gube 5xx/traffic/WS podatke. Null ponekad znači outage, ali izgubljeni bucket poslije oporavka izgleda kao realna nula.
 
@@ -131,7 +131,7 @@ Pipeline `exec()` rezultat se ne provjerava po commandu; partial Redis error mo�
 
 Event-loop signal koristi mean, ne p95/max; kratki ozbiljni stallovi se mogu izgubiti. HTTP metric isključuje `/health`, ali ne nužno sve internal monitor/setup rute. Status se broji tek na `finish`; aborted response nije evidentiran.
 
-## 13. Signal coverage i unknown semantika
+## 13. Pokrivenost signala i značenje nepoznatog stanja
 
 Collector obuhvata mnogo relevantnih signala i unknown uglavnom ne pretvara u false alarm. Međutim “unknown means inactive” može dugo sakriti failure kada je sam collector pokvaren. Redis fail alarm pokriva dio, ali pojedinačna schema/query/metric greška vraća null bez dedicated collector-degraded alarma.
 
@@ -141,7 +141,7 @@ Disk probe mjeri filesystem `UPLOAD_ROOT` na workeru; u razdvojenim mountovima t
 
 Inbound overview vraća raw `lastError` i mailbox key korisniku sa `ops.health.view`. Error može sadržavati server/provider/mailbox detalje. Treba strukturirani redacted code i detalje ograničiti višoj permissioni.
 
-## 14. Alert state i Prisma invarianti
+## 14. Stanje upozorenja i Prisma invarijante
 
 `OpsAlert` ima partial unique indeks za jedan non-resolved row po keyu, što je dobra horizontalna zaštita. Ipak status/severity/key su stringovi u schemi, bez enum/check constrainta. JSON `details` nema schema version ni size limit. Nepoznat key se može prikazati bez runbooka.
 
@@ -149,13 +149,13 @@ State transitioni su više odvojenih queryja i nisu općenito u Prisma transakci
 
 History purge briše resolved alerts bez legal-hold/export checkpointa i pokreće se best-effort jednom po satu samo u memoriji jednog runnera. `lastPurgeAt` se postavlja prije deletea; nakon failurea čeka još sat. DB historyDays config ima fallback, ali nema evidence da purge action ima audit/metrics beyond log.
 
-## 15. Notification privacy i sadržaj
+## 15. Privatnost i sadržaj obavijesti
 
 Alert details se šalju emailom, in-app i Teams webhookom. Catalog/presentation uglavnom koriste operativne agregate, ali JSON details i inbound errors u dashboardu mogu sadržati identifikatore. Teams webhook je vanjski recipient bez data classification/tenant ownership potvrde.
 
 Extra email recipients su settings stringovi i mogu biti izvan organizacije. Nema domain allowliste, recipient verification, consent ili per-alert classification. `sendTest` pomaže provjeriti kanal, ali ne dokazuje ownership. Za security/captcha/login signale potrebno je minimizirati detalje.
 
-## 16. Test dokaz
+## 16. Dokazi testiranja
 
 Pokrenuto svih 12 direktnih suiteova:
 
@@ -191,36 +191,36 @@ Nema izvršenog real Postgres partial-index/state testa, real Redis prefix/failo
 12. Snapshot ima TTL; history i query imaju limite.
 13. 44 izvršena testa su zelena.
 
-## 18. Registar nalaza
+## 18. Evidencija nalaza
 
 | ID        | Severity | Nalaz                                                                                               | Status   |
 | --------- | -------- | --------------------------------------------------------------------------------------------------- | -------- |
-| BA-ops-01 | P1       | Periodični probe timeoutovi ne otkazuju DB/Redis/BullMQ work i mogu akumulirati hung operacije       | otvoreno |
-| BA-ops-02 | P1       | Notification se claimuje prije send-a; crash poslije claima može trajno izgubiti početni alarm      | otvoreno |
-| BA-ops-03 | P1       | Uspjeh jednog kanala zatvara događaj; neuspjeli email/Teams kanal nema vlastiti retry                | otvoreno |
-| BA-ops-04 | P1       | Recipient query tiho ograničava primaoce na prvih 50 i preskače ostale ovlaštene primaoce           | otvoreno |
-| BA-ops-05 | P1       | Fallback alarm lifecycle/dedupe je samo u memory Mapama i gubi se/duplira pri restartu/replikama     | otvoreno |
-| BA-ops-06 | P1       | Teams/uptime outbound URL nema host/IP allowlist; operativni payload/requests imaju SSRF egress rizik | otvoreno |
-| BA-ops-07 | P1       | Silence/DLQ baseline mijenjaju Redis prije audita; audit failure ostavlja neauditiranu globalnu promjenu | otvoreno |
-| BA-ops-08 | P2       | Silence je Redis-only i može nestati/ignorirati se tokom outagea, restorea ili flush-a               | otvoreno |
-| BA-ops-09 | P2       | Extra email i Teams deliveries nemaju durable per-recipient/channel ledger                          | otvoreno |
-| BA-ops-10 | P2       | Prvi nonzero DLQ baseline se prihvata bez alarma; manual baseline koristi vremenski torn snapshot    | otvoreno |
-| BA-ops-11 | P2       | HTTP/WS metric batch se trajno odbacuje na Redis grešci; pipeline partial errors se ne provjeravaju  | otvoreno |
-| BA-ops-12 | P2       | Redis keyPrefix handling za WS heartbeat SCAN/MGET je nedosljedan i može proizvesti lažni unknown   | otvoreno |
-| BA-ops-13 | P2       | SCAN failure se tretira kao heartbeat seen, pa metrics outage može izgledati kao nula                | otvoreno |
-| BA-ops-14 | P2       | Ručna queue lista i parcijalni probe failure ne izlažu kompletan expected-vs-observed coverage       | otvoreno |
-| BA-ops-15 | P2       | OpsAlert nema enum/check/details schema-size invariant; state/Redis/delivery nisu atomski            | otvoreno |
-| BA-ops-16 | P2       | Unknown signal često postaje inactive bez posebnog collector-degraded alarma                        | otvoreno |
-| BA-ops-17 | P2       | Dashboard vraća raw inbound `lastError`/mailbox detalje view permission holderima                    | otvoreno |
-| BA-ops-18 | P2       | History purge je best-effort, neauditiran i nema legal-hold/export checkpoint                       | otvoreno |
-| BA-ops-19 | P2       | 7/12 suiteova compile-blockirano; nema crash/failover/multi-replica/outage-drill dokaza             | otvoreno |
-| BA-ops-20 | P3       | Event-loop koristi mean umjesto p95/max i aborted HTTP responses nisu brojani                       | otvoreno |
-| BA-ops-21 | P3       | Acknowledge mutacija koristi view permission umjesto zasebne explicit capability                    | otvoreno |
-| BA-ops-22 | P3       | Alert settings se čitaju bez atomarne revision granice; invalid values padaju na default            | otvoreno |
-| BA-ops-23 | P3       | Extra recipienti nemaju domain/ownership verifikaciju ni truncation/coverage indikator              | otvoreno |
-| BA-ops-24 | P3       | `sendTest` vanjski side-effect nastaje prije audita i nema idempotency key iz requesta               | otvoreno |
+| BA-ops-01 | P1       | Vremenska ograničenja periodičnih provjera ne otkazuju rad baze/Redisa/BullMQ-a i mogu gomilati zaglavljene operacije       | otvoreno |
+| BA-ops-02 | P1       | Obavijest se preuzima prije slanja; pad nakon preuzimanja može trajno izgubiti početno upozorenje      | otvoreno |
+| BA-ops-03 | P1       | Uspjeh jednog kanala zatvara događaj, pa neuspjeli kanal e-pošte/Teams-a nema vlastiti ponovni pokušaj                | otvoreno |
+| BA-ops-04 | P1       | Upit primalaca tiho ograničava listu na prvih 50 i izostavlja ostale ovlaštene primaoce           | otvoreno |
+| BA-ops-05 | P1       | Životni ciklus i deduplikacija rezervnih upozorenja postoje samo u memoriji te se gube/udvostručuju nakon ponovnog pokretanja ili na replikama     | otvoreno |
+| BA-ops-06 | P1       | Izlazni URL za Teams/nadzor nema dozvoljenu listu domena/IP adresa; postoji SSRF rizik za operativne podatke i zahtjeve | otvoreno |
+| BA-ops-07 | P1       | Utišavanje/osnovno stanje DLQ-a mijenja Redis prije audita; greška audita ostavlja globalnu izmjenu neevidentiranom | otvoreno |
+| BA-ops-08 | P2       | Utišavanje postoji samo u Redisu i može nestati ili biti zanemareno tokom prekida, vraćanja ili pražnjenja               | otvoreno |
+| BA-ops-09 | P2       | Dodatna e-pošta i Teams isporuke nemaju trajan dnevnik po primaocu i kanalu                          | otvoreno |
+| BA-ops-10 | P2       | Prvo nenulto osnovno stanje DLQ-a prihvata se bez upozorenja; ručno postavljeno stanje koristi vremenski neusklađen snimak    | otvoreno |
+| BA-ops-11 | P2       | Skup HTTP/WS mjernih podataka trajno se odbacuje pri grešci Redisa; djelimične greške toka se ne provjeravaju  | otvoreno |
+| BA-ops-12 | P2       | Obrada Redis keyPrefix-a za SCAN/MGET WebSocket signala rada nije dosljedna i može dati lažno nepoznato stanje   | otvoreno |
+| BA-ops-13 | P2       | Greška SCAN-a tretira se kao pronađen signal rada, pa se prekid mjerenja može prikazati kao nula                | otvoreno |
+| BA-ops-14 | P2       | Ručni spisak redova i djelimični kvar provjera ne prikazuju potpunu očekivanu i opaženu pokrivenost       | otvoreno |
+| BA-ops-15 | P2       | OpsAlert-u nedostaju enum/ograničenja i pravila veličine sheme detalja; stanje, Redis i isporuka nisu atomarni            | otvoreno |
+| BA-ops-16 | P2       | Nepoznati signal često postaje neaktivan bez posebnog upozorenja o degradaciji prikupljača                        | otvoreno |
+| BA-ops-17 | P2       | Kontrolna ploča prikazuje sirovi `lastError`/detalje poštanskog sandučića korisnicima sa dozvolom pregleda                    | otvoreno |
+| BA-ops-18 | P2       | Čišćenje historije je najbolji pokušaj, bez audita i kontrolne tačke pravnog zadržavanja/izvoza                       | otvoreno |
+| BA-ops-19 | P2       | Sedam od 12 skupova blokirano je pri prevođenju; nedostaju dokazi pada, prebacivanja, više replika i vježbe prekida rada             | otvoreno |
+| BA-ops-20 | P3       | Petlja događaja koristi prosjek umjesto p95/maksimuma i ne broji prekinute HTTP odgovore                       | otvoreno |
+| BA-ops-21 | P3       | Radnja potvrde koristi dozvolu pregleda umjesto posebne izričite dozvole                    | otvoreno |
+| BA-ops-22 | P3       | Postavke upozorenja čitaju se bez granice atomske revizije; nevažeće vrijednosti tiho prelaze na podrazumijevane            | otvoreno |
+| BA-ops-23 | P3       | Dodatni primaoci nemaju provjeru domene/vlasništva ni pokazatelj skraćivanja/pokrivenosti              | otvoreno |
+| BA-ops-24 | P3       | `sendTest` izaziva vanjski efekat prije audita i nema idempotency ključ iz zahtjeva               | otvoreno |
 
-## 19. Ključne korekcije
+## 19. Ključne ispravke
 
 - **01:** driver-native cancellation/deadlines, round deadline, lock renewal i single-flight.
 - **02–05,09:** per-channel/recipient durable outbox, leased claim/recovery, fallback external durable pager i paginirani recipient fan-out.
@@ -232,7 +232,7 @@ Nema izvršenog real Postgres partial-index/state testa, real Redis prefix/failo
 - **17,23:** redakcija i recipient/domain data-classification politika.
 - **19,21–24:** test otključavanje, zasebne permissions, atomic config snapshot i idempotent audited test command.
 
-## 20. Baseline score
+## 20. Početna ocjena
 
 | Presjek                      | Težina | Ocjena |
 | ---------------------------- | -----: | -----: |
@@ -249,33 +249,33 @@ Nema izvršenog real Postgres partial-index/state testa, real Redis prefix/failo
 
 Ponderisani rezultat je približno **3,68/10**. Sedam P1 nalaza pogađa samu alarm delivery funkciju, pa pozitivna širina signala i dobra pure logika ne mogu opravdati višu enterprise ocjenu.
 
-## 21. Fazni plan
+## 21. Plan po fazama
 
-### Faza 0 — safety net
+### Faza 0 — sigurnosna osnova
 
 Otključati svih 12 suiteova; real Postgres/Redis/BullMQ harness; crash-after-claim, partial channel, >50 recipients, prefix, Redis outage, multi-replica watchdog i SSRF testovi.
 
-### Faza 1 — delivery outbox
+### Faza 1 — red isporuke
 
 Per-event/channel/recipient delivery rows, lease/reclaim, retry/DLQ, mandatory channel policy i provider reconciliation.
 
-### Faza 2 — control-plane state
+### Faza 2 — stanje upravljačke ravni
 
 DB source-of-truth za silence i baseline, transactional audit, idempotent command IDs i Redis cache/projection.
 
-### Faza 3 — probe i metric reliability
+### Faza 3 — pouzdanost provjera i mjernih pokazatelja
 
 Hard cancellation, global round budget, retry/spool metric batches, explicit unknown/degraded signal i generated queue coverage.
 
-### Faza 4 — fallback i egress
+### Faza 4 — rezervni mehanizam i izlazni saobraćaj
 
 Independent durable pager, cluster dedupe, production fallback gate, URL allowlist/private-IP zaštita i recipient ownership policy.
 
-### Faza 5 — schema, privacy i finalni gate
+### Faza 5 — shema, privatnost i završna kontrolna tačka
 
 OpsAlert enums/details schema, redaction, governed retention i kompletan failover/load/outage drill na finalnom SHA-u.
 
-## 22. Acceptance i presuda
+## 22. Prihvatanje i zaključak
 
 1. Crash poslije delivery claima ne može izgubiti alarm.
 2. Svaki obavezni kanal/recipient ima zaseban retryable durable status.

@@ -1,4 +1,4 @@
-# Backend audit 40 — `observability`
+# Pozadinski audit 40 — `observability`
 
 **Status:** audit završen  
 **Datum:** 2026-10-23  
@@ -6,7 +6,7 @@
 **Baseline ocjena:** **4,08/10**  
 **Nalazi:** 4 P1, 10 P2, 4 P3
 
-## 1. Executive summary
+## 1. Izvršni sažetak
 
 `observability` ima dvije različite odgovornosti: veoma osjetljiv Support Bundle export i dva periodična log-based metrics helpera za event-loop lag i broj WebSocket klijenata. Support bundle može sadržati kompletnu konfiguracijsku sliku, cijeli audit chain i do 50.000 recent log zapisa, upakovane u ZIP i vraćene SuperAdminu sa posebnom permission provjerom. Modul ima no-store header, neutralne greške, manifest, feature/include flagove i post-success audit. Event-loop i WebSocket helperi imaju čiste stop funkcije i direktne unit testove.
 
@@ -20,7 +20,7 @@ Bundle je omogućen po defaultu sa sva tri osjetljiva dijela uključena. Jedan p
 
 Od pet direktnih suiteova četiri prolaze, jedan je compile-blockiran zbog nepotpunog generated Prisma clienta; 12/12 izvršenih testova je zeleno. Nema service/controller integration testa, size/concurrency/load testa, PII/secret redaction testa, interrupted downloada ni audit-failure scenarija. Popravke nisu implementirane.
 
-## 2. Scope i inventar
+## 2. Opseg i inventar
 
 - 14 produkcijskih TypeScript fajlova;
 - 5 direktnih specova;
@@ -101,7 +101,7 @@ Support bundle export ne poziva standardni audit export tok sa njegovim scope/co
 
 Export action audit se piše tek nakon kompletne ZIP izgradnje. Ako generation padne, memorija nestane, klijent prekine ili audit insert padne, nema attempt/failure evidencije. Ako audit insert padne, archive se ne vraća, ali skupi sensitive read se već dogodio. Potrebni su immutable export intent prije čitanja, status lifecycle (`REQUESTED/RUNNING/READY/DOWNLOADED/FAILED/EXPIRED`), counts/hashes i download audit.
 
-## 7. Configuration snapshot secret boundary
+## 7. Granica tajni u snimku konfiguracije
 
 `collectConfigSnapshot()` spaja public i private settings i dodaje routing, calendars, SLA, services, form versions, OUs, groups, global response template bodies i playbooks. To je operativno korisno, ali mnogo šire od minimalne dijagnostike.
 
@@ -125,7 +125,7 @@ Posljedice:
 
 Settings trebaju imati maksimalne granice, atomarni snapshot/revision i zaseban startup listener za buffer policy. Audit retention mora imati stvarni scheduled purge/legal-hold model ili setting treba ukloniti/preimenovati.
 
-## 9. Arhiva i artifact security
+## 9. Arhiva i sigurnost artefakta
 
 Pozitivno: filenames su konstante, pa nema ZIP path traversala; archive filename potiče samo iz ISO timestamp-a; response koristi `application/zip`, attachment disposition i no-store. Nema user-supplied ZIP entry names.
 
@@ -143,7 +143,7 @@ Nedostaje:
 
 Direktan browser Buffer download izbjegava server-side ostatak, ali prebacuje sav exfiltration rizik na endpoint/session i lokalni uređaj administratora.
 
-## 10. Event-loop lag reporter
+## 10. Izvještavanje o kašnjenju petlje događaja
 
 Monitor koristi Node `monitorEventLoopDelay`, loguje p50/p95/max svakih 10 sekundi, resetuje histogram i vraća stop funkciju. Testovi pokrivaju konverziju, format, histogram i lifecycle. `timer.unref()` je ispravan.
 
@@ -159,13 +159,13 @@ Slabosti:
 
 Ops-health naknadno može parsirati/persistirati signal, ali izvor i sink trebaju typed metric contract i outage detection.
 
-## 11. WebSocket client reporter
+## 11. Izvještavanje o WebSocket klijentima
 
 Reporter čita local Socket.IO `engine.clientsCount` i periodično loguje broj. Ako `debug` postoji koristi debug nivo; production log level može ga potpuno izostaviti. Broj je per-instance, ne cluster total. Ako engine nije dostupan u trenutku starta, helper vraća no-op i nikada ne pokušava ponovo, pa kasni transport init trajno gubi metriku.
 
 Ne validira da je broj nenegativan integer; prihvata bilo koji finite broj. Logger exception nije izolovan. Nema signal “metric source unavailable”, pa odsustvo linije izgleda kao nula/tišina. Ops-health ima zasebne Redis websocket metrike, što stvara dva djelimično preklapajuća izvora bez jednog kanonskog ugovora.
 
-## 12. Test dokaz
+## 12. Dokazi testiranja
 
 Pokrenuto svih pet direktnih suiteova:
 
@@ -201,30 +201,30 @@ Zeleni testovi pokrivaju include flagove/fajlove, osnovni config parser, event-l
 12. WebSocket reporter ima stop funkciju i ne starta timer bez izvora.
 13. Četiri suitea i svih 12 izvršenih testova su zeleni.
 
-## 14. Registar nalaza
+## 14. Evidencija nalaza
 
 | ID        | Severity | Nalaz                                                                                                 | Status   |
 | --------- | -------- | ----------------------------------------------------------------------------------------------------- | -------- |
-| BA-obs-01 | P1       | Globalni config/audit/log dataset se učitava, serializuje i ZIP-kompresuje u memoriji API procesa     | otvoreno |
-| BA-obs-02 | P1       | Nema concurrency/rate/byte/time limita; paralelni exporti mogu izazvati memory/CPU/event-loop DoS     | otvoreno |
-| BA-obs-03 | P1       | Recent logs i audit metadata izvoze se bez centralne PII/credential redakcije                         | otvoreno |
-| BA-obs-04 | P1       | Default-on globalni sensitive export nema MFA/re-auth, reason, approval ni scoped/time-bounded command | otvoreno |
-| BA-obs-05 | P2       | Config snapshot nema dedicated allowlist/registry secret invariant i uključuje širok poslovni sadržaj | otvoreno |
-| BA-obs-06 | P2       | Audit export je cijeli chain bez scope/date/record/byte limita i integrity summaryja                  | otvoreno |
-| BA-obs-07 | P2       | Export audit nastaje tek poslije generacije; failed/aborted attempt i download lifecycle nisu evidentirani | otvoreno |
-| BA-obs-08 | P2       | GET pokreće skupu auditiranu operaciju i izložen je prefetch/CSRF-style resource triggeru             | otvoreno |
-| BA-obs-09 | P2       | Retention/recent-minutes nemaju maksimum; audit retention je neuvezan, request retention kasno primijenjen | otvoreno |
-| BA-obs-10 | P2       | Configuration read nije atomarni revision snapshot                                                    | otvoreno |
-| BA-obs-11 | P2       | ZIP nema per-part hash/signature/encryption/size manifest ni managed expiry/revocation                | otvoreno |
-| BA-obs-12 | P2       | Event-loop i WS “metrics” su best-effort log linije, ne pouzdan typed/exported metric ugovor          | otvoreno |
-| BA-obs-13 | P2       | Event-loop monitor nije dokazano aktivan u workeru; WS reporter se trajno gasi ako engine kasni       | otvoreno |
-| BA-obs-14 | P2       | Nema service/controller/load/concurrency/redaction/export-failure integration testova                | otvoreno |
-| BA-obs-15 | P3       | Recent log entry nema per-message size/depth limit i buffer retention nije stvarno day-guaranteed     | otvoreno |
-| BA-obs-16 | P3       | Reporter callbackovi ne izoluju logger exception i option vrijednosti nisu validirane                 | otvoreno |
-| BA-obs-17 | P3       | WS client count je per-instance/debug-level i nema unavailable/cluster-total semantiku                | otvoreno |
-| BA-obs-18 | P3       | 1/5 suiteova compile-blockiran zbog generated Prisma/authorization tipova                            | otvoreno |
+| BA-obs-01 | P1       | Globalni skup konfiguracije, audita i zapisa učitava se, serijalizuje i komprimuje u ZIP u memoriji API procesa     | otvoreno |
+| BA-obs-02 | P1       | Nema ograničenja istovremenosti, učestalosti, veličine ni trajanja; paralelni izvozi mogu iscrpiti memoriju, CPU i petlju događaja     | otvoreno |
+| BA-obs-03 | P1       | Nedavna evidencija i metapodaci audita izvoze se bez centralne redakcije ličnih i povjerljivih podataka                         | otvoreno |
+| BA-obs-04 | P1       | Podrazumijevano uključen globalni izvoz osjetljivih podataka nema ponovnu provjeru identiteta, razlog, odobrenje, opseg ni vremensko ograničenje | otvoreno |
+| BA-obs-05 | P2       | Snimku konfiguracije nedostaje posebna lista dozvoljenih polja i pravilo za tajne; uključuje preširok poslovni sadržaj | otvoreno |
+| BA-obs-06 | P2       | Izvoz obuhvata cijeli lanac audita bez ograničenja opsega/datuma/zapisa/veličine i sažetka integriteta                  | otvoreno |
+| BA-obs-07 | P2       | Audit izvoza nastaje tek nakon generisanja; ne bilježe se neuspjeli/prekinuti pokušaji ni preuzimanje | otvoreno |
+| BA-obs-08 | P2       | GET pokreće skupu auditiranu operaciju i izložen je automatskom učitavanju ili napadu sličnom CSRF-u             | otvoreno |
+| BA-obs-09 | P2       | Zadržavanje i period nedavnih zapisa nemaju maksimum; zadržavanje audita nije povezano, a zahtjeva se primjenjuje kasno | otvoreno |
+| BA-obs-10 | P2       | Čitanje konfiguracije ne koristi atomarni snimak jedne revizije                                                    | otvoreno |
+| BA-obs-11 | P2       | ZIP-u nedostaju sažetak/potpis/šifriranje/manifest veličina po dijelu te upravljani istek i opoziv                | otvoreno |
+| BA-obs-12 | P2       | Mjerenja petlje događaja i WebSocket-a su samo najbolji pokušaj kroz zapise, a ne pouzdan tipiziran ugovor mjernih pokazatelja          | otvoreno |
+| BA-obs-13 | P2       | Nije dokazano da je nadzor petlje događaja aktivan u radniku; WebSocket izvještavač se trajno gasi nakon kašnjenja       | otvoreno |
+| BA-obs-14 | P2       | Nema integracijskih testova servisa/kontrolera, opterećenja/istovremenosti, redakcije ni greške izvoza                | otvoreno |
+| BA-obs-15 | P3       | Nedavnom zapisu nedostaje ograničenje veličine/dubine poruke, a zadržavanje međuspremnika nije garantovano po danima     | otvoreno |
+| BA-obs-16 | P3       | Povratni pozivi izvještavača ne izoluju greške zapisivača, a vrijednosti opcija nisu provjerene                 | otvoreno |
+| BA-obs-17 | P3       | Broj WebSocket klijenata je lokalan za instancu i dostupan samo za otklanjanje grešaka; nema ukupnog broja klastera ni stanja nedostupnosti                | otvoreno |
+| BA-obs-18 | P3       | Jedan od pet skupova testova blokiran je pri prevođenju zbog generisanih Prisma/autorizacijskih tipova                            | otvoreno |
 
-## 15. Ključne korekcije
+## 15. Ključne ispravke
 
 - **01–02:** async bounded worker export, cursor streaming, hard per-part/total byte limit, lock, timeout, cancellation i backpressure.
 - **03,05–06:** structured redaction, dedicated diagnostic allowlist, registry secret invariant, scoped/time-bounded audit i integrity summary.
@@ -234,7 +234,7 @@ Zeleni testovi pokrivaju include flagove/fajlove, osnovni config parser, event-l
 - **12–13,16–17:** typed metrics exporter za API+worker, instance/build labels, retry source discovery i logger isolation.
 - **14,18:** otključati suite i dodati controller/service/load/security integration matrice.
 
-## 16. Baseline score
+## 16. Početna ocjena
 
 | Presjek                      | Težina | Ocjena |
 | ---------------------------- | -----: | -----: |
@@ -251,33 +251,33 @@ Zeleni testovi pokrivaju include flagove/fajlove, osnovni config parser, event-l
 
 Ponderisani rezultat je približno **4,09/10**, konzervativno zaključen na **4,08/10** zbog četiri P1 nalaza na globalnom sensitive exportu. Jaki role/permission guardovi i čisti helperi sprečavaju nižu ocjenu, ali ne kompenziraju nebounded API-process arhiviranje i nedostatak redakcije/step-upa.
 
-## 17. Fazni plan
+## 17. Plan po fazama
 
-### Faza 0 — safety net
+### Faza 0 — sigurnosna osnova
 
 Otključati svih pet suiteova; dodati secret/PII corpus, controller auth/step-up, size/concurrency/disconnect, audit failure i reporter lifecycle testove.
 
-### Faza 1 — export security boundary
+### Faza 1 — sigurnosna granica izvoza
 
 POST intent, re-auth/MFA, reason/scope/time range, allowlist/redaction preview i persistent export ledger.
 
-### Faza 2 — bounded async pipeline
+### Faza 2 — ograničeni asinhroni tok
 
 Worker job, cursor streaming, concurrency lock, hard bytes/rows/time, cancellation, progress i memory/load gate.
 
-### Faza 3 — artifact lifecycle
+### Faza 3 — životni ciklus artefakta
 
 Encrypted TTL object, hashes/signature, one-time download, expiry/revocation i complete intent/download/failure audit.
 
-### Faza 4 — metrics contract
+### Faza 4 — ugovor mjernih pokazatelja
 
 Typed metrics za API i worker, stable labels, multi-instance aggregation, reporter error isolation i source retry.
 
-### Faza 5 — finalni gate
+### Faza 5 — završna kontrolna tačka
 
 Svi unit/integration/security/load testovi zeleni na finalnom SHA-u; dokazati odsustvo secreta/PII, bounded memory pod paralelnim exportom, step-up i kompletan artifact audit lifecycle.
 
-## 18. Acceptance i presuda
+## 18. Prihvatanje i zaključak
 
 1. Export se ne generiše u memoriji API procesa i ima tvrde row/byte/time/concurrency limite.
 2. Nijedan secret/token/cookie/password/private key niti neodobren PII ne ulazi u bundle.

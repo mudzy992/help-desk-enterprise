@@ -1,4 +1,4 @@
-# Backend audit 42 — `docs`
+# Pozadinski audit 42 — `docs`
 
 **Status:** audit završen  
 **Datum:** 2026-10-23  
@@ -6,7 +6,7 @@
 **Baseline ocjena:** **5,50/10**  
 **Nalazi:** 2 P1, 8 P2, 5 P3
 
-## 1. Executive summary
+## 1. Izvršni sažetak
 
 `docs` izlaže prijavljenim korisnicima generisano ogledalo korisničke dokumentacije: role-filtered navigaciju, markdown stranice, BS/EN fallback i in-memory pretragu. Sadržaj se učitava jednom pri startupu iz `content/docs`, bez baze i bez per-request filesystem pristupa. Endpointi zahtijevaju session, odgovori su `no-store`, slug je strogo ograničen, nedozvoljena stranica se ponaša kao 404, excerpt se vraća kao strukturirani tekst umjesto HTML-a, a postojeći pure testovi dobro pokrivaju osnovnu funkciju.
 
@@ -18,7 +18,7 @@ Dodatno, nedostajući page/translation fajlovi se tiho preskaču i servis ostaje
 
 Od četiri direktna suitea tri prolaze, controller suite je compile-blockiran zbog nepotpunog generated Prisma clienta; 18/18 izvršenih testova je zeleno. Nema real guard/E2E testa, malformed-manifest security corpusa, duplicate-slug testa, scoped-role testa, large-content/load testa ni frontend markdown sanitization contracta. Popravke nisu implementirane.
 
-## 2. Scope i inventar
+## 2. Opseg i inventar
 
 - 9 produkcijskih TypeScript fajlova;
 - 4 direktna speca;
@@ -30,7 +30,7 @@ Od četiri direktna suitea tri prolaze, controller suite je compile-blockiran zb
 
 Generator/build pipeline je relevantna trust granica, ali ovaj audit primarno ocjenjuje backend runtime consumer. Cross-cutting artifact supply chain bit će ponovo obuhvaćen u jedinici 44.
 
-## 3. Authentication i role-based pristup
+## 3. Autentifikacija i pristup zasnovan na ulozi
 
 Controller ima `SessionAuthenticationGuard`. Service filtrira i page read i navigation/search rezultat. Restricted page bez role matcha vraća isti 404 kao nepoznata stranica, što smanjuje enumeration. `roles: []` znači svaki prijavljeni korisnik.
 
@@ -46,7 +46,7 @@ Ako dokument “Instalacija”, sigurnosna konfiguracija ili operativni runbook 
 
 Pristup treba koristiti centralni permission key po stranici (`docs.<section>.read` ili stvarni feature permission) i eksplicitnu scope klasifikaciju. Global-only stranica mora zahtijevati global assignment/SuperAdmin. Frontmatter roles mogu ostati presentation metadata, ali ne jedini authorization source.
 
-## 4. Manifest trust i duplicate-slug mismatch
+## 4. Pouzdanost manifesta i nepodudaranje dupliranih slugova
 
 `load()` radi `JSON.parse(... as DocsManifest)` i provjerava samo `Array.isArray(manifest.pages)`. Zatim:
 
@@ -62,7 +62,7 @@ Duplicate slug zato može spojiti access pravila prvog zapisa sa sadržajem posl
 
 Potreban je schema parser (npr. Zod/JSON schema), exact keys, safe unique slug, known role/part enum, bounded arrays/strings, complete file existence, source/hash match i all-or-nothing publish. Svaka greška mora ostaviti repository unavailable, ne djelimično učitan.
 
-## 5. Partial mirror i availability semantika
+## 5. Djelimično preslikavanje i značenje dostupnosti
 
 Ako manifest JSON nije čitljiv ili `pages` nije niz, modul loguje warning i vraća 503 — dobra graceful degradacija. Međutim nakon postavljanja manifesta svaki missing/unreadable body se samo `continue`. Modul se smatra loaded; navigation uključuje zapis, page read vraća null/404, a search možda koristi prazan body.
 
@@ -70,7 +70,7 @@ English file failure se takođe tiho tretira kao normalan fallback čak kada man
 
 Mirror treba učitati u privremene strukture, validirati kompletno, pa atomski swapati. Required BS body mora biti fatalan za novu revision. EN mismatch treba biti evidentiran u manifest healthu i CI generator gateu. Dashboard/health treba prikazati revision i completeness.
 
-## 6. Artifact integrity i freshness
+## 6. Integritet i ažurnost artefakta
 
 Runtime bira prvi candidate root koji sadrži `manifest.json`, uključujući environment i više cwd-relative fallback putanja. Ne provjerava owner/permissions, expected deployment path, symlink escape, content hash, signature, generated-at ili source commit SHA. Pogrešan stale mirror može biti poslužen bez vidljivog signala.
 
@@ -78,7 +78,7 @@ Sadržaj se učita samo na startupu. To je predvidivo i performantno, ali promje
 
 Production treba imati jedan explicit root, read-only mount, manifest sa schemaVersion/build SHA/generatedAt/per-file SHA-256, startup verification i revision u response headeru/payloadu. Mixed revisions trebaju biti observable.
 
-## 7. Filesystem i resource bounds
+## 7. Datotečni sistem i ograničenja resursa
 
 API slug je strogo `[a-z0-9-]` i ne ide direktno u filesystem; body se čita samo iz manifest-driven startup petlje. To dobro blokira klasični request path traversal. Međutim manifest slug nije runtime validiran prije `path.join`. Nesiguran slug uglavnom neće biti direktno dohvatljiv zbog API validatora, ali startup može čitati `.md` fajl izvan root-a i tokenizirati ga u memoriji; search timing/work i accidental diagnostics tada obuhvataju nepredviđen fajl.
 
@@ -93,7 +93,7 @@ API slug je strogo `[a-z0-9-]` i ne ide direktno u filesystem; body se čita sam
 
 Kompromitovan ili loše generisan artifact može blokirati event loop pri startupu i iscrpiti heap. Trebaju stat/stream bounds prije read-a i generator-side budget gate.
 
-## 8. Search authorization i performance
+## 8. Autorizacija pretrage i performanse
 
 Service prvo računa visible slug set, ali repository search ipak prolazi kroz sve manifest stranice, računa title/tag/body score i gradi excerpt za svaki match, pa se tek onda rezultati filtriraju. Unauthorized sadržaj se ne vraća, što je pozitivno, ali se obrađuje.
 
@@ -109,7 +109,7 @@ Treba filtrirati allowed slugs prije score/excerpt faze ili održavati permissio
 
 Search query je ograničen na 100 znakova i minimum 2, rezultat na 50; to je dobra bounded osnova. Controller ipak ručno koristi `parseInt`, pa `10junk` postaje 10 umjesto 400 i ne koristi DTO za q/limit.
 
-## 9. Markdown i output safety
+## 9. Sigurnost Markdowna i izlaza
 
 Backend vraća raw markdown iz trusted build artifacta. Excerpt vraća `{text,match}` dijelove, nikada server-generated HTML; to je snažna XSS zaštita za search UI. Page markdown ipak može sadržati raw HTML, links, images i protocols. Sigurnost zavisi od frontend renderer/sanitizer ugovora, koji nije versioniran niti testiran u backend modulu.
 
@@ -117,7 +117,7 @@ Ako docs artifact supply chain bude kompromitovan, backend ga prosljeđuje svim 
 
 Metadata `roles`, `audience`, tags i headings vraćaju se klijentu za dozvoljene stranice. To je očekivano. Restricted page 404 sprečava direktno curenje metadata.
 
-## 10. Locale i search konzistentnost
+## 10. Jezička postavka i usklađenost pretrage
 
 Page i navigation podržavaju `locale=en`; bez prevoda vraćaju BS uz `translated:false`. To je transparentan fallback. Search endpoint nema locale parametar i indeksira samo BS title/body/tags. EN korisnik ne može pretraživati engleski prevod, a excerpt/title search rezultata ostaju bosanski čak kada page read kasnije vrati EN.
 
@@ -125,7 +125,7 @@ Page i navigation podržavaju `locale=en`; bez prevoda vraćaju BS uz `translate
 
 Search indeks treba biti per-locale, sa stvarno učitanim translation stateom. Navigation title treba koristiti EN naslov samo kada odgovarajući body postoji.
 
-## 11. Cache i deployment behavior
+## 11. Predmemorija i ponašanje pri isporuci
 
 Svi odgovori imaju `Cache-Control:no-store` jer zavise od role. To je sigurno, ali navigation i public-to-all-authenticated pages ne koriste private ETag/revision cache, pa svaki page request prenosi puni markdown. Repository je brz, ali bandwidth može rasti.
 
@@ -133,7 +133,7 @@ Moguće je koristiti `private, no-cache` + role/revision-specific ETag, bez shar
 
 Nema compression/body-size testova ni maksimalne response veličine, ali startup page size limit bi riješio osnovni rizik.
 
-## 12. Error mapping i observability
+## 12. Mapiranje grešaka i vidljivost sistema
 
 Content unavailable mapira se u 503, unknown/unauthorized u 404, invalid slug/query u 400. Error body koristi stabilan code. Nepoznate greške se pravilno prosljeđuju globalnom filteru.
 
@@ -141,7 +141,7 @@ Startup warning sadrži samo error message/code i ne iznosi root path, što sman
 
 Search `total` se postavlja na `matches.length` nakon `.slice`, pa nije ukupan broj pogodaka nego broj vraćenih rezultata. Naziv ugovora je pogrešan i onemogućava buduću paginaciju.
 
-## 13. Test dokaz
+## 13. Dokazi testiranja
 
 Pokrenuta sva četiri direktna suitea:
 
@@ -176,27 +176,27 @@ Zeleni testovi pokrivaju role filtering, 404 behavior u serviceu, slug safety, l
 11. Pure repository/service/access testovi su opsežni i zeleni.
 12. Modul nema DB/write/network attack surface.
 
-## 15. Registar nalaza
+## 15. Evidencija nalaza
 
 | ID         | Severity | Nalaz                                                                                             | Status   |
 | ---------- | -------- | ------------------------------------------------------------------------------------------------- | -------- |
-| BA-docs-01 | P1       | Bilo koja scoped role assignment postaje globalni docs role key; scope/permission se gube         | zatvoreno |
-| BA-docs-02 | P1       | Manifest nema unique/schema invariant; duplicate slug može spojiti unrestricted metadata i restricted body | otvoreno |
-| BA-docs-03 | P2       | Runtime manifest validation provjerava samo `pages` array, ne shape/role/part/slug/file integritet | otvoreno |
-| BA-docs-04 | P2       | Missing BS/EN fajlovi se tiho preskaču i partial mirror ostaje “loaded”                           | otvoreno |
-| BA-docs-05 | P2       | Artifact nema schemaVersion/build SHA/per-file hash/signature ni revision u API-ju                | otvoreno |
-| BA-docs-06 | P2       | Manifest slug nije validiran prije filesystem join/read; root selection ima više implicit fallbacka | otvoreno |
-| BA-docs-07 | P2       | Manifest/page/translation/total bytes i startup work nemaju hard limite                          | otvoreno |
-| BA-docs-08 | P2       | Search score/excerpt obrađuje restricted sadržaj prije authorization filtera                     | otvoreno |
-| BA-docs-09 | P2       | Search je linearni full-corpus scan bez rate limita ili permission-aware indeksa                 | otvoreno |
-| BA-docs-10 | P2       | Raw markdown sigurnost zavisi od neversioniranog frontend sanitization/CSP ugovora                | otvoreno |
-| BA-docs-11 | P3       | Search nema locale indeks; EN navigation/page i BS search nisu konzistentni                      | otvoreno |
-| BA-docs-12 | P3       | `englishTitle` se koristi i kada translation file nije učitan                                   | otvoreno |
-| BA-docs-13 | P3       | Search `total` je broj nakon slice-a, ne ukupan broj pogodaka                                   | otvoreno |
-| BA-docs-14 | P3       | Ručni `parseInt` prihvata djelimične vrijednosti poput `10junk`; nema search DTO-a               | otvoreno |
-| BA-docs-15 | P3       | 1/4 suitea compile-blockiran; nema scoped-role/manifest-security/load/E2E dokaza                 | otvoreno |
+| BA-docs-01 | P1       | Svaka dodjela uloge ograničenog opsega postaje globalna uloga dokumentacije; opseg i dozvola se gube         | zatvoreno |
+| BA-docs-02 | P1       | Manifest nema jedinstveno ograničenje/shema; duplirani slug može spojiti javne metapodatke s ograničenim sadržajem | otvoreno |
+| BA-docs-03 | P2       | Provjera manifesta pri radu validira samo niz `pages`, ne oblik/ulogu/dio/slug/datoteku | otvoreno |
+| BA-docs-04 | P2       | Nedostajuće BS/EN datoteke tiho se preskaču, pa se djelimična kopija označi kao učitana                           | otvoreno |
+| BA-docs-05 | P2       | Artefaktu nedostaju verzija sheme, SHA izgradnje, sažetak/potpis po datoteci i revizija u API-ju                | otvoreno |
+| BA-docs-06 | P2       | Slug manifesta se ne provjerava prije spajanja putanje/čitanja datoteke; izbor korijena ima više prešutnih rezervnih putanja | otvoreno |
+| BA-docs-07 | P2       | Manifest, stranice, prijevodi, ukupni bajtovi i rad pri pokretanju nemaju čvrsta ograničenja                          | otvoreno |
+| BA-docs-08 | P2       | Ocjena pretrage/izvod obrađuje ograničeni sadržaj prije provjere dozvola                     | otvoreno |
+| BA-docs-09 | P2       | Pretraga linearno prolazi cijeli sadržaj bez ograničenja učestalosti ili indeksa koji uvažava dozvole                 | otvoreno |
+| BA-docs-10 | P2       | Sigurnost sirovog Markdowna zavisi od neversioniranog ugovora sanitizacije/CSP-a na korisničkoj strani                | otvoreno |
+| BA-docs-11 | P3       | Pretraga nema jezički indeks; EN navigacija/stranica i BS pretraga nisu usklađene                      | otvoreno |
+| BA-docs-12 | P3       | `englishTitle` se koristi i kada datoteka prijevoda nije učitana                                   | otvoreno |
+| BA-docs-13 | P3       | `total` u pretrazi predstavlja broj nakon izdvajanja stranice, a ne ukupan broj pogodaka                                   | otvoreno |
+| BA-docs-14 | P3       | Ručno korištenje `parseInt` prihvata djelimične vrijednosti poput `10junk`; nema DTO-a za pretragu               | otvoreno |
+| BA-docs-15 | P3       | Jedan od četiri skupa testova blokiran je pri prevođenju; nedostaju dokazi za uloge po opsegu, sigurnost manifesta, opterećenje i E2E                 | otvoreno |
 
-## 16. Ključne korekcije
+## 16. Ključne ispravke
 
 - **01:** centralni permission/scope decision; global docs zahtijevaju global assignment ili SuperAdmin.
 - **02–04:** strict manifest schema, safe unique slug, known roles/parts, complete files i all-or-nothing atomic load.
@@ -206,7 +206,7 @@ Zeleni testovi pokrivaju role filtering, 404 behavior u serviceu, slug safety, l
 - **11–14:** locale-aware search, loaded-translation title, ispravan total/pagination i validated search DTO.
 - **15:** otključati controller suite i dodati real guard/artifact/load/E2E matrice.
 
-## 17. Baseline score
+## 17. Početna ocjena
 
 | Presjek                      | Težina | Ocjena |
 | ---------------------------- | -----: | -----: |
@@ -223,9 +223,9 @@ Zeleni testovi pokrivaju role filtering, 404 behavior u serviceu, slug safety, l
 
 Ponderisani rezultat je **5,50/10**. Dva P1 content-authorization invarianta ograničavaju readiness uprkos malom read-only scopeu. Mali read-only scope i dobra osnovna zaštita podižu rezultat, ali manifest je dio authorization boundaryja i mora biti fail-closed.
 
-## 18. Fazni plan
+## 18. Plan po fazama
 
-### Faza 0 — safety net
+### Faza 0 — sigurnosna osnova
 
 Otključati controller suite; dodati scoped-role, duplicate slug, malformed manifest, missing body, unsafe path/symlink, large artifact i frontend markdown E2E testove.
 
@@ -245,11 +245,11 @@ Per-locale permission-aware indeks, pre-filtering, pagination/true total, strict
 
 Sanitized AST/markdown contract, CSP/link policy, revision/health metrics, stale/mixed-replica detection i private ETag.
 
-### Faza 5 — finalni gate
+### Faza 5 — završna kontrolna tačka
 
 Sva četiri suitea i guard/artifact/security/load/frontend E2E matrica prolaze na finalnom SHA-u.
 
-## 19. Acceptance i presuda
+## 19. Prihvatanje i zaključak
 
 1. Scoped assignment ne otvara globalnu docs stranicu bez odgovarajuće permission/scope odluke.
 2. Duplicate/invalid slug ili malformed role metadata čini cijelu revision nedostupnom.

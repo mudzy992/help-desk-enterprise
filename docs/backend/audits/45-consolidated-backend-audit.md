@@ -191,7 +191,7 @@ Master plan propisuje:
 4. Val 3 — audit/config/change trust;
 5. Val 4 — transaction/idempotency/concurrency primitive;
 6. Valovi 5–8 — domain i integration korekcije po zavisnostima;
-7. Val 9 — health/observability/ops hardening;
+7. Val 9 — provjera zdravlja, vidljivost sistema i operativno učvršćivanje;
 8. Val 10 — CLI/data repair/migration closure;
 9. Val 11 — full regression, recovery drill, rescore i release gate.
 

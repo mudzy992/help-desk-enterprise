@@ -158,10 +158,10 @@ Za BA-15 nema preostalih implementacijskih nalaza, ali puni critical-flow accept
 | 36 — teams                                              | audit završen | [Detaljni audit](36-teams.md)                                                | 6 P1, 10 P2, 4 P3 | **4,05/10**     |
 | 37 — edge-extension                                     | audit završen | [Detaljni audit](37-edge-extension.md)                                       | 7 P1, 10 P2, 4 P3 | **2,83/10**     |
 | 38 — branding                                           | audit završen | [Detaljni audit](38-branding.md)                                             | 0 P1, 8 P2, 5 P3  | **6,27/10**     |
-| 39 — health                                             | audit završen | [Detaljni audit](39-health.md)                                               | 1 P1, 9 P2, 4 P3  | **5,64/10**     |
-| 40 — observability                                      | audit završen | [Detaljni audit](40-observability.md)                                        | 4 P1, 10 P2, 4 P3 | **4,08/10**     |
-| 41 — ops-health                                         | audit završen | [Detaljni audit](41-ops-health.md)                                           | 7 P1, 12 P2, 5 P3 | **3,68/10**     |
-| 42 — docs                                               | audit završen | [Detaljni audit](42-docs.md)                                                 | 2 P1, 8 P2, 5 P3  | **5,50/10**     |
+| 39 — provjera zdravlja                                  | audit završen | [Detaljni audit](39-health.md)                                               | 1 P1, 9 P2, 4 P3  | **5,64/10**     |
+| 40 — vidljivost sistema                                 | audit završen | [Detaljni audit](40-observability.md)                                        | 4 P1, 10 P2, 4 P3 | **4,08/10**     |
+| 41 — operativno zdravlje                                | audit završen | [Detaljni audit](41-ops-health.md)                                           | 7 P1, 12 P2, 5 P3 | **3,68/10**     |
+| 42 — dokumentacija                                      | audit završen | [Detaljni audit](42-docs.md)                                                 | 2 P1, 8 P2, 5 P3  | **5,50/10**     |
 | 43 — change-log                                         | audit završen | [Detaljni audit](43-change-log.md)                                           | 5 P1, 10 P2, 5 P3 | **3,57/10**     |
 | 44 — cross-cutting backend infrastruktura               | audit završen | [Detaljni audit](44-cross-cutting-infrastructure.md)                         | 8 P1, 17 P2, 7 P3 | **3,20/10**     |
 | 45 — konsolidovani audit i implementacijski master plan | audit završen | [Detaljni audit](45-consolidated-backend-audit.md)                           | 696 ukupno        | **5,12/10**     |

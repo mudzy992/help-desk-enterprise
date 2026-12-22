@@ -1,4 +1,4 @@
-# Backend audit 39 — `health`
+# Pozadinski audit 39 — `health`
 
 **Status:** audit završen  
 **Datum:** 2026-10-23  
@@ -6,7 +6,7 @@
 **Baseline ocjena:** **5,64/10**  
 **Nalazi:** 1 P1, 9 P2, 4 P3
 
-## 1. Executive summary
+## 1. Izvršni sažetak
 
 `health` pruža tri anonimna operativna endpointa: procesni liveness (`/health`), database+Redis readiness (`/health/ready`) i starost worker heartbeata (`/health/worker`). Pure probe helperi se koriste i u worker health CLI-ju i dijelovima `ops-health` modula. Docker Compose backend healthcheck pravilno koristi readiness, a worker kontejner poseban CLI heartbeat check.
 
@@ -18,7 +18,7 @@ Dodatno, worker evaluator timestamp iz budućnosti pretvara u age 0, pa budući/
 
 Nema rate limita/edge politike, `Cache-Control: no-store`, failure logging/metrika u modulu, controller HTTP testova, Docker contract testa ni cancellation/resource-leak testa. Popravke nisu implementirane.
 
-## 2. Scope i inventar
+## 2. Opseg i inventar
 
 - 3 produkcijska TypeScript fajla;
 - 1 direktni spec;
@@ -80,7 +80,7 @@ Posljedice:
 
 Potrebni su stvarni DB `statement_timeout`/query deadline i cancellable Redis command/socket timeout. Generic helper treba prihvatiti `AbortSignal` i dokumentovati da samo abort-aware work daje hard deadline. Concurrent probe mora imati single-flight sve dok se underlying work stvarno ne završi ili ne otkaže; ne smije se nakon TTL-a pokrenuti nova instanca dok prethodna curi.
 
-## 6. CachedProbe behavior
+## 6. Ponašanje CachedProbe-a
 
 `CachedProbe` cacheira Promise sa timestampom prije završetka. Unutar TTL-a pravilno spaja concurrent monitore. Nakon isteka TTL-a pokreće novu probu čak i ako je prethodni Promise još pending. U kombinaciji s neotkazivim workom ovo je dio P1 lanca.
 
@@ -106,13 +106,13 @@ Ključni nedostaci:
 
 Future timestamp može nastati clock skewom, restoreom, ručnim pisanjem ili kompromitovanim Redis writerom i prikriti outage dugo vremena. Evaluator treba odbiti timestamp više od malog skew prozora u budućnosti. Za više workera potreban je per-instance leased heartbeat i expected/active replica agregat ili jasno dokumentovana semantika “barem jedan worker”.
 
-## 8. Setup gate i routing kontradikcija
+## 8. Ograničenje početnog podešavanja i proturječnost usmjeravanja
 
 Install allowlist izuzima `/health` i `/health/ready`, ali ne `/health/worker`. Prije završetka setupa worker probe zato može vratiti `SETUP_REQUIRED`. Kada baza nije dostupna, setup middleware može vratiti setup database 503 prije nego controller pročita Redis.
 
 To proturječi namjeni anonimnog nezavisnog worker monitora. Monitor ne dobija worker status baš tokom install/DB incidenta kada je signal koristan. `/health/worker` treba biti eksplicitno setup-exempt ili se endpoint treba premjestiti iz API setup gatea. Test mora dokazati sve tri health rute kroz incomplete setup i DB outage.
 
-## 9. Deployment ugovor
+## 9. Ugovor o isporuci
 
 Docker backend healthcheck koristi `/health/ready`, interval 15 s, timeout 5 s, 4 retries i start period 120 s. To je dobro usklađeno sa migracijama pri startupu. Worker koristi CLI koji čita isti heartbeat key, interval 30 s, timeout 10 s, 4 retries i start period 90 s.
 
@@ -120,7 +120,7 @@ Worker CLI timeout također ne otkazuje underlying Redis connect/get, ali proces
 
 API health controller nema build/revision identitet — ispravno za javnu minimalnu rutu — ali deployment sistem nema zaseban authenticated provenance endpoint u ovom modulu koji potvrđuje da je nova verzija stvarno aktivna. To pripada observability/ops sloju.
 
-## 10. Abuse, cache i informacijska površina
+## 10. Zloupotreba, predmemorija i površina izlaganja informacija
 
 Endpointi su anonimni i bez rate limitera. Petosekundni probe cache značajno ograničava DB/Redis frekvenciju, ali ne HTTP/event-loop/bandwidth trošak. `/health` nema nikakav cache i može se floodati. Edge/reverse-proxy rate/burst limit treba biti dovoljno visok za orchestrator i monitore, ali bounded.
 
@@ -128,7 +128,7 @@ Readiness otkriva samo `database: ok/fail` i `redis: ok/fail`, bez hostova ili e
 
 Nijedna ruta eksplicitno ne postavlja no-store. Health odgovor ne treba cacheirati browser, CDN ni shared proxy. `Vary` nije potreban jer nema auth/personalizacije.
 
-## 11. Observability i incident dijagnostika
+## 11. Vidljivost sistema i dijagnostika incidenata
 
 Controller guta sve dependency greške u `fail` i ne loguje/metricira timeout naspram connection/auth/query failurea. Javni payload treba ostati minimalan, ali interna metrika treba imati:
 
@@ -141,7 +141,7 @@ Controller guta sve dependency greške u `fail` i ne loguje/metricira timeout na
 
 Ops-health ima bogatije signale, ali javni readiness code ne emituje vlastiti dokaz da failure mapping radi. Tokom totalnog ops-health/worker incidenta API lokalne metrike/logovi su posljednja linija.
 
-## 12. Test dokaz
+## 12. Dokazi testiranja
 
 Pokrenuto:
 
@@ -191,26 +191,26 @@ Nije dokazano:
 11. Startup period pokriva migracije/boot.
 12. Direktni suite je potpuno zelen, 6/6.
 
-## 14. Registar nalaza
+## 14. Evidencija nalaza
 
 | ID           | Severity | Nalaz                                                                                              | Status   |
 | ------------ | -------- | -------------------------------------------------------------------------------------------------- | -------- |
-| BA-health-01 | P1       | `withTimeout` ne otkazuje DB/Redis work; javni periodični probe može akumulirati hung operacije     | otvoreno |
-| BA-health-02 | P2       | CachedProbe pokreće novi work nakon TTL-a i kada je prethodni underlying probe još pending          | otvoreno |
-| BA-health-03 | P2       | Budući heartbeat timestamp clampuje se na age 0 i može prikriti mrtav worker                        | otvoreno |
-| BA-health-04 | P2       | Worker endpoint/CLI hardkodira 120 s i može proturječiti konfigurisanom ops heartbeat pragu         | otvoreno |
-| BA-health-05 | P2       | `/health/worker` nije setup-gate exempt i tokom setup/DB outagea ne daje nezavisan worker signal    | otvoreno |
-| BA-health-06 | P2       | Readiness `SELECT 1` ne dokazuje schema/migration kompatibilnost ni aplikacijski query              | otvoreno |
-| BA-health-07 | P2       | Redis `PING` ne dokazuje write/TTL/pubsub/BullMQ capability potreban aplikaciji                     | otvoreno |
-| BA-health-08 | P2       | Nema startup-complete/draining readiness statea za siguran rolling deploy                          | otvoreno |
-| BA-health-09 | P2       | Anonimne health rute nemaju edge/rate abuse ugovor ni hard HTTP resource budget                    | otvoreno |
-| BA-health-10 | P2       | Nema controller/deployment/cancellation/resource-leak integration dokaza                           | otvoreno |
-| BA-health-11 | P3       | Health odgovori ne postavljaju eksplicitni `Cache-Control: no-store`                               | otvoreno |
-| BA-health-12 | P3       | CachedProbe koristi wall clock; rollback može produžiti cache, a replike nemaju jitter              | otvoreno |
-| BA-health-13 | P3       | Public worker ruta otkriva tačnu heartbeat starost i ne razdvaja Redis failure od missing heartbeata | otvoreno |
-| BA-health-14 | P3       | Probe failure category/duration/cache/cancel metrike i lokalni transition logovi nedostaju          | otvoreno |
+| BA-health-01 | P1       | `withTimeout` ne otkazuje DB/Redis operaciju; javna periodična provjera može gomilati zaglavljene operacije     | otvoreno |
+| BA-health-02 | P2       | CachedProbe pokreće novu operaciju nakon TTL-a iako prethodna provjera još čeka          | otvoreno |
+| BA-health-03 | P2       | Vremenska oznaka signala radnika iz budućnosti svodi se na starost nula i može prikriti neaktivan proces                        | otvoreno |
+| BA-health-04 | P2       | Krajnja tačka/CLI radnika koristi fiksnih 120 s i može odstupati od konfigurisanog praga signala rada         | otvoreno |
+| BA-health-05 | P2       | `/health/worker` nije izuzeta od početnog podešavanja i tokom prekida baze ne daje nezavisan signal radnika    | otvoreno |
+| BA-health-06 | P2       | `SELECT 1` pri provjeri spremnosti ne potvrđuje kompatibilnost sheme/migracija ni potrebne aplikacijske upite              | otvoreno |
+| BA-health-07 | P2       | Redis `PING` ne potvrđuje upis, TTL, pub/sub ni mogućnosti BullMQ-a koje aplikacija zahtijeva                     | otvoreno |
+| BA-health-08 | P2       | Nedostaje stanje dovršenog pokretanja i pražnjenja za sigurno postepeno puštanje nove verzije                          | otvoreno |
+| BA-health-09 | P2       | Anonimnim rutama zdravlja nedostaje rubna zaštita, ograničenje učestalosti i čvrst budžet HTTP resursa                    | otvoreno |
+| BA-health-10 | P2       | Nema integracijskih dokaza za kontroler, isporuku, otkazivanje ni curenje resursa                           | otvoreno |
+| BA-health-11 | P3       | Odgovori provjere zdravlja ne postavljaju izričito `Cache-Control: no-store`                               | otvoreno |
+| BA-health-12 | P3       | CachedProbe koristi zidni sat; vraćanje sata unazad može produžiti predmemoriju, a replikama nedostaje vremenski pomak              | otvoreno |
+| BA-health-13 | P3       | Javna ruta radnika otkriva tačnu starost signala i ne razlikuje kvar Redisa od nedostajućeg signala | otvoreno |
+| BA-health-14 | P3       | Nedostaju mjerne oznake i lokalni zapisi o kategoriji greške, trajanju, predmemoriji i otkazivanju provjere          | otvoreno |
 
-## 15. Ključne korekcije
+## 15. Ključne ispravke
 
 - **01–02:** stvarni driver deadlines/cancellation, AbortSignal ugovor i single-flight do underlying completiona.
 - **03–05:** future-skew reject, jedinstveni threshold source i setup-exempt worker ruta.
@@ -218,7 +218,7 @@ Nije dokazano:
 - **09,11,13:** network/edge limit, no-store headers i minimalni aggregate public signal.
 - **10,12,14:** controller/deployment/load testovi, monotonic cache clock, jitter i probe telemetry.
 
-## 16. Baseline score
+## 16. Početna ocjena
 
 | Presjek                      | Težina | Ocjena |
 | ---------------------------- | -----: | -----: |
@@ -235,33 +235,33 @@ Nije dokazano:
 
 Ponderisani rezultat je približno **5,66/10**, konzervativno zaključen na **5,64/10** zbog P1 neotkazanih operacija u javnom probe toku. Postojeća separacija liveness/readiness, minimalni payload, Docker wiring i zeleni pure testovi sprečavaju nižu ocjenu.
 
-## 17. Fazni plan
+## 17. Plan po fazama
 
-### Faza 0 — safety net
+### Faza 0 — sigurnosna osnova
 
 Controller HTTP testovi, setup-gate matrica, future timestamp, configured threshold, long-running/rejected cache, resource-leak i Compose contract testovi.
 
-### Faza 1 — hard deadlines
+### Faza 1 — strogi krajnji rokovi
 
 Abort-aware helper, Prisma statement/query timeout, Redis command timeout i single-flight koji ne pokreće novi work dok stari nije završio/otkazan.
 
-### Faza 2 — readiness state
+### Faza 2 — stanje spremnosti
 
 Startup-complete, migration/schema sentinel, draining/preStop i dokumentovana Redis capability semantika.
 
-### Faza 3 — worker model
+### Faza 3 — model radnika
 
 Future skew reject, jedinstven threshold source, setup exemption i per-instance/expected-worker heartbeat model.
 
-### Faza 4 — edge i observability
+### Faza 4 — rubna zaštita i vidljivost sistema
 
 No-store, bounded public/edge rate, aggregate/detail network policy, monotonic cache+jitter, probe metrics i transition logs.
 
-### Faza 5 — finalni gate
+### Faza 5 — završna kontrolna tačka
 
 Unit/integration/deployment/load testovi zeleni na finalnom SHA-u; dokazati DB/Redis hang bez leaked worka, rolling drain bez prometa i tačan worker signal kroz setup/outage/clock-skew scenarije.
 
-## 18. Acceptance i presuda
+## 18. Prihvatanje i zaključak
 
 1. Probe deadline stvarno prekida ili driver-level ograničava underlying operaciju.
 2. Nema više od jednog istovremenog probe worka po dependencyju/instanci.

@@ -1,131 +1,131 @@
 # W9.0 — plan izvršenja Vala 9
 
-**Svrha:** uspostaviti obavezujući owner/scope/dependency/evidence plan prije otvaranja bilo kojeg `W9.x` koda. Ovo je plan-paket, ne zatvara BA nalaze i ne odobrava migraciju ili promjenu produkcijskog stacka.
+**Svrha:** uspostaviti obavezujući plan s vlasnikom, opsegom, zavisnostima i dokazima prije otvaranja bilo kojeg paketa `W9.x`. Ovo je planski paket; ne zatvara BA nalaze niti odobrava migraciju ili promjenu produkcijskog okruženja.
 
-## Scope i owner
+## Opseg i vlasnik
 
-- Generisani izvor: `docs/backend/backend-findings-plan.json`; tačno **71 BA ID** u wave 9 i 4 audit jedinice.
-- **1/71 već zatvoren:** `BA-docs-01` (P1), ranije zatvoren u W2.7. Historijski ID ostaje u W9 inventoryju; ne dodjeljuje mu se ponovni paket ni novi broj.
+- Izvor podataka: `docs/backend/backend-findings-plan.json`; ukupno **71 BA ID** u Valu 9 i četiri audit jedinice.
+- **1/71 već zatvoren:** `BA-docs-01` (P1), ranije zatvoren u W2.7. Historijski ID ostaje u popisu Vala 9; ne dodjeljuje mu se ponovni paket ni novi broj.
 - **70 otvorenih**: **13 P1 / 39 P2 / 18 P3**. Novi paketni niz zato ima `W9.1`–`W9.70`, bez rupe.
-- **Accountable owner za W9.0 i ukupni wave:** WS-G — Runtime platform / Platform-SRE. To je postojeći owner u planu; W9.0 ne izmišlja personal assignee niti mijenja generisani `owner` field.
-- **Support owneri po invarijanti:** WS-B (Prisma/DB i schema/transaction capability); WS-D (worker, scheduler, queue, delivery i drain); WS-C (settings/config/audit/change-log integrity); WS-E (secrets, privacy, SSRF/egress i redaction); WS-H (backend QA + platform — test matrice, disposable integration harness i traceability). Modulski owner pregleda business/UI/API ugovor; WS-G ostaje accountable za cross-module runtime acceptance.
+- **Odgovorni vlasnik za W9.0 i cijeli val:** WS-G — izvršna platforma / Platform-SRE. To je vlasnik naveden u postojećem planu; W9.0 ne dodjeljuje novog pojedinačnog vlasnika niti mijenja generisano polje `owner`.
+- **Pomoćni vlasnici prema nepromjenjivim pravilima:** WS-B (Prisma, baze podataka te sheme i transakcije); WS-D (radnik, raspoređivač, red, isporuka i pražnjenje); WS-C (postavke/konfiguracija/audit/integritet evidencije promjena); WS-E (tajne, privatnost, SSRF/izlazni promet i redakcija); WS-H (osiguranje kvaliteta pozadinskog sistema i platforme — matrice testiranja, privremeno integracijsko okruženje i sljedivost). Vlasnik modula pregleda poslovni, korisnički interfejsni i API ugovor; WS-G ostaje odgovoran za prihvatanje izvršnog okruženja kroz module.
 
 ## Zavisnosti W1–W3 prije izvršavanja
 
-W1–W3 scope se koristi kao postojeći substrat; W9 paketi ne smiju napraviti lokalni duplikat primitiva.
+Valovi 1–3 predstavljaju postojeću osnovu; paketi W9 ne smiju praviti lokalne kopije zajedničkih komponenti.
 
 | Izvor | W9 koristi / ugovor koji mora ostati stabilan | W9 paketi koji ga troše |
 |---|---|---|
-| Val 1 — runtime/platform | `BA-xcut-11` timeout + pool instrumentation; `-12` readiness/schema/write/queue contract; `-15` Redis reconnect/offline/namespace; `-16` cross-instance realtime; `-19` global policy wiring; `-21` metric cardinality/trace propagation; `-22` global rate limit; `-27` shutdown lifecycle; `-28` durable request logs; `-32` shared seed Prisma client. Health i ops probeovi moraju koristiti ove canonical DB/Redis, metrics, lifecycle i wiring ugovore. | Health 01–14; Observability 01–18; Ops-health 01–24; Docs 02–15 gdje koriste ove granice. |
-| Val 2 — identity/access | Canonical actor, permission/scope, session/revocation i step-up ugovori (naročito authn/authz/RBAC/users/security closeouti). Health endpoints ostaju anoniman, minimalan status-only signal; ops dashboard, acknowledge/silence/DLQ, support bundle i docs/search enforceaju isti canonical guard/scope i privilege elevation gdje osjetljivost zahtijeva. | Ops-health 07, 17, 21, 23, 24; Observability 03, 04, 07, 08; Docs 02, 08–10, 15. |
-| Val 3 — integrity/privacy/config | Durable audit/change-log i redaction ugovori; revision-fenced settings/config snapshot; secret handling; privacy retention/export constraints. Sensitive support bundle, alert configuration/delivery, history purge, dashboard error projection i docs artifact ne smiju zaobići te primitive niti vraćati sirovi secret/PII. | Observability 03–11; Ops-health 07–10, 15–18, 22–24; Docs 05, 08–10, 15. |
+| Val 1 — izvršna platforma | `BA-xcut-11` vremensko ograničenje i mjerenje skupa veza; `-12` ugovor spremnosti, sheme, upisa i redova; `-15` ponovno povezivanje Redisa, rad bez veze i prostor ključeva; `-16` komunikacija u stvarnom vremenu među instancama; `-19` povezivanje globalnih pravila; `-21` ograničenje raznovrsnosti mjernih oznaka i prenošenje traga; `-22` globalno ograničenje učestalosti zahtjeva; `-27` životni ciklus gašenja; `-28` trajni zapisi zahtjeva; `-32` zajednički Prisma klijent za početne podatke. Provjere zdravlja i operativnog stanja moraju koristiti kanonske ugovore za bazu/Redis, mjerne pokazatelje, životni ciklus i povezivanje. | Zdravlje 01–14; vidljivost sistema 01–18; operativno zdravlje 01–24; dokumentacija 02–15 gdje se primjenjuju ove granice. |
+| Val 2 — identitet i pristup | Kanonski ugovori za aktera, dozvole/opseg, sesiju/opoziv i dodatnu provjeru identiteta (naročito prijava i kontrola pristupa, RBAC, korisnici i sigurnosni paketi). Krajnje tačke za provjeru zdravlja ostaju anonimne i vraćaju samo minimalni status; operativna kontrolna ploča, acknowledge/silence/DLQ, paket za podršku i dokumentaciju/pretragu enforceaju iste kanonske provjere pristupa i opsega te dodatnu provjeru privilegija gdje to zahtijeva osjetljivost. | Operativno zdravlje 07, 17, 21, 23, 24; vidljivost sistema 03, 04, 07, 08; dokumentacija 02, 08–10, 15. |
+| Val 3 — integritet, privatnost i konfiguracija | Trajni ugovori o auditu/evidenciji promjena i redakciji; snimak postavki/konfiguracije vezan za reviziju; rukovanje tajnama; ograničenja privatnosti, zadržavanja i izvoza. Paket podrške, konfiguracija/isporuka upozorenja, uklanjanje historijskih zapisa, prikaz grešaka na kontrolnoj ploči i dokumentacijski artefakt ne smiju zaobići ove komponente niti izložiti sirove tajne ili lične podatke. | Vidljivost sistema 03–11; operativno zdravlje 07–10, 15–18, 22–24; dokumentacija 05, 08–10, 15. |
 
-**Entry check svakog W9.x:** prije testa provjeriti stvarno stanje zavisnog BA ID-a u generisanom planu i njegov izvorni audit. Ako je preduvjet otvoren, ne implementirati novi ad-hoc primitive: zabilježiti blokadu i sačekati njegovu zatvorenu/odobrenu granicu. Nema otvorenih migration/owner odluka odobrenih ovim W9.0; paketi koji zahtijevaju schema migration, managed key, retention/legal hold, external recipient, SIEM/SMTP/Teams endpoint ili target stack moraju prije tog paketa tražiti vlasničku odluku prema §11.
+**Provjera prije svakog W9.x paketa:** prije testa provjeriti stvarno stanje zavisnog BA ID-a u generisanom planu i njegov izvorni audit. Ako je preduvjet otvoren, ne uvoditi novu, lokalnu zamjensku komponentu: zabilježiti blokadu i sačekati njegovu zatvorenu/odobrenu granicu. Ovaj W9.0 ne odobrava nijednu otvorenu odluku o migraciji ili vlasništvu; paketi koji zahtijevaju migraciju sheme, ključ kojim se upravlja centralno, zadržavanje/pravnu zabranu brisanja, vanjskog primaoca, SIEM/SMTP/Teams krajnju tačku ili ciljno okruženje moraju prije tog paketa tražiti vlasničku odluku prema §11.
 
 ## Obavezni redoslijed i jedinstvene oznake
 
-Moduli ostaju redom iz §7 execution plana: **39 health → 40 observability → 41 ops-health → 42 docs**. Unutar svakog modula su prvo svi P1, zatim P2 pa P3; unutar istog severityja BA ID raste. `BA-docs-01` je zatvoren i izostavljen iz nove numeracije.
+Redoslijed modula slijedi §7 plana izvršenja: **39 — provjera zdravlja → 40 — vidljivost sistema → 41 — operativno zdravlje → 42 — dokumentacija**. Unutar svakog modula su prvo svi P1, zatim P2 pa P3; unutar istog nivoa ozbiljnosti BA ID raste. `BA-docs-01` je zatvoren i izostavljen iz nove numeracije.
 
 | Paketi | Modul / prioritet | Tačni BA ID-evi |
 |---|---|---|
-| `W9.1` | 39 health — P1 | `BA-health-01` |
-| `W9.2`–`W9.10` | 39 health — P2 | `BA-health-02`–`BA-health-10` |
-| `W9.11`–`W9.14` | 39 health — P3 | `BA-health-11`–`BA-health-14` |
-| `W9.15`–`W9.18` | 40 observability — P1 | `BA-obs-01`–`BA-obs-04` |
-| `W9.19`–`W9.28` | 40 observability — P2 | `BA-obs-05`–`BA-obs-14` |
-| `W9.29`–`W9.32` | 40 observability — P3 | `BA-obs-15`–`BA-obs-18` |
-| `W9.33`–`W9.39` | 41 ops-health — P1 | `BA-ops-01`–`BA-ops-07` |
-| `W9.40`–`W9.51` | 41 ops-health — P2 | `BA-ops-08`–`BA-ops-19` |
-| `W9.52`–`W9.56` | 41 ops-health — P3 | `BA-ops-20`–`BA-ops-24` |
-| `W9.57` | 42 docs — P1 | `BA-docs-02` (`BA-docs-01` is prior W2.7 closure) |
-| `W9.58`–`W9.65` | 42 docs — P2 | `BA-docs-03`–`BA-docs-10` |
-| `W9.66`–`W9.70` | 42 docs — P3 | `BA-docs-11`–`BA-docs-15` |
+| `W9.1` | 39 — provjera zdravlja, P1 | `BA-health-01` |
+| `W9.2`–`W9.10` | 39 — provjera zdravlja, P2 | `BA-health-02`–`BA-health-10` |
+| `W9.11`–`W9.14` | 39 — provjera zdravlja, P3 | `BA-health-11`–`BA-health-14` |
+| `W9.15`–`W9.18` | 40 — vidljivost sistema, P1 | `BA-obs-01`–`BA-obs-04` |
+| `W9.19`–`W9.28` | 40 — vidljivost sistema, P2 | `BA-obs-05`–`BA-obs-14` |
+| `W9.29`–`W9.32` | 40 — vidljivost sistema, P3 | `BA-obs-15`–`BA-obs-18` |
+| `W9.33`–`W9.39` | 41 — operativno zdravlje, P1 | `BA-ops-01`–`BA-ops-07` |
+| `W9.40`–`W9.51` | 41 — operativno zdravlje, P2 | `BA-ops-08`–`BA-ops-19` |
+| `W9.52`–`W9.56` | 41 — operativno zdravlje, P3 | `BA-ops-20`–`BA-ops-24` |
+| `W9.57` | 42 — dokumentacija, P1 | `BA-docs-02` (`BA-docs-01` je ranije zatvoren u W2.7) |
+| `W9.58`–`W9.65` | 42 — dokumentacija, P2 | `BA-docs-03`–`BA-docs-10` |
+| `W9.66`–`W9.70` | 42 — dokumentacija, P3 | `BA-docs-11`–`BA-docs-15` |
 
-No package number is reserved, duplicated, or shifted. W9.0 itself is the plan package and has no BA ID; its work is this exact mapping and owner/dependency/evidence contract. The first code package is W9.1.
+Nijedan broj paketa nije unaprijed rezervisan, ponovljen ili pomjeren. W9.0 je planski paket i nema vlastiti BA ID; njegov sadržaj čine ova tačna mapa te ugovori o vlasniku, zavisnostima i dokazima. Prvi implementacijski paket je W9.1.
 
-## Per-finding evidence contract
+## Obavezni dokazi za svaki nalaz
 
-Evidence below is the minimum targeted proof to name in that finding’s implementation note; add real integration/contract testing when the code path touches the corresponding external system. Do not claim a test is executed until the CI artifact/log proves it. For all packages: red-before/green-after test; applicable DB/Redis/queue or filesystem integration; user-visible E2E when UI/API behavior changes; `nest build`, `eslint --max-warnings=0`, `wiring:check`, `audit:traceability`; PR/Perf CI IDs; no raw sensitive values in logs/metrics.
+U nastavku je naveden minimalni ciljano usmjeren dokaz koji treba navesti u implementacijskoj bilješci nalaza. Dodati stvarne integracijske ili ugovorne testove kada putanja koda koristi odgovarajući vanjski sistem. Test se ne smije označiti izvršenim dok ga ne potvrde CI zapis ili artefakt. Za svaki paket obavezni su: test koji pada prije izmjene i prolazi nakon nje; odgovarajuća integracija s bazom podataka, Redisom, redom ili datotečnim sistemom; E2E test vidljivog toka ako se mijenja ponašanje korisničkog interfejsa ili API-ja; `nest build`, `eslint --max-warnings=0`, `wiring:check` i `audit:traceability`; CI ID-jevi PR-a i mjerenja performansi; te odsustvo sirovih osjetljivih podataka u zapisima i mjernim pokazateljima.
 
-| BA IDs | Required proof focus |
+| BA ID-jevi | Obavezni dokaz |
 |---|---|
-| `BA-health-01` | Real DB + Redis cancellation/deadline test; repeated timed-out probes stop accumulating clients/commands; outage/recovery integration. |
-| `BA-health-02` | Deterministic pending-probe-across-TTL test proving no overlapping underlying work and recovery after settle/cancel. |
-| `BA-health-03` | Clock/future timestamp boundary tests prove corrupt/future worker heartbeat cannot be healthy. |
-| `BA-health-04` | Shared configured stale threshold contract tested in endpoint and worker CLI; boundary matrix. |
-| `BA-health-05` | Controller/bootstrap test proves worker signal remains available through setup and DB outage without leaking dependencies. |
-| `BA-health-06` | Real PostgreSQL migration/schema sentinel and application capability test; old/missing schema fails readiness safely. |
-| `BA-health-07` | Real Redis write/TTL/read/delete plus required queue/pub-sub capability integration; cleanup/namespace isolation. |
-| `BA-health-08` | Startup-ready/draining lifecycle tests through Nest bootstrap and shutdown, including readiness transitions. |
-| `BA-health-09` | HTTP resource/rate/edge policy contract, bounded-load test, and anonymous route guard/wiring assertion. |
-| `BA-health-10` | Controller + disposable PostgreSQL/Redis cancellation/resource-leak and deployment-health contract suite. |
-| `BA-health-11` | Controller response header assertions for every health route, including error responses. |
-| `BA-health-12` | Monotonic-clock rollback and bounded replica jitter tests with deterministic clock/random source. |
-| `BA-health-13` | Response projection tests hide exact heartbeat age and distinguish unavailable from absent/stale state without raw internals. |
-| `BA-health-14` | Metric/log transition tests for bounded failure class, duration, cache, cancellation; cardinality and redaction checks. |
-| `BA-obs-01` | Large support-bundle fixture proves bounded/streamed memory behavior and complete/consistent output. |
-| `BA-obs-02` | Parallel requests prove admission, rate, byte, and wall-time caps; over-budget requests terminate without resource growth. |
-| `BA-obs-03` | Secret/PII canary tests across log, request and audit export prove redaction before serialization. |
-| `BA-obs-04` | Privileged export policy tests for MFA/re-auth, reason, approval, scope and expiry; user-visible admin E2E for changed flow. |
-| `BA-obs-05` | Snapshot allowlist/secret-canary tests reject undeclared settings and business payload. |
-| `BA-obs-06` | Audit export bounds and integrity summary tested against real records, date/scope filters, and limit boundaries. |
-| `BA-obs-07` | Durable audit lifecycle tests for successful, failed, aborted and downloaded export attempts. |
-| `BA-obs-08` | HTTP/API tests prove GET/prefetch cannot trigger sensitive expensive mutation; CSRF/auth boundary and E2E if UI changes. |
-| `BA-obs-09` | Maximum retention/recent-window settings boundary and effective DB/request retention tests. |
-| `BA-obs-10` | Two-connection PostgreSQL test proves export reads one consistent config revision under concurrent writer. |
-| `BA-obs-11` | Artifact contract verifies per-part size/hash/signature/encryption and managed expiry/revocation; negative tamper tests. |
-| `BA-obs-12` | Typed event-loop/WS metric scrape tests with stable labels, no log-only substitute, cardinality budget. |
-| `BA-obs-13` | Worker integration proves monitor activation and WS reporter recovery after delayed event-loop tick. |
-| `BA-obs-14` | Service/controller/load/concurrency/redaction/export-failure matrix; no compile-blocked suite remains. |
-| `BA-obs-15` | Oversized/deep message rejection and deterministic buffer-age/retention tests. |
-| `BA-obs-16` | Throwing logger and invalid option matrix prove callback isolation and strict validation. |
-| `BA-obs-17` | Two-instance WebSocket integration distinguishes local count from cluster total/unavailable; metric semantics/cardinality. |
-| `BA-obs-18` | Generated-Prisma offline build plus all formerly blocked observability suites compile and pass. |
-| `BA-ops-01` | Real PG/Redis/BullMQ timeout cancellation test proves no stranded operation and bounded recovery. |
-| `BA-ops-02` | Crash-after-claim/restart test proves initial alert is retried/delivered, never silently lost. |
-| `BA-ops-03` | Per-channel state/retry integration proves one channel success cannot close another failed channel. |
-| `BA-ops-04` | More-than-50 recipients integration proves complete bounded fan-out and explicit coverage. |
-| `BA-ops-05` | Restart/two-instance test proves fallback alert dedupe and lifecycle are durable and singular. |
-| `BA-ops-06` | SSRF suite covers DNS/IP allowlist, private/reserved ranges, redirects and rebinding; outbound calls stay blocked. |
-| `BA-ops-07` | Audit failure injection proves silence/DLQ mutation is denied or rolled back before Redis change. |
-| `BA-ops-08` | Durable silence tests across Redis outage, flush/restore and multiple runners. |
-| `BA-ops-09` | Durable per-recipient/channel ledger, lease/retry and partial-delivery PostgreSQL integration. |
-| `BA-ops-10` | First nonzero DLQ baseline and stale/torn snapshot tests prove alarm is not suppressed. |
-| `BA-ops-11` | Redis failure/partial batch injection proves metrics are retained or explicitly counted as loss/degraded, not silently dropped. |
-| `BA-ops-12` | Real prefixed Redis namespace test for WS heartbeat SCAN/MGET, with isolated cleanup. |
-| `BA-ops-13` | Redis SCAN failure injection yields unknown/degraded state, never false zero/healthy. |
-| `BA-ops-14` | Partial-probe matrix checks expected vs observed queue coverage and surfaced gaps. |
-| `BA-ops-15` | DB constraint/schema and concurrent transition tests for enum, JSON size/schema, atomic alert+delivery state (migration approval first if needed). |
-| `BA-ops-16` | Unknown signal contract emits collector-degraded alert; recovery clears it only on verified data. |
-| `BA-ops-17` | Permission-scoped dashboard tests prove raw inbound `lastError`/mailbox details never serialize. |
-| `BA-ops-18` | Retention/delete failure, audit, legal-hold/export checkpoint tests; owner retention decision precedes code. |
-| `BA-ops-19` | Compile all 12 suites and run crash/failover/multi-replica/outage-drill matrix against disposable PG/Redis/BullMQ. |
-| `BA-ops-20` | Metric unit/scrape tests verify p95/max and aborted HTTP-response semantics with cardinality bound. |
-| `BA-ops-21` | Permission manifest/guard tests distinguish acknowledge capability from view; E2E for visible action. |
-| `BA-ops-22` | Revision-fenced settings integration and invalid-value boundary tests; no silent fallback. |
-| `BA-ops-23` | Recipient ownership/domain and truncation/coverage contract tests, including unauthorized recipient rejection. |
-| `BA-ops-24` | Audit-failure and idempotent send tests prove audit precedes external send; transport mock confirms no duplicate side effect. |
-| `BA-docs-02` | Manifest duplicate/schema uniqueness tests prove restricted metadata/body cannot be merged by duplicate slug. |
-| `BA-docs-03` | Runtime parser negative matrix for roles, part, slug, file path and full page schema. |
-| `BA-docs-04` | Missing BS/EN artifact fails atomically; startup and mirror state never reports partial-loaded success. |
-| `BA-docs-05` | Artifact version/build SHA/per-file hash/signature/API revision tamper and stale-artifact tests. |
-| `BA-docs-06` | Path traversal/root-selection tests reject invalid slug before filesystem access. |
-| `BA-docs-07` | Large manifest/page/translation/total-byte fixtures prove bounded startup time and memory. |
-| `BA-docs-08` | Authorization-before-search/excerpt tests prove restricted text cannot affect visible results, score or snippets. |
-| `BA-docs-09` | Full corpus/rate-limit/search-index tests prove bounded indexed search and permission-aware filtering. |
-| `BA-docs-10` | Browser/CSP/sanitizer contract tests for hostile Markdown and version skew; no executable content. |
-| `BA-docs-11` | Locale-index tests prove BS/EN navigation, page lookup and search are consistent. |
-| `BA-docs-12` | Missing/unloaded translation test proves `englishTitle` is not exposed as an unintended fallback. |
-| `BA-docs-13` | Pagination/API test proves `total` is the full match count before slicing. |
-| `BA-docs-14` | Strict DTO tests reject partial integers (`10junk`, decimals, overflow) and invalid paging values. |
-| `BA-docs-15` | Unblock all four suites; scoped-role, manifest-security, load and browser E2E tests pass on correct stack. |
+| `BA-health-01` | Test s bazom podataka i Redisom potvrđuje otkazivanje po isteku roka; ponovljene provjere ne gomilaju klijente ni naredbe; integracija obuhvata prekid rada i oporavak. |
+| `BA-health-02` | Deterministički test provjere koja ostaje na čekanju preko isteka predmemorije potvrđuje da nema preklapanja pozadinskih operacija i da se rad nastavlja nakon završetka ili otkazivanja. |
+| `BA-health-03` | Testovi graničnih slučajeva sa satom i vremenskom oznakom iz budućnosti potvrđuju da neispravan ili budući signal radnika ne može biti proglašen zdravim. |
+| `BA-health-04` | Zajednički ugovor o konfigurisanom pragu zastarjelosti testira se na krajnjoj tački i u CLI-ju radnika, uključujući granične vrijednosti. |
+| `BA-health-05` | Test kontrolera i pokretanja potvrđuje da je signal radnika dostupan tokom početnog podešavanja i prekida baze, bez curenja zavisnosti. |
+| `BA-health-06` | Test sa stvarnim PostgreSQL-om provjerava migraciju, kompatibilnost sheme i potrebnu aplikacijsku mogućnost; zastarjela ili nedostajuća shema mora bezbjedno oboriti spremnost. |
+| `BA-health-07` | Integracijski test sa stvarnim Redisom provjerava upis, rok važenja, čitanje, brisanje i potrebnu mogućnost reda/objave-pretplate; obuhvata čišćenje i izolaciju prostora ključeva. |
+| `BA-health-08` | Testovi životnog ciklusa kroz pokretanje i gašenje Nest aplikacije provjeravaju stanje spremnosti i pražnjenja. |
+| `BA-health-09` | Ugovor HTTP-a, ograničenja učestalosti i rubne zaštite; test opterećenja s ograničenim resursima; provjera čuvara i povezivanja anonimnih ruta. |
+| `BA-health-10` | Skup testova kontrolera, privremenog PostgreSQL-a i Redisa provjerava otkazivanje, curenje resursa i ugovor o stanju pri isporuci. |
+| `BA-health-11` | Provjere zaglavlja odgovora za svaku rutu zdravlja, uključujući odgovore na greške. |
+| `BA-health-12` | Testovi vraćanja sata unazad i ograničenog pomaka replika koriste deterministički izvor sata i slučajnosti. |
+| `BA-health-13` | Testovi prikaza odgovora skrivaju tačnu starost signala radnika i razlikuju nedostupnost od odsutnog ili zastarjelog stanja, bez internih sirovih podataka. |
+| `BA-health-14` | Testovi mjernih pokazatelja i zapisa provjeravaju ograničenu kategoriju greške, trajanje, predmemoriju i otkazivanje, kao i brojčanu raznovrsnost oznaka i redakciju. |
+| `BA-obs-01` | Veliki probni skup za paket podrške potvrđuje ograničenu potrošnju memorije, potpuno i dosljedno generisanje izlaza. |
+| `BA-obs-02` | Paralelni zahtjevi provjeravaju ograničenja prijema, učestalosti, veličine i trajanja; zahtjevi iznad limita moraju završiti bez rasta potrošnje resursa. |
+| `BA-obs-03` | Testovi s tajnama i ličnim podacima kao mamcima potvrđuju redakciju zapisa, zahtjeva i izvoza audita prije serijalizacije. |
+| `BA-obs-04` | Testovi pravila izvoza za privilegovane korisnike obuhvataju ponovnu provjeru identiteta, razlog, odobrenje, opseg i istek; izmijenjeni administratorski tok prolazi E2E test. |
+| `BA-obs-05` | Testovi dozvoljenih postavki i mamaca za tajne odbacuju neodobrene postavke i poslovne podatke. |
+| `BA-obs-06` | Ograničenja i sažetak integriteta izvoza audita provjeravaju se nad stvarnim zapisima, filtrima datuma/opsega i graničnim limitima. |
+| `BA-obs-07` | Testovi trajnog životnog ciklusa audita obuhvataju uspješne, neuspješne, prekinute i preuzete izvoze. |
+| `BA-obs-08` | Testovi HTTP-a i API-ja potvrđuju da GET/prefetch ne pokreće skupu osjetljivu promjenu; provjeravaju granicu CSRF/autorizacije i E2E ako se mijenja interfejs. |
+| `BA-obs-09` | Granični testovi maksimalnog zadržavanja i nedavnog vremenskog prozora te efektivne politike zadržavanja u bazi i zahtjevima. |
+| `BA-obs-10` | Test s dvije PostgreSQL veze potvrđuje da izvoz čita jednu dosljednu reviziju konfiguracije tokom istovremenog upisa. |
+| `BA-obs-11` | Ugovorni test artefakta provjerava veličinu, sažetak, potpis, šifriranje i upravljani istek/opoziv za svaki dio; uključuje negativne testove izmjene. |
+| `BA-obs-12` | Testovi prikupljanja tipiziranih mjernih pokazatelja petlje događaja i WebSocket-a provjeravaju stabilne oznake, odsustvo zamjene zapisima i ograničen broj serija. |
+| `BA-obs-13` | Integracijski test radnika potvrđuje aktivaciju nadzora i oporavak WebSocket izvještavača nakon zastoja petlje događaja. |
+| `BA-obs-14` | Matrica testova servisa, kontrolera, opterećenja, istovremenosti, redakcije i neuspjelog izvoza; svi blokirani skupovi moraju se moći prevesti i proći. |
+| `BA-obs-15` | Testovi odbijanja prevelikih i predubokih poruka te determinističkog trajanja i zadržavanja međuspremnika. |
+| `BA-obs-16` | Matrica zapisivača koji izaziva grešku i neispravnih opcija potvrđuje izolaciju povratnih poziva i strogu provjeru vrijednosti. |
+| `BA-obs-17` | Integracija dvije WebSocket instance razlikuje lokalni broj od ukupnog broja u klasteru i nedostupnog stanja; provjerava semantiku i brojčanu raznovrsnost oznaka. |
+| `BA-obs-18` | Izgradnja bez mreže s generisanim Prisma klijentom te prevođenje i uspješno izvršavanje svih ranije blokiranih skupova observability testova. |
+| `BA-ops-01` | Test otkazivanja vremenskog ograničenja sa stvarnim PostgreSQL-om, Redisom i BullMQ-om potvrđuje da nema zaglavljenih operacija i da je oporavak ograničen. |
+| `BA-ops-02` | Test pada procesa nakon preuzimanja zadatka i ponovnog pokretanja potvrđuje da se početno upozorenje ponavlja i isporučuje, bez tihog gubitka. |
+| `BA-ops-03` | Integracija stanja i ponovnih pokušaja po kanalu potvrđuje da uspjeh jednog kanala ne zatvara drugi kanal koji nije uspio. |
+| `BA-ops-04` | Integracijski test s više od 50 primalaca potvrđuje potpunu, ograničenu isporuku i izričito izvještavanje o pokrivenosti. |
+| `BA-ops-05` | Test ponovnog pokretanja i dvije instance potvrđuje trajnu i jedinstvenu deduplikaciju te životni ciklus rezervnog upozorenja. |
+| `BA-ops-06` | Testni skup za SSRF obuhvata dozvoljene DNS/IP adrese, privatne i rezervisane raspone, preusmjeravanja i DNS ponovno vezivanje; zabranjeni izlazni pozivi ostaju blokirani. |
+| `BA-ops-07` | Ubrizgavanje greške audita potvrđuje da se izmjena utišavanja/DLQ odbije ili vrati unazad prije promjene u Redisu. |
+| `BA-ops-08` | Testovi trajnog utišavanja tokom prekida Redisa, pražnjenja/vraćanja i rada više izvršilaca. |
+| `BA-ops-09` | Trajni dnevnik po primaocu i kanalu, zakup obrade/ponovni pokušaj i integracija djelimične isporuke s PostgreSQL-om. |
+| `BA-ops-10` | Testovi prvog nenultog početnog stanja DLQ-a i zastarjelog/neusklađenog snimka potvrđuju da se upozorenje ne potiskuje. |
+| `BA-ops-11` | Ubrizgavanje greške Redisa i djelimičnog skupa potvrđuje da se mjerni podaci zadrže ili se gubitak/umanjena funkcionalnost izričito zabilježi, a ne prešuti. |
+| `BA-ops-12` | Test prostora ključeva s prefiksom u stvarnom Redisu za SCAN/MGET WebSocket signala rada, uz izolovano čišćenje. |
+| `BA-ops-13` | Ubrizgana greška Redis SCAN-a daje nepoznato/umanjeno stanje, nikada lažno nulu ili ispravno stanje. |
+| `BA-ops-14` | Matrica djelimičnih provjera potvrđuje očekivanu i opaženu pokrivenost redova te prikazane nedostatke. |
+| `BA-ops-15` | Testovi ograničenja/sheme baze i istovremenih prelaza stanja za enum, veličinu/shema JSON-a i atomarno stanje upozorenja/isporuke (uz prethodno odobrenje migracije ako je potrebno). |
+| `BA-ops-16` | Ugovor nepoznatog signala emituje upozorenje o degradaciji prikupljača; oporavak ga uklanja tek nakon provjere podataka. |
+| `BA-ops-17` | Testovi kontrolne ploče prema dozvolama potvrđuju da se sirovi detalji `lastError`/poštanskog sandučića nikad ne serijalizuju. |
+| `BA-ops-18` | Testovi greške brisanja/zadržavanja, audita i pravne zabrane brisanja/izvoznog kontrolnog zapisa; odluka vlasnika o roku zadržavanja mora prethoditi implementaciji. |
+| `BA-ops-19` | Prevesti svih 12 skupova i izvršiti matricu pada, prelaska na rezervni sistem, više replika i prekida rada nad privremenim PostgreSQL/Redis/BullMQ okruženjem. |
+| `BA-ops-20` | Jedinični testovi i prikupljanje mjernih pokazatelja potvrđuju p95/maksimum i semantiku prekinutih HTTP odgovora, uz ograničen broj oznaka. |
+| `BA-ops-21` | Testovi manifesta dozvola i čuvara razlikuju mogućnost potvrde upozorenja od pregleda; E2E za vidljivu akciju. |
+| `BA-ops-22` | Integracija postavki vezanih za reviziju i granični testovi neispravnih vrijednosti; bez tihog vraćanja na podrazumijevano. |
+| `BA-ops-23` | Ugovorni testovi vlasništva/domene primaoca i pokazatelja skraćivanja/pokrivenosti, uključujući odbijanje neovlaštenog primaoca. |
+| `BA-ops-24` | Testovi greške audita i idempotentnog slanja potvrđuju da audit prethodi vanjskom slanju; lažni transport potvrđuje da nema dvostrukog sporednog efekta. |
+| `BA-docs-02` | Testovi jedinstvenosti i sheme manifesta potvrđuju da duplirani slug ne može spojiti javne metapodatke s ograničenim sadržajem. |
+| `BA-docs-03` | Negativna matrica provjere manifesta u izvršavanju za uloge, dio, slug, putanju datoteke i potpunu shemu stranice. |
+| `BA-docs-04` | Nedostajuća BS/EN datoteka artefakta obara učitavanje u cjelini; pokretanje i stanje preslikane dokumentacije nikad ne prijavljuju djelimično uspješno učitavanje. |
+| `BA-docs-05` | Testovi izmjene i zastarjelosti artefakta za verziju, SHA izgradnje, sažetke/potpis po datoteci i API reviziju. |
+| `BA-docs-06` | Testovi prolaska izvan korijenske putanje i izbora korijena odbijaju nevažeći slug prije pristupa datotečnom sistemu. |
+| `BA-docs-07` | Veliki skupovi manifesta, stranica, prijevoda i ukupnih bajtova potvrđuju ograničeno vrijeme pokretanja i memoriju. |
+| `BA-docs-08` | Testovi autorizacije prije pretrage/izvoda potvrđuju da ograničeni tekst ne utiče na vidljive rezultate, ocjenu ni isječke. |
+| `BA-docs-09` | Testovi cijelog korpusa, ograničenja učestalosti i indeksa pretrage potvrđuju ograničenu indeksiranu pretragu s filtriranjem prema dozvolama. |
+| `BA-docs-10` | Ugovorni testovi preglednika, CSP-a i sanitizacije za zlonamjeran Markdown i neusklađene verzije; nema izvršivog sadržaja. |
+| `BA-docs-11` | Testovi jezičkog indeksa potvrđuju usklađenost BS/EN navigacije, pronalaska stranice i pretrage. |
+| `BA-docs-12` | Test nedostajućeg/neučitanog prijevoda potvrđuje da se `englishTitle` ne prikazuje kao neželjena zamjena. |
+| `BA-docs-13` | Test straničenja/API-ja potvrđuje da je `total` ukupan broj pogodaka prije izdvajanja stranice. |
+| `BA-docs-14` | Strogi testovi DTO-a odbijaju djelimične cijele brojeve (`10junk`, decimale, prekoračenje) i nevažeće vrijednosti straničenja. |
+| `BA-docs-15` | Odblokirati sva četiri skupa testova; testovi uloga po opsegu, sigurnosti manifesta, opterećenja i E2E-a u pregledniku moraju proći u odgovarajućem okruženju. |
 
-## Wave acceptance and release gate
+## Kriteriji prihvatanja i završna provjera vala
 
-1. Source audits + generated plan + register show the exact 71 IDs; `BA-docs-01` remains historically closed and is not reimplemented.
-2. Every `W9.1`–`W9.70` is independently accepted; no multi-finding implementation package. All 70 open IDs reach closed status with their exact code/test/CI evidence.
-3. Wave gate from §10: `39–42` **71/71**; alert/recovery runbook proof and multi-instance proof (or an explicitly documented technical boundary) pass. A skipped/not-run gate is not green acceptance.
-4. At every package closeout run traceability and docs guards; at wave closeout run full Jest/backend CI, real PostgreSQL/Redis integration, E2E for changed user-visible paths, and the alert recovery/multi-instance drill. Report run IDs and any stack outage separately from product test results.
-5. `W9.0` grants no blanket migration, retention, key-management or external endpoint approval. Required owner approvals from §11 are tracked before the specific package that needs them.
+1. Izvorni auditi, generisani plan i registar moraju prikazati istih 71 ID-ja; `BA-docs-01` ostaje ranije zatvoren i ne implementira se ponovo.
+2. Svaki paket od `W9.1` do `W9.70` prihvata se zasebno; jedan implementacijski paket ne smije obuhvatiti više nalaza. Svih 70 otvorenih ID-jeva mora biti zatvoreno uz tačan dokaz koda, testova i CI-ja.
+3. Kontrolna tačka vala iz §10: auditi `39–42` **71/71**; dokaz operativnog uputstva za upozorenje i oporavak te dokaz rada više instanci (ili izričito dokumentovana tehnička granica) moraju proći. Preskočena ili neizvršena provjera ne računa se kao uspješno prihvatanje.
+4. Pri zatvaranju svakog paketa pokrenuti provjere sljedivosti i dokumentacije. Pri zatvaranju vala pokrenuti cijeli Jest/CI pozadinskog sistema, stvarnu integraciju PostgreSQL-a i Redisa, E2E testove izmijenjenih korisničkih tokova te vježbu oporavka upozorenja i rada više instanci. ID-jeve pokretanja i eventualni prekid testnog okruženja prikazati odvojeno od rezultata testiranja proizvoda.
+5. `W9.0` ne daje opšte odobrenje za migraciju, zadržavanje podataka, upravljanje ključevima ili vanjske krajnje tačke. Potrebna odobrenja vlasnika iz §11 evidentiraju se prije početka konkretnog paketa koji ih zahtijeva.
 
-**State:** plan defined. W9.x implementation remains blocked until this W9.0 plan is merged and baseline/owner preconditions are checked against the then-current master and generated findings plan.
+**Stanje:** plan je definisan. Implementacija W9.x ostaje blokirana dok se ovaj W9.0 plan ne spoji i dok se preduslovi, vlasništvo i početno stanje ne provjere prema tada važećem glavnom planu i generisanom planu nalaza.
