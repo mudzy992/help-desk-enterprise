@@ -55,4 +55,4 @@ Odvojeni Perf smoke run [`51087094091`](https://github.com/mudzy992/help-desk-en
 
 ## Sljedeći paket
 
-W9.3 (`BA-health-03`) je bio sljedeći paket u trenutku ovog closeouta i sada je zatvoren; mergean PR #235 obuhvatio je oba nalaza. Trenutni fokus je **W9.4 — `BA-health-04` (P2)**: uskladiti worker stale threshold sa operatorskom konfiguracijom. W9.4 implementacija i lokalne provjere su završene; formalni PR CI acceptance je na čekanju. Detalji su u [paketu 499](499-w94-ba-health-04-configured-worker-staleness.md).
+W9.3 (`BA-health-03`) je bio sljedeći paket u trenutku ovog closeouta i sada je zatvoren; mergean PR #235 obuhvatio je oba nalaza, a cadence-derived refactor je kasnije CI-verificiran u PR #236 runu `51188133934`. Tadašnji sljedeći paket W9.4 (`BA-health-04`) sada je zatvoren nakon zelenog CI-ja i PG/Redis acceptancea; detalji su u [paketu 499](499-w94-ba-health-04-configured-worker-staleness.md). Sljedeći paket je **W9.5 — `BA-health-05` (P2)**.
