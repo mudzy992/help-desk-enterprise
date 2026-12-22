@@ -74,10 +74,13 @@ test('registerProbe marks recovery and a second outage separately', () => {
   registerProbe(state, healthy(30));
   assert.equal(state.consecutiveFailures, 0);
   assert.equal(state.outage.recovered, true);
+  assert.equal(state.outage.recoveredAt, at(30));
 
+  // A recovered episode must not be stretched across later healthy time and a new flap.
+  registerProbe(state, healthy(40));
   registerProbe(state, proxyOutage(45));
   assert.equal(state.outage.recovered, false);
-  assert.equal(state.outage.firstAt, at(0), 'the window of the first outage is kept, not restarted');
+  assert.equal(state.outage.firstAt, at(45));
 });
 
 test('registerProbe keeps the probe list bounded', () => {

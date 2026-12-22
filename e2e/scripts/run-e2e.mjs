@@ -128,15 +128,16 @@ export function registerProbe(state, result, threshold = state.threshold) {
   if (state.probes.length > MAX_PROBES_KEPT) state.probes.shift();
 
   if (result.ok) {
-    if (state.consecutiveFailures > 0) {
-      state.consecutiveFailures = 0;
-      if (state.outage !== null) state.outage.recovered = true;
+    state.consecutiveFailures = 0;
+    if (state.outage !== null && state.outage.recovered !== true) {
+      state.outage.recovered = true;
+      state.outage.recoveredAt = result.at;
     }
     return false;
   }
 
   state.consecutiveFailures += 1;
-  if (state.outage === null) {
+  if (state.outage === null || state.outage.recovered === true) {
     state.outage = { firstAt: result.at, lastAt: result.at, durationMs: 0, recovered: false };
   } else {
     state.outage.lastAt = result.at;
@@ -483,7 +484,7 @@ async function runWatchedAttempt({
   const note = async () => {
     if (!armed || child.exitCode !== null) return;
     const result = await probe(apiUrl, probeTimeoutMs);
-    const recovered = result.ok && state.consecutiveFailures > 0;
+    const recovered = result.ok && state.outage !== null && state.outage.recovered !== true;
     const trip = registerProbe(state, result, failuresToAbort);
 
     if (recovered) {
