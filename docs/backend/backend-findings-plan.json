@@ -1708,7 +1708,7 @@
     {
       "id": "BA-health-03",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W9.3)",
       "source": "39-health.md",
       "owner": "WS-G",
       "wave": 9

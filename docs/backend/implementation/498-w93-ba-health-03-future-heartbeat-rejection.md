@@ -1,10 +1,11 @@
 # W9.3 — BA-health-03: odbacivanje heartbeat-a izvan budućeg clock-skew prozora
 
 **Paket:** W9.3 — `BA-health-03` (P2)<br>
-**Status:** implementacija i lokalni gateovi su zeleni; nalaz ostaje otvoren do zelenog PR CI-ja<br>
-**Kodni commit / testani SHA:** čeka commit i CI<br>
+**Status:** zatvoreno (W9.3) nakon zelenog PR CI-ja i Perf smoke-a; PR ostaje otvoren za review/merge<br>
+**Kodni commit / testani SHA:** [`0e4dffc2ca534d9da14f3682f300089f9aa7ae44`](https://github.com/mudzy992/help-desk-enterprise/commit/0e4dffc2ca534d9da14f3682f300089f9aa7ae44)<br>
 **PR:** [#235](https://github.com/mudzy992/help-desk-enterprise/pull/235) — postojeći otvoreni Val 9 PR<br>
-**PR CI / Perf:** čekaju objavu implementacije<br>
+**PR CI:** [`51140443049`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51140443049) — success na istom SHA-u<br>
+**Perf:** [`51140442953`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51140442953) — success<br>
 **DB migracije:** nema
 
 ## Faza 0 — baseline prije koda
@@ -39,9 +40,16 @@ Prihvatanje za W9.3: deterministički sat dokazuje da timestamp **više od 5 sek
 - `npm run build` (`nest build`) — prošao.
 - ESLint izmijenjenih TypeScript fajlova `--max-warnings=0` — prošao, 0 upozorenja.
 - `npm run wiring:check` — prošao: **99 controllera / 642 rute**.
-- `npm run audit:traceability` — prošao: **700/700**, trenutno **484 zatvoreno / 216 otvoreno**; BA-health-03 ostaje otvoren dok PR CI ne prođe.
-- PR CI, stvarni PG/Redis integration, Docs guard, Perf i završni PR status bit će dodani nakon objave.
+- `npm run audit:traceability -- --write` nakon CI acceptancea — prošao: **700/700**, **485 zatvoreno / 215 otvoreno** (P1 53 / P2 113 / P3 49); registry i generisani plan usklađeni, `BA-health-03` zatvoren (W9.3).
+- Docs guard i testovi: 32 stranice / 8 prevoda / 10 provjera; docs-content tests **9/9**, traceability tests **24/24**. `git diff --check` — prošao.
+
+## CI acceptance i closeout
+
+- PR CI [`51140443049`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51140443049) je **success** na istom kodnom SHA-u `0e4dffc2ca534d9da14f3682f300089f9aa7ae44`. Backend build/test job `157934628236`, frontend build/test `157934628130`, container/supply-chain `157934628381`, Docs guard `157934629935`, PostgreSQL + Redis integration `157934629823`, mapirani E2E critical flows `157940221025` i CI gate `157953744203` su prošli.
+- E2E kritični tokovi su izvršeni kao PR-mapped CI job; nema zasebnog `workflow_dispatch` runa. E2E install wizard, read-only service-form inventory, settings-secret inventory i nepovezani opt-in poslovi bili su `skipped`, ne passed.
+- Perf smoke [`51140442953`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51140442953) je **success**; k6 job `157934426429` prošao je query-budget gate (avg **2.690**, **50.797** zahtjeva, p95 **8 ms**, max **60 ms**, prag **3.24**).
+- Nalaz je zatvoren nakon zelenih CI gateova. PR #235 ostaje otvoren za review/merge; paket nije mergean ni deployan. Nema DB migracije.
 
 ## Sljedeći paket
 
-Nakon zelenog W9.3 PR CI-ja sljedeći po obaveznom redoslijedu je **W9.4 — `BA-health-04` (P2)**: uskladiti prag zastarjelosti heartbeat-a između `/health/worker` i CLI-ja sa operatorskom konfiguracijom. Još nije započet.
+Po obaveznom redoslijedu sljedeći je **W9.4 — `BA-health-04` (P2)**: uskladiti prag zastarjelosti heartbeat-a između `/health/worker` i CLI-ja sa operatorskom konfiguracijom. W9.4 nije započet i ostaje izvan ovog paketa.

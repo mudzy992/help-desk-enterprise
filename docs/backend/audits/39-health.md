@@ -205,7 +205,7 @@ Nije dokazano:
 | ------------ | -------- | -------------------------------------------------------------------------------------------------- | -------- |
 | BA-health-01 | P1       | `withTimeout` ne otkazuje DB/Redis operaciju; javna periodična provjera može gomilati zaglavljene operacije     | zatvoreno (W9.1) |
 | BA-health-02 | P2       | CachedProbe pokreće novu operaciju nakon TTL-a iako prethodna provjera još čeka          | zatvoreno (W9.2) |
-| BA-health-03 | P2       | Vremenska oznaka signala radnika iz budućnosti svodi se na starost nula i može prikriti neaktivan proces                        | otvoreno |
+| BA-health-03 | P2       | Vremenska oznaka signala radnika iz budućnosti svodi se na starost nula i može prikriti neaktivan proces                        | zatvoreno (W9.3) |
 | BA-health-04 | P2       | Krajnja tačka/CLI radnika koristi fiksnih 120 s i može odstupati od konfigurisanog praga signala rada         | otvoreno |
 | BA-health-05 | P2       | `/health/worker` nije izuzeta od početnog podešavanja i tokom prekida baze ne daje nezavisan signal radnika    | otvoreno |
 | BA-health-06 | P2       | `SELECT 1` pri provjeri spremnosti ne potvrđuje kompatibilnost sheme/migracija ni potrebne aplikacijske upite              | otvoreno |
@@ -222,7 +222,7 @@ Nije dokazano:
 
 - **01:** DB driver deadline/transaction bound, Redis owned socket cancellation i AbortSignal ugovor — implementirano i zatvoreno u W9.1 uz zeleni realni PostgreSQL/Redis CI integration dokaz.
 - **02:** single-flight/overlap `CachedProbe` preko isteka TTL-a — implementirano i zatvoreno u W9.2 nakon zelenog PR CI-ja; detalji u [paketu 497](../implementation/497-w92-ba-health-02-cached-probe-single-flight.md).
-- **03 (W9.3, u toku):** implementacija odbacuje heartbeat više od fiksnih 5.000 ms u budućnosti, a tačno 5.000 ms ostaje prihvatljivo. §7 traži „mali” clock-skew prozor bez numeričke vrijednosti; pregledani resolver precedent veže future toleranciju za stale prag, pa W9.3 koristi užu nezavisnu granicu. Red/green i lokalni gateovi su zeleni; BA-health-03 ostaje otvoren do PR CI acceptancea. Detalji: [paket 498](../implementation/498-w93-ba-health-03-future-heartbeat-rejection.md).
+- **03 (W9.3, zatvoreno):** evaluator odbacuje heartbeat više od fiksnih 5.000 ms u budućnosti, a tačno 5.000 ms ostaje prihvatljivo. §7 traži „mali” clock-skew prozor bez numeričke vrijednosti; pregledani resolver precedent veže future toleranciju za stale prag, pa W9.3 koristi užu nezavisnu granicu. Red/green, lokalni gateovi, PR CI, PostgreSQL/Redis CI integracija, mapirani E2E critical flows i Perf smoke su zeleni; detalji i ID-jevi: [paket 498](../implementation/498-w93-ba-health-03-future-heartbeat-rejection.md).
 - **04–05:** jedinstveni threshold source i setup-exempt worker ruta.
 - **06–08:** schema sentinel, potrebni Redis capability check te startup/drain readiness state.
 - **09,11,13:** network/edge limit, no-store headers i minimalni aggregate public signal.
