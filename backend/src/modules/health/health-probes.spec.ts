@@ -270,4 +270,108 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
     await expect(cached.get()).resolves.toBe(5_000);
     expect(run).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps a pending probe single-flight after TTL expiry and retries when it settles', async () => {
+    let clock = 0;
+    let active = 0;
+    let maximumActive = 0;
+    let resolveFirst!: (value: number) => void;
+    let resolveSecond!: (value: number) => void;
+    const firstWork = new Promise<number>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondWork = new Promise<number>((resolve) => {
+      resolveSecond = resolve;
+    });
+    const track = (work: Promise<number>) => {
+      active += 1;
+      maximumActive = Math.max(maximumActive, active);
+      return work.finally(() => {
+        active -= 1;
+      });
+    };
+    let starts = 0;
+    const run = () => {
+      starts += 1;
+      return track(starts === 1 ? firstWork : secondWork);
+    };
+    const cached = new CachedProbe(run, 5_000, () => clock);
+
+    const firstRequest = cached.get();
+    clock = 5_000;
+    const requestAtExpiredTtl = cached.get();
+    const anotherRequestAtExpiredTtl = cached.get();
+    const sharedInFlight =
+      requestAtExpiredTtl === firstRequest && anotherRequestAtExpiredTtl === firstRequest;
+    const startsBeforeSettle = starts;
+
+    resolveFirst(1);
+    if (!sharedInFlight) resolveSecond(99);
+    await Promise.all([firstRequest, requestAtExpiredTtl, anotherRequestAtExpiredTtl]);
+
+    expect(sharedInFlight).toBe(true);
+    expect(startsBeforeSettle).toBe(1);
+    expect(active).toBe(0);
+
+    const retry = cached.get();
+    expect(starts).toBe(2);
+    expect(active).toBe(1);
+    resolveSecond(2);
+    await expect(retry).resolves.toBe(2);
+    expect(active).toBe(0);
+    expect(maximumActive).toBe(1);
+  });
+
+  it('releases an expired in-flight probe after cancellation so the next caller can retry', async () => {
+    let clock = 0;
+    let active = 0;
+    let maximumActive = 0;
+    let rejectFirst!: (reason?: unknown) => void;
+    let resolveSecond!: (value: number) => void;
+    const firstWork = new Promise<number>((_resolve, reject) => {
+      rejectFirst = reject;
+    });
+    const secondWork = new Promise<number>((resolve) => {
+      resolveSecond = resolve;
+    });
+    const track = (work: Promise<number>) => {
+      active += 1;
+      maximumActive = Math.max(maximumActive, active);
+      return work.finally(() => {
+        active -= 1;
+      });
+    };
+    let starts = 0;
+    const run = () => {
+      starts += 1;
+      return track(starts === 1 ? firstWork : secondWork);
+    };
+    const cached = new CachedProbe(run, 5_000, () => clock);
+
+    const firstRequest = cached.get();
+    const cancellation = expect(firstRequest).rejects.toThrow('probe cancelled');
+    clock = 5_000;
+    const requestAtExpiredTtl = cached.get();
+    const anotherRequestAtExpiredTtl = cached.get();
+    const sharedInFlight =
+      requestAtExpiredTtl === firstRequest && anotherRequestAtExpiredTtl === firstRequest;
+    const startsBeforeCancellation = starts;
+
+    if (!sharedInFlight) resolveSecond(99);
+    rejectFirst(new Error('probe cancelled'));
+    await Promise.allSettled([firstRequest, requestAtExpiredTtl, anotherRequestAtExpiredTtl]);
+    await cancellation;
+
+    expect(sharedInFlight).toBe(true);
+    expect(startsBeforeCancellation).toBe(1);
+    expect(active).toBe(0);
+
+    const retry = cached.get();
+    expect(starts).toBe(2);
+    expect(active).toBe(1);
+    resolveSecond(2);
+    await expect(retry).resolves.toBe(2);
+    expect(active).toBe(0);
+    expect(maximumActive).toBe(1);
+  });
 });

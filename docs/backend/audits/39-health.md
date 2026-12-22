@@ -86,11 +86,11 @@ Preklapanje nakon TTL-a je odvojeni `BA-health-02`: `CachedProbe` nije mijenjan 
 
 ## 6. Ponašanje CachedProbe-a
 
-`CachedProbe` cacheira Promise sa timestampom prije završetka. Unutar TTL-a pravilno spaja concurrent monitore. Nakon isteka TTL-a pokreće novu probu čak i ako je prethodni Promise još pending. Na baselineu je neotkazivi work činio dio P1 lanca; W9.1 sada ograničava/otkazuje DB/Redis rad javnih health ruta, ali ne mijenja ponašanje `CachedProbe`. Samo preklapanje ostaje `BA-health-02` za W9.2.
+`CachedProbe` cacheira Promise sa timestampom početka probea. Unutar TTL-a spaja concurrent monitore, ali na baselineu je nakon isteka TTL-a pokretao novu probu čak i kad je prethodna još bila pending. W9.1 ograničava i otkazuje javni DB/Redis work; W9.2 kandidat dodaje zaseban `inFlight` slot, pa pending Promise ostaje single-flight preko TTL granice. Kada se završi ili bude otkazan, slot se čisti samo ako još pokazuje na isti Promise; ako je cache već istekao, naredni poziv pokreće svježu probu. Kandidatni red/green testovi su u `health-probes.spec.ts`; nalaz ostaje otvoren dok PR CI ne potvrdi paket.
 
 Cache je per-process. Horizontalno skaliranje znači po jedan DB/Redis probe po instanci svakih pet sekundi, što je očekivano za instance readiness, ali vanjski flood i dalje prolazi kroz cijeli Nest/HTTP middleware stack. Cache nema jitter; više replika/orchestrator pollova može sinhronizovano udariti dependencyje.
 
-Rejected Promise se cacheira do TTL-a. Readiness runner interno mapira dependency greške u `fail`, ali budući caller koji koristi `CachedProbe` sa throwing runnerom nasljeđuje rejected-cache ponašanje. Helper treba imati eksplicitnu state/error politiku i testove za rejected, long-running i clock-regression slučajeve.
+Rejected Promise se i dalje cacheira do isteka prvobitnog TTL-a; W9.2 ne mijenja tu error politiku. Ako takav Promise se završi nakon što TTL već istekne, kasniji poziv može pokušati ponovo jer je `inFlight` slot oslobođen. Sistemski sat je i dalje izvor timestamp-a, pa clock-regression rizik i dalje nije riješen ovim paketom.
 
 Ako se sistemski sat vrati unazad, `now-at` postaje negativan i cache može ostati validan duže od TTL-a. Za trajanja treba koristiti monotonic clock (`performance.now()`), ne wall clock.
 
@@ -289,4 +289,15 @@ Modul ima korisnu i uglavnom pravilno razdvojenu osnovu, ali timeout koji ne otk
 
 Kod sada abortuje readiness Redis veze i stavlja PostgreSQL probeove pod statement/transaction limite. Regresijski red/green dokaz, unit suiteovi, lokalno preskočena integracija, migration status i E2E odluka dokumentovani su u [paketu 496](../implementation/496-w91-ba-health-01-probe-cancellation.md). `CachedProbe` nije izmijenjen: `BA-health-02` ostaje otvoren za W9.2.
 
-**Status zatvaranja:** `BA-health-01` je `zatvoreno (W9.1)` nakon zelenog PR CI-ja i stvarnog PostgreSQL + Redis integration joba: [`51056443190`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51056443190), PG/Redis job `157641582802`, CI gate `157666157415`. Prvi pokušaj `51050901026` i jedina assertion korekcija dokumentovani su u [paketu 496](../implementation/496-w91-ba-health-01-probe-cancellation.md). `BA-health-02` ostaje zaseban i otvoren za W9.2.
+**Status zatvaranja:** `BA-health-01` je `zatvoreno (W9.1)` nakon zelenog PR CI-ja i stvarnog PostgreSQL + Redis integration joba: [`51056443190`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51056443190), PG/Redis job `157641582802`, CI gate `157666157415`. Prvi pokušaj `51050901026` i jedina assertion korekcija dokumentovani su u [paketu 496](../implementation/496-w91-ba-health-01-probe-cancellation.md). `BA-health-02` je zaseban nalaz za W9.2.
+
+## 20. W9.2 status — `BA-health-02` (implementacija u toku)
+
+`CachedProbe` sada prati Promise koji je još u toku, odvojeno od TTL predmemorije: svaki poziv tokom rada dijeli isti Promise i nakon isteka TTL-a. Po uspjehu ili grešci (`resolve`/`reject`) in-flight slot se čisti samo ako još pokazuje na isti Promise; naredni poziv nakon isteka TTL-a tada može započeti novu probu. Starost predmemorije i postojeće ponašanje odbijenog Promise-a ostaju vezani za vrijeme početka probea. Ne mijenjaju se HTTP/API ugovor, DB/Redis integracija ni šema.
+
+- Prije izmjene: `health-probes.spec.ts` **14/14 passed**.
+- Red/green: dva nova deterministička slučaja (TTL istekne dok je proba još u toku; novi pokušaj nakon otkazivanja/odbijanja) padaju na starom kodu (**2 failed / 14 passed**) i prolaze nakon izmjene; ciljani spec sada **16/16 passed**.
+- Cijeli health modul: **5 skupova / 36 testova prošlo**, **2 integracijska skupa / 6 testova preskočeno** jer sandbox nema DB/Redis okruženje; build i ciljani spec ne zavise od tih servisa.
+- Lokalni gateovi: `nest build` ✓; ESLint na izmijenjenim fajlovima `--max-warnings=0` ✓; wiring **99 controllera / 642 ruta** ✓.
+- Praćenje nalaza: **700/700**, **483 zatvoreno / 217 otvoreno**, plan i registar usklađeni. Provjera dokumentacije: **32 stranice / 8 prevoda / 10 provjera**; testovi provjere dokumentacije i CI-scopea **18/18**, testovi registra nalaza **24/24**.
+- Početno stanje Faze 0 i trijaža ranijih crvenih runova zabilježeni su u [historiji §2.6](../EXECUTION-PLAN-HISTORY.md#26-faza-0--baseline-prije-w92-nakon-w91). PR CI još nije pokrenut; `BA-health-02` ostaje **otvoren** dok CI ne prođe.

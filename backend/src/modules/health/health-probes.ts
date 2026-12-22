@@ -285,9 +285,10 @@ export function evaluateWorkerHeartbeat(input: {
   return { status: age <= input.staleSeconds ? 'ok' : 'fail', heartbeatAgeSeconds: age };
 }
 
-/** Caches one in-flight/settled result for `ttlMs`, so a burst of monitors costs one probe. */
+/** Caches the probe promise for `ttlMs`; pending work stays single-flight after expiry. */
 export class CachedProbe<T> {
   private value: { readonly at: number; readonly result: Promise<T> } | null = null;
+  private inFlight: Promise<T> | null = null;
 
   constructor(
     private readonly run: () => Promise<T>,
@@ -296,10 +297,19 @@ export class CachedProbe<T> {
   ) {}
 
   get(): Promise<T> {
+    const inFlight = this.inFlight;
+    if (inFlight !== null) return inFlight;
+
     const current = this.value;
     if (current !== null && this.now() - current.at < this.ttlMs) return current.result;
+
     const result = this.run();
     this.value = { at: this.now(), result };
+    this.inFlight = result;
+    const clearInFlight = () => {
+      if (this.inFlight === result) this.inFlight = null;
+    };
+    void result.then(clearInFlight, clearInFlight);
     return result;
   }
 }
