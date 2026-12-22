@@ -9,6 +9,10 @@ import {
   integrationQueueName,
   workerHeartbeatRedisKey,
 } from '../integration-queue/integration-queue.constants';
+import {
+  resolveWorkerHeartbeatStaleSeconds,
+  workerHeartbeatStaleSecondsRedisKey,
+} from '../settings/worker-heartbeat-staleness';
 import { readAuditAnchorRuntimeStatus } from '../audit-log/audit-anchor-runtime.service';
 import { WebsocketAdapterHealthService } from '../websocket/websocket-adapter-health.service';
 import { readE2ETargetAttestation } from '../../common/database/e2e-target-attestation';
@@ -19,7 +23,6 @@ import { withReadinessRedisProbe } from './readiness-redis-probe';
 import { readDeployedRevision } from './deployed-revision';
 import {
   CachedProbe,
-  defaultWorkerHeartbeatStaleSeconds,
   evaluateWorkerHeartbeat,
   probeReadiness,
   readinessCacheMs,
@@ -117,24 +120,33 @@ export class HealthController {
     );
     this.worker = new CachedProbe(async () => {
       let lastHeartbeatAt: string | null = null;
+      let configuredStaleSeconds: unknown;
       try {
-        lastHeartbeatAt = await withTimeout(
+        const values = await withTimeout(
           (signal) =>
             withReadinessRedisProbe(
               redis.getClient(),
               signal,
               readinessTimeouts.redisMs,
-              (client) => client.get(workerHeartbeatRedisKey),
+              (client) =>
+                client.mget(
+                  workerHeartbeatRedisKey,
+                  workerHeartbeatStaleSecondsRedisKey,
+                ),
             ),
           readinessTimeouts.redisMs,
         );
+        lastHeartbeatAt = values[0] ?? null;
+        configuredStaleSeconds = values[1];
       } catch {
         lastHeartbeatAt = null;
       }
       return evaluateWorkerHeartbeat({
         lastHeartbeatAt,
         nowMs: Date.now(),
-        staleSeconds: defaultWorkerHeartbeatStaleSeconds,
+        staleSeconds: resolveWorkerHeartbeatStaleSeconds(
+          configuredStaleSeconds,
+        ),
       });
     }, readinessCacheMs);
   }

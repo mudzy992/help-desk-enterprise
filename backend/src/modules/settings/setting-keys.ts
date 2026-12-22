@@ -1,5 +1,6 @@
 import { addonSettingKey } from './addon-catalog';
 import type { InstallStepKey } from '../install/steps/install-step.types';
+import { workerHeartbeatStaleSecondsSettingKey } from './worker-heartbeat-staleness';
 
 /**
  * Install wizard v2 (F1): the "Podesi kasnije" flag of every wizard step. The
@@ -672,7 +673,7 @@ export const settingKeys = {
   privateOpsThresholdsHttp5xxMinCount: 'private.ops.thresholds.http5xxMinCount',
   privateOpsThresholdsHttp5xxMinPercent: 'private.ops.thresholds.http5xxMinPercent',
   privateOpsThresholdsSlaScanLateMinutes: 'private.ops.thresholds.slaScanLateMinutes',
-  privateOpsThresholdsWorkerHeartbeatStaleSeconds: 'private.ops.thresholds.workerHeartbeatStaleSeconds',
+  privateOpsThresholdsWorkerHeartbeatStaleSeconds: workerHeartbeatStaleSecondsSettingKey,
   privateOpsThresholdsClamavFailuresBeforeAlert: 'private.ops.thresholds.clamavFailuresBeforeAlert',
   // Package 5.2.3 (M11 B3): WebSocket emit rate alarms.
   privateOpsThresholdsWebsocketEmitWarnPerMinute: 'private.ops.thresholds.websocketEmitWarnPerMinute',

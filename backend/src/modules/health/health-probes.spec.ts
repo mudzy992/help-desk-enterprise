@@ -1,3 +1,4 @@
+import { workerHeartbeatIntervalMilliseconds } from '../integration-queue/worker-heartbeat.constants';
 import {
   CachedProbe,
   composeReadiness,
@@ -224,6 +225,12 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
       status: 'fail',
       heartbeatAgeSeconds: null,
     });
+  });
+
+  it('derives the future-skew policy from half the heartbeat writer cadence', () => {
+    expect(workerHeartbeatFutureSkewToleranceMs).toBe(
+      workerHeartbeatIntervalMilliseconds / 2,
+    );
   });
 
   it('rejects a worker heartbeat beyond the bounded future clock-skew allowance', () => {

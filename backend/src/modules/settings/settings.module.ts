@@ -5,6 +5,7 @@ import { SETTINGS_REGISTRY } from './settings.registry-token';
 import { SettingsRealtimeHub } from './settings-realtime.hub';
 import { SettingsRealtimeSubscriberService } from './settings-realtime.subscriber';
 import { SettingsService } from './settings.service';
+import { WorkerHeartbeatStaleThresholdCacheService } from './worker-heartbeat-stale-threshold-cache.service';
 
 @Module({
   providers: [
@@ -14,6 +15,7 @@ import { SettingsService } from './settings.service';
     },
     SettingsRealtimeHub,
     SettingsService,
+    WorkerHeartbeatStaleThresholdCacheService,
     // W3.25 (`BA-settings-02`): subscribes to changes committed by other instances.
     SettingsRealtimeSubscriberService,
   ],

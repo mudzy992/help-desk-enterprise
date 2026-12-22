@@ -3,6 +3,11 @@ import { settingCategoryIds } from '../setting-categories';
 import { settingKeys } from '../setting-keys';
 import { SettingsError } from '../settings.error';
 import type { SettingDefinition, SettingValue } from '../settings.types';
+import {
+  workerHeartbeatStaleSecondsDefault,
+  workerHeartbeatStaleSecondsMaximum,
+  workerHeartbeatStaleSecondsMinimum,
+} from '../worker-heartbeat-staleness';
 
 /** Paket 2.7 (§10): defaults, also used by the loader when a value is missing. */
 export const opsDefaults = {
@@ -14,7 +19,7 @@ export const opsDefaults = {
   http5xxMinCount: 20,
   http5xxMinPercent: 2,
   slaScanLateMinutes: 5,
-  workerHeartbeatStaleSeconds: 120,
+  workerHeartbeatStaleSeconds: workerHeartbeatStaleSecondsDefault,
   clamavFailuresBeforeAlert: 3,
   // Package 5.2.3 (M11 B3): per-minute WebSocket room emit thresholds.
   // The legacy group-legacy bucket emits one full ticket per change per
@@ -79,7 +84,7 @@ export const opsSettings: readonly SettingDefinition[] = [
   number(settingKeys.privateOpsThresholdsHttp5xxMinCount, ops, 'Minimum number of 5xx responses in 5 minutes before alarming (1-10000)', opsDefaults.http5xxMinCount, 1, 10_000),
   number(settingKeys.privateOpsThresholdsHttp5xxMinPercent, ops, 'Minimum share of 5xx responses in 5 minutes before alarming, in % (1-100)', opsDefaults.http5xxMinPercent, 1, 100),
   number(settingKeys.privateOpsThresholdsSlaScanLateMinutes, ops, 'Minutes without a successful SLA scan before a critical alarm (2-60)', opsDefaults.slaScanLateMinutes, 2, 60),
-  number(settingKeys.privateOpsThresholdsWorkerHeartbeatStaleSeconds, ops, 'Seconds without a worker heartbeat before a critical alarm (30-900)', opsDefaults.workerHeartbeatStaleSeconds, 30, 900),
+  number(settingKeys.privateOpsThresholdsWorkerHeartbeatStaleSeconds, ops, 'Seconds without a worker heartbeat before a critical alarm (30-900)', opsDefaults.workerHeartbeatStaleSeconds, workerHeartbeatStaleSecondsMinimum, workerHeartbeatStaleSecondsMaximum),
   number(settingKeys.privateOpsThresholdsClamavFailuresBeforeAlert, ops, 'Consecutive failed ClamAV checks (one per minute) before alarming (1-30)', opsDefaults.clamavFailuresBeforeAlert, 1, 30),
   number(settingKeys.privateOpsThresholdsWebsocketEmitWarnPerMinute, ops, 'WebSocket room emits per minute (cluster-wide, busiest room) that raises a WARNING (10-100000)', opsDefaults.websocketEmitWarnPerMinute, 10, 100_000),
   number(settingKeys.privateOpsThresholdsWebsocketEmitCriticalPerMinute, ops, 'WebSocket room emits per minute (cluster-wide, busiest room) that raises a CRITICAL alarm (20-200000)', opsDefaults.websocketEmitCriticalPerMinute, 20, 200_000),

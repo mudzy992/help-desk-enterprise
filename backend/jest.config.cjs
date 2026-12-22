@@ -4,12 +4,13 @@ module.exports = {
   rootDir: 'src',
   testRegex: '.*\\.spec\\.ts$',
   transform: {
-    '^.+\\.ts$': [
+    '^.+\\.[tj]s$': [
       'ts-jest',
       {
         tsconfig: {
           module: 'commonjs',
           moduleResolution: 'node',
+          allowJs: true,
           esModuleInterop: true,
           strict: true,
           experimentalDecorators: true,
@@ -18,6 +19,11 @@ module.exports = {
       },
     ],
   },
+  // The security-fixed htmlparser2/domutils versions are ESM-only. Transform
+  // this small dependency stack for Jest's Node 22 CJS runtime.
+  transformIgnorePatterns: [
+    '/node_modules/(?!((htmlparser2|domutils|domhandler|domelementtype|entities|dom-serializer))/)',
+  ],
   // The generated Prisma client imports its own files with a `.js` suffix (ESM style).
   moduleNameMapper: { '^(\\.{1,2}/.*)\\.js$': '$1' },
   testEnvironment: 'node',

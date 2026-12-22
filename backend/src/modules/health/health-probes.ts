@@ -1,3 +1,6 @@
+import { workerHeartbeatIntervalMilliseconds } from '../integration-queue/worker-heartbeat.constants';
+import { workerHeartbeatStaleSecondsDefault } from '../settings/worker-heartbeat-staleness';
+
 /*
   W1.10 (`BA-xcut-12`): readiness that proves more than "a connection opened".
 
@@ -75,10 +78,12 @@ export type WorkerProbeResult = {
 
 export const readinessTimeouts = { databaseMs: 2_000, redisMs: 1_000, writeMs: 2_000 } as const;
 export const readinessCacheMs = 5_000;
-/** Paket 2.7 §10 `ops.thresholds.workerHeartbeatStaleSeconds` default. */
-export const defaultWorkerHeartbeatStaleSeconds = 120;
-/** Small allowance for wall-clock drift; a farther-future heartbeat is not evidence of liveness. */
-export const workerHeartbeatFutureSkewToleranceMs = 5_000;
+/** Default from `private.ops.thresholds.workerHeartbeatStaleSeconds`. */
+export const defaultWorkerHeartbeatStaleSeconds =
+  workerHeartbeatStaleSecondsDefault;
+/** Half of the 10-second writer cadence: bounded skew must stay below one full write period. */
+export const workerHeartbeatFutureSkewToleranceMs =
+  workerHeartbeatIntervalMilliseconds / 2;
 /** Ops watchdog / health card: absorb brief Redis misses (eviction blip, reconnect). */
 export const workerHeartbeatReadAttempts = 3;
 export const workerHeartbeatReadDelayMs = 150;
@@ -282,7 +287,12 @@ export function evaluateWorkerHeartbeat(input: {
   readonly staleSeconds: number;
 }): WorkerProbeResult {
   const at = input.lastHeartbeatAt === null ? Number.NaN : Date.parse(input.lastHeartbeatAt);
-  if (!Number.isFinite(at) || !Number.isFinite(input.nowMs)) {
+  if (
+    !Number.isFinite(at) ||
+    !Number.isFinite(input.nowMs) ||
+    !Number.isSafeInteger(input.staleSeconds) ||
+    input.staleSeconds < 1
+  ) {
     return { status: 'fail', heartbeatAgeSeconds: null };
   }
 
@@ -292,7 +302,10 @@ export function evaluateWorkerHeartbeat(input: {
   }
 
   const age = Math.max(0, Math.round(ageMs / 1000));
-  return { status: age <= input.staleSeconds ? 'ok' : 'fail', heartbeatAgeSeconds: age };
+  return {
+    status: ageMs <= input.staleSeconds * 1000 ? 'ok' : 'fail',
+    heartbeatAgeSeconds: age,
+  };
 }
 
 /** Caches the probe promise for `ttlMs`; pending work stays single-flight after expiry. */

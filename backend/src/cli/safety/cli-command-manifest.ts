@@ -186,11 +186,11 @@ export const cliCommandManifest = Object.freeze({
       boundary: 'Inventory/repair is keyset-paged and compare-and-set with read-back proof; preserve key-id confirmation and encrypted-value secrecy.',
     },
     {
-      commandVersion: 1,
+      commandVersion: 2,
       command: 'worker-health', source: 'src/cli/worker-health.ts', mode: 'health', database: false,
       packageScripts: [], budget: short,
       operations: { probe: 'health' }, safety: 'health-only',
-      boundary: 'Docker health probe performs two bounded Redis reads with the existing four-second deadline; no database target or approval is applicable.',
+      boundary: 'Docker health probe performs one bounded three-key Redis MGET within the existing four-second deadline; the configured stale threshold is mirrored from AppSetting, with no database target or approval.',
     },
   ]),
   supportFiles: Object.freeze([
