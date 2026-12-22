@@ -221,8 +221,9 @@ Nije dokazano:
 ## 15. Ključne ispravke
 
 - **01:** DB driver deadline/transaction bound, Redis owned socket cancellation i AbortSignal ugovor — implementirano i zatvoreno u W9.1 uz zeleni realni PostgreSQL/Redis CI integration dokaz.
-- **02:** single-flight/overlap `CachedProbe` preko isteka TTL-a — ostaje otvoreno za W9.2; nije izmijenjeno u W9.1.
-- **03–05:** future-skew reject, jedinstveni threshold source i setup-exempt worker ruta.
+- **02:** single-flight/overlap `CachedProbe` preko isteka TTL-a — implementirano i zatvoreno u W9.2 nakon zelenog PR CI-ja; detalji u [paketu 497](../implementation/497-w92-ba-health-02-cached-probe-single-flight.md).
+- **03 (W9.3, u toku):** implementacija odbacuje heartbeat više od fiksnih 5.000 ms u budućnosti, a tačno 5.000 ms ostaje prihvatljivo. §7 traži „mali” clock-skew prozor bez numeričke vrijednosti; pregledani resolver precedent veže future toleranciju za stale prag, pa W9.3 koristi užu nezavisnu granicu. Red/green i lokalni gateovi su zeleni; BA-health-03 ostaje otvoren do PR CI acceptancea. Detalji: [paket 498](../implementation/498-w93-ba-health-03-future-heartbeat-rejection.md).
+- **04–05:** jedinstveni threshold source i setup-exempt worker ruta.
 - **06–08:** schema sentinel, potrebni Redis capability check te startup/drain readiness state.
 - **09,11,13:** network/edge limit, no-store headers i minimalni aggregate public signal.
 - **10,12,14:** controller/deployment/load testovi, monotonic cache clock, jitter i probe telemetry.

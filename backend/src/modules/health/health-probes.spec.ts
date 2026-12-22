@@ -7,6 +7,7 @@ import {
   readinessTimeouts,
   readinessDegradedReason,
   resolveReadinessStatus,
+  workerHeartbeatFutureSkewToleranceMs,
   withTimeout,
   withWebsocketAdapterHealth,
   type ReadinessChecks,
@@ -211,7 +212,7 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
     expect(calls).toBe(2);
   });
 
-  it('worker heartbeat: fresh → ok, stale or missing → fail', () => {
+  it('worker heartbeat: fresh is ok; stale, missing, or malformed is fail-closed', () => {
     const now = Date.parse('2026-09-28T12:00:00Z');
     expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: '2026-09-28T11:59:50Z', nowMs: now, staleSeconds: 120 })).toEqual({
       status: 'ok',
@@ -219,7 +220,34 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
     });
     expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: '2026-09-28T11:57:00Z', nowMs: now, staleSeconds: 120 }).status).toBe('fail');
     expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: null, nowMs: now, staleSeconds: 120 })).toEqual({ status: 'fail', heartbeatAgeSeconds: null });
-    expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: 'garbage', nowMs: now, staleSeconds: 120 }).status).toBe('fail');
+    expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: 'garbage', nowMs: now, staleSeconds: 120 })).toEqual({
+      status: 'fail',
+      heartbeatAgeSeconds: null,
+    });
+  });
+
+  it('rejects a worker heartbeat beyond the bounded future clock-skew allowance', () => {
+    const now = Date.parse('2026-09-28T12:00:00Z');
+    const staleSeconds = 120;
+    const toleratedFuture = new Date(now + workerHeartbeatFutureSkewToleranceMs).toISOString();
+    const excessiveFuture = new Date(now + workerHeartbeatFutureSkewToleranceMs + 1).toISOString();
+
+    expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: toleratedFuture, nowMs: now, staleSeconds })).toEqual({
+      status: 'ok',
+      heartbeatAgeSeconds: 0,
+    });
+    expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: excessiveFuture, nowMs: now, staleSeconds })).toEqual({
+      status: 'fail',
+      heartbeatAgeSeconds: null,
+    });
+  });
+
+  it('fails closed if the evaluator clock is not finite', () => {
+    expect(evaluateWorkerHeartbeat({
+      lastHeartbeatAt: '2026-09-28T12:00:00.000Z',
+      nowMs: Number.NaN,
+      staleSeconds: 120,
+    })).toEqual({ status: 'fail', heartbeatAgeSeconds: null });
   });
 
   it('repeated timed-out work leaves no active operation after each abort', async () => {
