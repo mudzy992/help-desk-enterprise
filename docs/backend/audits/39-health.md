@@ -12,11 +12,13 @@
 
 Baseline je **5,64/10**. Osnova je razumna: liveness ne zavisi od eksternih sistema; readiness zahtijeva i bazu i Redis; greške ne iznose hostove/poruke; neuspjeh vraća 503; probe imaju vremenski budžet; burstovi se dedupliciraju petosekundnim per-instance cacheom; heartbeat je TTL-ovan i nedostajući/nevalidan/stale timestamp pada; direktni suite je 6/6 zelen.
 
-Kritični problem je da `withTimeout()` samo prestaje čekati kroz `Promise.race`, ali ne otkazuje originalnu DB/Redis operaciju. Javni readiness endpoint svakih pet sekundi može pokrenuti novu operaciju dok prethodne ostaju blokirane. Kod hung mreže/drivera to akumulira Prisma pool work/Redis zahtjeve i može pretvoriti dependency incident ili probe flood u iscrpljenje resursa upravo u procesu koji treba ostati dijagnostički dostupan. Timeout nije stvarni execution deadline.
+Na baselineu audita, `withTimeout()` je samo prestajao čekati kroz `Promise.race`, ali nije otkazivao originalnu DB/Redis operaciju. Javni readiness endpoint svakih pet sekundi mogao je pokrenuti novu operaciju dok prethodne ostaju blokirane. Kod hung mreže/drivera to je akumuliralo Prisma pool work/Redis zahtjeve i moglo pretvoriti dependency incident ili probe flood u iscrpljenje resursa upravo u procesu koji treba ostati dijagnostički dostupan. Timeout nije bio stvarni execution deadline.
+
+W9.1 (`BA-health-01`) sada prosljeđuje `AbortSignal`, ograničava PostgreSQL rad lokalnim `statement_timeout`-om i transaction/pool limitima te Redis readiness rad obavlja na isključivoj vezi koja se zatvara na abort. Jedinični red/green dokaz i stvarni PostgreSQL/Redis cancellation + recovery suiteovi nalaze se u [paketu 496](../implementation/496-w91-ba-health-01-probe-cancellation.md). PR CI retry `51056443190` i disposable PostgreSQL + Redis job `157641582802` prošli su; nalaz je zatvoren u W9.1. Lokalno integracijsko okruženje nije dostupno, pa je CI integration job dokaz.
 
 Dodatno, worker evaluator timestamp iz budućnosti pretvara u age 0, pa budući/korumpirani heartbeat može označavati mrtav worker zdravim dok zidni sat ne stigne timestamp. `/health/worker` koristi hardkodiranih 120 sekundi umjesto konfigurisanog `private.ops.thresholds.workerHeartbeatStaleSeconds`, zbog čega javni/Docker i administrativni health mogu proturječiti. Ruta nije setup-gate exempt, pa tokom setupa ili DB outagea može vratiti setup/DB odgovor umjesto worker stanja. Readiness `SELECT 1` i Redis `PING` dokazuju konekciju, ne schema/migration kompatibilnost, write sposobnost, BullMQ tok niti startup/drain stanje.
 
-Nema rate limita/edge politike, `Cache-Control: no-store`, failure logging/metrika u modulu, controller HTTP testova, Docker contract testa ni cancellation/resource-leak testa. Popravke nisu implementirane.
+I dalje nedostaju rate limit/edge politika, `Cache-Control: no-store`, lokalno failure logging/metrika, controller HTTP testovi i Docker contract test. W9.1 je dodao cancellation/unit i stvarnu PostgreSQL/Redis acceptance matricu te zatvorio `BA-health-01` nakon zelenog CI integracijskog dokaza. Ostali audit nalazi se ne mijenjaju.
 
 ## 2. Opseg i inventar
 
@@ -66,7 +68,7 @@ Readiness rezultat se cacheira pet sekundi. To štiti dependencyje od burstova, 
 
 ## 5. Timeout bez otkazivanja — P1
 
-`withTimeout` koristi `Promise.race([work(), timer])` i čisti samo timer. Kada timer pobijedi, `work()` nastavlja raditi. Ne prima `AbortSignal`, ne koristi driver query timeout i ne prekida socket/request.
+Na baselineu je `withTimeout` koristio `Promise.race([work(), timer])` i čistio samo timer. Kada je timer pobjeđivao, `work()` nastavljao je raditi. Helper nije primao `AbortSignal`, nije koristio driver query timeout i nije prekidao socket/request.
 
 Posljedice:
 
@@ -78,11 +80,13 @@ Posljedice:
 6. naknadni business requestovi mogu ostati bez pool kapaciteta;
 7. probe timeout stvara lažan osjećaj da je resource budget zatvoren.
 
-Potrebni su stvarni DB `statement_timeout`/query deadline i cancellable Redis command/socket timeout. Generic helper treba prihvatiti `AbortSignal` i dokumentovati da samo abort-aware work daje hard deadline. Concurrent probe mora imati single-flight sve dok se underlying work stvarno ne završi ili ne otkaže; ne smije se nakon TTL-a pokrenuti nova instanca dok prethodna curi.
+W9.1 zatvara `BA-health-01` za javne readiness DB/Redis probeove: generic helper prosljeđuje `AbortSignal`; javni DB probeovi koriste PostgreSQL `statement_timeout=1000ms`, Prisma `maxWait=500ms` i transaction timeout `1250ms`; Redis `PING`/heartbeat/queue probeovi koriste owned socket koji se zatvara pri abortu. Signal je kooperativan i driver deadline ostaje stvarna DB granica. Red/green test i real PostgreSQL/Redis cancellation + recovery suiteovi prošli su u PR CI runu `51056443190` (job `157641582802`); potpuni dokazi su u [paketu 496](../implementation/496-w91-ba-health-01-probe-cancellation.md).
+
+Preklapanje nakon TTL-a je odvojeni `BA-health-02`: `CachedProbe` nije mijenjan u W9.1. Njegov single-flight/in-flight lifecycle ostaje za W9.2; W9.1 ne tvrdi da je riješio novu probu koja započne dok prethodna još čeka.
 
 ## 6. Ponašanje CachedProbe-a
 
-`CachedProbe` cacheira Promise sa timestampom prije završetka. Unutar TTL-a pravilno spaja concurrent monitore. Nakon isteka TTL-a pokreće novu probu čak i ako je prethodni Promise još pending. U kombinaciji s neotkazivim workom ovo je dio P1 lanca.
+`CachedProbe` cacheira Promise sa timestampom prije završetka. Unutar TTL-a pravilno spaja concurrent monitore. Nakon isteka TTL-a pokreće novu probu čak i ako je prethodni Promise još pending. Na baselineu je neotkazivi work činio dio P1 lanca; W9.1 sada ograničava/otkazuje DB/Redis rad javnih health ruta, ali ne mijenja ponašanje `CachedProbe`. Samo preklapanje ostaje `BA-health-02` za W9.2.
 
 Cache je per-process. Horizontalno skaliranje znači po jedan DB/Redis probe po instanci svakih pet sekundi, što je očekivano za instance readiness, ali vanjski flood i dalje prolazi kroz cijeli Nest/HTTP middleware stack. Cache nema jitter; više replika/orchestrator pollova može sinhronizovano udariti dependencyje.
 
@@ -143,6 +147,8 @@ Ops-health ima bogatije signale, ali javni readiness code ne emituje vlastiti do
 
 ## 12. Dokazi testiranja
 
+**Audit baseline (2026-10-23):**
+
 Pokrenuto:
 
 ```bash
@@ -176,6 +182,8 @@ Nije dokazano:
 - startup/drain transition;
 - schema mismatch i Redis write/BullMQ degradation.
 
+**W9.1 addendum (2026-10-29):** regresijski testovi na baznom `health-probes.ts` iz SHA `0df851c6e83f286d13780a5de56b7f426c4064b9` dali su **11/14 prošlo, 3 palo**; nakon popravke lokalni health skup je **5 suiteova / 34 testa passed**, uz **2 integracijska suitea / 6 testova skipped** jer nema lokalnog PostgreSQL/Redis okruženja. Prvi PR CI `51050901026` pokrenuo je disposable integraciju (**160/161 suite prošao**) i otkrio samo pogrešno očekivanje testnog API-ja `Queue.getJob()` (`undefined`, ne `null`); greška je ispravljena. Retry na CI-tested kodu `70eee3826de70c13d68644adbd96fab8355f91bd` prošao je: PR CI `51056443190`, real PostgreSQL + Redis job `157641582802` **success** (28m49s; svi 161 registrirani suiteovi završeni bez greške), CI gate `157666157415` **success**; Perf smoke `51056443185` / job `157641379727` **success**. Mapirani E2E critical flows job `157645411332` prošao je **28/28, 0 failed/flaky/skipped**, ali je zabilježio 2 runner-side `/health` timeouta u završnoj probi; nijedan test nije pao, pa je to zabilježeno kao infrastrukturalno upozorenje, ne W9.1 regresija. Detalji svih jobova i preskakanja su u paketu 496.
+
 ## 13. Pozitivni nalazi
 
 1. Liveness je pravilno odvojen od dependency readinessa.
@@ -195,7 +203,7 @@ Nije dokazano:
 
 | ID           | Severity | Nalaz                                                                                              | Status   |
 | ------------ | -------- | -------------------------------------------------------------------------------------------------- | -------- |
-| BA-health-01 | P1       | `withTimeout` ne otkazuje DB/Redis operaciju; javna periodična provjera može gomilati zaglavljene operacije     | otvoreno |
+| BA-health-01 | P1       | `withTimeout` ne otkazuje DB/Redis operaciju; javna periodična provjera može gomilati zaglavljene operacije     | zatvoreno (W9.1) |
 | BA-health-02 | P2       | CachedProbe pokreće novu operaciju nakon TTL-a iako prethodna provjera još čeka          | otvoreno |
 | BA-health-03 | P2       | Vremenska oznaka signala radnika iz budućnosti svodi se na starost nula i može prikriti neaktivan proces                        | otvoreno |
 | BA-health-04 | P2       | Krajnja tačka/CLI radnika koristi fiksnih 120 s i može odstupati od konfigurisanog praga signala rada         | otvoreno |
@@ -212,7 +220,8 @@ Nije dokazano:
 
 ## 15. Ključne ispravke
 
-- **01–02:** stvarni driver deadlines/cancellation, AbortSignal ugovor i single-flight do underlying completiona.
+- **01:** DB driver deadline/transaction bound, Redis owned socket cancellation i AbortSignal ugovor — implementirano i zatvoreno u W9.1 uz zeleni realni PostgreSQL/Redis CI integration dokaz.
+- **02:** single-flight/overlap `CachedProbe` preko isteka TTL-a — ostaje otvoreno za W9.2; nije izmijenjeno u W9.1.
 - **03–05:** future-skew reject, jedinstveni threshold source i setup-exempt worker ruta.
 - **06–08:** schema sentinel, potrebni Redis capability check te startup/drain readiness state.
 - **09,11,13:** network/edge limit, no-store headers i minimalni aggregate public signal.
@@ -275,3 +284,9 @@ Unit/integration/deployment/load testovi zeleni na finalnom SHA-u; dokazati DB/R
 10. Controller, cancellation, deployment i load matrica prolaze.
 
 Modul ima korisnu i uglavnom pravilno razdvojenu osnovu, ali timeout koji ne otkazuje work je ozbiljna operativna zamka. Health check ne smije tokom incidenta postati izvor dodatnog incidenta. Iskren baseline je **5,64/10**.
+
+## 19. W9.1 status — `BA-health-01` (2026-10-29)
+
+Kod sada abortuje readiness Redis veze i stavlja PostgreSQL probeove pod statement/transaction limite. Regresijski red/green dokaz, unit suiteovi, lokalno preskočena integracija, migration status i E2E odluka dokumentovani su u [paketu 496](../implementation/496-w91-ba-health-01-probe-cancellation.md). `CachedProbe` nije izmijenjen: `BA-health-02` ostaje otvoren za W9.2.
+
+**Status zatvaranja:** `BA-health-01` je `zatvoreno (W9.1)` nakon zelenog PR CI-ja i stvarnog PostgreSQL + Redis integration joba: [`51056443190`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51056443190), PG/Redis job `157641582802`, CI gate `157666157415`. Prvi pokušaj `51050901026` i jedina assertion korekcija dokumentovani su u [paketu 496](../implementation/496-w91-ba-health-01-probe-cancellation.md). `BA-health-02` ostaje zaseban i otvoren za W9.2.

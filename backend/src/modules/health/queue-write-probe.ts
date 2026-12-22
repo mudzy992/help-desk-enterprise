@@ -1,6 +1,9 @@
-import type { Queue } from 'bullmq';
+import { Queue } from 'bullmq';
+import type Redis from 'ioredis';
 import { randomUUID } from 'node:crypto';
+import { integrationQueueName } from '../integration-queue/integration-queue.constants';
 import { readinessDegradedReason } from './health-probes';
+import { withReadinessRedisProbe } from './readiness-redis-probe';
 
 /*
   W1.10 (`BA-xcut-12`): "can a job be added?" — the queue half of the finding.
@@ -68,13 +71,54 @@ export async function probeQueueWrite(
   }
 }
 
-/** Adapts a `bullmq` `Queue` to the probe shape the controller injects. */
-export function queueProbeDependencies(queue: Queue): ReadinessQueueProbeDependencies {
+/**
+ * Runs BullMQ readiness work on an owned Redis socket, never the application's
+ * shared producer connection. Aborting the outer probe closes this socket and
+ * rejects any in-flight add/get/remove command.
+ */
+export async function probeQueueWriteOnIsolatedRedis(input: {
+  readonly source: Redis;
+  readonly signal: AbortSignal;
+  readonly timeoutMs: number;
+  readonly queuePrefix?: string;
+  readonly queueName?: string;
+  /** Stable for this API process so a lost add acknowledgement cannot multiply jobs. */
+  readonly probeJobId: string;
+}): Promise<void> {
+  await withReadinessRedisProbe(
+    input.source,
+    input.signal,
+    input.timeoutMs,
+    async (client) => {
+      const queue = new Queue(input.queueName ?? integrationQueueName, {
+        connection: client,
+        prefix: input.queuePrefix ?? 'bull',
+        skipVersionCheck: true,
+        skipMetasUpdate: true,
+      });
+      queue.on('error', () => undefined);
+      try {
+        await queue.waitUntilReady();
+        await probeQueueWrite(queueProbeDependencies(queue, input.probeJobId));
+      } finally {
+        await queue.close().catch(() => undefined);
+      }
+    },
+    { keyPrefix: 'none' },
+  );
+}
+
+/** Adapts a `bullmq` `Queue` to the probe shape used by the health controller. */
+export function queueProbeDependencies(
+  queue: Queue,
+  stableJobId?: string,
+): ReadinessQueueProbeDependencies {
   return {
     add: (name, data) =>
       queue.add(name, data, {
-        // A probe job must never be retried, and must expire on its own if the
-        // process dies between `add` and `remove`.
+        // Reusing one process-local ID makes a late script/response-loss retry
+        // idempotent. The probe job is still removed on every observed success.
+        ...(stableJobId === undefined ? {} : { jobId: stableJobId }),
         attempts: 1,
         removeOnComplete: true,
         removeOnFail: true,

@@ -1692,7 +1692,7 @@
     {
       "id": "BA-health-01",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W9.1)",
       "source": "39-health.md",
       "owner": "WS-G",
       "wave": 9

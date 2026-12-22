@@ -1,8 +1,8 @@
 # Backend implementacijski master plan
 
 **Status:** aktivan — paketni closeout nije isto što i zatvaranje cijelog vala. Presjek po izvornim audit-nalazima i trenutno stanje nalaze se ispod.<br>
-**Datum ažuriranja:** 2026-12-15<br>
-**Ulaz:** 44 audit-izvora, 700 jedinstvenih nalaza; aktuelne zbirove drži [generisani blok](#zbirni-status-generisano). Izvorne tabele, plan i globalni registar su usklađeni na 478 zatvoreno / 222 otvoreno; historijske razlike su sačuvane u [audit README-u](audits/README.md#trenutni-status-nalaza-i-kompletni-scopeovi).<br>
+**Datum ažuriranja:** 2026-10-29<br>
+**Ulaz:** 44 audit-izvora, 700 jedinstvenih nalaza; aktuelne zbirove drži [generisani blok](#zbirni-status-generisano). Izvorne tabele, plan i globalni registar su usklađeni na 483 zatvoreno / 217 otvoreno nakon W9.1 closeouta; historijske razlike su sačuvane u [audit README-u](audits/README.md#trenutni-status-nalaza-i-kompletni-scopeovi).<br>
 **Cilj:** sigurno, dokazivo i fazno zatvaranje 175 P1, 372 P2 i 153 P3 nalaza
 
 ## Trenutni status, tumačenje završetka i handoff (Val 6 closeout)
@@ -24,7 +24,7 @@ Ovaj master plan je kanonski za **redoslijed, sadržaj valova/paketa, zbirni sta
 | 6   | 17–21, 28–29 (notifications, websocket, integration queue, inbound email, on-call, announcements, status-page) | W6 paketi i [owner-directed closeout](implementation/226-val6-owner-directed-closeout.md) | 111 / 111 | 0 (0/0/0) | Svi izvorni nalazi zatvoreni; posljednjih 10 uz vlasničko prihvatanje nedokazanih scenarija. Puni CI `43430133509` ostaje failure; zasebni [WebSocket reaudit](implementation/227-websocket-reaudit-live-refresh.md) je follow-up, ne dokaz zatvaranja svih njegovih nalaza. |
 | 7   | 22–27 (assets, problems, changes, knowledge-base, reports, search)                                             | Closeouti W7.1–W7.114 u `implementation/` (dnevnik: §11)                                  | 111 / 111 | 0 (0/0/0) | **Val 7 je završen**; svih šest modula zatvoreno, nema P1 ni P2 u valu.                                                                                                                                                                                                      |
 | 8   | 31–38 (install, setup, policy packs, onboarding, directory sync, Teams, extension, branding)                   | Nema još W8.x paketa                                                                      | 0 / 148 | 148 (41/76/31) | Planiran, nije započet; detalji u §12.                                                                                                                                                                                                                                       |
-| 9   | 39–42 (provjera zdravlja, vidljivost sistema, operativno zdravlje, dokumentacija)                              | Planski paket W9.0 dovršen; W9.x nije započet                                            | 1 / 71 | 70 (13/39/18) | `BA-docs-01` zatvoren je ranijim paketom; preostalih 70 nalaza čeka realizaciju po matrici iz plana izvršenja.                                                                                                                                                                |
+| 9   | 39–42 (provjera zdravlja, vidljivost sistema, operativno zdravlje, dokumentacija)                              | W9.0 dovršen; W9.1 (`BA-health-01`) zatvoren nakon PR CI + real PG/Redis pass; W9.2 nije započet | 2 / 71 | 69 (12/39/18) | `BA-docs-01` je ranije zatvoren. W9.1 ima red/green regresijski dokaz, lokalne gateove, stvarni PostgreSQL + Redis integration i mapirani E2E; prvi integracijski pokušaj `51050901026` padao je samo na ispravljenoj `Queue.getJob()` assertion semantici, retry `51056443190` je zelen (PG/Redis job `157641582802`, CI gate `157666157415`). W9.2 (`BA-health-02`) ostaje sljedeći. [Paket 496](implementation/496-w91-ba-health-01-probe-cancellation.md). |
 | 10  | CLI, data-repair i migration closure; završni cross-cutting workstream bez novog BA ID bucket-a                | Nema W10.x paketa                                                                         |                                 — |                   — | Planiran nakon zatvaranja W1–W9 scopeova; ciljna baza/migracije ostaju van ovog handoffa.                                                                                                                                                                                    |
 | 11  | full regression, recovery drill, rescore i završni acceptance/release gate; nema direktnog BA wave assignmenta | Nema W11 gate-a u toku                                                                    |                                 — |                   — | Posljednji gate; njegov prolaz uz niže navedene kriterije znači da je audit implementacija završena.                                                                                                                                                                         |
 
@@ -41,8 +41,8 @@ iz 44 audit tabele; ručno uređivanje pada na `audit:traceability` u CI-ju i u 
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **700** (P1 175 · P2 372 · P3 153)
-- Zatvoreno: **482**
-- Otvoreno: **218** (P1 54 / P2 115 / P3 49)
+- Zatvoreno: **483**
+- Otvoreno: **217** (P1 53 / P2 115 / P3 49)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->
 
@@ -1041,15 +1041,15 @@ Prije prvog paketa napraviti W8 plan vođen zavisnostima, sa primarnim ownerom, 
 
 ## 13. Val 9 — provjera zdravlja, vidljivost sistema, operativno zdravlje i dokumentacija
 
-**Stanje:** planski paket W9.0 definisan je u [495](implementation/495-w90-val9-execution-plan.md); implementacija W9.x još nije počela. Generisani plan pokazuje **1/71 zatvoreno, 70 otvorenih (13 P1, 39 P2, 18 P3)**. `BA-docs-01` zatvoren je ranijim W2.7 paketom, ostaje u popisu Vala 9 i ne dobija novi W9.x broj.
+**Stanje (2026-10-29):** W9.0 plan je definisan i W9.1 (`BA-health-01`) zatvoren nakon zelenog PR CI-ja i stvarne PostgreSQL/Redis integracije; detalji su u [495](implementation/495-w90-val9-execution-plan.md) i [496](implementation/496-w91-ba-health-01-probe-cancellation.md). Generisani plan pokazuje **2/71 zatvoreno, 69 otvorenih (12 P1, 39 P2, 18 P3)**. `BA-docs-01` zatvoren je ranijim W2.7 paketom, ostaje u popisu Vala 9 i ne dobija novi W9.x broj. W9.2 (`BA-health-02`) je sljedeći i nije započet.
 
 | Audit izvor                                        | Zatvoreno / ukupno | Otvoreno |
 | -------------------------------------------------- | -----------------: | -------: |
-| [`39 — health`](audits/39-health.md)               |               0/14 |       14 |
+| [`39 — health`](audits/39-health.md)               |               1/14 |       13 |
 | [`40 — observability`](audits/40-observability.md) |               0/18 |       18 |
 | [`41 — ops-health`](audits/41-ops-health.md)       |               0/24 |       24 |
 | [`42 — docs`](audits/42-docs.md)                   |               1/15 |       14 |
-| **Val 9 ukupno**                                   |           **1/71** |   **70** |
+| **Val 9 ukupno**                                   |           **2/71** |   **69** |
 
 Izvršavati W9 prema ugovorima za provjeru zdravlja, strukturisanim zapisima i tragovima, ograničenim mjernim pokazateljima te zahtjevima za upozorenja, oporavak i operativna uputstva iz audita 39–42, prema redoslijedu i dokazima u planu W9.0. Paketi moraju dokazati oporavak upozorenja i rad više instanci; ne svoditi ih na dodavanje mjernih pokazatelja bez operativnog prihvatanja.
 

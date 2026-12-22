@@ -1,6 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../generated/prisma/client';
 import { probeDatabaseWrite } from './database-write-probe';
+import { runReadinessDatabaseProbe } from './readiness-database-probe';
 
 /*
   W1.10 (`BA-xcut-12`), real PostgreSQL: `/health/ready` used to prove only that a
@@ -49,6 +50,28 @@ describeIfDatabase('readiness database write probe (PostgreSQL, W1.10)', () => {
   it('is repeatable, so a monitor polling every few seconds cannot collide', async () => {
     await expect(probeDatabaseWrite(prisma, 'it-run-2')).resolves.toBeUndefined();
     await expect(probeDatabaseWrite(prisma, 'it-run-2')).resolves.toBeUndefined();
+  });
+
+  it('PostgreSQL cancels a slow probe statement and the pool recovers (W9.1)', async () => {
+    const startedAt = Date.now();
+    await expect(
+      runReadinessDatabaseProbe(
+        prisma,
+        (tx) => tx.$queryRawUnsafe('SELECT pg_sleep(10)'),
+        {
+          policy: {
+            maxWaitMs: 500,
+            statementTimeoutMs: 100,
+            transactionTimeoutMs: 1_000,
+          },
+        },
+      ),
+    ).rejects.toThrow();
+    expect(Date.now() - startedAt).toBeLessThan(1_500);
+
+    // The same Prisma pool remains usable after the server-side cancellation.
+    const rows = await prisma.$queryRawUnsafe<Array<{ value: number }>>('SELECT 1 AS value');
+    expect(rows[0]?.value).toBe(1);
   });
 
   /*

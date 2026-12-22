@@ -4,6 +4,7 @@ import {
   evaluateWorkerHeartbeat,
   probeReadiness,
   readWorkerHeartbeatValue,
+  readinessTimeouts,
   readinessDegradedReason,
   resolveReadinessStatus,
   withTimeout,
@@ -145,12 +146,52 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
     });
   });
 
-  it('a hanging dependency fails by timeout instead of hanging the probe', async () => {
+  it('a hanging dependency is cancelled at its timeout instead of outliving the probe', async () => {
     jest.useFakeTimers();
+    let cancelled = 0;
+    let signal: AbortSignal | undefined;
     try {
-      const pending = probeReadiness({ pingDatabase: () => new Promise(() => undefined), pingRedis: () => Promise.resolve('PONG') });
-      await jest.advanceTimersByTimeAsync(2_100);
-      await expect(pending).resolves.toMatchObject({ status: 'fail', checks: { database: 'fail', redis: 'ok' } });
+      const pending = probeReadiness({
+        pingDatabase: (currentSignal?: AbortSignal) => new Promise((resolve) => {
+          signal = currentSignal;
+          currentSignal?.addEventListener('abort', () => {
+            cancelled += 1;
+            resolve(undefined);
+          }, { once: true });
+        }),
+        pingRedis: () => Promise.resolve('PONG'),
+      });
+      const outcome = expect(pending).resolves.toMatchObject({
+        status: 'fail',
+        checks: { database: 'fail', redis: 'ok' },
+      });
+      await jest.advanceTimersByTimeAsync(readinessTimeouts.databaseMs);
+      await outcome;
+      expect(signal?.aborted).toBe(true);
+      expect(cancelled).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('withTimeout aborts the underlying work when its deadline expires', async () => {
+    jest.useFakeTimers();
+    let active = 0;
+    let cancelled = 0;
+    try {
+      const pending = withTimeout((signal?: AbortSignal) => new Promise<void>((resolve) => {
+        active += 1;
+        signal?.addEventListener('abort', () => {
+          active -= 1;
+          cancelled += 1;
+          resolve();
+        }, { once: true });
+      }), 25);
+      const rejection = expect(pending).rejects.toThrow('timeout after 25 ms');
+      await jest.advanceTimersByTimeAsync(25);
+      await rejection;
+      expect(cancelled).toBe(1);
+      expect(active).toBe(0);
     } finally {
       jest.useRealTimers();
     }
@@ -179,6 +220,42 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
     expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: '2026-09-28T11:57:00Z', nowMs: now, staleSeconds: 120 }).status).toBe('fail');
     expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: null, nowMs: now, staleSeconds: 120 })).toEqual({ status: 'fail', heartbeatAgeSeconds: null });
     expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: 'garbage', nowMs: now, staleSeconds: 120 }).status).toBe('fail');
+  });
+
+  it('repeated timed-out work leaves no active operation after each abort', async () => {
+    jest.useFakeTimers();
+    let active = 0;
+    let maximumActive = 0;
+    let cancelled = 0;
+    const runHangingProbe = () =>
+      withTimeout((signal?: AbortSignal) => new Promise<void>((resolve) => {
+        active += 1;
+        maximumActive = Math.max(maximumActive, active);
+        signal?.addEventListener('abort', () => {
+          active -= 1;
+          cancelled += 1;
+          resolve();
+        }, { once: true });
+      }), 1_000);
+
+    try {
+      const first = runHangingProbe();
+      const firstRejection = expect(first).rejects.toThrow('timeout after 1000 ms');
+      await jest.advanceTimersByTimeAsync(1_000);
+      await firstRejection;
+      expect(active).toBe(0);
+
+      const second = runHangingProbe();
+      const secondRejection = expect(second).rejects.toThrow('timeout after 1000 ms');
+      await jest.advanceTimersByTimeAsync(1_000);
+      await secondRejection;
+
+      expect(cancelled).toBe(2);
+      expect(active).toBe(0);
+      expect(maximumActive).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('CachedProbe runs once per TTL window', async () => {

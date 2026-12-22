@@ -13,7 +13,9 @@ import { readAuditAnchorRuntimeStatus } from '../audit-log/audit-anchor-runtime.
 import { WebsocketAdapterHealthService } from '../websocket/websocket-adapter-health.service';
 import { readE2ETargetAttestation } from '../../common/database/e2e-target-attestation';
 import { probeDatabaseWrite } from './database-write-probe';
-import { probeQueueWrite, queueProbeDependencies } from './queue-write-probe';
+import { runReadinessDatabaseProbe } from './readiness-database-probe';
+import { probeQueueWriteOnIsolatedRedis } from './queue-write-probe';
+import { withReadinessRedisProbe } from './readiness-redis-probe';
 import { readDeployedRevision } from './deployed-revision';
 import {
   CachedProbe,
@@ -58,6 +60,7 @@ type StatusResponse = { status(code: number): unknown };
 export class HealthController {
   private readonly readiness: CachedProbe<ReadinessResult>;
   private readonly worker: CachedProbe<WorkerProbeResult>;
+  private readonly queueProbeJobId = `health-readiness-${randomUUID()}`;
 
   constructor(
     prisma: PrismaService,
@@ -68,20 +71,46 @@ export class HealthController {
     this.readiness = new CachedProbe(
       () =>
         probeReadiness({
-          pingDatabase: async () => {
-            await prisma.$queryRaw`SELECT 1`;
-          },
-          checkSchema: async () => {
-            const compatibility = schemaCompatibilityQuery();
-            const rows = await prisma.$queryRawUnsafe<Array<{ compatible: boolean }>>(
-              compatibility.text,
-              ...compatibility.values,
-            );
-            if (rows[0]?.compatible !== true) throw new Error('database schema is not compatible');
-          },
-          writeDatabase: () => probeDatabaseWrite(prisma, randomUUID()),
-          pingRedis: () => redis.getClient().ping(),
-          writeQueue: () => probeQueueWrite(queueProbeDependencies(this.queue)),
+          pingDatabase: (signal) =>
+            runReadinessDatabaseProbe(
+              prisma,
+              async (tx) => {
+                await tx.$queryRawUnsafe('SELECT 1');
+              },
+              { signal },
+            ),
+          checkSchema: (signal) =>
+            runReadinessDatabaseProbe(
+              prisma,
+              async (tx) => {
+                const compatibility = schemaCompatibilityQuery();
+                const rows = await tx.$queryRawUnsafe<Array<{ compatible: boolean }>>(
+                  compatibility.text,
+                  ...compatibility.values,
+                );
+                if (rows[0]?.compatible !== true) {
+                  throw new Error('database schema is not compatible');
+                }
+              },
+              { signal },
+            ),
+          writeDatabase: (signal) => probeDatabaseWrite(prisma, randomUUID(), signal),
+          pingRedis: (signal) =>
+            withReadinessRedisProbe(
+              redis.getClient(),
+              signal,
+              readinessTimeouts.redisMs,
+              (client) => client.ping(),
+            ),
+          writeQueue: (signal) =>
+            probeQueueWriteOnIsolatedRedis({
+              source: redis.getClient(),
+              signal,
+              timeoutMs: readinessTimeouts.writeMs,
+              queuePrefix: this.queue.opts.prefix,
+              queueName: integrationQueueName,
+              probeJobId: this.queueProbeJobId,
+            }),
           auditAnchorReady: () => readAuditAnchorRuntimeStatus().ready,
         }),
       readinessCacheMs,
@@ -89,7 +118,16 @@ export class HealthController {
     this.worker = new CachedProbe(async () => {
       let lastHeartbeatAt: string | null = null;
       try {
-        lastHeartbeatAt = await withTimeout(() => redis.getClient().get(workerHeartbeatRedisKey), readinessTimeouts.redisMs);
+        lastHeartbeatAt = await withTimeout(
+          (signal) =>
+            withReadinessRedisProbe(
+              redis.getClient(),
+              signal,
+              readinessTimeouts.redisMs,
+              (client) => client.get(workerHeartbeatRedisKey),
+            ),
+          readinessTimeouts.redisMs,
+        );
       } catch {
         lastHeartbeatAt = null;
       }

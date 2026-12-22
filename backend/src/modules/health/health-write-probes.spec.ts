@@ -12,7 +12,7 @@ import { readinessDegradedReason } from './health-probes';
 
 describe('database write probe', () => {
   const transaction = (work: (tx: unknown) => Promise<unknown>, options: unknown) => {
-    expect(options).toEqual({ timeout: 1_500, maxWait: 500 });
+    expect(options).toEqual({ maxWait: 500, timeout: 1_250 });
     return work(tx);
   };
   const tx = {
@@ -55,7 +55,18 @@ describe('database write probe', () => {
     // make the probe report "cannot write" on a perfectly writable database.
     expect(sql).toContain("'PUBLIC'");
     expect(key).toContain('__health_write_probe__');
-    expect(tx.$queryRawUnsafe).toHaveBeenCalledTimes(1);
+    expect(tx.$queryRawUnsafe).toHaveBeenCalledTimes(2);
+    expect(tx.$queryRawUnsafe).toHaveBeenNthCalledWith(
+      1,
+      'SELECT set_config($1, $2, true)',
+      'statement_timeout',
+      '1000ms',
+    );
+    expect(tx.$queryRawUnsafe).toHaveBeenNthCalledWith(
+      2,
+      'SELECT "value" FROM "AppSetting" WHERE "key" = $1',
+      key,
+    );
   });
 
   it('fails when the row it wrote cannot be read back', async () => {
@@ -118,12 +129,17 @@ describe('queue write probe', () => {
     const add = jest.fn().mockResolvedValue({ id: '1' });
     const getJob = jest.fn().mockResolvedValue({ id: '1' });
     const remove = jest.fn().mockResolvedValue(1);
-    const deps = queueProbeDependencies({ add, getJob, remove } as never);
+    const deps = queueProbeDependencies({ add, getJob, remove } as never, 'health-probe-process-1');
     return deps.add(readinessQueueProbeName, { nonce: 'n' }).then(() => {
       expect(add).toHaveBeenCalledWith(
         readinessQueueProbeName,
         { nonce: 'n' },
-        expect.objectContaining({ attempts: 1, removeOnComplete: true, removeOnFail: true }),
+        expect.objectContaining({
+          jobId: 'health-probe-process-1',
+          attempts: 1,
+          removeOnComplete: true,
+          removeOnFail: true,
+        }),
       );
     });
   });
