@@ -1,7 +1,7 @@
 # W9.3 — BA-health-03: odbacivanje heartbeat-a izvan budućeg clock-skew prozora
 
 **Paket:** W9.3 — `BA-health-03` (P2)<br>
-**Status:** zatvoreno (W9.3); PR #235 je mergean u `master` kao [`693e6dac`](https://github.com/mudzy992/help-desk-enterprise/commit/693e6dac8d8cdcda522e05b76be6c6b6b9b84f8d); deployment nije potvrđen<br>
+**Status:** historijski W9.3 kod je prihvaćen u PR #235; trenutni cadence-derived formula refactor je u PR #236 i ne smatra se završenim dok svi aktuelni checks ne budu green; deployment nije potvrđen<br>
 **Kodni commit / testani SHA:** [`0e4dffc2ca534d9da14f3682f300089f9aa7ae44`](https://github.com/mudzy992/help-desk-enterprise/commit/0e4dffc2ca534d9da14f3682f300089f9aa7ae44)<br>
 **PR:** [#235](https://github.com/mudzy992/help-desk-enterprise/pull/235) — merged; merge commit [`693e6dac8d8cdcda522e05b76be6c6b6b9b84f8d`](https://github.com/mudzy992/help-desk-enterprise/commit/693e6dac8d8cdcda522e05b76be6c6b6b9b84f8d)<br>
 **PR CI:** [`51140443049`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51140443049) — success na istom SHA-u<br>
@@ -50,6 +50,7 @@ W9.3 clock-skew politika je sada brojčano obrazložena: heartbeat writer objavl
 - Perf smoke [`51140442953`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51140442953) je **success**; k6 job `157934426429` prošao je query-budget gate (avg **2.690**, **50.797** zahtjeva, p95 **8 ms**, max **60 ms**, prag **3.24**).
 - Post-closeout PR-head provjera: CI [`51146879757`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51146879757) i Perf [`51146879750`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51146879750) su **success** na SHA-u `b3f76b3`; PostgreSQL + Redis integracija je prošla, a mapirani E2E critical flows su prošli **28/28**. Opcionalni install-wizard/inventory poslovi bili su `skipped`; nije pokrenut zaseban E2E dispatch.
 - PR #235 je mergean u `master` kao `693e6dac8d8cdcda522e05b76be6c6b6b9b84f8d`. Nema DB migracije; merge ne potvrđuje deployment.
+- PR #236 uključuje i cadence-derived refactor i W9.4; prvi CI run `51180792513` prošao je backend build/test, PostgreSQL + Redis integration, container/supply-chain i Docs guard, ali je frontend guard pao jer novi setting key nije bio vidljiv kao literal u tekstualnom catalog readeru. Ta je greška ispravljena na trenutnoj grani; tek novi green checks za aktuelni PR head zadovoljavaju korisnički acceptance za W9.3. W9.3 historical CI/Perf ID-jevi iznad nisu dokaz za ovaj refactor.
 
 ## Razjašnjenje W9.3 future-skew politike
 
@@ -57,4 +58,4 @@ Audit 39 §7 sada veže dozvoljeni offset za writer cadence: polovina 10-sekundn
 
 ## Sljedeći paket
 
-Sljedeći je **W9.4 — `BA-health-04` (P2)**: uskladiti `/health/worker` i worker CLI sa `private.ops.thresholds.workerHeartbeatStaleSeconds`. W9.4 implementacija i lokalne provjere su završene; PR CI acceptance čeka. Stanje i ograničenja su u [paketu 499](499-w94-ba-health-04-configured-worker-staleness.md).
+W9.4 — `BA-health-04` (P2) je uključen u isti PR #236 radi zajedničkog CI acceptancea. Nakon što se novi PR head provjeri green, sljedeći paket je **W9.5 — `BA-health-05` (P2)**: setup-gate exemption i ponašanje worker probe-a tokom početnog podešavanja/DB outage-a. W9.4 stanje i ograničenja su u [paketu 499](499-w94-ba-health-04-configured-worker-staleness.md).

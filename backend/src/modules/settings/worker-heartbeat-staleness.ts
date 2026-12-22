@@ -1,10 +1,12 @@
+import { settingKeys } from './setting-keys';
+
 /**
  * The private ops setting remains the source of truth. Its Redis mirror lets the
  * HTTP probe and the database-free worker CLI apply the same threshold without
  * adding a PostgreSQL dependency to the container healthcheck.
  */
 export const workerHeartbeatStaleSecondsSettingKey =
-  'private.ops.thresholds.workerHeartbeatStaleSeconds' as const;
+  settingKeys.privateOpsThresholdsWorkerHeartbeatStaleSeconds;
 export const workerHeartbeatStaleSecondsRedisKey =
   'ops:thresholds:worker-heartbeat-stale-seconds' as const;
 
