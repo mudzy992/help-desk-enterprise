@@ -1,10 +1,10 @@
 # Plan izvršenja preostalih valova (W1, W2, W3, W9, W8, W10, W11)
 
 - **Ažurirano:** 2026-10-29
-- **Izvor statusa:** [`backend-findings-plan.json`](backend-findings-plan.json) + `npm run audit:traceability` — 700 nalaza, **483 zatvorena / 217 otvorenih** (otvoreno: 53 P1 / 115 P2 / 49 P3).
-- **Aktivni fokus:** Val 9 — W9.0 plan je uspostavljen; W9.1 (`BA-health-01`) je zatvoren nakon zelenog PR CI-ja i stvarnog PostgreSQL/Redis acceptancea.
-- **Sljedeći paket:** **W9.2 (`BA-health-02`, P2)** — nije započet; single-flight ponašanje `CachedProbe` nakon isteka TTL-a.
-- **Brzi linkovi:** [master plan](BACKEND-IMPLEMENTATION-MASTER-PLAN.md) · [W9.0 paketni plan](implementation/495-w90-val9-execution-plan.md) · [W9.1 closeout](implementation/496-w91-ba-health-01-probe-cancellation.md) · [historijska arhiva i detaljni ledger](EXECUTION-PLAN-HISTORY.md).
+- **Izvor statusa:** [`backend-findings-plan.json`](backend-findings-plan.json) + `npm run audit:traceability` — 700 nalaza, **485 zatvorenih / 215 otvorenih** (otvoreno: 53 P1 / 113 P2 / 49 P3).
+- **Aktivni fokus:** Val 9 — W9.0 plan je uspostavljen; W9.1 (`BA-health-01`), W9.2 (`BA-health-02`) i W9.3 (`BA-health-03`) zatvoreni su nakon zelenih PR CI gateova. Sljedeći po redoslijedu je W9.4 (`BA-health-04`), još nije započet.
+- **Posljednji paket:** **W9.3 (`BA-health-03`, P2)** — odbacuje heartbeat više od 5 s u budućnosti; zatvoren nakon zelenog PR CI-ja `51140443049` i Perf smoke `51140442953`. Faza 0 i paketni dokaz: [498 — W9.3](implementation/498-w93-ba-health-03-future-heartbeat-rejection.md).
+- **Brzi linkovi:** [master plan](BACKEND-IMPLEMENTATION-MASTER-PLAN.md) · [W9.0 paketni plan](implementation/495-w90-val9-execution-plan.md) · [W9.1 closeout](implementation/496-w91-ba-health-01-probe-cancellation.md) · [W9.2 closeout](implementation/497-w92-ba-health-02-cached-probe-single-flight.md) · [W9.3 closeout](implementation/498-w93-ba-health-03-future-heartbeat-rejection.md) · [historijska arhiva i detaljni ledger](EXECUTION-PLAN-HISTORY.md).
 
 **Princip:** ovaj dokument je živa koordinacijska mapa — redoslijed, preostali paketi, kapije, blokade i sljedeći korak. Završene trijaže i dugi paketni izvještaji su u povezanoj arhivi; kanonski detalji nalaza su u auditima i implementacijskim closeoutima. Pojedinačni paketi idu standardno **PR → zeleni CI → merge**; puni E2E radi se samo na kraju vala prema §10.
 
@@ -47,7 +47,7 @@
 
 ### 2.1 Faza 0 — trenutna kapija
 
-Faza 0 ostaje obavezna provjera prije svakog paketa: razriješiti relevantan crveni baseline i klasifikovati uzrok kao kod, okolina ili stack prije implementacije. Pojedinačne stare CI trijaže i njihove logove premjestili smo u [arhivu historije](EXECUTION-PLAN-HISTORY.md#2-historijske-faza-0-trijaže); ne tretirati ih kao trenutni gate. Za W9.1, CI i stvarni PostgreSQL/Redis acceptance dokaz su u [paketu 496](implementation/496-w91-ba-health-01-probe-cancellation.md). Prije W9.2 ponovo provjeriti aktuelni baseline prema pravilima iz §1.
+Faza 0 ostaje obavezna provjera prije svakog paketa: razriješiti relevantan crveni baseline i klasifikovati uzrok kao kod, okolina ili stack prije implementacije. Pojedinačne CI trijaže i logove čuvamo u [arhivi historije](EXECUTION-PLAN-HISTORY.md#2-historijske-faza-0-trijaže); starije zapise ne tretirati kao trenutni gate. Za W9.1, CI i stvarni PostgreSQL/Redis acceptance dokaz su u [paketu 496](implementation/496-w91-ba-health-01-probe-cancellation.md). W9.2 Faza 0 gate je ponovo provjeren prije koda; odluka i ograničenja starog crvenog runa su u [historiji §2.6](EXECUTION-PLAN-HISTORY.md#26-faza-0--baseline-prije-w92-nakon-w91), a zeleni CI closeout je u [paketu 497](implementation/497-w92-ba-health-02-cached-probe-single-flight.md). Prije narednog paketa ponoviti Fazu 0 prema pravilima iz §1.
 
 
 ## 3. Faza 1 — Val 1, P1 slice (3 paketa)
@@ -417,8 +417,8 @@ Svaki red predstavlja zaseban paket. Naziv nalaza vodi do izvornog audita; krite
 | Paket | Nalaz | Prioritet i opis iz audita | Dokaz prihvatanja |
 |---|---|---|---|
 | `W9.1` | `BA-health-01` (P1) | [`withTimeout` ne otkazuje DB/Redis operaciju; javna periodična provjera može gomilati zaglavljene operacije](audits/39-health.md) | Test s bazom podataka i Redisom potvrđuje otkazivanje po isteku roka; ponovljene provjere ne gomilaju klijente ni naredbe; integracija obuhvata prekid rada i oporavak. |
-| `W9.2` | `BA-health-02` (P2) | [CachedProbe pokreće novu operaciju nakon TTL-a iako prethodna provjera još čeka](audits/39-health.md) | Deterministički test provjere koja ostaje na čekanju preko isteka predmemorije potvrđuje da nema preklapanja pozadinskih operacija i da se rad nastavlja nakon završetka ili otkazivanja. |
-| `W9.3` | `BA-health-03` (P2) | [Vremenska oznaka signala radnika iz budućnosti svodi se na starost nula i može prikriti neaktivan proces](audits/39-health.md) | Testovi graničnih slučajeva sa satom i vremenskom oznakom iz budućnosti potvrđuju da neispravan ili budući signal radnika ne može biti proglašen zdravim. |
+| `W9.2` | `BA-health-02` (P2) | [CachedProbe pokreće novu operaciju nakon TTL-a iako prethodna provjera još čeka](audits/39-health.md) | [Zatvoreno — paket 497](implementation/497-w92-ba-health-02-cached-probe-single-flight.md): lokalni spec **16/16**; PR CI [run `51087093920`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51087093920) prošao, uključujući PostgreSQL + Redis integraciju i E2E critical flows. |
+| `W9.3` | `BA-health-03` (P2) | [Vremenska oznaka signala radnika iz budućnosti svodi se na starost nula i može prikriti neaktivan proces](audits/39-health.md) | Zatvoreno — [paket 498](implementation/498-w93-ba-health-03-future-heartbeat-rejection.md): red/green i lokalni gateovi zeleni; PR CI `51140443049`, Perf `51140442953` zeleni. |
 | `W9.4` | `BA-health-04` (P2) | [Krajnja tačka/CLI radnika koristi fiksnih 120 s i može odstupati od konfigurisanog praga signala rada](audits/39-health.md) | Zajednički ugovor o konfigurisanom pragu zastarjelosti testira se na krajnjoj tački i u CLI-ju radnika, uključujući granične vrijednosti. |
 | `W9.5` | `BA-health-05` (P2) | [`/health/worker` nije izuzeta od početnog podešavanja i tokom prekida baze ne daje nezavisan signal radnika](audits/39-health.md) | Test kontrolera i pokretanja potvrđuje da je signal radnika dostupan tokom početnog podešavanja i prekida baze, bez curenja zavisnosti. |
 | `W9.6` | `BA-health-06` (P2) | [`SELECT 1` pri provjeri spremnosti ne potvrđuje kompatibilnost sheme/migracija ni potrebne aplikacijske upite](audits/39-health.md) | Test sa stvarnim PostgreSQL-om provjerava migraciju, kompatibilnost sheme i potrebnu aplikacijsku mogućnost; zastarjela ili nedostajuća shema mora bezbjedno oboriti spremnost. |
@@ -537,9 +537,9 @@ Ovaj odjeljak je **živi handoff**, ne historijski dnevnik. Detaljne CI trijaže
 
 | Stavka | Trenutno stanje | Sljedeći korak / dokaz |
 |---|---|---|
-| Val 9 | **2/71 zatvoreno; 69 otvorenih** (12 P1 / 39 P2 / 18 P3) | Zbir potvrđuje [generisani plan](backend-findings-plan.json) i `npm run audit:traceability`. |
-| Posljednji paket | W9.1 — `BA-health-01` (P1), zatvoren | Kod, CI, integracija i scope: [496 — probe cancellation](implementation/496-w91-ba-health-01-probe-cancellation.md). |
-| Sljedeći paket | **W9.2 — `BA-health-02` (P2), nije započet** | Prije početka provjeriti preduslove po §1 i acceptance ugovor u [planu W9.0](implementation/495-w90-val9-execution-plan.md). |
+| Val 9 | **4/71 zatvoreno; 67 otvorenih** (12 P1 / 37 P2 / 18 P3) | Zbir potvrđuje [generisani plan](backend-findings-plan.json) i `npm run audit:traceability`. |
+| Posljednji zatvoren paket | W9.3 — `BA-health-03` (P2) | PR [#235](https://github.com/mudzy992/help-desk-enterprise/pull/235), PR CI `51140443049`, Perf `51140442953`; detalji: [498 — future heartbeat](implementation/498-w93-ba-health-03-future-heartbeat-rejection.md). PR ostaje otvoren za review/merge, nije mergean. |
+| Sljedeći paket | **W9.4 — `BA-health-04` (P2), nije započet** | Početi tek nakon W9.3 closeouta; redoslijed i dokazni ugovor su u [planu W9.0](implementation/495-w90-val9-execution-plan.md). |
 | Ostali valovi | Redoslijed i paketne definicije iz §§3–9 ostaju aktivni | Izvor statusa nalaza je JSON plan; detaljna historija je u arhivi. |
 
 **Pravilo održavanja:** svaki novi paket ažurira ovaj kratki handoff i dodaje detaljni zapis u [EXECUTION-PLAN-HISTORY.md](EXECUTION-PLAN-HISTORY.md) u istom commitu s kodom, auditom, registrom i implementacijskim closeoutom. Ne kopirati CI logove ni dugačke retrospektive nazad u ovaj koordinacijski plan.

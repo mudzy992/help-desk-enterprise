@@ -23,6 +23,7 @@ import { recordAuditEntry } from '../audit-log/record-audit-entry';
 import { OpsHealthService } from './ops-health.service';
 import { loadInboundEmailConfiguration } from '../inbound-email/inbound-email-configuration';
 import { workerHeartbeatRedisKey } from '../integration-queue/integration-queue.constants';
+import { workerHeartbeatFutureSkewToleranceMs } from '../health/health-probes';
 import { fallbackOpsConfiguration } from './ops-configuration.loader';
 import {
   readTemplatesConfigurationHealth,
@@ -111,6 +112,11 @@ describe('OpsHealthService', () => {
     expect((await service.overview(now)).components.worker).toEqual({ status: 'unknown', heartbeatAgeSeconds: null });
     redis.values.set(workerHeartbeatRedisKey, new Date(now.getTime() - 10_000).toISOString());
     expect((await service.overview(now)).components.worker).toEqual({ status: 'active', heartbeatAgeSeconds: 10 });
+    redis.values.set(
+      workerHeartbeatRedisKey,
+      new Date(now.getTime() + workerHeartbeatFutureSkewToleranceMs + 1).toISOString(),
+    );
+    expect((await service.overview(now)).components.worker).toEqual({ status: 'unknown', heartbeatAgeSeconds: null });
     redis.values.set(workerHeartbeatRedisKey, new Date(now.getTime() - 600_000).toISOString());
     expect((await service.overview(now)).components.worker.status).toBe('stale');
   });

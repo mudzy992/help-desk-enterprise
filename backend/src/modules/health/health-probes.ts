@@ -69,7 +69,7 @@ export const readinessDegradedReason = Object.freeze({
 
 export type WorkerProbeResult = {
   readonly status: ProbeState;
-  /** Seconds since the last worker heartbeat; null when none is known. */
+  /** Seconds since a valid heartbeat; null when absent, malformed, or beyond future-skew tolerance. */
   readonly heartbeatAgeSeconds: number | null;
 };
 
@@ -77,6 +77,8 @@ export const readinessTimeouts = { databaseMs: 2_000, redisMs: 1_000, writeMs: 2
 export const readinessCacheMs = 5_000;
 /** Paket 2.7 §10 `ops.thresholds.workerHeartbeatStaleSeconds` default. */
 export const defaultWorkerHeartbeatStaleSeconds = 120;
+/** Small allowance for wall-clock drift; a farther-future heartbeat is not evidence of liveness. */
+export const workerHeartbeatFutureSkewToleranceMs = 5_000;
 /** Ops watchdog / health card: absorb brief Redis misses (eviction blip, reconnect). */
 export const workerHeartbeatReadAttempts = 3;
 export const workerHeartbeatReadDelayMs = 150;
@@ -280,14 +282,23 @@ export function evaluateWorkerHeartbeat(input: {
   readonly staleSeconds: number;
 }): WorkerProbeResult {
   const at = input.lastHeartbeatAt === null ? Number.NaN : Date.parse(input.lastHeartbeatAt);
-  if (Number.isNaN(at)) return { status: 'fail', heartbeatAgeSeconds: null };
-  const age = Math.max(0, Math.round((input.nowMs - at) / 1000));
+  if (!Number.isFinite(at) || !Number.isFinite(input.nowMs)) {
+    return { status: 'fail', heartbeatAgeSeconds: null };
+  }
+
+  const ageMs = input.nowMs - at;
+  if (ageMs < -workerHeartbeatFutureSkewToleranceMs) {
+    return { status: 'fail', heartbeatAgeSeconds: null };
+  }
+
+  const age = Math.max(0, Math.round(ageMs / 1000));
   return { status: age <= input.staleSeconds ? 'ok' : 'fail', heartbeatAgeSeconds: age };
 }
 
-/** Caches one in-flight/settled result for `ttlMs`, so a burst of monitors costs one probe. */
+/** Caches the probe promise for `ttlMs`; pending work stays single-flight after expiry. */
 export class CachedProbe<T> {
   private value: { readonly at: number; readonly result: Promise<T> } | null = null;
+  private inFlight: Promise<T> | null = null;
 
   constructor(
     private readonly run: () => Promise<T>,
@@ -296,10 +307,19 @@ export class CachedProbe<T> {
   ) {}
 
   get(): Promise<T> {
+    const inFlight = this.inFlight;
+    if (inFlight !== null) return inFlight;
+
     const current = this.value;
     if (current !== null && this.now() - current.at < this.ttlMs) return current.result;
+
     const result = this.run();
     this.value = { at: this.now(), result };
+    this.inFlight = result;
+    const clearInFlight = () => {
+      if (this.inFlight === result) this.inFlight = null;
+    };
+    void result.then(clearInFlight, clearInFlight);
     return result;
   }
 }
