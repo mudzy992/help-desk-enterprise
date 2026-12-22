@@ -99,21 +99,41 @@ export async function readWorkerHeartbeatValue(
   return null;
 }
 
-export async function withTimeout<T>(work: () => Promise<T>, timeoutMs: number): Promise<T> {
+/**
+ * Races an operation against a deadline and aborts its work when the deadline wins.
+ *
+ * Aborting is cooperative: callers that use a driver without AbortSignal support
+ * must also apply that driver's own cancellation/deadline (for example PostgreSQL
+ * `statement_timeout`). A Promise.race by itself only stops waiting and is not a
+ * resource bound.
+ */
+export async function withTimeout<T>(
+  work: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+): Promise<T> {
+  const controller = new AbortController();
   let timer: NodeJS.Timeout | undefined;
   try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error(`timeout after ${timeoutMs} ms`);
+        reject(error);
+        controller.abort(error);
+      }, timeoutMs);
+    });
     return await Promise.race([
-      work(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`timeout after ${timeoutMs} ms`)), timeoutMs);
-      }),
+      Promise.resolve().then(() => work(controller.signal)),
+      timeout,
     ]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
 }
 
-async function probe(work: () => Promise<unknown>, timeoutMs: number): Promise<ProbeState> {
+async function probe(
+  work: (signal: AbortSignal) => Promise<unknown>,
+  timeoutMs: number,
+): Promise<ProbeState> {
   try {
     await withTimeout(work, timeoutMs);
     return 'ok';
@@ -188,18 +208,21 @@ export function withWebsocketAdapterHealth(cached: ReadinessResult, ready: boole
   });
 }
 
+/** The abort-aware dependency work the controller injects into a timed probe. */
+export type ReadinessWork = (signal: AbortSignal) => Promise<unknown>;
+
 /** The dependencies the controller injects; all of them are optional in tests. */
 export type ReadinessDependencies = {
-  readonly pingDatabase: () => Promise<unknown>;
-  readonly pingRedis: () => Promise<unknown>;
+  readonly pingDatabase: ReadinessWork;
+  readonly pingRedis: ReadinessWork;
   /** `SELECT 1` success is not schema compatibility; this is the sentinel query. */
-  readonly checkSchema?: () => Promise<unknown>;
+  readonly checkSchema?: ReadinessWork;
   readonly auditAnchorReady?: () => boolean;
   readonly websocketAdapterReady?: () => boolean;
   /** Write-and-read-back inside a rolled-back transaction. */
-  readonly writeDatabase?: () => Promise<unknown>;
+  readonly writeDatabase?: ReadinessWork;
   /** `add` a probe job and confirm it landed, then remove it. */
-  readonly writeQueue?: () => Promise<unknown>;
+  readonly writeQueue?: ReadinessWork;
 };
 
 export async function probeReadiness(

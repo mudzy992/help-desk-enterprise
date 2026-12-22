@@ -1,3 +1,8 @@
+import {
+  runReadinessDatabaseProbe,
+  type ReadinessDatabaseClient,
+  type ReadinessDatabaseTransaction,
+} from './readiness-database-probe';
 
 /*
   W1.10 (`BA-xcut-12`): the write proof, in its own file so the controller stays
@@ -21,20 +26,17 @@
  * `PrismaService`, the generated `PrismaClient` in the integration suite, and a fake
  * in the unit suite all satisfy it without a cast.
  */
-export type ReadinessWriteClient = {
-  $transaction<T>(
-    work: (tx: {
-      $executeRawUnsafe: (sql: string, ...values: unknown[]) => Promise<unknown>;
-      $queryRawUnsafe: <R = unknown>(sql: string, ...values: unknown[]) => Promise<R>;
-    }) => Promise<T>,
-    options?: { readonly timeout?: number; readonly maxWait?: number },
-  ): Promise<T>;
-};
+export type ReadinessWriteClient = ReadinessDatabaseClient;
 
-export async function probeDatabaseWrite(prisma: ReadinessWriteClient, runId: string): Promise<void> {
+export async function probeDatabaseWrite(
+  prisma: ReadinessWriteClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<void> {
   const key = `__health_write_probe__:${runId}`;
-  await prisma.$transaction(
-    async (tx) => {
+  await runReadinessDatabaseProbe(
+    prisma,
+    async (tx: ReadinessDatabaseTransaction) => {
       await tx.$executeRawUnsafe(
         'INSERT INTO "AppSetting" ("id", "key", "value", "scope", "isSecret", "description", "createdAt", "updatedAt") ' +
           // `SettingScope` is PUBLIC | PRIVATE; the probe row is never read by any
@@ -54,7 +56,7 @@ export async function probeDatabaseWrite(prisma: ReadinessWriteClient, runId: st
       }
       throw new RollbackReadinessProbe();
     },
-    { timeout: 1_500, maxWait: 500 },
+    { signal },
   ).catch((error: unknown) => {
     // The rollback is the success signal; anything else is a real failure.
     if (error instanceof RollbackReadinessProbe) return;

@@ -207,6 +207,9 @@ export const integrationSpecs = Object.freeze([
   // writes, reads back and rolls back against the real table, leaves no row, and a
   // READ ONLY transaction (the read-only replica from the finding) fails it.
   "src/modules/health/database-write-probe.integration.spec.ts",
+  // W9.1 (BA-health-01): real PostgreSQL statement cancellation and a real Redis
+  // blocked-command cancellation/recovery plus an isolated BullMQ write/read/cleanup.
+  "src/modules/health/health-probe-cancellation.integration.spec.ts",
   // W1.10 found these seven already dormant: written, committed, and never executed
   // because this runner only runs what is listed here. They are registered as-is —
   // making each one's proof real is the package that owns it, not this list.
