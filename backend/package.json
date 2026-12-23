@@ -38,7 +38,7 @@
     "test:dependency-smoke": "node --test scripts/dependency-smoke.test.mjs",
     "integration:dependency-smoke": "node scripts/dependency-smoke.mjs",
     "test:integration": "node scripts/run-isolated-integration.mjs",
-    "test:integration-harness": "node --test scripts/run-isolated-integration.test.mjs",
+    "test:integration-harness": "node --test scripts/run-isolated-integration.test.mjs scripts/configure-redis-capability-acl.test.mjs",
     "test:redis-contract": "node --test scripts/redis-reconnect-contract.test.mjs",
     "metrics:cardinality:check": "node scripts/check-metric-cardinality.mjs",
     "metrics:cardinality:test": "node --test scripts/check-metric-cardinality.test.mjs",

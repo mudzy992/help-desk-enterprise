@@ -457,6 +457,11 @@ jobs:
       RUNTIME_DB_PASSWORD: runtime-ci
       REDIS_HOST: 127.0.0.1
       REDIS_PORT: 6379
+      # W9.7 uses a second, restricted identity derived from ops/redis-acl.line;
+      # the default Redis user remains available to the other integration suites.
+      REDIS_CAPABILITY_USERNAME: health_capability_test
+      REDIS_CAPABILITY_PASSWORD: ci-only-capability-password
+      REDIS_CAPABILITY_DEPLOYMENT_ENV: production
     defaults:
       run:
         working-directory: backend
@@ -545,6 +550,8 @@ jobs:
         run: npm run test:dependency-smoke && npm run test:integration-harness
       - name: Probe PostgreSQL transaction rollback and Redis cleanup
         run: npm run integration:dependency-smoke
+      - name: Configure W9.7 capability user from repository ACL policy
+        run: node scripts/configure-redis-capability-acl.mjs
       - name: Run real PostgreSQL integration suites
         run: |
           set +e
