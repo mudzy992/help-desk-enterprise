@@ -37,6 +37,39 @@ describe('InstallSetupGuard', () => {
     expect(readCompletedAt).not.toHaveBeenCalled();
   });
 
+  it.each(['/health', '/health/ready', '/health/worker'])(
+    'lets GET %s pass without touching the setup database during an outage',
+    async (path) => {
+      readCompletedAt.mockRejectedValue(
+        Object.assign(new Error('connection refused at db.internal'), {
+          code: 'P1001',
+        }),
+      );
+
+      await expect(
+        guard.canActivate(createHttpContext({ method: 'GET', path })),
+      ).resolves.toBe(true);
+      expect(readCompletedAt).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not exempt writes to /health/worker', async () => {
+    readCompletedAt.mockRejectedValue(
+      Object.assign(new Error('connection refused at db.internal'), {
+        code: 'P1001',
+      }),
+    );
+
+    await expect(
+      guard.canActivate(
+        createHttpContext({ method: 'POST', path: '/health/worker' }),
+      ),
+    ).rejects.toMatchObject({
+      response: { code: installSetupErrorCodes.setupDatabaseUnavailable },
+    });
+    expect(readCompletedAt).toHaveBeenCalledTimes(1);
+  });
+
   it('returns 503 SETUP_REQUIRED for protected APIs while setup is incomplete', async () => {
     readCompletedAt.mockResolvedValue('');
     await expect(

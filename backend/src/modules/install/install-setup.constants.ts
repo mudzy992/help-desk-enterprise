@@ -10,6 +10,8 @@ export const installSetupAllowlist = {
   healthMethod: 'GET',
   healthPath: '/health',
   readyPath: '/health/ready',
+  // W9.5: this Redis-only signal must survive an incomplete setup / DB outage.
+  workerPath: '/health/worker',
   brandingPath: '/branding',
   installPathPrefix: '/install',
   completeMethod: 'POST',

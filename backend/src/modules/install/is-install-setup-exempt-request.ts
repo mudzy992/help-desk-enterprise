@@ -21,6 +21,7 @@ export function isInstallSetupExemptRequest(input: {
       installSetupAllowlist.healthMethod &&
     (path === installSetupAllowlist.healthPath ||
       path === installSetupAllowlist.readyPath ||
+      path === installSetupAllowlist.workerPath ||
       path === installSetupAllowlist.brandingPath)
   );
 }
