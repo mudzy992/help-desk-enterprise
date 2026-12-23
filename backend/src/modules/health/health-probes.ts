@@ -66,6 +66,76 @@ export type ReadinessResult = {
   readonly degradedReasons: readonly string[];
 };
 
+export type ApiLifecycleState = 'starting' | 'ready' | 'draining';
+
+/** The HTTP readiness contract adds process lifecycle to dependency readiness. */
+export type CheckedApplicationReadinessResult = ReadinessResult & {
+  readonly lifecycle: ApiLifecycleState;
+  readonly checks: ReadinessChecks & { readonly lifecycle: ProbeState };
+};
+
+export type LifecycleBlockedReadinessResult = {
+  readonly status: 'fail';
+  readonly lifecycle: Exclude<ApiLifecycleState, 'ready'>;
+  readonly degradedReasons: readonly [];
+  readonly checks: {
+    readonly database: 'not_checked';
+    readonly redis: 'not_checked';
+    readonly auditAnchor: 'not_checked';
+    readonly websocketAdapter: 'not_checked';
+    readonly schema: 'not_checked';
+    readonly databaseWrite: 'not_checked';
+    readonly queue: 'not_checked';
+    readonly lifecycle: 'fail';
+  };
+};
+
+export type ApplicationReadinessResult =
+  | CheckedApplicationReadinessResult
+  | LifecycleBlockedReadinessResult;
+
+/**
+ * Apply the live lifecycle after cached dependency probes. A starting or draining
+ * state is handled by `lifecycleBlockedReadiness` before dependency work begins.
+ */
+export function withApplicationLifecycle(
+  readiness: ReadinessResult,
+  lifecycle: ApiLifecycleState,
+): CheckedApplicationReadinessResult {
+  const lifecycleCheck: ProbeState = lifecycle === 'ready' ? 'ok' : 'fail';
+  return {
+    ...readiness,
+    status: lifecycleCheck === 'ok' ? readiness.status : 'fail',
+    degradedReasons: lifecycleCheck === 'ok' ? readiness.degradedReasons : [],
+    lifecycle,
+    checks: {
+      ...readiness.checks,
+      lifecycle: lifecycleCheck,
+    },
+  };
+}
+
+/** Skip potentially slow dependency probes while startup/drain already blocks rotation. */
+export function lifecycleBlockedReadiness(
+  lifecycle: Exclude<ApiLifecycleState, 'ready'>,
+): LifecycleBlockedReadinessResult {
+  return {
+    status: 'fail',
+    lifecycle,
+    degradedReasons: [],
+    checks: {
+      database: 'not_checked',
+      redis: 'not_checked',
+      auditAnchor: 'not_checked',
+      websocketAdapter: 'not_checked',
+      schema: 'not_checked',
+      databaseWrite: 'not_checked',
+      queue: 'not_checked',
+      lifecycle: 'fail',
+    },
+  };
+}
+
 export const readinessDegradedReason = Object.freeze({
   databaseWrite: 'database_write',
   queue: 'queue_write',

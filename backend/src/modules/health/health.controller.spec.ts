@@ -3,6 +3,7 @@ import { InstallSetupGuard } from '../install/install-setup.guard';
 import { InstallSetupService } from '../install/install-setup.service';
 import { workerHeartbeatRedisKey } from '../integration-queue/integration-queue.constants';
 import { workerHeartbeatStaleSecondsRedisKey } from '../settings/worker-heartbeat-staleness';
+import { ApiLifecycleService } from './api-lifecycle.service';
 import { HealthController } from './health.controller';
 import { workerHeartbeatFutureSkewToleranceMs } from './health-probes';
 
@@ -39,6 +40,7 @@ function controllerWith(
     prisma as never,
     { getClient: () => sharedRedis } as never,
     { isReady: () => true } as never,
+    new ApiLifecycleService(),
     { opts: { prefix: 'bull' } } as never,
   );
   const response = { status: jest.fn() };

@@ -3,6 +3,10 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import {
+  ApiLifecycleService,
+  registerApiShutdownSignals,
+} from './modules/health/api-lifecycle.service';
 import { configureApplicationCors } from './common/cors/configure-application-cors';
 import { mountGlobalHttpRateLimitIngress } from './common/global-http-policy/global-http-rate-limit.bootstrap';
 import { GlobalHttpRateLimitMiddleware } from './common/global-http-policy/global-http-rate-limit.middleware';
@@ -35,6 +39,9 @@ async function bootstrap(): Promise<void> {
   // Extract W3C context at ingress so body-parser errors and downstream handlers
   // both execute inside the request context.
   application.use(createIncomingTraceContextMiddleware());
+  const apiLifecycle = application.get(ApiLifecycleService);
+  registerApiShutdownSignals(apiLifecycle);
+  // The drain signal handlers above must run before Nest begins module teardown.
   application.enableShutdownHooks();
 
   // Review 2026-09-25: behind Coolify/Traefik `request.ip` is the proxy unless
@@ -122,6 +129,7 @@ async function bootstrap(): Promise<void> {
   process.once('beforeExit', stopEventLoopLagMonitor);
   const port = Number(process.env.PORT ?? 10001);
   await application.listen(port);
+  apiLifecycle.markReady();
 }
 
 void bootstrap();

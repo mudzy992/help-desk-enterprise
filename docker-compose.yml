@@ -140,7 +140,8 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m,mode=1777
     expose:
       - "10001"
-    # Paket 2.7 §3.2: readiness = database + Redis. start_period covers `prisma migrate deploy`.
+    # Paket 2.7 §3.2 / W9.8: readiness includes API lifecycle plus dependency checks.
+    # start_period covers `prisma migrate deploy`; SIGTERM drains readiness before Nest teardown.
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:10001/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
