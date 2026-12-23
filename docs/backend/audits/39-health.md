@@ -16,7 +16,7 @@ Na baselineu audita, `withTimeout()` je samo prestajao čekati kroz `Promise.rac
 
 W9.1 (`BA-health-01`) sada prosljeđuje `AbortSignal`, ograničava PostgreSQL rad lokalnim `statement_timeout`-om i transaction/pool limitima te Redis readiness rad obavlja na isključivoj vezi koja se zatvara na abort. Jedinični red/green dokaz i stvarni PostgreSQL/Redis cancellation + recovery suiteovi nalaze se u [paketu 496](../implementation/496-w91-ba-health-01-probe-cancellation.md). PR CI retry `51056443190` i disposable PostgreSQL + Redis job `157641582802` prošli su; nalaz je zatvoren u W9.1. Lokalno integracijsko okruženje nije dostupno, pa je CI integration job dokaz.
 
-Dodatno, worker evaluator timestamp iz budućnosti pretvara u age 0, pa budući/korumpirani heartbeat može označavati mrtav worker zdravim dok zidni sat ne stigne timestamp. `/health/worker` koristi hardkodiranih 120 sekundi umjesto konfigurisanog `private.ops.thresholds.workerHeartbeatStaleSeconds`, zbog čega javni/Docker i administrativni health mogu proturječiti. Ruta nije setup-gate exempt, pa tokom setupa ili DB outagea može vratiti setup/DB odgovor umjesto worker stanja. Readiness `SELECT 1` i Redis `PING` dokazuju konekciju, ne schema/migration kompatibilnost, write sposobnost, BullMQ tok niti startup/drain stanje.
+Dodatno, worker evaluator timestamp iz budućnosti pretvara u age 0, pa budući/korumpirani heartbeat može označavati mrtav worker zdravim dok zidni sat ne stigne timestamp. `/health/worker` koristi hardkodiranih 120 sekundi umjesto konfigurisanog `private.ops.thresholds.workerHeartbeatStaleSeconds`, zbog čega javni/Docker i administrativni health mogu proturječiti. Ruta nije setup-gate exempt, pa tokom setupa ili DB outagea može vratiti setup/DB odgovor umjesto worker stanja. Audit baseline je readiness opisao kao `SELECT 1` + Redis `PING`; W9.6 je evidentirao i na stvarnom PostgreSQL-u provjerio postojeći schema/migration sentinel i potrebni `AppSetting` write/read/rollback probe. Redis PING i dalje ne dokazuje TTL/pub-sub/BullMQ capability matrix, a startup/drain stanje ostaje zaseban nedostatak.
 
 I dalje nedostaju rate limit/edge politika, `Cache-Control: no-store`, lokalno failure logging/metrika, controller HTTP testovi i Docker contract test. W9.1 je dodao cancellation/unit i stvarnu PostgreSQL/Redis acceptance matricu te zatvorio `BA-health-01` nakon zelenog CI integracijskog dokaza. Ostali audit nalazi se ne mijenjaju.
 
@@ -43,28 +43,24 @@ Nema shutdown/draining stanja. Tokom graceful shutdowna liveness/readiness mogu 
 
 ## 4. Readiness semantika
 
-`GET /health/ready` paralelno izvršava:
+`GET /health/ready` više nije samo `SELECT 1` + Redis `PING`. Produkcijski ugovor je:
 
-- `SELECT 1` preko Prisma;
-- Redis `PING`;
-- DB deadline nominalno 2 s, Redis 1 s;
-- status `ok` samo ako su oba uspješna;
-- 503 za fail;
-- rezultat bez error detalja.
+- `SELECT 1` preko Prisma potvrđuje dostupnost DB konekcije;
+- schema sentinel iz `schemaCompatibilityQuery()` traži očekivanu posljednju uspješno primijenjenu migraciju i odbija svaku nedovršenu/nepovučenu migraciju;
+- `AppSetting` probe radi `INSERT` + čitanje nazad unutar transakcije koja se namjerno rollbackuje, pa ne ostavlja red;
+- Redis `PING` provjerava osnovnu dostupnost;
+- izolirani queue write probe provjerava da se readiness posao može dodati/pročitati/ukloniti;
+- audit-anchor i WebSocket adapter stanja ostaju fatalne provjere;
+- DB/schema/Redis/audit/adapter kvar daje 503; neuspjeh DB write ili queue write provjere je `degraded` i ostaje 200;
+- probeovi su vremenski ograničeni, a dependency rezultat cacheira se pet sekundi.
 
-To je dobra minimalna dependency readiness definicija. Međutim ona dokazuje samo da oba endpointa trenutno odgovaraju. Ne dokazuje:
+`BA-health-06` se pokazao kao zastarjela tvrdnja o produkcijskom kodu: sentinel i `AppSetting` write/read/rollback već su bili u runtime-u (W1.2/W1.10), ali audit ih nije evidentirao, a readiness sentinel nije imao direktan stvarni PostgreSQL integration test. W9.6 izdvaja istu schema provjeru u testabilan helper i dodaje CI integration dokaz. To zatvara nedostatak dokazivosti, ne uvodi novu API semantiku.
 
-- da su migracije/schema kompatibilne sa aplikacijom;
-- da aplikacijska tabela može biti pročitana;
-- da je DB writable kada je write promet potreban;
-- da Redis može `SET/EX`, pub/sub ili BullMQ command flow;
-- da su queue scheduleri/workeri funkcionalni;
-- da je API završio startup bootstrap;
-- da instanca nije u draining/shutdown stanju.
-
-`SELECT 1` može ostati zelen dok deployment ima pogrešnu migracijsku verziju i svi business queryji padaju. Potreban je lagan schema compatibility sentinel i eksplicitna startup/drain state komponenta. Redis probe treba ostati bounded i može provjeriti write/delete samo ako deployment contract to zahtijeva i key namespace/TTL su sigurni.
+Readiness sada dokazuje odabranu kompatibilnost migracijskog ledgera i jednu potrebnu aplikacijsku DML putanju. To nije dokaz da je svaka kolona/model kompatibilna niti zamjena za sve business query testove. `expectedSchemaMigration` mora ostati sinhronizovan s najnovijom migracijom; `db:migration-policy:check` štiti taj pin. Redis PING sam po sebi i dalje ne dokazuje TTL/pub-sub/BullMQ command matrix — to je odvojeni `BA-health-07`. Također još nedostaju eksplicitna startup/drain state komponenta i širi pokrivač svih aplikacijskih upita.
 
 Readiness rezultat se cacheira pet sekundi. To štiti dependencyje od burstova, ali omogućava do pet sekundi stale-successa nakon outagea i stale-failurea nakon oporavka. To je uglavnom razuman tradeoff, ali treba biti dokumentovan u orchestrator failureThreshold/interval budžetu.
+
+**W9.6 (BA-health-06, P2; CI zelen na implementacijskom SHA-u `c2af21f`):** real PostgreSQL test prolazi kroz produkcijski schema helper na migriranoj bazi i `AppSetting` write/read/rollback probe. Transaction-local fixture koji samo zasjenjuje `_prisma_migrations` provjerava missing latest sentinel, nedovršen migration, rollback i nedostupan migration ledger bez mijenjanja `public` schema/ledger podataka. Svaka nekompatibilna varijanta se sanitizovano mapira u `checks.schema=fail`, ukupni readiness `fail` i preskače DB write probe. PostgreSQL + Redis CI integration job `158571034059` prošao je na runu `51322884835` (attempt 2). E2E retry je prošao: 28/28; prvi pokušaj je imao jedan runner-side `UND_ERR_CONNECT_TIMEOUT` do `/auth/login`, bez reprodukovanog schema assertion pada. Perf run `51322884794` je prošao. Potpuni closeout i CI status evidentirani su u [paketu 501](../implementation/501-w96-ba-health-06-schema-readiness.md).
 
 ## 5. Timeout bez otkazivanja — P1
 

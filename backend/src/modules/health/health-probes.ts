@@ -4,13 +4,14 @@ import { workerHeartbeatStaleSecondsDefault } from '../settings/worker-heartbeat
 /*
   W1.10 (`BA-xcut-12`): readiness that proves more than "a connection opened".
 
-  What `/health/ready` proved before this package:
+  What `/health/ready` proves:
 
-    * `database` — `SELECT 1` **and** the schema sentinel (`schemaCompatibilityQuery`,
-      from W1.2). That part was already real, and the audit's sentence "readiness
-      does not prove schema compatibility" is **outdated**: it was true when the
-      audit was written, not now. The probe is kept and the test that pins the
-      sentinel is the proof.
+    * `database` — `SELECT 1` proves connectivity; the separate `schema` check runs
+      the migration sentinel (`schemaCompatibilityQuery`, from W1.2). W9.6 extracts
+      that production check into `schema-compatibility-probe.ts` and registers a
+      real-PostgreSQL integration suite for the applied, missing, pending and
+      rolled-back migration states. The sentinel is also pinned to the latest
+      registered migration by `db:migration-policy:check`.
     * `redis` — `PING`. A `PING` answers from a Redis that refuses writes: a
       read-only replica, a node above `maxmemory` with `noeviction`, a proxy whose
       ACL allows `+ping` and not `+set`. The API then "answers, caches miss", and
