@@ -1748,7 +1748,7 @@
     {
       "id": "BA-health-08",
       "severity": "P2",
-      "status": "zatvoreno (W9.8; PR CI `51384799062`)",
+      "status": "zatvoreno (W9.8; PR CI `51392950078`; post-merge CI `51401285263` attempt 2)",
       "source": "39-health.md",
       "owner": "WS-G",
       "wave": 9
