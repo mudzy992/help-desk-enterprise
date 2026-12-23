@@ -1,9 +1,18 @@
 import { isInstallSetupExemptRequest } from './is-install-setup-exempt-request';
 
 describe('isInstallSetupExemptRequest', () => {
-  it('allows GET /health and every /install path', () => {
+  it('allows all three GET health probes and every /install path', () => {
     expect(
       isInstallSetupExemptRequest({ method: 'GET', path: '/health' }),
+    ).toBe(true);
+    expect(
+      isInstallSetupExemptRequest({ method: 'GET', path: '/health/ready' }),
+    ).toBe(true);
+    expect(
+      isInstallSetupExemptRequest({
+        method: 'GET',
+        path: '/health/worker?source=container',
+      }),
     ).toBe(true);
     expect(
       isInstallSetupExemptRequest({ method: 'GET', path: '/install' }),
@@ -30,6 +39,12 @@ describe('isInstallSetupExemptRequest', () => {
     ).toBe(false);
     expect(
       isInstallSetupExemptRequest({ method: 'GET', path: '/installed' }),
+    ).toBe(false);
+    expect(
+      isInstallSetupExemptRequest({ method: 'GET', path: '/health/worker/extra' }),
+    ).toBe(false);
+    expect(
+      isInstallSetupExemptRequest({ method: 'GET', path: '/health/workers' }),
     ).toBe(false);
     expect(
       isInstallSetupExemptRequest({ method: 'POST', path: '/health' }),

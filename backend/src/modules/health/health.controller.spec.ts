@@ -1,7 +1,17 @@
+import { ExecutionContext } from '@nestjs/common';
+import { InstallSetupGuard } from '../install/install-setup.guard';
+import { InstallSetupService } from '../install/install-setup.service';
 import { workerHeartbeatRedisKey } from '../integration-queue/integration-queue.constants';
 import { workerHeartbeatStaleSecondsRedisKey } from '../settings/worker-heartbeat-staleness';
 import { HealthController } from './health.controller';
 import { workerHeartbeatFutureSkewToleranceMs } from './health-probes';
+
+function setupGateContext(method: string, path: string): ExecutionContext {
+  return {
+    getType: () => 'http',
+    switchToHttp: () => ({ getRequest: () => ({ method, path }) }),
+  } as unknown as ExecutionContext;
+}
 
 function controllerWith(
   heartbeatAt: string | null,
@@ -17,14 +27,22 @@ function controllerWith(
     options: { keyPrefix: 'helpdesk:' },
     duplicate: jest.fn(() => ownedRedis),
   };
+  const databaseUnavailable = Object.assign(
+    new Error('connection refused at db.internal'),
+    { code: 'P1001' },
+  );
+  const prisma = {
+    $queryRawUnsafe: jest.fn().mockRejectedValue(databaseUnavailable),
+    $transaction: jest.fn().mockRejectedValue(databaseUnavailable),
+  };
   const controller = new HealthController(
-    {} as never,
+    prisma as never,
     { getClient: () => sharedRedis } as never,
     { isReady: () => true } as never,
     { opts: { prefix: 'bull' } } as never,
   );
   const response = { status: jest.fn() };
-  return { controller, response, ownedRedis };
+  return { controller, response, ownedRedis, prisma };
 }
 
 describe('HealthController worker heartbeat', () => {
@@ -92,4 +110,95 @@ describe('HealthController worker heartbeat', () => {
       else expect(response.status).not.toHaveBeenCalled();
     },
   );
+
+  it('serves the worker heartbeat while setup is incomplete without reading setup state', async () => {
+    const nowMs = Date.parse('2026-10-29T12:00:00.000Z');
+    const heartbeatAt = new Date(nowMs).toISOString();
+    const { controller, response, ownedRedis, prisma } = controllerWith(
+      heartbeatAt,
+      '120',
+    );
+    const readCompletedAt = jest.fn().mockResolvedValue('');
+    const guard = new InstallSetupGuard({
+      readCompletedAt,
+    } as unknown as InstallSetupService);
+    jest.spyOn(Date, 'now').mockReturnValue(nowMs);
+
+    await expect(
+      guard.canActivate(setupGateContext('GET', '/health/worker')),
+    ).resolves.toBe(true);
+    await expect(controller.getWorker(response)).resolves.toEqual({
+      status: 'ok',
+      heartbeatAgeSeconds: 0,
+    });
+
+    expect(readCompletedAt).not.toHaveBeenCalled();
+    expect(ownedRedis.mget).toHaveBeenCalledWith(
+      workerHeartbeatRedisKey,
+      workerHeartbeatStaleSecondsRedisKey,
+    );
+    expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(response.status).not.toHaveBeenCalled();
+  });
+
+  it('serves the worker heartbeat during a setup database outage without exposing database details', async () => {
+    const nowMs = Date.parse('2026-10-29T12:00:00.000Z');
+    const heartbeatAt = new Date(nowMs).toISOString();
+    const { controller, response, ownedRedis, prisma } = controllerWith(
+      heartbeatAt,
+      '120',
+    );
+    const readCompletedAt = jest.fn().mockRejectedValue(
+      Object.assign(new Error('connection refused at db.internal'), {
+        code: 'P1001',
+      }),
+    );
+    const guard = new InstallSetupGuard({
+      readCompletedAt,
+    } as unknown as InstallSetupService);
+    jest.spyOn(Date, 'now').mockReturnValue(nowMs);
+
+    await expect(
+      guard.canActivate(setupGateContext('GET', '/health/worker')),
+    ).resolves.toBe(true);
+    const result = await controller.getWorker(response);
+
+    expect(result).toEqual({ status: 'ok', heartbeatAgeSeconds: 0 });
+    expect(JSON.stringify(result)).not.toContain('db.internal');
+    expect(readCompletedAt).not.toHaveBeenCalled();
+    expect(ownedRedis.mget).toHaveBeenCalledTimes(1);
+    expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('returns a sanitized worker failure if Redis is also unavailable', async () => {
+    const { controller, response, ownedRedis, prisma } = controllerWith(
+      null,
+      '120',
+    );
+    ownedRedis.mget.mockRejectedValue(
+      new Error('connect ECONNREFUSED redis.internal:6379 secret=redis-password'),
+    );
+    const readCompletedAt = jest.fn().mockRejectedValue(
+      Object.assign(new Error('connection refused at db.internal'), {
+        code: 'P1001',
+      }),
+    );
+    const guard = new InstallSetupGuard({
+      readCompletedAt,
+    } as unknown as InstallSetupService);
+
+    await expect(
+      guard.canActivate(setupGateContext('GET', '/health/worker')),
+    ).resolves.toBe(true);
+    const result = await controller.getWorker(response);
+
+    expect(result).toEqual({ status: 'fail', heartbeatAgeSeconds: null });
+    expect(response.status).toHaveBeenCalledWith(503);
+    expect(JSON.stringify(result)).not.toMatch(/redis\.internal|redis-password|db\.internal/u);
+    expect(readCompletedAt).not.toHaveBeenCalled();
+    expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
 });
