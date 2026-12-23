@@ -317,23 +317,29 @@ prolazi nakon request ID/CORS/jeftine telemetrije, a prije JSON/urlencoded parsi
 | `GLOBAL_HTTP_RATE_LIMIT_ENABLED` | `true` | samo eksplicitno `false`, `0`, `off` ili `no` gasi; zahtijeva restart |
 | `GLOBAL_HTTP_RATE_LIMIT_WINDOW_SECONDS` | `60` s | `10`–`3600`; nevažeći broj koristi default |
 | `GLOBAL_HTTP_RATE_LIMIT_REQUESTS_PER_WINDOW` | `3000` | `10`–`100000`; nevažeći broj koristi default |
+| `GLOBAL_HTTP_HEALTH_RATE_LIMIT_REQUESTS_PER_WINDOW` | `300` | `1`–`300`; zaseban fiksni prozor od 60 s, tvrdi maksimum 300 |
 | `GLOBAL_HTTP_RATE_LIMIT_KEY_SECRET` | nema vrijednost u primjeru | u produkciji obavezno `base64:` + tačno 32 bajta; isti ključ na svim API replikama |
 
 Budžet je **3.000 zahtjeva po IP-u u fiksnom prozoru od 60 s** (nije klizni prozor, pa su mogući kratki
 burstovi oko granice). Prozor je usklađen s Unix vremenom; `Retry-After` pokazuje preostale sekunde do
 sljedećeg prozora. 429 odgovor koristi standardni envelope:
 `GLOBAL_HTTP_RATE_LIMITED`, `details.retryAfterSeconds`, `X-Request-Id` i `Cache-Control: no-store`.
-CORS preflight (`OPTIONS`) se takođe broji. `/health/*` nije izuzet od enforcementa, ali postojeća
-HTTP metrička pravila i dalje izuzimaju health rute.
+CORS preflight (`OPTIONS`) se takođe broji. `/health` i njegova ruta-family (`/health/ready`,
+`/health/worker`, kao i disposable `/health/e2e-target`) nisu izuzeti: svaki zahtjev troši ovaj
+opšti budžet **i** poseban health budžet iz nastavka. Health ingress prihvata `GET`/`HEAD` i samo
+CORS preflight za `GET`/`HEAD`; metode za pisanje vraćaju `405`, a svaki deklarisani/streamed body
+na health ruti vraća `413` i zatvara vezu prije body parsera. Postojeća HTTP metrička pravila i dalje
+izuzimaju health rute.
 
 **Ključ i namespace:** IP se pseudonimizira HMAC-SHA256 ključem namjenski izdvojenim za limiter; IP se
-ne upisuje ni u Redis key ni u hash field, niti se loguje. Redis čuva jedan hash po aktivnom fiksnom
-prozoru, sa najviše **25.000** HMAC identiteta i jednim overflow poljem. TTL je do prozora + 2 s
-grace; uz nepromijenjenu konfiguraciju postoje najviše **tri** hash ključa (trenutni/prethodni i
-kratki grace overlap). ioredis automatski dodaje `REDIS_KEY_PREFIX`, pa je produkcijski ključ oblika
-`production:servicedesk:global-http:rate:ip:v1:<seconds>:<window-index>` i pokriven je ACL globom
-`~*servicedesk:*` iz `ops/redis-acl.line`. Kada hash dosegne 25.000 identiteta, nove adrese dijele
-jedan konzervativni overflow brojač; poznati identiteti zadržavaju svoje brojače.
+ne upisuje ni u Redis key ni u hash field, niti se loguje. Opšti Redis hash čuva najviše **25.000**
+HMAC identiteta po prozoru, a health hash najviše **10.000**; svaki ima jedno overflow polje. TTL je
+do granice prozora + 2 s grace; konfiguracija dopušta najviše **šest hash ključeva ukupno** (do tri
+opšta i tri health ključa tokom granice prozora/kratkog overlap-a). ioredis automatski dodaje
+`REDIS_KEY_PREFIX`, pa su ključni namespaceovi `production:servicedesk:global-http:rate:ip:v1:…`
+i `production:servicedesk:global-http:rate:health-ip:v1:…`, pokriveni ACL globom `~*servicedesk:*`
+iz `ops/redis-acl.line`. Kada hash dosegne svoj cap, nove adrese dijele konzervativni overflow
+brojač; poznati identiteti zadržavaju svoje brojače.
 
 **Tajna:** generiši je jednom i koristi istu vrijednost na svakoj API replici i workeru (runtime env
 validacija se izvršava u oba procesa):
@@ -362,3 +368,50 @@ Detaljni incident koraci su u [`ops/runbook/redis-down.md`](../../ops/runbook/re
 Break-glass je privremeno `GLOBAL_HTTP_RATE_LIMIT_ENABLED=false` + restart; vrati `true` nakon
 oporavka. Ne mijenjaj login pragove iz §1 da bi zaobišao ovaj vanjski budžet: feature limiteri ostaju
 nezavisna zaštita.
+
+### 7.1 Stroži budžet anonimnih health ruta (W9.9, BA-health-09)
+
+`GLOBAL_HTTP_HEALTH_RATE_LIMIT_REQUESTS_PER_WINDOW` ograničava `/health`, `/health/ready`,
+`/health/worker` i cijeli `/health/*` route family (uključujući disposable `/health/e2e-target`)
+na **300 zahtjeva po source IP-u u fiksnom 60-sekundnom prozoru**. Loader prihvata samo `1`–`300`;
+nevažeća vrijednost vraća se na default 300, pa deployment ne može podići health prag iznad
+čvrstog maksimuma. Zahtjev i dalje troši opšti API bucket, a zatim nezavisni health bucket. Oboje
+pseudonimiziraju izvor istim dijeljenim HMAC ključem, ali koriste različite Redis namespaceove.
+
+Health Redis hash ima granicu **10.000** poznatih IP identiteta + jedan overflow field; procesni
+fallback je **2.000** identiteta + jedan overflow bucket. Kada Redis nije dostupan, enforcement
+nastavlja po API instanci, a ne klasteru — 300/min zato nije cluster-wide garancija u outage stanju.
+Nevažeći method/body odbijaju se prije parsera i Nest guardova; body dobija `413` uz `Connection:
+close`, nepodržana metoda `405`, a preflight je dozvoljen samo za budući `GET`/`HEAD`. Brojanje i
+ovih odbijanja sprečava da invalidni pozivi besplatno zaobiđu budget.
+
+**Source IP iza proxyja:** middleware koristi `request.ip` koji Express odabere prema `TRUST_PROXY`;
+ne parsira `X-Forwarded-For` sam. Podesi trusted-hop count tačno prema stvarnom proxy lancu, inače
+će svi klijenti biti spojeni u proxy bucket ili će neautorizovani forwarding header uticati na
+identitet. Jedan veliki NAT, ingress gateway ili monitor egress može dijeliti 300/min bucket između
+više korisnika; provjeri zbirni polling rate prije povećanja, jer konfiguracioni maksimum je hard
+capped. Dodatni WAF/CDN burst limit treba uskladiti sa monitorima/orchestratorima i ne zamjenjuje
+aplikacijski limiter. Edge mora izuzeti ove rute iz cachea; `Cache-Control: no-store` na uspješnim
+health payloadima ostaje zaseban BA-health-11 nalaz.
+
+### 7.2 Node HTTP server resource budget (W9.9)
+
+`main.ts` primjenjuje ove vrijednosti na Nestov underlying Node `http.Server` prije `listen()`; to su
+source-controlled limiti, ne runtime-tunables, pa promjena traži build/restart:
+
+| Node HTTP setting | Tvrda vrijednost | Šta ograničava |
+|---|---:|---|
+| `maxHeaderSize` | 16 KiB | ukupne bajtove HTTP header bloka; veći blok dobija Node `431` prije aplikacije |
+| `maxHeadersCount` | 100 | broj parsiranih header polja po zahtjevu |
+| `headersTimeout` | 10 s | vrijeme za kompletiranje HTTP headera |
+| `requestTimeout` | 180 s | maksimalno vrijeme prijema cijelog HTTP requesta (upload-safe deadline) |
+| `keepAliveTimeout` | 5 s | idle keep-alive socket nakon odgovora |
+| `maxRequestsPerSocket` | 1.000 | broj zahtjeva na jednom keep-alive socketu |
+| `maxConnections` | 4.096 po API procesu | ukupne TCP veze; uključuje keep-alive i upgraded Socket.IO/WebSocket veze |
+
+`server.timeout` namjerno ostaje `0`: idle timeout nad cijelim socketom prekinuo bi dugotrajne
+WebSocket veze. `requestTimeout` i `headersTimeout` i dalje važe za običan HTTP request/upgrade
+handshake; poslije upgradea WebSocket lifecycle i njegova abuse politika ostaju zasebni. Na
+`maxConnections` Node odbacuje nove socket veze preko cap-a bez ulaska u parser/controller; skaliraj
+API replike i prati drop/edge metrike umjesto naslijepog podizanja granice. Ovaj server cap ne mijenja
+postojeće JSON/urlencoded parser limit-e niti upload-specific Multer/streaming budžete.

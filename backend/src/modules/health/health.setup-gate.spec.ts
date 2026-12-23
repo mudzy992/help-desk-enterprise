@@ -1,10 +1,18 @@
 import { getQueueToken } from '@nestjs/bullmq';
+import { Logger } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import type { AddressInfo } from 'node:net';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
+import { mountGlobalHttpRateLimitIngress } from '../../common/global-http-policy/global-http-rate-limit.bootstrap';
+import { GlobalHttpRateLimitMiddleware } from '../../common/global-http-policy/global-http-rate-limit.middleware';
+import { GlobalHttpRateLimiter } from '../../common/global-http-policy/global-http-rate-limit';
+import {
+  defaultGlobalHttpRateLimitConfiguration,
+  globalHttpRateLimitTokens,
+} from '../../common/global-http-policy/global-http-rate-limit.configuration';
 import { InstallSetupGuard } from '../install/install-setup.guard';
 import { InstallSetupService } from '../install/install-setup.service';
 import {
@@ -39,6 +47,7 @@ type ReadinessTransaction = {
 
 async function startHealthApplication(
   setupState: 'incomplete' | 'database-unavailable',
+  options: { readonly healthRequestLimit?: number } = {},
 ): Promise<{
   readonly application: INestApplication;
   readonly baseUrl: string;
@@ -123,9 +132,33 @@ async function startHealthApplication(
       // Match production: GlobalHttpPolicyModule registers the existing setup guard
       // as Nest's global APP_GUARD before requests are dispatched to controllers.
       { provide: APP_GUARD, useExisting: InstallSetupGuard },
+      ...(options.healthRequestLimit === undefined
+        ? []
+        : [
+            {
+              provide: globalHttpRateLimitTokens.configuration,
+              useValue: {
+                ...defaultGlobalHttpRateLimitConfiguration,
+                requestsPerWindow: 100,
+                healthRequestsPerWindow: options.healthRequestLimit,
+                keySecret: Buffer.from('health-setup-ingress-test-key'),
+              },
+            },
+            GlobalHttpRateLimiter,
+            GlobalHttpRateLimitMiddleware,
+          ]),
     ],
   }).compile();
-  const application = moduleRef.createNestApplication({ logger: false });
+  const application = moduleRef.createNestApplication({
+    logger: false,
+    bodyParser: false,
+  });
+  if (options.healthRequestLimit !== undefined) {
+    mountGlobalHttpRateLimitIngress(
+      application,
+      application.get(GlobalHttpRateLimitMiddleware),
+    );
+  }
   const lifecycle = application.get(ApiLifecycleService);
   await application.listen(0, '127.0.0.1');
 
@@ -217,6 +250,31 @@ describe('health routes and the install setup gate', () => {
       }
     },
   );
+
+  it('short-circuits the Nest setup guard after the anonymous health budget is exhausted', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(fixedNowMs);
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const setupGuard = jest.spyOn(InstallSetupGuard.prototype, 'canActivate');
+    const { application, baseUrl, readCompletedAt } = await startHealthApplication(
+      'incomplete',
+      { healthRequestLimit: 1 },
+    );
+
+    try {
+      const allowed = await fetch(`${baseUrl}/health`);
+      const limited = await fetch(`${baseUrl}/health/ready`);
+
+      expect(allowed.status).toBe(200);
+      expect(limited.status).toBe(429);
+      await expect(limited.json()).resolves.toMatchObject({
+        code: 'GLOBAL_HTTP_RATE_LIMITED',
+      });
+      expect(setupGuard).toHaveBeenCalledTimes(1);
+      expect(readCompletedAt).not.toHaveBeenCalled();
+    } finally {
+      await application.close();
+    }
+  });
 
   it('keeps liveness up while readiness tracks startup, ready, and drain states', async () => {
     const { application, baseUrl, lifecycle, prisma, redisClient } =

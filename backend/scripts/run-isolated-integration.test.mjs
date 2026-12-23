@@ -175,6 +175,13 @@ test("BA-integration-queue-03 Edge publication outcome integration spec je regis
   );
 });
 
+test("W9.9 health/global limiter Redis integration spec je registrovan za CI", () => {
+  assert.ok(
+    integrationSpecs.includes("src/common/global-http-policy/global-http-rate-limit.integration.spec.ts"),
+    "nedostaje BA-health-09 independent health budget Redis shard",
+  );
+});
+
 test("W9.7 Redis capability matrix integration spec je registrovan za CI", () => {
   assert.ok(
     integrationSpecs.includes("src/modules/health/redis-capability-matrix.integration.spec.ts"),

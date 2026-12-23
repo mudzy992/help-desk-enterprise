@@ -7,7 +7,13 @@ import { resolveRequestId } from '../request-context/resolve-request-id';
 import {
   createGlobalHttpRateLimitUnavailableException,
   GlobalHttpRateLimiter,
+  type GlobalHttpRateLimitDecision,
 } from './global-http-rate-limit';
+import {
+  healthRequestHasBody,
+  isHealthRouteMethodAllowed,
+  isHealthRoutePath,
+} from './health-route-ingress';
 
 /**
  * Resolves the address selected by Express' configured trust-proxy chain. This
@@ -52,7 +58,9 @@ export function normalizeGlobalHttpRateLimitIp(
  * Express ingress middleware. `main.ts` mounts this after request-id/CORS/log
  * metrics setup but before JSON or urlencoded body parsing, so rejected requests
  * pay neither parser nor controller/guard/database work and still get the
- * standard error envelope and response headers.
+ * standard error envelope and response headers. The /health route family also
+ * consumes its own lower distributed IP budget and rejects methods/bodies before
+ * parsers or Nest guards can run.
  */
 @Injectable()
 export class GlobalHttpRateLimitMiddleware {
@@ -64,51 +72,104 @@ export class GlobalHttpRateLimitMiddleware {
     next: NextFunction,
   ): void {
     const ip = resolveGlobalHttpRateLimitClientIp(request);
-    void this.limiter.consume(ip).then(
-      (decision) => {
-        if (decision.allowed) {
-          next();
-          return;
-        }
-        const retryAfterSeconds = decision.retryAfterSeconds ?? 60;
+    const healthRoute = isHealthRoutePath(request.path);
+    void this.enforceIngressPolicy(request, response, next, ip, healthRoute).catch(
+      next,
+    );
+  }
+
+  private async enforceIngressPolicy(
+    request: Request,
+    response: Response,
+    next: NextFunction,
+    ip: string,
+    healthRoute: boolean,
+  ): Promise<void> {
+    let decision: GlobalHttpRateLimitDecision;
+    try {
+      decision = await this.limiter.consume(ip);
+      if (decision.allowed && healthRoute) {
+        decision = await this.limiter.consumeHealth(ip);
+      }
+    } catch {
+      const unavailable = createGlobalHttpRateLimitUnavailableException();
+      this.writeError(request, response, unavailable, {
+        retryAfterSeconds: 30,
+      });
+      return;
+    }
+
+    if (!decision.allowed) {
+      const retryAfterSeconds = decision.retryAfterSeconds ?? 60;
+      this.writeError(
+        request,
+        response,
+        new HttpException(
+          {
+            code: 'GLOBAL_HTTP_RATE_LIMITED',
+            message: 'Too many requests, try again later',
+            details: { retryAfterSeconds },
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        ),
+        { retryAfterSeconds },
+      );
+      return;
+    }
+
+    if (healthRoute) {
+      const requestHasBody = healthRequestHasBody(request.headers);
+      if (!isHealthRouteMethodAllowed(request.method, request.headers)) {
+        response.setHeader('Allow', 'GET, HEAD, OPTIONS');
+        if (requestHasBody) response.setHeader('Connection', 'close');
         this.writeError(
           request,
           response,
           new HttpException(
             {
-              code: 'GLOBAL_HTTP_RATE_LIMITED',
-              message: 'Too many requests, try again later',
-              details: { retryAfterSeconds },
+              code: 'HEALTH_ROUTE_METHOD_NOT_ALLOWED',
+              message: 'Health routes accept only read-only probe methods',
             },
-            HttpStatus.TOO_MANY_REQUESTS,
+            HttpStatus.METHOD_NOT_ALLOWED,
           ),
-          retryAfterSeconds,
         );
-      },
-      () => {
-        const unavailable = createGlobalHttpRateLimitUnavailableException();
-        const body = unavailable.getResponse();
-        const details =
-          typeof body === 'object' && body !== null && 'details' in body
-            ? (body as { details?: { retryAfterSeconds?: unknown } }).details
-            : undefined;
-        const retryAfterSeconds =
-          typeof details?.retryAfterSeconds === 'number'
-            ? details.retryAfterSeconds
-            : 30;
-        this.writeError(request, response, unavailable, retryAfterSeconds);
-      },
-    ).catch(next);
+        return;
+      }
+      if (requestHasBody) {
+        response.setHeader('Connection', 'close');
+        this.writeError(
+          request,
+          response,
+          new HttpException(
+            {
+              code: 'HEALTH_ROUTE_BODY_NOT_ALLOWED',
+              message: 'Health routes do not accept a request body',
+            },
+            HttpStatus.PAYLOAD_TOO_LARGE,
+          ),
+        );
+        return;
+      }
+    }
+
+    next();
   }
 
   private writeError(
     request: Request,
     response: Response,
     exception: HttpException,
-    retryAfterSeconds: number,
+    options: {
+      readonly retryAfterSeconds?: number;
+    } = {},
   ): void {
     const requestId = getRequestId() ?? resolveRequestId(request.headers);
-    response.setHeader('Retry-After', String(Math.ceil(retryAfterSeconds)));
+    if (options.retryAfterSeconds !== undefined) {
+      response.setHeader(
+        'Retry-After',
+        String(Math.ceil(options.retryAfterSeconds)),
+      );
+    }
     response.setHeader('Cache-Control', 'no-store');
     response
       .status(exception.getStatus())

@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   classifyRoutes,
+  inspectApiHttpIngressSource,
   inspectControllerSource,
   inspectGlobalHttpProviderContract,
   inspectModuleSource,
   parseGlobalHttpProviderManifest,
   validateGlobalHttpProviderManifest,
+  validatePublicHealthRouteContract,
 } from "./check-backend-wiring.mjs";
 import {
   globalHttpFeatureModuleFixtures,
@@ -120,6 +122,99 @@ test("guard je authenticated klasifikacija, a javni override mora imati eksplici
   assert.throws(
     () => classifyRoutes([{ ...guarded, classGuards: ["RoleGuard"] }], { routes: {} }),
     /policy guard bez autentikacijske granice/,
+  );
+});
+
+const healthControllerFixture = `
+  @Controller('health')
+  class HealthController {
+    @Get() getHealth() {}
+    @Get('e2e-target') getE2ETarget() {}
+    @Get('ready') getReadiness() {}
+    @Get('worker') getWorker() {}
+  }
+`;
+
+test('public health routes stay anonymous, GET-only and on the reviewed paths', () => {
+  const routes = inspectControllerSource(healthControllerFixture)
+    .map((route) => ({
+      ...route,
+      classification: 'public',
+      policyOwner: 'platform',
+    }));
+  assert.deepEqual(validatePublicHealthRouteContract(routes), [
+    { controller: 'HealthController', handler: 'getHealth', method: 'GET', path: '/health', classification: 'public', ingressPolicy: 'GlobalHttpRateLimitMiddleware' },
+    { controller: 'HealthController', handler: 'getE2ETarget', method: 'GET', path: '/health/e2e-target', classification: 'public', ingressPolicy: 'GlobalHttpRateLimitMiddleware' },
+    { controller: 'HealthController', handler: 'getReadiness', method: 'GET', path: '/health/ready', classification: 'public', ingressPolicy: 'GlobalHttpRateLimitMiddleware' },
+    { controller: 'HealthController', handler: 'getWorker', method: 'GET', path: '/health/worker', classification: 'public', ingressPolicy: 'GlobalHttpRateLimitMiddleware' },
+  ]);
+});
+
+test('health route wiring rejects an accidental guard or path/method drift', () => {
+  const guarded = inspectControllerSource(healthControllerFixture.replace(
+    "@Controller('health')",
+    "@Controller('health')\n  @UseGuards(SessionAuthenticationGuard)",
+  )).map((route) => ({ ...route, classification: 'public', policyOwner: 'platform' }));
+  assert.throws(
+    () => validatePublicHealthRouteContract(guarded),
+    /getHealth must remain anonymous GET \/health/u,
+  );
+
+  const wrongPath = inspectControllerSource(healthControllerFixture.replace("@Get('ready')", "@Post('ready')"))
+    .map((route) => ({ ...route, classification: 'public', policyOwner: 'platform' }));
+  assert.throws(
+    () => validatePublicHealthRouteContract(wrongPath),
+    /getReadiness must remain anonymous GET \/health\/ready/u,
+  );
+});
+
+test('API bootstrap applies Node limits before listen and rate-limits before body parsers', () => {
+  const source = `
+    async function bootstrap() {
+      const application = await NestFactory.create(AppModule, { bodyParser: false });
+      applyApiHttpServerResourceBudget(application.getHttpServer() as BudgetedHttpServer);
+      mountGlobalHttpRateLimitIngress(application, application.get(GlobalHttpRateLimitMiddleware));
+      application.use(createSelectiveRawBodyJsonParser());
+      application.use(createUrlencodedBodyParser());
+      await application.listen(10001);
+    }
+  `;
+  assert.deepEqual(inspectApiHttpIngressSource(source), {
+    nodeHttpResourceBudget: 'applyApiHttpServerResourceBudget',
+    budgetAppliedBeforeListen: true,
+    ingressRateLimiter: 'GlobalHttpRateLimitMiddleware',
+    rateLimiterBeforeBodyParsers: true,
+  });
+});
+
+test('API ingress wiring rejects parser-first, implicit-parser and late-resource-budget regressions', () => {
+  const source = `
+    async function bootstrap() {
+      const application = await NestFactory.create(AppModule, { bodyParser: false });
+      applyApiHttpServerResourceBudget(application.getHttpServer() as BudgetedHttpServer);
+      mountGlobalHttpRateLimitIngress(application, application.get(GlobalHttpRateLimitMiddleware));
+      application.use(createSelectiveRawBodyJsonParser());
+      application.use(createUrlencodedBodyParser());
+      await application.listen(10001);
+    }
+  `;
+  assert.throws(() => inspectApiHttpIngressSource(source.replace(
+    'mountGlobalHttpRateLimitIngress(application, application.get(GlobalHttpRateLimitMiddleware));\n      application.use(createSelectiveRawBodyJsonParser());',
+    'application.use(createSelectiveRawBodyJsonParser());\n      mountGlobalHttpRateLimitIngress(application, application.get(GlobalHttpRateLimitMiddleware));',
+  )), /must run before body parsers/u);
+  assert.throws(
+    () => inspectApiHttpIngressSource(source.replace('{ bodyParser: false }', '{}')),
+    /Nest bodyParser must be disabled/u,
+  );
+  const lateBudget = source
+    .replace('      applyApiHttpServerResourceBudget(application.getHttpServer() as BudgetedHttpServer);\n', '')
+    .replace(
+      '      await application.listen(10001);',
+      '      await application.listen(10001);\n      applyApiHttpServerResourceBudget(application.getHttpServer() as BudgetedHttpServer);',
+    );
+  assert.throws(
+    () => inspectApiHttpIngressSource(lateBudget),
+    /must be applied after Nest creation and before listen/u,
   );
 });
 

@@ -135,6 +135,121 @@ function unwrapExpression(expression) {
   return current;
 }
 
+function callTarget(node) {
+  if (!ts.isCallExpression(node)) return undefined;
+  const expression = node.expression;
+  if (ts.isIdentifier(expression)) return { owner: undefined, name: expression.text };
+  if (ts.isPropertyAccessExpression(expression)) {
+    return {
+      owner: ts.isIdentifier(expression.expression)
+        ? expression.expression.text
+        : expression.expression.getText(),
+      name: expression.name.text,
+    };
+  }
+  return undefined;
+}
+
+function collectCallExpressions(tree) {
+  const calls = [];
+  const visit = (node) => {
+    if (ts.isCallExpression(node)) {
+      const target = callTarget(node);
+      if (target !== undefined) calls.push({ ...target, node });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+  return calls;
+}
+
+export function inspectApiHttpIngressSource(
+  source,
+  file = "backend/src/main.ts",
+) {
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const calls = collectCallExpressions(tree);
+  const exactlyOne = (matches, contract) => {
+    if (matches.length !== 1) {
+      throw new Error(`${file}: mora postojati tačno jedan ${contract} poziv`);
+    }
+    return matches[0];
+  };
+  const applicationFactory = exactlyOne(
+    calls.filter((entry) => entry.owner === "NestFactory" && entry.name === "create"),
+    "NestFactory.create",
+  );
+  const serverBudget = exactlyOne(
+    calls.filter((entry) => entry.owner === undefined && entry.name === "applyApiHttpServerResourceBudget"),
+    "API Node HTTP resource budget",
+  );
+  const ingressLimiter = exactlyOne(
+    calls.filter((entry) => entry.owner === undefined && entry.name === "mountGlobalHttpRateLimitIngress"),
+    "global ingress limiter",
+  );
+  const jsonParser = exactlyOne(
+    calls.filter((entry) => entry.owner === undefined && entry.name === "createSelectiveRawBodyJsonParser"),
+    "JSON body parser",
+  );
+  const urlencodedParser = exactlyOne(
+    calls.filter((entry) => entry.owner === undefined && entry.name === "createUrlencodedBodyParser"),
+    "urlencoded body parser",
+  );
+  const listen = exactlyOne(
+    calls.filter((entry) => entry.owner === "application" && entry.name === "listen"),
+    "API HTTP listen",
+  );
+
+  const factoryOptions = applicationFactory.node.arguments[1] === undefined
+    ? undefined
+    : unwrapExpression(applicationFactory.node.arguments[1]);
+  const bodyParserOption = factoryOptions !== undefined && ts.isObjectLiteralExpression(factoryOptions)
+    ? objectProperty(factoryOptions, "bodyParser")?.initializer
+    : undefined;
+  if (bodyParserOption?.kind !== ts.SyntaxKind.FalseKeyword) {
+    throw new Error(`${file}: Nest bodyParser must be disabled so ingress limiting precedes every body parser`);
+  }
+  const budgetTarget = serverBudget.node.arguments[0] === undefined
+    ? undefined
+    : unwrapExpression(serverBudget.node.arguments[0]);
+  const budgetTargetCall = budgetTarget === undefined ? undefined : callTarget(budgetTarget);
+  if (
+    budgetTargetCall?.owner !== "application" ||
+    budgetTargetCall.name !== "getHttpServer"
+  ) {
+    throw new Error(`${file}: Node HTTP resource budget must target application.getHttpServer()`);
+  }
+  const ingressArguments = ingressLimiter.node.arguments;
+  if (
+    ingressArguments.length !== 2 ||
+    ingressArguments[0]?.getText(tree) !== "application" ||
+    !ingressArguments[1]?.getText(tree).includes("GlobalHttpRateLimitMiddleware")
+  ) {
+    throw new Error(`${file}: ingress limiter must use the API application and central GlobalHttpRateLimitMiddleware`);
+  }
+  if (
+    applicationFactory.node.end > serverBudget.node.getStart(tree) ||
+    serverBudget.node.end > listen.node.getStart(tree)
+  ) {
+    throw new Error(`${file}: API Node HTTP resource budget must be applied after Nest creation and before listen`);
+  }
+  if (
+    ingressLimiter.node.end > jsonParser.node.getStart(tree) ||
+    ingressLimiter.node.end > urlencodedParser.node.getStart(tree) ||
+    jsonParser.node.end > listen.node.getStart(tree) ||
+    urlencodedParser.node.end > listen.node.getStart(tree)
+  ) {
+    throw new Error(`${file}: global ingress limiter must run before body parsers and all must precede listen`);
+  }
+
+  return {
+    nodeHttpResourceBudget: "applyApiHttpServerResourceBudget",
+    budgetAppliedBeforeListen: true,
+    ingressRateLimiter: "GlobalHttpRateLimitMiddleware",
+    rateLimiterBeforeBodyParsers: true,
+  };
+}
+
 function staticExpressionName(expression) {
   if (expression === undefined) return undefined;
   const unwrapped = unwrapExpression(expression);
@@ -427,6 +542,46 @@ export function classifyRoutes(routes, policy) {
   });
 }
 
+const expectedHealthRouteContract = [
+  { handler: "getHealth", method: "GET", path: "/health" },
+  { handler: "getE2ETarget", method: "GET", path: "/health/e2e-target" },
+  { handler: "getReadiness", method: "GET", path: "/health/ready" },
+  { handler: "getWorker", method: "GET", path: "/health/worker" },
+];
+
+export function validatePublicHealthRouteContract(routes) {
+  const healthRoutes = routes.filter((route) => route.controller === "HealthController");
+  if (healthRoutes.length !== expectedHealthRouteContract.length) {
+    throw new Error(
+      `HealthController must expose exactly ${expectedHealthRouteContract.length} reviewed public routes`,
+    );
+  }
+  for (const expected of expectedHealthRouteContract) {
+    const route = healthRoutes.find((entry) => entry.handler === expected.handler);
+    if (route === undefined) {
+      throw new Error(`missing reviewed health route HealthController.${expected.handler}`);
+    }
+    if (
+      route.method !== expected.method ||
+      route.path !== expected.path ||
+      route.classification !== "public" ||
+      route.policyOwner !== "platform" ||
+      route.classGuards.length !== 0 ||
+      route.methodGuards.length !== 0
+    ) {
+      throw new Error(
+        `HealthController.${expected.handler} must remain anonymous ${expected.method} ${expected.path} behind the central ingress limiter`,
+      );
+    }
+  }
+  return expectedHealthRouteContract.map((route) => ({
+    controller: "HealthController",
+    ...route,
+    classification: "public",
+    ingressPolicy: "GlobalHttpRateLimitMiddleware",
+  }));
+}
+
 function validatePolicy(policy, routes, modules) {
   if (policy?.schemaVersion !== 1 || typeof policy.routes !== "object" || typeof policy.workers !== "object") {
     throw new Error("route policy registry nema podržan schemaVersion/routes/workers ugovor");
@@ -451,6 +606,8 @@ function validatePolicy(policy, routes, modules) {
 
 export async function buildBackendWiringManifest(root, suppliedPolicy) {
   const sourceRoot = path.join(root, "backend/src");
+  const mainSource = await readFile(path.join(sourceRoot, "main.ts"), "utf8");
+  const apiHttpIngress = inspectApiHttpIngressSource(mainSource);
   const files = (await walk(sourceRoot))
     .filter((file) => file.endsWith(".controller.ts"))
     .sort();
@@ -484,13 +641,14 @@ export async function buildBackendWiringManifest(root, suppliedPolicy) {
   const policy = suppliedPolicy ?? JSON.parse(await readFile(path.join(root, "backend/route-policy-overrides.json"), "utf8"));
   validatePolicy(policy, routes, modules);
   const classifiedRoutes = classifyRoutes(routes, policy);
+  const publicHealthRoutes = validatePublicHealthRouteContract(classifiedRoutes);
   const classificationCounts = classifiedRoutes.reduce((counts, route) => {
     counts[route.classification] = (counts[route.classification] ?? 0) + 1;
     return counts;
   }, { worker: Object.keys(policy.workers).length });
   return {
-    schemaVersion: 3,
-    generatedFrom: "backend/src/**/*.controller.ts + explicit guards + backend/route-policy-overrides.json + app.module.ts + worker.module.ts + global-http-policy.module.ts",
+    schemaVersion: 4,
+    generatedFrom: "backend/src/**/*.controller.ts + explicit guards + backend/route-policy-overrides.json + main.ts HTTP ingress + app.module.ts + worker.module.ts + global-http-policy.module.ts",
     controllerFiles: files.length,
     routeCount: classifiedRoutes.length,
     classificationCounts,
@@ -500,6 +658,8 @@ export async function buildBackendWiringManifest(root, suppliedPolicy) {
     }, {}),
     routes: classifiedRoutes,
     executionSurfaces: Object.entries(policy.workers).map(([module, entry]) => ({ module, ...entry })),
+    apiHttpIngress,
+    publicHealthRoutes,
     globalHttpProviders,
     modules,
   };
@@ -512,7 +672,10 @@ async function main() {
   if (
     manifest.routeCount === 0 ||
     manifest.modules.length !== 2 ||
-    manifest.globalHttpProviders.providers.length !== expectedGlobalHttpProviders.length
+    manifest.globalHttpProviders.providers.length !== expectedGlobalHttpProviders.length ||
+    manifest.publicHealthRoutes.length !== expectedHealthRouteContract.length ||
+    manifest.apiHttpIngress.budgetAppliedBeforeListen !== true ||
+    manifest.apiHttpIngress.rateLimiterBeforeBodyParsers !== true
   ) {
     throw new Error("wiring manifest je prazan ili nepotpun");
   }

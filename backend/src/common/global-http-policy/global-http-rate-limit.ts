@@ -18,6 +18,7 @@ import {
   defaultGlobalHttpRateLimitConfiguration,
   globalHttpRateLimitCardinality,
   globalHttpRateLimitTokens,
+  healthHttpRateLimitWindowSeconds,
   type GlobalHttpRateLimitConfiguration,
 } from './global-http-rate-limit.configuration';
 
@@ -104,6 +105,21 @@ export function resolveGlobalHttpRateLimitWindow(
     expiresAtMs,
     ttlSeconds: Math.max(1, Math.ceil((expiresAtMs - nowMs) / 1_000)),
   };
+}
+
+/** Dedicated Redis namespace for the stricter health quota, in addition to the shared API quota. */
+export function healthHttpRateLimitWindowKey(windowIndex: number): string {
+  return `global-http:rate:health-ip:v1:${healthHttpRateLimitWindowSeconds}:${windowIndex}`;
+}
+
+export function resolveHealthHttpRateLimitWindow(
+  nowMs: number,
+): GlobalHttpRateLimitWindow {
+  const window = resolveGlobalHttpRateLimitWindow(
+    nowMs,
+    healthHttpRateLimitWindowSeconds,
+  );
+  return { ...window, key: healthHttpRateLimitWindowKey(window.index) };
 }
 
 /**
@@ -258,6 +274,10 @@ export function createGlobalHttpRateLimitUnavailableException(): HttpException {
 export class GlobalHttpRateLimiter {
   private readonly logger = new Logger(GlobalHttpRateLimiter.name);
   private readonly memoryStore = createMemoryGlobalHttpRateLimitStore();
+  private readonly healthMemoryStore = createMemoryGlobalHttpRateLimitStore({
+    maximumEntries:
+      globalHttpRateLimitCardinality.maximumHealthProcessLocalEntries,
+  });
   private readonly redisStore: GlobalHttpRateLimitStore | null;
   private readonly configuration: GlobalHttpRateLimitConfiguration;
   private readonly keySecret: Buffer;
@@ -309,19 +329,50 @@ export class GlobalHttpRateLimiter {
     return this.consumeAt(ip, Date.now());
   }
 
+  async consumeHealth(ip: string): Promise<GlobalHttpRateLimitDecision> {
+    return this.consumeHealthAt(ip, Date.now());
+  }
+
   private async consumeAt(
     ip: string,
     nowMs: number,
   ): Promise<GlobalHttpRateLimitDecision> {
     const configuration = this.configuration;
-    if (!configuration.enabled) {
-      return { allowed: true };
-    }
-
-    const window = resolveGlobalHttpRateLimitWindow(
-      nowMs,
-      configuration.windowSeconds,
+    if (!configuration.enabled) return { allowed: true };
+    return this.consumeBudgetAt(
+      ip,
+      resolveGlobalHttpRateLimitWindow(nowMs, configuration.windowSeconds),
+      configuration.requestsPerWindow,
+      globalHttpRateLimitCardinality.maximumTrackedClientsPerRedisWindow,
+      this.memoryStore,
+      'global',
     );
+  }
+
+  private async consumeHealthAt(
+    ip: string,
+    nowMs: number,
+  ): Promise<GlobalHttpRateLimitDecision> {
+    const configuration = this.configuration;
+    if (!configuration.enabled) return { allowed: true };
+    return this.consumeBudgetAt(
+      ip,
+      resolveHealthHttpRateLimitWindow(nowMs),
+      configuration.healthRequestsPerWindow,
+      globalHttpRateLimitCardinality.maximumTrackedHealthClientsPerRedisWindow,
+      this.healthMemoryStore,
+      'health',
+    );
+  }
+
+  private async consumeBudgetAt(
+    ip: string,
+    window: GlobalHttpRateLimitWindow,
+    requestsPerWindow: number,
+    maximumTrackedClients: number,
+    memoryStore: GlobalHttpRateLimitStore,
+    scope: 'global' | 'health',
+  ): Promise<GlobalHttpRateLimitDecision> {
     const clientFingerprint = globalHttpRateLimitClientFingerprint(
       ip,
       this.keySecret,
@@ -329,16 +380,17 @@ export class GlobalHttpRateLimiter {
     const hitOptions: GlobalHttpRateLimitStoreOptions = {
       expiresAtMs: window.expiresAtMs,
       ttlSeconds: window.ttlSeconds,
-      maximumTrackedClients:
-        globalHttpRateLimitCardinality.maximumTrackedClientsPerRedisWindow,
-      maximumCount: configuration.requestsPerWindow + 1,
+      maximumTrackedClients,
+      maximumCount: requestsPerWindow + 1,
     };
     const hit = await this.hit(
       window.key,
       clientFingerprint,
       hitOptions,
+      memoryStore,
+      scope,
     );
-    if (hit.count > configuration.requestsPerWindow) {
+    if (hit.count > requestsPerWindow) {
       return {
         allowed: false,
         retryAfterSeconds: window.retryAfterSeconds,
@@ -351,6 +403,8 @@ export class GlobalHttpRateLimiter {
     windowKey: string,
     clientFingerprint: string,
     hitOptions: GlobalHttpRateLimitStoreOptions,
+    memoryStore: GlobalHttpRateLimitStore,
+    scope: 'global' | 'health',
   ): Promise<GlobalHttpRateLimitHit> {
     if (this.redisStore !== null) {
       try {
@@ -363,7 +417,7 @@ export class GlobalHttpRateLimiter {
           },
         );
         this.markRecovered();
-        if (hit.overflowed) this.warnCardinalityOverflow('redis');
+        if (hit.overflowed) this.warnCardinalityOverflow('redis', scope);
         return hit;
       } catch (error) {
         if (error instanceof RedisCircuitOpenError) {
@@ -373,12 +427,12 @@ export class GlobalHttpRateLimiter {
     }
 
     try {
-      const hit = await this.memoryStore.hit(
+      const hit = await memoryStore.hit(
         windowKey,
         clientFingerprint,
         hitOptions,
       );
-      if (hit.overflowed) this.warnCardinalityOverflow('process_local');
+      if (hit.overflowed) this.warnCardinalityOverflow('process_local', scope);
       return hit;
     } catch {
       throw createGlobalHttpRateLimitUnavailableException();
@@ -401,17 +455,24 @@ export class GlobalHttpRateLimiter {
     );
   }
 
-  private warnCardinalityOverflow(backend: 'redis' | 'process_local'): void {
+  private warnCardinalityOverflow(
+    backend: 'redis' | 'process_local',
+    scope: 'global' | 'health',
+  ): void {
     const now = Date.now();
     if (now - this.lastCardinalityWarningAt < cardinalityWarningIntervalMs) {
       return;
     }
     this.lastCardinalityWarningAt = now;
-    const maximum = backend === 'redis'
-      ? globalHttpRateLimitCardinality.maximumTrackedClientsPerRedisWindow
-      : globalHttpRateLimitCardinality.maximumProcessLocalEntries;
+    const maximum = scope === 'health'
+      ? backend === 'redis'
+        ? globalHttpRateLimitCardinality.maximumTrackedHealthClientsPerRedisWindow
+        : globalHttpRateLimitCardinality.maximumHealthProcessLocalEntries
+      : backend === 'redis'
+        ? globalHttpRateLimitCardinality.maximumTrackedClientsPerRedisWindow
+        : globalHttpRateLimitCardinality.maximumProcessLocalEntries;
     this.logger.warn(
-      `global_http_rate_limit_cardinality=overflow backend=${backend} scope=ip maximum_tracked_clients=${maximum} unknown_clients=shared_bucket`,
+      `global_http_rate_limit_cardinality=overflow backend=${backend} scope=${scope} maximum_tracked_clients=${maximum} unknown_clients=shared_bucket`,
     );
   }
 }
