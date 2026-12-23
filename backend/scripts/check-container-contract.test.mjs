@@ -46,10 +46,13 @@ CMD ["node", "dist/src/main.js"]
 const service = (name) => `  ${name}:
     build: ./backend
 ${name === "backend" ? `    environment:
+      <<: [*app-environment]
       E2E_TARGET_DISPOSABLE: \${E2E_TARGET_DISPOSABLE:-false}
       E2E_TARGET_ID: \${E2E_TARGET_ID:-}
       E2E_TARGET_DATABASE_FINGERPRINT: \${E2E_TARGET_DATABASE_FINGERPRINT:-}
-` : ""}    read_only: true
+` : `    environment:
+      <<: [*app-environment]
+`}    read_only: true
     cap_drop:
       - ALL
     security_opt:
@@ -80,7 +83,9 @@ const operatorService = `  operator:
       - redis_net
       - db_net
 `;
-const compose = `services:
+const compose = `x-app-environment: &app-environment
+  GLOBAL_HTTP_HEALTH_RATE_LIMIT_REQUESTS_PER_WINDOW: \${GLOBAL_HTTP_HEALTH_RATE_LIMIT_REQUESTS_PER_WINDOW:-300}
+services:
   storage-init:
     user: "0:0"
     command:
@@ -99,6 +104,28 @@ ${service("backend")}${service("worker")}${operatorService}  clamav:
 
 test("accepts digest-pinned runtime and separate one-shot operator image", () => {
   assert.deepEqual(validateContainerContract(dockerfile, compose), []);
+});
+
+test("requires the bounded anonymous-health rate budget in the shared app environment", () => {
+  const withoutHealthBudget = compose.replace(
+    '  GLOBAL_HTTP_HEALTH_RATE_LIMIT_REQUESTS_PER_WINDOW: ${GLOBAL_HTTP_HEALTH_RATE_LIMIT_REQUESTS_PER_WINDOW:-300}\n',
+    '',
+  );
+  assert.ok(
+    validateContainerContract(dockerfile, withoutHealthBudget).some((problem) =>
+      problem.includes("bounded 300/minute anonymous-health ingress budget"),
+    ),
+  );
+});
+
+test("requires API and worker to inherit the shared app-environment anchor", () => {
+  const withoutSharedEnvironment = compose.replaceAll(
+    '      <<: [*app-environment]\n',
+    '',
+  );
+  const problems = validateContainerContract(dockerfile, withoutSharedEnvironment);
+  assert.ok(problems.includes("compose backend: must inherit the shared bounded app environment"));
+  assert.ok(problems.includes("compose worker: must inherit the shared bounded app environment"));
 });
 
 test("rejects known vulnerable zlib version", () => {

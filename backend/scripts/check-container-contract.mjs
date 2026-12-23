@@ -103,6 +103,26 @@ export function validateContainerContract(dockerfile, compose) {
   }
   const workerStart = compose.indexOf("  worker:");
   const backendBlock = compose.slice(backendStart, workerStart);
+  const appEnvironmentStart = compose.indexOf("x-app-environment: &app-environment");
+  const servicesStart = compose.indexOf("services:", appEnvironmentStart);
+  const appEnvironmentBlock = appEnvironmentStart < 0 || servicesStart < 0
+    ? ""
+    : compose.slice(appEnvironmentStart, servicesStart);
+  if (!appEnvironmentBlock.includes(
+    '  GLOBAL_HTTP_HEALTH_RATE_LIMIT_REQUESTS_PER_WINDOW: ${GLOBAL_HTTP_HEALTH_RATE_LIMIT_REQUESTS_PER_WINDOW:-300}',
+  )) {
+    problems.push("compose app environment: missing the bounded 300/minute anonymous-health ingress budget");
+  }
+  for (const service of ["backend", "worker"]) {
+    const serviceStart = compose.indexOf(`  ${service}:`);
+    const laterService = compose.slice(serviceStart + 2).search(/^ {2}[a-z][a-z0-9-]*:/mu);
+    const serviceBlock = serviceStart < 0
+      ? ""
+      : compose.slice(serviceStart, laterService < 0 ? undefined : serviceStart + 2 + laterService);
+    if (!/^ {4}environment:$/mu.test(serviceBlock) || !serviceBlock.includes("*app-environment")) {
+      problems.push(`compose ${service}: must inherit the shared bounded app environment`);
+    }
+  }
   if (/^ {4}command:.*prisma migrate deploy/mu.test(backendBlock)) {
     problems.push("compose backend: runtime replika ne smije pokretati migracije");
   }

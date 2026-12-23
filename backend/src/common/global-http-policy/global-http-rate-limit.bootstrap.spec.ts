@@ -28,6 +28,7 @@ const bootstrapConfiguration: GlobalHttpRateLimitConfiguration = {
   enabled: true,
   windowSeconds: 60,
   requestsPerWindow: 1,
+  healthRequestsPerWindow: 1,
   keySecret: Buffer.from('global-http-rate-limit-bootstrap-key'),
 };
 

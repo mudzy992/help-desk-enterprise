@@ -137,11 +137,20 @@ API health controller nema build/revision identitet — ispravno za javnu minima
 
 ## 10. Zloupotreba, predmemorija i površina izlaganja informacija
 
-Endpointi su anonimni i bez rate limitera. Petosekundni probe cache značajno ograničava DB/Redis frekvenciju, ali ne HTTP/event-loop/bandwidth trošak. `/health` nema nikakav cache i može se floodati. Edge/reverse-proxy rate/burst limit treba biti dovoljno visok za orchestrator i monitore, ali bounded.
+Audit baseline je imao anonimne endpoint-e bez rate limitera. Petosekundni probe cache ograničava DB/Redis frekvenciju, ali sam ne ograničava HTTP/event-loop/bandwidth trošak. W9.9 dodaje app-ingress zaštitu i Node HTTP resource budget opisan ispod. `/health` i dalje mora biti network-restricted ili zaštićen usklađenim edge/WAF burst pravilom ako je javna izloženost nepotrebna; vanjski edge vendor/policy nije konfigurisan ovim repozitorijem.
 
 Readiness otkriva samo `database: ok/fail` i `redis: ok/fail`, bez hostova ili errora. To je dobar minimalni leak tradeoff, ali ipak anonimnom napadaču omogućava precizno vremensko mapiranje dependency outagea. `/worker` dodatno otkriva heartbeat age. Ako javni internet monitoring nije potreban, detaljne komponente mogu biti network-restricted, dok javna ruta vraća samo aggregate status.
 
-Nijedna ruta eksplicitno ne postavlja no-store. Health odgovor ne treba cacheirati browser, CDN ni shared proxy. `Vary` nije potreban jer nema auth/personalizacije.
+Uspješni health payloadi još nemaju eksplicitni `Cache-Control: no-store`; ne smiju se cacheirati u browseru, CDN-u ni shared proxyju. W9.9 postavlja `no-store` na ingress rejection odgovore, ali ne zatvara uspješni response header ugovor. `Vary` nije potreban jer nema auth/personalizacije.
+
+### W9.9 — zaštita javnog ingressa i bounded HTTP resursi (2026-10-29)
+
+- `main.ts` eksplicitno isključuje Nest body parser (`bodyParser: false`), primjenjuje Node server limite prije `listen()` i montira globalni HTTP limiter prije JSON/urlencoded parsera. Wiring guard odbija uklanjanje `bodyParser: false`, pogrešan redoslijed parsera/limiter-a ili kasnu primjenu resource budgeta.
+- `/health` i cijeli `/health/*` family i dalje su anonimni i nepromijenjeni kao controller routes. `GET`/`HEAD` su dozvoljeni; `OPTIONS` prolazi samo kao CORS preflight koji traži `GET`/`HEAD`. Ostale metode se odbijaju sa `405`/`Allow`; deklarisani ili transfer-encoded body se odbija sa `413` i `Connection: close`, prije body parsera ili Nest guarda.
+- Svaki health request troši postojeći opšti **3.000/IP/60 s** budžet i zasebni zdravstveni **300/IP/fiksnih 60 s** budžet. Loader ima hard ceiling 300; health Redis namespace je odvojen, HMAC identiteti su ograničeni na 10.000 + overflow field, a procesni fallback na 2.000 + overflow bucket po instanci. U Redis outage stanju fallback nije cluster-wide.
+- IP dolazi iz Express `request.ip` prema `TRUST_PROXY`; limiter ne parsira `X-Forwarded-For`. Edge/proxy mora postaviti pouzdan hop count tačno. Dodatni WAF/CDN burst/cache policy ostaje deploy/operator odgovornost i ne zamjenjuje app limiter.
+- Node server budžet: 16 KiB header block, 100 header polja, `headersTimeout=10 s`, `requestTimeout=180 s`, `keepAliveTimeout=5 s`, 1.000 zahtjeva po socketu i 4.096 veza po API procesu. `server.timeout` ostaje nepromijenjen zbog dugotrajnih WebSocket veza. Precizne vrijednosti i rollout caveati su u [rate-limits.md §7](../../ops/rate-limits.md#72-node-http-server-resource-budget-w99).
+- Uspješni response `no-store` header ostaje `BA-health-11`; ovaj nalaz pokriva ingress quota, request contract i Node resource cap, ne edge deployment konfiguraciju koju repo ne posjeduje.
 
 ## 11. Vidljivost sistema i dijagnostika incidenata
 
@@ -195,6 +204,10 @@ Nije dokazano:
 
 **W9.1 addendum (2026-10-29):** regresijski testovi na baznom `health-probes.ts` iz SHA `0df851c6e83f286d13780a5de56b7f426c4064b9` dali su **11/14 prošlo, 3 palo**; nakon popravke lokalni health skup je **5 suiteova / 34 testa passed**, uz **2 integracijska suitea / 6 testova skipped** jer nema lokalnog PostgreSQL/Redis okruženja. Prvi PR CI `51050901026` pokrenuo je disposable integraciju (**160/161 suite prošao**) i otkrio samo pogrešno očekivanje testnog API-ja `Queue.getJob()` (`undefined`, ne `null`); greška je ispravljena. Retry na CI-tested kodu `70eee3826de70c13d68644adbd96fab8355f91bd` prošao je: PR CI `51056443190`, real PostgreSQL + Redis job `157641582802` **success** (28m49s; svi 161 registrirani suiteovi završeni bez greške), CI gate `157666157415` **success**; Perf smoke `51056443185` / job `157641379727` **success**. Mapirani E2E critical flows job `157645411332` prošao je **28/28, 0 failed/flaky/skipped**, ali je zabilježio 2 runner-side `/health` timeouta u završnoj probi; nijedan test nije pao, pa je to zabilježeno kao infrastrukturalno upozorenje, ne W9.1 regresija. Detalji svih jobova i preskakanja su u paketu 496.
 
+**W9.9 implementation addendum (2026-10-29; acceptance još nije zatvoren):** dodat je zaseban health IP budget, health method/body contract, Node HTTP resource budget i statički container/wiring guard. Putanja se klasifikuje case-insensitive prema Express default routing-u, uključujući `/HEALTH` regresiju. Lokalni fokusirani backend skup je **9 suiteova passed / 1 real-Redis suite skipped; 79 passed / 3 skipped**. Deterministični Express burst šalje 350 health poziva s jednog izvora i potvrđuje **300 handler poziva + 50 odgovora 429**; Node budget suite je **4/4**, uključujući header cap, 431 i connection-drop dokaz. `npm run test:wiring` uz heap 4.096 MB je **5 suiteova / 14 testova passed**; wiring manifest/check je **99 controllera / 642 rute**, static guard **18/18**. Container contract je **11/11**, integration runner harness **34/34**, E2E selector **24/24**, backend build/lint su zeleni, audit traceability **700/700** (490 zatvoreno / 210 otvoreno; testovi 24/24), Docs guard **32 stranice / 8 prijevoda / 10 provjera** i tests **9/9**. Lokalno nisu dostupni PostgreSQL, Redis ni Docker; novi real-Redis suite nije lokalno izvršen i CI acceptance se ne tvrdi.
+
+W9.9 working tree je pokriven paketom [504](../implementation/504-w99-ba-health-09-anonymous-health-ingress-budget.md). Postojeći PR #242 run [`51440041566`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51440041566) je na prethodnom W9.8-only SHA-u; backend/PG+Redis/container/docs/frontend/Perf bili su zeleni, ali E2E je imao jedan `UND_ERR_CONNECT_TIMEOUT` za `GET /organizational-units/tree` iz GitHub runnera (**6 passed / 1 failed / 21 skipped**) i CI gate je zato pao. Annotation klasifikuje mrežni timeout, a ne W9.9 kodni assertion; run nije W9.9 acceptance. Nalaz ostaje **otvoren** do novog W9.9 PR CI green gatea; provider-specifični WAF/CDN deployment i uspješni response `no-store` ostaju odvojena operativna/BA-health-11 granica.
+
 ## 13. Pozitivni nalazi
 
 1. Liveness je pravilno odvojen od dependency readinessa.
@@ -237,8 +250,10 @@ Nije dokazano:
 - **04 (W9.4, zatvoreno):** registry postavka je PostgreSQL authority, Redis mirror je best-effort i dijele ga HTTP probe i DB-free CLI; default/range su 120 s / 30–900 s. Boundary/contract, backend suite i stvarna PG/Redis acceptance prolaze; PR #236 CI `51188133934` (uključujući container runtime Node check) i Perf `51188133890` su zeleni. Detalji: [paket 499](../implementation/499-w94-ba-health-04-configured-worker-staleness.md).
 - **05 (W9.5, zatvoreno):** `/health/worker` je tačan `GET` setup izuzetak; `InstallSetupGuard` ne čita setup/DB stanje za health rute. Lokalni HTTP/startup test pokriva sva tri endpointa u incomplete-setup i DB-outage stanjima; fokusirani skup je **6 suiteova / 34 testa**, a AppModule startup/wiring suite **1 suite / 2 testa**. PR CI [`51292156480`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51292156480) i Perf [`51292156535`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51292156535) su zeleni, uključujući stvarni PostgreSQL/Redis integration; PR #237 je mergean kao `0a4ecff`. Post-merge CI [`51297702772`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51297702772) je prošao deploy wait i mapirani E2E critical flows.
 - **06–08:** schema sentinel, potrebni Redis capability check te startup/drain readiness state.
-- **09,11,13:** network/edge limit, no-store headers i minimalni aggregate public signal.
-- **10,12,14:** controller/deployment/load testovi, monotonic cache clock, jitter i probe telemetry.
+- **09 (W9.9, implementacija u toku):** poseban bounded health quota, HTTP method/body ingress policy, Node HTTP resource cap i route/wiring/container guardovi; PR CI acceptance još nije završen.
+- **10:** šira controller/delivery/cancellation/resource-leak PostgreSQL/Redis acceptance matrica ostaje W9.10.
+- **11,13:** uspješni response `no-store` i minimalni aggregate public signal ostaju otvoreni.
+- **12,14:** monotonic cache clock, jitter i probe telemetry ostaju otvoreni.
 
 ## 16. Početna ocjena
 

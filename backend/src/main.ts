@@ -17,6 +17,10 @@ import { RequestContextLogger } from './common/request-context/request-context.l
 import { RequestIdMiddleware } from './common/request-context/request-id.middleware';
 import { RequestMetricsMiddleware } from './common/request-context/request-metrics.middleware';
 import {
+  applyApiHttpServerResourceBudget,
+  type BudgetedHttpServer,
+} from './common/request-context/http-server-resource-budget';
+import {
   createSelectiveRawBodyJsonParser,
   createUrlencodedBodyParser,
 } from './common/request-context/selective-raw-body-parser';
@@ -35,6 +39,9 @@ async function bootstrap(): Promise<void> {
       // W1.18: install explicit parsers below; only signed JSON webhook bytes are retained.
       bodyParser: false,
     },
+  );
+  applyApiHttpServerResourceBudget(
+    application.getHttpServer() as BudgetedHttpServer,
   );
   // Extract W3C context at ingress so body-parser errors and downstream handlers
   // both execute inside the request context.

@@ -74,7 +74,7 @@ const rules = [
   { name: 'routing', match: /^backend\/src\/modules\/routing\//, specs: ['02'] },
   { name: 'notifications', match: /^backend\/src\/modules\/notifications\//, specs: ['36', '04'] },
   { name: 'authentication', match: /^backend\/src\/modules\/authentication\//, specs: ['37', '39'] },
-  // W1.16: policy, API ingress ordering, and CORS preflight changes run the security/login flow smoke.
+  // W1.16/W9.9: policy, health ingress and API Node HTTP resource-budget changes run the security/login flow smoke.
   { name: 'global-http-policy', match: /^backend\/src\/common\/global-http-policy\//, specs: ['47'] },
   {
     name: 'recent-request-log-bootstrap',
@@ -86,16 +86,16 @@ const rules = [
     match: /^(?:backend\/prisma\/(?:schema\/ops\.prisma|migrations\/20280119120000_w120_recent_request_log(?:\/migration\.sql|\/)?)|backend\/scripts\/migration-timestamps(?:\.test)?\.mjs|backend\/src\/common\/(?:database\/database-runtime-contract(?:\.spec)?\.ts|request-context\/request-context\.logger\.ts)|ops\/migrations\/(?:order|timeline-baseline)\.json)$/,
     specs: ['64'],
   },
-  { name: 'global-http-ingress-bootstrap', match: /^backend\/src\/(?:main\.ts|main-shutdown-hooks\.spec\.ts|common\/cors\/)/, specs: ['47'] },
+  { name: 'global-http-ingress-bootstrap', match: /^backend\/src\/(?:main\.ts|main-shutdown-hooks\.spec\.ts|common\/cors\/.*|common\/request-context\/http-server-resource-budget(?:\.spec)?\.ts)$/, specs: ['47'] },
   {
     name: 'support-bundle-export',
     match: /^backend\/src\/modules\/observability\//,
     specs: ['64'],
   },
-  // W1.16: deployment/runtime validation, Redis ACL, perf-smoke config/diagnostics, and integration/wiring guards belong to this ingress contract.
+  // W1.16/W9.9: deployment/runtime validation, container contract, perf-smoke config and integration/wiring guards belong to this ingress contract.
   {
     name: 'global-http-deployment-contract',
-    match: /^(?:\.env\.example|\.github\/workflows\/perf-smoke\.yml|perf\/(?:config\.js|lib\/(?:http-helpers|metrics|scenarios)\.js|report\.js|smoke\.js|validate\.js)|backend\/\.env\.example|backend\/package(?:-lock)?\.json|backend\/src\/common\/config\/validate-runtime-environment(?:\.spec)?\.ts|backend\/scripts\/(?:check-backend-wiring(?:\.test)?|global-http-provider-fixtures|run-isolated-integration)\.mjs|docker-compose\.yml|ops\/redis-acl\.line|scripts\/e2e-spec-selection(?:\.test)?\.mjs)$/,
+    match: /^(?:\.env\.example|\.github\/workflows\/perf-smoke\.yml|perf\/(?:config\.js|lib\/(?:http-helpers|metrics|scenarios)\.js|report\.js|smoke\.js|validate\.js)|backend\/\.env\.example|backend\/package(?:-lock)?\.json|backend\/src\/common\/config\/validate-runtime-environment(?:\.spec)?\.ts|backend\/scripts\/(?:check-backend-wiring(?:\.test)?|check-container-contract(?:\.test)?|global-http-provider-fixtures|run-isolated-integration(?:\.test)?)\.mjs|docker-compose\.yml|ops\/redis-acl\.line|scripts\/e2e-spec-selection(?:\.test)?\.mjs)$/,
     specs: ['47'],
   },
   { name: 'announcements', match: /^backend\/src\/modules\/announcements\//, specs: ['45'] },

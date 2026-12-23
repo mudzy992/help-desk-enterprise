@@ -4,6 +4,8 @@ export type GlobalHttpRateLimitConfiguration = {
   readonly enabled: boolean;
   readonly windowSeconds: number;
   readonly requestsPerWindow: number;
+  /** Independent, tighter budget for the anonymous /health route family (fixed 60 s window). */
+  readonly healthRequestsPerWindow: number;
   /** Shared, purpose-specific HMAC key; production requires exactly 32 base64 bytes. */
   readonly keySecret: Buffer | null;
 };
@@ -16,12 +18,17 @@ export const defaultGlobalHttpRateLimitConfiguration: GlobalHttpRateLimitConfigu
   enabled: true,
   windowSeconds: 60,
   requestsPerWindow: 3_000,
+  healthRequestsPerWindow: 300,
   keySecret: null,
 };
+
+/** Health routes keep a fixed minute window and a hard ceiling independent of the general API budget. */
+export const healthHttpRateLimitWindowSeconds = 60;
 
 export const globalHttpRateLimitBounds = {
   windowSeconds: { min: 10, max: 3_600 },
   requestsPerWindow: { min: 10, max: 100_000 },
+  healthRequestsPerWindow: { min: 1, max: 300 },
 } as const;
 
 /**
@@ -31,9 +38,12 @@ export const globalHttpRateLimitBounds = {
  */
 export const globalHttpRateLimitCardinality = {
   maximumTrackedClientsPerRedisWindow: 25_000,
+  maximumTrackedHealthClientsPerRedisWindow: 10_000,
   maximumProcessLocalEntries: 10_000,
+  maximumHealthProcessLocalEntries: 2_000,
   redisKeyExpiryGraceSeconds: 2,
-  maximumOverlappingRedisWindowKeys: 3,
+  /** At most three global-window keys plus three fixed health-window keys coexist. */
+  maximumOverlappingRedisWindowKeys: 6,
 } as const;
 
 type Environment = Record<string, string | undefined>;
@@ -62,6 +72,11 @@ export function loadGlobalHttpRateLimitConfiguration(
       environment.GLOBAL_HTTP_RATE_LIMIT_REQUESTS_PER_WINDOW,
       defaults.requestsPerWindow,
       globalHttpRateLimitBounds.requestsPerWindow,
+    ),
+    healthRequestsPerWindow: parseBoundedInteger(
+      environment.GLOBAL_HTTP_HEALTH_RATE_LIMIT_REQUESTS_PER_WINDOW,
+      defaults.healthRequestsPerWindow,
+      globalHttpRateLimitBounds.healthRequestsPerWindow,
     ),
     keySecret: explicitKey?.bytes ?? null,
   };

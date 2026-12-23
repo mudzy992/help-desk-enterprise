@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 3,
-  "generatedFrom": "backend/src/**/*.controller.ts + explicit guards + backend/route-policy-overrides.json + app.module.ts + worker.module.ts + global-http-policy.module.ts",
+  "schemaVersion": 4,
+  "generatedFrom": "backend/src/**/*.controller.ts + explicit guards + backend/route-policy-overrides.json + main.ts HTTP ingress + app.module.ts + worker.module.ts + global-http-policy.module.ts",
   "controllerFiles": 99,
   "routeCount": 642,
   "classificationCounts": {
@@ -10051,6 +10051,46 @@
       "classification": "worker",
       "owner": "platform",
       "proof": "non-HTTP worker composition root"
+    }
+  ],
+  "apiHttpIngress": {
+    "nodeHttpResourceBudget": "applyApiHttpServerResourceBudget",
+    "budgetAppliedBeforeListen": true,
+    "ingressRateLimiter": "GlobalHttpRateLimitMiddleware",
+    "rateLimiterBeforeBodyParsers": true
+  },
+  "publicHealthRoutes": [
+    {
+      "controller": "HealthController",
+      "handler": "getHealth",
+      "method": "GET",
+      "path": "/health",
+      "classification": "public",
+      "ingressPolicy": "GlobalHttpRateLimitMiddleware"
+    },
+    {
+      "controller": "HealthController",
+      "handler": "getE2ETarget",
+      "method": "GET",
+      "path": "/health/e2e-target",
+      "classification": "public",
+      "ingressPolicy": "GlobalHttpRateLimitMiddleware"
+    },
+    {
+      "controller": "HealthController",
+      "handler": "getReadiness",
+      "method": "GET",
+      "path": "/health/ready",
+      "classification": "public",
+      "ingressPolicy": "GlobalHttpRateLimitMiddleware"
+    },
+    {
+      "controller": "HealthController",
+      "handler": "getWorker",
+      "method": "GET",
+      "path": "/health/worker",
+      "classification": "public",
+      "ingressPolicy": "GlobalHttpRateLimitMiddleware"
     }
   ],
   "globalHttpProviders": {

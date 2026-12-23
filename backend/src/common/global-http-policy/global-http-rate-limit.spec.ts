@@ -6,8 +6,10 @@ import {
   createRedisGlobalHttpRateLimitStore,
   globalHttpRateLimitClientFingerprint,
   globalHttpRateLimitWindowKey,
+  healthHttpRateLimitWindowKey,
   GlobalHttpRateLimiter,
   resolveGlobalHttpRateLimitWindow,
+  resolveHealthHttpRateLimitWindow,
   type GlobalHttpRateLimitStore,
   type GlobalHttpRateLimitStoreOptions,
 } from './global-http-rate-limit';
@@ -166,7 +168,72 @@ describe('GlobalHttpRateLimiter (W1.16, BA-xcut-22)', () => {
     });
     expect(
       globalHttpRateLimitCardinality.maximumOverlappingRedisWindowKeys,
-    ).toBe(3);
+    ).toBe(6);
+  });
+
+  it('keeps health probes in a separate fixed 60-second Redis namespace', () => {
+    expect(resolveHealthHttpRateLimitWindow(59_999)).toEqual({
+      key: healthHttpRateLimitWindowKey(0),
+      index: 0,
+      retryAfterSeconds: 1,
+      expiresAtMs: 62_000,
+      ttlSeconds: 3,
+    });
+    expect(resolveHealthHttpRateLimitWindow(60_000)).toMatchObject({
+      key: healthHttpRateLimitWindowKey(1),
+      retryAfterSeconds: 60,
+    });
+    expect(healthHttpRateLimitWindowKey(0)).not.toBe(
+      globalHttpRateLimitWindowKey(60, 0),
+    );
+  });
+
+  it('enforces the lower health budget independently from normal API traffic', async () => {
+    const limiter = new GlobalHttpRateLimiter(
+      undefined,
+      configuration({ requestsPerWindow: 5, healthRequestsPerWindow: 2 }),
+    );
+
+    await expect(limiter.consumeHealth('203.0.113.20')).resolves.toEqual({
+      allowed: true,
+    });
+    await expect(limiter.consumeHealth('203.0.113.20')).resolves.toEqual({
+      allowed: true,
+    });
+    await expect(limiter.consumeHealth('203.0.113.20')).resolves.toMatchObject({
+      allowed: false,
+      retryAfterSeconds: expect.any(Number),
+    });
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await expect(limiter.consume('203.0.113.20')).resolves.toEqual({
+        allowed: true,
+      });
+    }
+    await expect(limiter.consume('203.0.113.20')).resolves.toMatchObject({
+      allowed: false,
+    });
+  });
+
+  it('uses the health-specific Redis cardinality cap and saturates after its own limit', async () => {
+    const fake = createFakeRedis();
+    const limiter = new GlobalHttpRateLimiter(
+      fake.redis,
+      configuration({ healthRequestsPerWindow: 1 }),
+    );
+
+    await expect(limiter.consumeHealth('203.0.113.21')).resolves.toEqual({
+      allowed: true,
+    });
+    expect(fake.eval.mock.calls).toHaveLength(1);
+    expect(fake.eval.mock.calls[0]?.[2]).toContain('global-http:rate:health-ip:v1:60:');
+    expect(fake.eval.mock.calls[0]?.[5]).toBe('10000');
+    expect(fake.eval.mock.calls[0]?.[6]).toBe('2');
+    await expect(limiter.consumeHealth('203.0.113.21')).resolves.toMatchObject({
+      allowed: false,
+    });
+    expect(fake.eval.mock.calls[1]?.[5]).toBe('10000');
+    expect(fake.eval.mock.calls[1]?.[6]).toBe('2');
   });
 
   it('atomically caps Redis hash fields and saturates blocked counters', async () => {

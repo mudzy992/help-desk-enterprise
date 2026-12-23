@@ -58,7 +58,7 @@ test('W1.20: durable request-log storage and its migration run support-bundle E2
   }
 });
 
-test('W1.16: global HTTP policy changes run the existing login security E2E smoke', () => {
+test('W1.16/W9.9: global HTTP and health-ingress policy changes run the security E2E smoke', () => {
   const selection = selectE2eSpecs([
     'backend/src/common/global-http-policy/global-http-rate-limit.middleware.ts',
   ]);
@@ -66,11 +66,13 @@ test('W1.16: global HTTP policy changes run the existing login security E2E smok
   assert.equal(selection.fallback, false);
 });
 
-test('W1.16: API ingress bootstrap and CORS changes use the same security E2E smoke', () => {
+test('W1.16/W9.9: API ingress bootstrap, CORS and Node HTTP budget changes use the same security E2E smoke', () => {
   for (const file of [
     'backend/src/main.ts',
     'backend/src/main-shutdown-hooks.spec.ts',
     'backend/src/common/cors/configure-application-cors.ts',
+    'backend/src/common/request-context/http-server-resource-budget.ts',
+    'backend/src/common/request-context/http-server-resource-budget.spec.ts',
   ]) {
     const selection = selectE2eSpecs([file]);
     assert.deepEqual(selection.specs, file === 'backend/src/main.ts' ? ['47', '64'] : ['47']);
@@ -84,7 +86,7 @@ test('CI workflow-guard changes keep config ops spec 09 in the SHA-verified post
   assert.equal(selection.fallback, false);
 });
 
-test('W1.16: deployment, runtime validation, perf-smoke and harness changes retain the mapped ingress smoke', () => {
+test('W1.16/W9.9: deployment, runtime validation, perf-smoke and harness changes retain the mapped ingress smoke', () => {
   for (const file of [
     '.env.example',
     'backend/.env.example',
@@ -96,6 +98,9 @@ test('W1.16: deployment, runtime validation, perf-smoke and harness changes reta
     'backend/scripts/check-backend-wiring.test.mjs',
     'backend/scripts/global-http-provider-fixtures.mjs',
     'backend/scripts/run-isolated-integration.mjs',
+    'backend/scripts/run-isolated-integration.test.mjs',
+    'backend/scripts/check-container-contract.mjs',
+    'backend/scripts/check-container-contract.test.mjs',
     '.github/workflows/perf-smoke.yml',
     'perf/config.js',
     'perf/lib/http-helpers.js',
