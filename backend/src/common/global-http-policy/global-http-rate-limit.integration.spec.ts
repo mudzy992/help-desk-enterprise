@@ -179,7 +179,9 @@ describeIfRedis(
 
       expect(results.filter((result) => result.allowed)).toHaveLength(3);
       expect(results.filter((result) => !result.allowed)).toHaveLength(4);
-      expect(await firstClient.hget(firstWindow.key, fingerprint)).toBe('5');
+      // Redis counters deliberately saturate at quota + 1, even with concurrent
+      // blocked hits; the general bucket is capped at 5 + 1 = 6.
+      expect(await firstClient.hget(firstWindow.key, fingerprint)).toBe('6');
       expect(await firstClient.hget(healthWindow.key, fingerprint)).toBe('4');
       expect(await firstClient.hlen(firstWindow.key)).toBe(1);
       expect(await firstClient.hlen(healthWindow.key)).toBe(1);
