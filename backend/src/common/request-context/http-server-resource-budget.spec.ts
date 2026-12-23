@@ -110,7 +110,9 @@ describe('API Node HTTP resource budget (W9.9, BA-health-09)', () => {
         request.end();
       });
 
-      expect(status).toBe(400);
+      // Node releases differ on parser overflow: some emit 400, newer releases
+      // use the standard 431 status. Both must reject before route dispatch.
+      expect([400, 431]).toContain(status);
       expect(observedHeaders).toBe(0);
     } finally {
       await close(server);

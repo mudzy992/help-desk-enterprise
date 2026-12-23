@@ -1,10 +1,10 @@
-# W9.9 — BA-health-09: zaštita anonimnog health ingressa (acceptance u toku)
+# W9.9 — BA-health-09: zaštita anonimnog health ingressa
 
 **Paket:** W9.9 — anonimni health ingress, rate limit i Node HTTP resource budget<br>
-**Nalaz:** `BA-health-09` (P2) — implementacija je commitana; ostaje otvoren do zelenog PR CI acceptancea<br>
-**Kodni commit:** `c17c78d` (`feat(health): bound anonymous ingress and HTTP resources`)<br>
-**Finalni testani SHA:** `c17c78d` na lokalnoj radnoj kopiji; još nije pushan<br>
-**CI:** konačni acceptance se prati kroz required checks na W9.9 PR-u [#242](https://github.com/mudzy992/help-desk-enterprise/pull/242); historical run details se ne pin-uju ovdje kako bi se izbjeglo vezivanje na zastarjeli head SHA.<br>
+**Nalaz:** `BA-health-09` (P2) — implementacija i CI acceptance status prate se na PR-u #242<br>
+**Kodni commit:** `c17c78d` (`feat(health): bound anonymous ingress and HTTP resources`); naredni test/docs commits su na istom PR-u<br>
+**Acceptance:** određuje se prema required checks-u za aktuelni head na [PR #242](https://github.com/mudzy992/help-desk-enterprise/pull/242); istorija CI pokušaja je u §4.<br>
+**CI:** acceptance se prati kroz required checks na W9.9 PR-u #242; live head SHA i završni status ne dupliciraju se u ovom implementacijskom paketu.<br>
 **DB migracije:** nema
 
 ## Nalaz i acceptance
@@ -61,9 +61,9 @@ Sandbox nema `REDIS_HOST`, `DATABASE_URL`, `redis-server` ni `docker`; zato nisu
 
 ## CI i prethodni neuspjeli pokušaj
 
-W9.9 implementacijski commit još nije pushan, zato nema W9.9 CI run ID-a ni testanog commit SHA-a.
+W9.9 je uključen u PR #242. Prvi CI pokušaj za head `380eb8ccd727fffac740c650b64c454aaa5179f3` bio je run [`51451523400`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51451523400), uz Perf smoke [`51451523448`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51451523448). Docs, frontend i container/supply-chain prošli su; backend full-suite job našao je test-platform razliku: `http-server-resource-budget.spec.ts` očekivao `400` za `maxHeadersCount` overflow, a CI Node runtime ispravno je vratio `431`. Route dispatch nije dostignut, ali assertion je pao. Test je ažuriran da prihvati Node parser rejection `400` ili standardni `431`, i i dalje zahtijeva da handler ne bude pozvan; retry lokalno je **4/4** i lint je passed. PG/Redis integration i Perf runs su otkazani nakon što je backend assertion mismatch pronađen; ne računaju se kao passed. Ovaj commit treba novi PR CI run da potvrdi ispravku.
 
-PR #242 na prethodnom W9.8-only headu `34c28784d1e7a993e0071d23c0f8df92a253108c` imao je CI run [`51440041566`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51440041566): backend build/full test, PostgreSQL + Redis integration, container/supply-chain, Docs, frontend i Perf smoke prošli su; `E2E critical flows` pao je u jednom testu (6 passed, 1 failed, 21 skipped) i posljedično `CI gate` pao je. GitHub check annotation navodi `NETWORK GET /organizational-units/tree` timeout (`UND_ERR_CONNECT_TIMEOUT`, 10 s) prema `api.desk.ba101.top`; nije bilo assertion failurea u W9.9 kodu jer W9.9 tada još nije bio u PR-u. Pokušaj preuzimanja loga davao je `EOF`, pa je uzrok klasifikovan samo iz check annotation summary-ja. Taj raniji run nije acceptance za ovu promjenu. Novi PR CI mora biti zelen ili se svaki novi pad mora trijažirati i ponoviti prije mergea.
+Raniji PR #242 W9.8-only head `34c28784d1e7a993e0071d23c0f8df92a253108c` imao je CI run [`51440041566`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51440041566): backend build/full test, PostgreSQL + Redis integration, container/supply-chain, Docs, frontend i Perf smoke prošli su; `E2E critical flows` pao je u jednom testu (6 passed, 1 failed, 21 skipped) i `CI gate` je pao. Check annotation navodi runner-side timeout za `GET /organizational-units/tree` (`UND_ERR_CONNECT_TIMEOUT`, 10 s) prema `api.desk.ba101.top`; nije bilo assertion failurea u W9.9 kodu jer W9.9 tada još nije bio u PR-u. Pokušaj preuzimanja loga davao je `EOF`, pa je uzrok klasifikovan iz check annotation. Taj run nije acceptance za ovu promjenu.
 
 ## Status registra i rollout
 
