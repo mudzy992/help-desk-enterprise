@@ -1,9 +1,9 @@
 # W9.9 — BA-health-09: zaštita anonimnog health ingressa (acceptance u toku)
 
 **Paket:** W9.9 — anonimni health ingress, rate limit i Node HTTP resource budget<br>
-**Nalaz:** `BA-health-09` (P2) — implementacija u toku; ostaje otvoren do zelenog PR CI acceptancea<br>
-**Kodni commit:** W9.9 izmjene su još u radnoj kopiji; SHA se upisuje nakon commit-a<br>
-**Finalni testani SHA:** lokalna radna kopija; još nije pushana<br>
+**Nalaz:** `BA-health-09` (P2) — implementacija je commitana; ostaje otvoren do zelenog PR CI acceptancea<br>
+**Kodni commit:** `c17c78d` (`feat(health): bound anonymous ingress and HTTP resources`)<br>
+**Finalni testani SHA:** `c17c78d` na lokalnoj radnoj kopiji; još nije pushan<br>
 **CI:** W9.9 CI još nije pokrenut. Postojeći PR #242 ima raniji W9.8 closeout check; taj run nije W9.9 acceptance (vidi §4).<br>
 **DB migracije:** nema
 
