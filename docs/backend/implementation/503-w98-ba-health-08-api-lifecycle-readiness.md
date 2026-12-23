@@ -1,7 +1,7 @@
 # W9.8 — BA-health-08: API lifecycle readiness pri startupu i gašenju
 
 **Paket:** W9.8 — `BA-health-08` (P2)<br>
-**Status:** implementirano i lokalno provjereno; PR CI čeka, pa nalaz je još otvoren<br>
+**Status:** implementirano; PR CI zelen, `BA-health-08` zatvoren; PR #241 ostaje otvoren (nije mergean)<br>
 **Kod:** API backend; worker lifecycle nije mijenjan<br>
 **DB migracije:** nema
 
@@ -33,15 +33,15 @@ Acceptance traži lifecycle stanje povezano sa stvarnim API bootstrap/shutdown p
 - `npm run lint` (full backend ESLint, `--max-warnings=0`) i ciljani ESLint za izmijenjene bootstrap/health fajlove — prošli bez upozorenja.
 - `npm run wiring:check` — **99 controllera / 642 rute**; health API route/wiring nije promijenjen.
 - `npm run test:wiring -- --runInBand` — **5 suiteova / 14 testova passed**, uključujući AppModule i WorkerModule.
-- `npm run audit:traceability`: **700/700**, nakon W9.7 **489 zatvoreno / 211 otvoreno**; `audit:traceability:test` **24/24**.
+- `npm run audit:traceability`: **700/700**, nakon W9.8 **490 zatvoreno / 210 otvoreno** (53 P1 / 108 P2 / 49 P3); `audit:traceability:test` **24/24**.
 - Docs guard **32 stranice / 8 prevoda / 10 provjera**, docs guard testovi **9/9**, te `git diff --check` — prošli.
-- Puni `npm test -- --runInBand` nije lokalno dovršen: oba pokušaja završila su Node heap OOM prije Jest summary-ja (prvi na podrazumijevanom heapu nakon ~183 s; retry sa `NODE_OPTIONS=--max-old-space-size=3072` nakon ~430 s). Nema rezultata koji bi potvrdio pad asserta; puna lokalna suite zato nije označena kao passed i ostaje CI kapija.
+- Puni `npm test -- --runInBand` nije lokalno dovršen: oba pokušaja završila su Node heap OOM prije Jest summary-ja (prvi na podrazumijevanom heapu nakon ~183 s; retry sa `NODE_OPTIONS=--max-old-space-size=3072` nakon ~430 s). Lokalni full-suite prolaz se zato ne tvrdi; GitHub CI backend job `158764109040` na implementacijskom SHA-u prošao je puni `npm test -- --ci --coverage=false`.
 - DB/Redis integration nije potrebna za ovaj nalaz: nema promjene dependency probeova, Redis protokola ni sheme. Sandbox nema produkcijski deployment; dokaz pokriva Nest signal redoslijed i lokalni HTTP lifecycle, ne stvarni LB propagation period.
 
 ## CI i status
 
-PR CI za ovaj paket još nije izvršen. W9.8 ostaje otvoren do zelenog PR CI-a. Nakon pokretanja treba zabilježiti run ID, tačan testani SHA, relevantne jobove i `skipped` poslove prije zatvaranja nalaza. Nema produkcijskog deploymenta potvrđenog ovim lokalnim dokazom.
+PR [#241](https://github.com/mudzy992/help-desk-enterprise/pull/241) na implementacijskom SHA-u `3706352603cc51ad998159892319cb8770301d3d` prošao je [CI run `51384799062`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51384799062) i [Perf run `51384799004`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51384799004). CI detalji: backend build + full Jest job `158764109040` **passed**; PostgreSQL + Redis integration job `158764109028` **passed** (33m54s); backend container/supply chain `158764108977`, frontend `158764109035`, Docs guard `158764109009`, E2E critical flows `158770431661`, CI gate `158789113107` i k6 smoke `158763642005` **passed**. E2E install wizard, read-only service-form inventory i settings-secret inventory bili su `skipped` po change-scopeu. PR je otvoren i čeka review/merge; `BA-health-08` je zatvoren tek nakon zelenog CI-ja. Nema produkcijskog deploymenta potvrđenog ovim dokazom.
 
 W9.7 (`BA-health-07`) je prethodno zatvoren na PR CI `51358424394` attempt 2; PR #240 je mergean kao `b283a1b9962ec4dae32a2c133253f747ec9685dc`. Njegov [paket 502](502-w97-ba-health-07-redis-capability-matrix.md) ostaje historijski pre-merge snapshot i namjerno nije izmijenjen.
 
-**Sljedeći paket:** W9.9 — `BA-health-09` (P2), anonimne health rute: rubna zaštita, rate limit i čvrst HTTP resource budget. Ne započinjati prije zelenog CI gatea za W9.8.
+**Sljedeći paket:** W9.9 — `BA-health-09` (P2), anonimne health rute: rubna zaštita, rate limit i čvrst HTTP resource budget. W9.8 CI gate je zelen; W9.9 nije započet u ovom paketu.
