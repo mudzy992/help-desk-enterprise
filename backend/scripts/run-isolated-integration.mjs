@@ -218,6 +218,9 @@ export const integrationSpecs = Object.freeze([
   // W9.1 (BA-health-01): real PostgreSQL statement cancellation and a real Redis
   // blocked-command cancellation/recovery plus an isolated BullMQ write/read/cleanup.
   "src/modules/health/health-probe-cancellation.integration.spec.ts",
+  // W9.7 (BA-health-07): real Redis SET/TTL/GET/DEL, BullMQ, application Pub/Sub
+  // and Socket.IO PSUBSCRIBE/room-channel echo, all under isolated namespaces.
+  "src/modules/health/redis-capability-matrix.integration.spec.ts",
   // W1.10 found these seven already dormant: written, committed, and never executed
   // because this runner only runs what is listed here. They are registered as-is —
   // making each one's proof real is the package that owns it, not this list.

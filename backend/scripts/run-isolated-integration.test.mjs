@@ -175,6 +175,13 @@ test("BA-integration-queue-03 Edge publication outcome integration spec je regis
   );
 });
 
+test("W9.7 Redis capability matrix integration spec je registrovan za CI", () => {
+  assert.ok(
+    integrationSpecs.includes("src/modules/health/redis-capability-matrix.integration.spec.ts"),
+    "nedostaje BA-health-07 real-Redis SET/TTL/BullMQ/PubSub capability shard",
+  );
+});
+
 test("BA-xcut-21 API-to-BullMQ trace propagation integration spec je registrovan za CI", () => {
   assert.ok(
     integrationSpecs.includes("src/common/observability/trace-context-propagation.integration.spec.ts"),
