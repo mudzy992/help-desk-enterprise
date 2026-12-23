@@ -4,7 +4,7 @@
 **Nalaz:** `BA-health-09` (P2) — implementacija je commitana; ostaje otvoren do zelenog PR CI acceptancea<br>
 **Kodni commit:** `c17c78d` (`feat(health): bound anonymous ingress and HTTP resources`)<br>
 **Finalni testani SHA:** `c17c78d` na lokalnoj radnoj kopiji; još nije pushan<br>
-**CI:** W9.9 CI još nije pokrenut. Postojeći PR #242 ima raniji W9.8 closeout check; taj run nije W9.9 acceptance (vidi §4).<br>
+**CI:** W9.9 PR #242 CI pokrenut za SHA `f4de315e01c48ea578aba1d1155d0afa219e6b9c`, run [`51451230026`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51451230026); na zadnjoj provjeri još je bio `queued` (Docs, backend, frontend, container, PostgreSQL/Redis, Perf). Nije acceptance dok se ne završi zeleno (vidi §4).<br>
 **DB migracije:** nema
 
 ## Nalaz i acceptance
