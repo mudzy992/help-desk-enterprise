@@ -206,6 +206,11 @@ export const integrationSpecs = Object.freeze([
   "src/modules/reports/schedules/report-schedule-delivery-crash-window.integration.spec.ts",
   // W1.5 (BA-xcut-08): the destructive demo CLI — operator audit, retained referenced assets, no completion row on rollback.
   "src/cli/cli-demo-inventory.integration.spec.ts",
+  // W9.6 (BA-health-06): the real PostgreSQL migration ledger must satisfy the
+  // readiness sentinel; missing metadata, a rolled-back/current migration, or any
+  // pending migration fails closed. The successful path also runs the required
+  // AppSetting write/read/rollback query against the migrated application schema.
+  "src/modules/health/schema-compatibility-probe.integration.spec.ts",
   // W1.10 (BA-xcut-12): /health/ready must prove a write, not a SELECT — the probe
   // writes, reads back and rolls back against the real table, leaves no row, and a
   // READ ONLY transaction (the read-only replica from the finding) fails it.

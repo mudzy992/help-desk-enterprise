@@ -3,7 +3,6 @@ import { InjectQueue } from '@nestjs/bullmq';
 import type { Queue } from 'bullmq';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { schemaCompatibilityQuery } from '../../common/database/database-runtime-contract';
 import { RedisService } from '../../common/redis/redis.service';
 import {
   integrationQueueName,
@@ -17,6 +16,7 @@ import { readAuditAnchorRuntimeStatus } from '../audit-log/audit-anchor-runtime.
 import { WebsocketAdapterHealthService } from '../websocket/websocket-adapter-health.service';
 import { readE2ETargetAttestation } from '../../common/database/e2e-target-attestation';
 import { probeDatabaseWrite } from './database-write-probe';
+import { probeSchemaCompatibility } from './schema-compatibility-probe';
 import { runReadinessDatabaseProbe } from './readiness-database-probe';
 import { probeQueueWriteOnIsolatedRedis } from './queue-write-probe';
 import { withReadinessRedisProbe } from './readiness-redis-probe';
@@ -82,21 +82,7 @@ export class HealthController {
               },
               { signal },
             ),
-          checkSchema: (signal) =>
-            runReadinessDatabaseProbe(
-              prisma,
-              async (tx) => {
-                const compatibility = schemaCompatibilityQuery();
-                const rows = await tx.$queryRawUnsafe<Array<{ compatible: boolean }>>(
-                  compatibility.text,
-                  ...compatibility.values,
-                );
-                if (rows[0]?.compatible !== true) {
-                  throw new Error('database schema is not compatible');
-                }
-              },
-              { signal },
-            ),
+          checkSchema: (signal) => probeSchemaCompatibility(prisma, signal),
           writeDatabase: (signal) => probeDatabaseWrite(prisma, randomUUID(), signal),
           pingRedis: (signal) =>
             withReadinessRedisProbe(
