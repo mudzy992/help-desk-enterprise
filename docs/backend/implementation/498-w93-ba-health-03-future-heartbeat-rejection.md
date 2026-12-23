@@ -1,11 +1,12 @@
 # W9.3 — BA-health-03: odbacivanje heartbeat-a izvan budućeg clock-skew prozora
 
 **Paket:** W9.3 — `BA-health-03` (P2)<br>
-**Status:** zatvoreno (W9.3) nakon zelenog PR CI-ja i Perf smoke-a; PR ostaje otvoren za review/merge<br>
+**Status:** historijski W9.3 kod je mergean u PR #235; cadence-derived formula refactor je CI-verificiran u PR #236 runu `51188133934`; PR #236 je još otvoren, deployment nije potvrđen<br>
 **Kodni commit / testani SHA:** [`0e4dffc2ca534d9da14f3682f300089f9aa7ae44`](https://github.com/mudzy992/help-desk-enterprise/commit/0e4dffc2ca534d9da14f3682f300089f9aa7ae44)<br>
-**PR:** [#235](https://github.com/mudzy992/help-desk-enterprise/pull/235) — postojeći otvoreni Val 9 PR<br>
+**PR:** [#235](https://github.com/mudzy992/help-desk-enterprise/pull/235) — merged; merge commit [`693e6dac8d8cdcda522e05b76be6c6b6b9b84f8d`](https://github.com/mudzy992/help-desk-enterprise/commit/693e6dac8d8cdcda522e05b76be6c6b6b9b84f8d)<br>
 **PR CI:** [`51140443049`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51140443049) — success na istom SHA-u<br>
 **Perf:** [`51140442953`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51140442953) — success<br>
+**Cadence-derived refactor CI:** PR [#236](https://github.com/mudzy992/help-desk-enterprise/pull/236), SHA [`f4998930c65f877f414398c8d45e4b9a349f5eca`](https://github.com/mudzy992/help-desk-enterprise/commit/f4998930c65f877f414398c8d45e4b9a349f5eca), run [`51188133934`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51188133934) — success<br>
 **DB migracije:** nema
 
 ## Faza 0 — baseline prije koda
@@ -18,12 +19,12 @@ Povijesna W9.1 assertion greška `51050901026` već je ispravljena i zatvorena z
 
 `evaluateWorkerHeartbeat` je budući timestamp pretvarao u starost nula (`Math.max(0, age)`), pa bi neispravan Redis podatak ili pomak sata mogao prikriti ugašenog radnika kao zdravog sve dok zidni sat ne dostigne timestamp.
 
-Prihvatanje za W9.3: deterministički sat dokazuje da timestamp **više od 5 sekundi** u budućnosti daje `fail` i nema validnu starost; timestamp tačno na granici dozvoljenog malog clock-skew prozora ostaje prihvatljiv sa starošću nula. Audit 39 §7 traži „mali” prozor, ali ne propisuje broj. Pregledani postojeći precedent `resolveWorkerHeartbeatStatus` odbacuje budući timestamp tek kad premaši stale prag (20 s za njegovog pozivaoca), što je zaštita vezana za staleness, ne mali nezavisni skew. Zato je ovdje odabran eksplicitni fiksni prozor od **5.000 ms**, uz inkluzivnu granicu; veliki ili konfigurabilni stale prag ne može proširiti dopušteni budući pomak. W9.4 pragovi i resolver izvan ovog paketa nisu mijenjani.
+W9.3 clock-skew politika je sada brojčano obrazložena: heartbeat writer objavljuje svakih **10.000 ms**, pa je dopušteni budući offset **polovina cadence-a = 5.000 ms**. To dopušta drift kraći od pola write perioda, ali odbija budući signal prije nego što pređe cijeli ciklus pisanja; granica je inkluzivna, a `+1 ms` vraća `fail` bez starosti. Mergeani W9.3 kod limit je izražavao literalnih **5.000 ms**; cadence-derived formula `workerHeartbeatIntervalMilliseconds / 2` zadržava isto ponašanje i testira vezu s writer intervalom. Formula je sada CI-verificirana u PR #236 runu `51188133934` na SHA-u `f4998930c65f877f414398c8d45e4b9a349f5eca`. Operatorski stale prag (30–900 s) ne proširuje future-skew dopuštenje. `resolveWorkerHeartbeatStatus` ima odvojen ugovor i nije dio W9.3 evaluatora. W9.4 threshold wiring je zaseban paket.
 
 ## Implementacija
 
 - `evaluateWorkerHeartbeat` sada provjerava sirovu razliku u milisekundama prije nego što starost ograniči na nulu.
-- Dozvoljeni budući clock skew je eksplicitno ograničen na **5.000 ms**. Veći budući pomak vraća `{ status: 'fail', heartbeatAgeSeconds: null }`; null sprečava da se nevalidni signal prikaže kao starost nula.
+- U mergeanom W9.3 kodu limit je bio **5.000 ms**; refactor `workerHeartbeatIntervalMilliseconds / 2` zadržava isti broj. U oba slučaja veći pomak vraća `{ status: 'fail', heartbeatAgeSeconds: null }`; unit test veže izvedeni limit za writer cadence. Aktuelna formula/test veza prošla je PR CI #236 na SHA-u `f4998930c65f877f414398c8d45e4b9a349f5eca`.
 - Isti evaluator koriste `/health/worker`, worker health CLI i `OpsHealthService`; dodani testovi provjeravaju i HTTP 503 mapiranje i da ops kartica ne prikazuje budući signal kao `active`.
 - Nema promjene Redis ključa/TTL-a, API oblika, DB šeme ili migracije.
 
@@ -48,8 +49,14 @@ Prihvatanje za W9.3: deterministički sat dokazuje da timestamp **više od 5 sek
 - PR CI [`51140443049`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51140443049) je **success** na istom kodnom SHA-u `0e4dffc2ca534d9da14f3682f300089f9aa7ae44`. Backend build/test job `157934628236`, frontend build/test `157934628130`, container/supply-chain `157934628381`, Docs guard `157934629935`, PostgreSQL + Redis integration `157934629823`, mapirani E2E critical flows `157940221025` i CI gate `157953744203` su prošli.
 - E2E kritični tokovi su izvršeni kao PR-mapped CI job; nema zasebnog `workflow_dispatch` runa. E2E install wizard, read-only service-form inventory, settings-secret inventory i nepovezani opt-in poslovi bili su `skipped`, ne passed.
 - Perf smoke [`51140442953`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51140442953) je **success**; k6 job `157934426429` prošao je query-budget gate (avg **2.690**, **50.797** zahtjeva, p95 **8 ms**, max **60 ms**, prag **3.24**).
-- Nalaz je zatvoren nakon zelenih CI gateova. PR #235 ostaje otvoren za review/merge; paket nije mergean ni deployan. Nema DB migracije.
+- Post-closeout PR-head provjera: CI [`51146879757`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51146879757) i Perf [`51146879750`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51146879750) su **success** na SHA-u `b3f76b3`; PostgreSQL + Redis integracija je prošla, a mapirani E2E critical flows su prošli **28/28**. Opcionalni install-wizard/inventory poslovi bili su `skipped`; nije pokrenut zaseban E2E dispatch.
+- PR #235 je mergean u `master` kao `693e6dac8d8cdcda522e05b76be6c6b6b9b84f8d`. Nema DB migracije; merge ne potvrđuje deployment.
+- PR #236 uključuje i cadence-derived refactor i W9.4. Prvi CI `51180792513` prošao je backend, PostgreSQL + Redis, container/supply-chain i Docs, ali frontend guard pao je jer setting key nije bio vidljiv kao literal u tekstualnom catalog readeru; popravka je vraćala literal u `setting-keys.ts` i helper ga izvodi iz `settingKeys`. Završni CI [`51188133934`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51188133934) na SHA-u `f4998930c65f877f414398c8d45e4b9a349f5eca` prošao je backend build/test, PG+Redis integration, frontend, Docs, container/supply-chain, CI gate i E2E critical flows (**28/28**); Perf [`51188133890`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51188133890) također je prošao. Backend CI Node assertion i production image runtime assertion potvrdili su `>=22.12.0 <23`. Historical W9.3 runs ostaju dokaz izvornog literala; run `51188133934` potvrđuje aktuelni refactor. PR #236 je još otvoren, nema deployment potvrde.
+
+## Razjašnjenje W9.3 future-skew politike
+
+Audit 39 §7 sada veže dozvoljeni offset za writer cadence: polovina 10-sekundnog heartbeat intervala je 5.000 ms. Kod izračunava limit iz `workerHeartbeatIntervalMilliseconds / 2`, a test potvrđuje vezu i inkluzivnu granicu; time buduća promjena cadence-a ne ostavlja neobrazloženu brojčanu konstantu. Numeričko ponašanje ostaje isto. Formula i W9.4 prag wiring su provjereni u PR #236 CI `51188133934` na SHA-u `f499893`; E2E critical flows 28/28 i Perf `51188133890` također su passed. W9.4 closeout i runtime details su u [paketu 499](499-w94-ba-health-04-configured-worker-staleness.md). PR #236 je otvoren; deployment nije potvrđen.
 
 ## Sljedeći paket
 
-Po obaveznom redoslijedu sljedeći je **W9.4 — `BA-health-04` (P2)**: uskladiti prag zastarjelosti heartbeat-a između `/health/worker` i CLI-ja sa operatorskom konfiguracijom. W9.4 nije započet i ostaje izvan ovog paketa.
+W9.4 — `BA-health-04` (P2) zatvoreno je nakon CI acceptancea u PR #236; sljedeći paket je **W9.5 — `BA-health-05` (P2)**: setup-gate exemption i ponašanje worker probe-a tokom početnog podešavanja/DB outage-a. W9.4 dokaz i preostala deployment ograničenja su u [paketu 499](499-w94-ba-health-04-configured-worker-staleness.md).

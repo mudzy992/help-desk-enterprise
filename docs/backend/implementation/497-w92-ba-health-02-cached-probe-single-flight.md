@@ -1,7 +1,7 @@
 # W9.2 — BA-health-02: single-flight `CachedProbe` preko isteka TTL-a
 
 **Paket:** W9.2 — `BA-health-02` (P2)<br>
-**Status:** `BA-health-02` zatvoreno (W9.2) nakon zelenog PR CI-ja; PR #235 ostaje otvoren za review/merge<br>
+**Status:** `BA-health-02` zatvoreno (W9.2); PR #235 je kasnije mergean u `master` kao [`693e6dac`](https://github.com/mudzy992/help-desk-enterprise/commit/693e6dac8d8cdcda522e05b76be6c6b6b9b84f8d); deployment nije potvrđen<br>
 **Kodni commit / testani SHA:** `ccbfeb3bfcb8ab3c937657b379ffc76c234cbe66`<br>
 **PR CI:** [#235](https://github.com/mudzy992/help-desk-enterprise/pull/235) · [run `51087093920` — success](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51087093920)<br>
 **Perf smoke:** [run `51087094091` — success](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51087094091)<br>
@@ -51,8 +51,8 @@ PR CI run [`51087093920`](https://github.com/mudzy992/help-desk-enterprise/actio
 
 Odvojeni Perf smoke run [`51087094091`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51087094091) je **success** (`k6 smoke` job `157747066066`, **8m04s**): query budget **2.692 prosjek / 50,726 zahtjeva / p95 8 / maksimum 60**, unutar praga **3.24**.
 
-`BA-health-02` je zatvoren nakon zelenog CI-ja. PR [#235](https://github.com/mudzy992/help-desk-enterprise/pull/235) ostaje otvoren za review/merge; promjena nije mergeana ni deployana. Nema izmjene API ugovora ni korisničkog sučelja, pa zaseban E2E dispatch nije bio potreban; mapirani E2E critical flows su ipak prošli u PR CI-ju.
+`BA-health-02` je zatvoren nakon zelenog CI-ja. PR [#235](https://github.com/mudzy992/help-desk-enterprise/pull/235) je kasnije mergean u `master` kao [`693e6dac8d8cdcda522e05b76be6c6b6b9b84f8d`](https://github.com/mudzy992/help-desk-enterprise/commit/693e6dac8d8cdcda522e05b76be6c6b6b9b84f8d); deployment nije potvrđen. Nema izmjene API ugovora ni korisničkog sučelja, pa zaseban E2E dispatch nije bio potreban; mapirani E2E critical flows prošli su u PR CI-ju.
 
 ## Sljedeći paket
 
-Sljedeći po obaveznom redoslijedu je **W9.3 — `BA-health-03` (P2)**: odbiti buduću vremensku oznaku heartbeat-a kao zdrav signal. Nije započet.
+W9.3 (`BA-health-03`) je bio sljedeći paket u trenutku ovog closeouta i sada je zatvoren; mergean PR #235 obuhvatio je oba nalaza, a cadence-derived refactor je kasnije CI-verificiran u PR #236 runu `51188133934`. Tadašnji sljedeći paket W9.4 (`BA-health-04`) sada je zatvoren nakon zelenog CI-ja i PG/Redis acceptancea; detalji su u [paketu 499](499-w94-ba-health-04-configured-worker-staleness.md). Sljedeći paket je **W9.5 — `BA-health-05` (P2)**.

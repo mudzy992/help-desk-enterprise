@@ -2,6 +2,18 @@
 set -eu
 
 image="${1:-help-desk-backend:safety-net}"
+
+docker run --rm "$image" node -e '
+  const { engines } = require("./package.json");
+  const [major, minor] = process.versions.node.split(".").map(Number);
+  const supported = engines?.node === ">=22.12.0 <23" && major === 22 && minor >= 12;
+  if (!supported) {
+    console.error(`Production image requires Node ${engines?.node ?? "<missing>"}; image is running ${process.version}.`);
+    process.exit(1);
+  }
+  console.log(`Production image Node ${process.version} satisfies backend engines.node ${engines.node}.`);
+'
+
 volume="backend-safety-net-$$"
 container=""
 cleanup() {

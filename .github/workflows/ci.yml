@@ -302,6 +302,18 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: backend/package-lock.json
+      - name: Verify CI Node runtime satisfies backend engine
+        run: |
+          node <<'NODE'
+          const { engines } = require('./package.json');
+          const [major, minor] = process.versions.node.split('.').map(Number);
+          const supported = engines?.node === '>=22.12.0 <23' && major === 22 && minor >= 12;
+          if (!supported) {
+            console.error(`Backend requires Node ${engines?.node ?? '<missing>'}; CI is running ${process.version}.`);
+            process.exit(1);
+          }
+          console.log(`CI Node ${process.version} satisfies backend engines.node ${engines.node}.`);
+          NODE
       - run: npm ci
       - name: Enforce operational CLI safety manifest coverage
         run: npm run cli:safety:check

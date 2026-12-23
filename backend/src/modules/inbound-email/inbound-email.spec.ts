@@ -397,6 +397,22 @@ describe('Paket 2.3 — parsing, configuration and notices', () => {
     expect(parsed.text.trim()).toBe('Radi.');
   });
 
+  it('derives plain text from an HTML-only message with the hardened parser stack', async () => {
+    const raw = Buffer.from(
+      [
+        'From: Ana <Ana@example.com>',
+        'To: helpdesk@example.com',
+        'Subject: HTML-only message',
+        'MIME-Version: 1.0',
+        'Content-Type: text/html; charset=utf-8',
+        '',
+        '<p>Hello <strong>team</strong> &amp; thanks.</p>',
+      ].join('\r\n'),
+    );
+    const parsed = await parseInboundMessage(raw);
+    expect(parsed.text.trim()).toBe('Hello team & thanks.');
+  });
+
   it('lists missing configuration', () => {
     const configuration = {
       enabled: true,

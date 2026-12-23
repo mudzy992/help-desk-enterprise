@@ -3,6 +3,7 @@ import { applicationSettings } from './definitions/application-settings';
 import { createInMemorySettingsPrisma } from './create-in-memory-settings-prisma';
 import { createSettingsRegistry } from './registry/create-settings-registry';
 import { settingKeys } from './setting-keys';
+import { workerHeartbeatStaleSecondsRedisKey } from './worker-heartbeat-staleness';
 import { SettingsRealtimeHub } from './settings-realtime.hub';
 import {
   parseSettingsRealtimeMessage,
@@ -187,5 +188,77 @@ describe('settings across two instances (W3.25, BA-settings-02)', () => {
         service.getSetting(settingKeys.publicBrandingAppName),
       ),
     ).toBe('Bez brokera');
+  });
+
+  it('mirrors a committed worker threshold to Redis without broadcasting its private value', async () => {
+    const memory = createInMemorySettingsPrisma();
+    const redis = {
+      status: 'ready',
+      set: jest.fn().mockResolvedValue('OK'),
+      publish: jest.fn().mockResolvedValue(0),
+    };
+    const service = new SettingsService(
+      registry,
+      memory.prisma as unknown as PrismaService,
+      undefined,
+      redis as never,
+    );
+
+    await service.setSettingValue(
+      settingKeys.privateOpsThresholdsWorkerHeartbeatStaleSeconds,
+      300,
+      mutation,
+    );
+
+    expect(redis.set).toHaveBeenCalledWith(
+      workerHeartbeatStaleSecondsRedisKey,
+      '300',
+    );
+    expect(redis.publish).not.toHaveBeenCalled();
+    await expect(
+      runWithRequestId('threshold-after-write', () =>
+        service.getSetting(
+          settingKeys.privateOpsThresholdsWorkerHeartbeatStaleSeconds,
+        ),
+      ),
+    ).resolves.toBe(300);
+  });
+
+  it('keeps the PostgreSQL-backed setting successful when Redis mirror writes fail', async () => {
+    const memory = createInMemorySettingsPrisma();
+    const redis = {
+      status: 'ready',
+      set: jest.fn().mockRejectedValue(new Error('Redis unavailable')),
+      publish: jest.fn().mockResolvedValue(0),
+    };
+    const service = new SettingsService(
+      registry,
+      memory.prisma as unknown as PrismaService,
+      undefined,
+      redis as never,
+    );
+
+    await expect(
+      service.setSettingValue(
+        settingKeys.privateOpsThresholdsWorkerHeartbeatStaleSeconds,
+        450,
+        mutation,
+      ),
+    ).resolves.toMatchObject({
+      updatedKeys: [
+        settingKeys.privateOpsThresholdsWorkerHeartbeatStaleSeconds,
+      ],
+    });
+    expect(redis.set).toHaveBeenCalledWith(
+      workerHeartbeatStaleSecondsRedisKey,
+      '450',
+    );
+    await expect(
+      runWithRequestId('threshold-after-redis-failure', () =>
+        service.getSetting(
+          settingKeys.privateOpsThresholdsWorkerHeartbeatStaleSeconds,
+        ),
+      ),
+    ).resolves.toBe(450);
   });
 });

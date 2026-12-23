@@ -50,6 +50,8 @@ import {
   getSettingDefaultValue,
   validateSettingValue,
 } from './settings-value';
+import { settingKeys } from './setting-keys';
+import { cacheWorkerHeartbeatStaleSeconds } from './worker-heartbeat-staleness';
 import {
   readSettingsRevision,
   settingsRevisionNumber,
@@ -227,6 +229,21 @@ export class SettingsService {
   ): Promise<void> {
     const published = new Set<string>();
     const broadcastEntries: SettingsUpdatedRealtimePayload[] = [];
+    let staleThresholdMirrorChanged = false;
+    let staleThresholdMirrorValue: unknown;
+    const rememberStaleThresholdMirror = (
+      definition: SettingDefinition,
+      value: unknown,
+    ) => {
+      if (
+        definition.key !==
+        settingKeys.privateOpsThresholdsWorkerHeartbeatStaleSeconds
+      ) {
+        return;
+      }
+      staleThresholdMirrorChanged = true;
+      staleThresholdMirrorValue = value;
+    };
     const publish = (definition: SettingDefinition) => {
       // W3.57: the socket event names the request that caused it, so a client
       // (and an incident timeline) can join the invalidation to the save.
@@ -241,6 +258,7 @@ export class SettingsService {
     for (const { definition, value } of plan.writes) {
       rememberSettingValue(definition.key, value);
       rememberCriticalSettingValue(definition.key, value);
+      rememberStaleThresholdMirror(definition, value);
       publish(definition);
     }
     for (const { definition } of plan.clears) {
@@ -248,6 +266,7 @@ export class SettingsService {
       const fallback = getSettingDefaultValue(definition);
       rememberSettingValue(definition.key, fallback);
       rememberCriticalSettingValue(definition.key, fallback);
+      rememberStaleThresholdMirror(definition, fallback);
       publish(definition);
     }
     // Dependents that were reset are remembered too, so a read later in the
@@ -255,12 +274,21 @@ export class SettingsService {
     for (const reset of result.resets) {
       const definition = this.registry.requireDefinition(reset.key);
       if (reset.action === 'delete') {
-        rememberSettingValue(definition.key, getSettingDefaultValue(definition));
+        const fallback = getSettingDefaultValue(definition);
+        rememberSettingValue(definition.key, fallback);
+        rememberStaleThresholdMirror(definition, fallback);
         continue;
       }
       const resetValue = validateSettingValue(definition, reset.value as SettingValue);
       rememberSettingValue(definition.key, resetValue);
       rememberCriticalSettingValue(definition.key, resetValue);
+      rememberStaleThresholdMirror(definition, resetValue);
+    }
+    if (staleThresholdMirrorChanged) {
+      await cacheWorkerHeartbeatStaleSeconds(
+        this.redis,
+        staleThresholdMirrorValue,
+      );
     }
     await this.publishToOtherInstances(result.revision, broadcastEntries);
   }

@@ -46,6 +46,9 @@ export const integrationSpecs = Object.freeze([
   // W3.24 (BA-settings-01): raw SQL sees only ciphertext, and the rotation path
   // converts a legacy plaintext row without losing the value.
   "src/modules/settings/settings-secret-storage.integration.spec.ts",
+  // W9.4 (BA-health-04): PostgreSQL remains authoritative; real Redis carries a
+  // best-effort worker stale-threshold mirror that refresh repairs from the DB.
+  "src/modules/settings/worker-heartbeat-stale-threshold.integration.spec.ts",
   // W3.25 (BA-settings-02): one revision per commit, and a critical value written
   // over another connection is what the next request serves.
   "src/modules/settings/settings-revision.integration.spec.ts",

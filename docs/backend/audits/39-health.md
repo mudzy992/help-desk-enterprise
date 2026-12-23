@@ -101,14 +101,20 @@ Ako se sistemski sat vrati unazad, `now-at` postaje negativan i cache može osta
 Ključni nedostaci:
 
 - budući timestamp koristi `Math.max(0, age)` i postaje potpuno zdrav;
-- nema maksimalno dopuštenog future skew-a;
+- audit baseline nije definisao numerički maksimum future skew-a; W9.3 addendum ispod sada veže limit za heartbeat writer cadence;
 - jedan zajednički key dokazuje da je najmanje jedan worker živ, ne da su sve očekivane replike žive;
 - key ne nosi worker instance ID, boot ID, build SHA ili capability/queue coverage;
 - Redis dostupnost i heartbeat odsustvo oba se javno mapiraju u isti fail/null;
 - hardkodiranih 120 s može se razlikovati od operatorskog settings praga 30–900 s;
 - endpoint vraća tačnu starost anonimnom pozivaocu.
 
-Future timestamp može nastati clock skewom, restoreom, ručnim pisanjem ili kompromitovanim Redis writerom i prikriti outage dugo vremena. Evaluator treba odbiti timestamp više od malog skew prozora u budućnosti. Za više workera potreban je per-instance leased heartbeat i expected/active replica agregat ili jasno dokumentovana semantika “barem jedan worker”.
+Future timestamp može nastati clock skewom, restoreom, ručnim pisanjem ili kompromitovanim Redis writerom i prikriti outage dugo vremena. Evaluator treba odbiti timestamp izvan eksplicitno ograničenog budućeg prozora.
+
+**W9.3 policy addendum:** pošto writer cadence iznosi `workerHeartbeatIntervalMilliseconds = 10.000 ms`, dopušteni future offset je **polovina cadence-a = 5.000 ms**. Granica je inkluzivna; `+1 ms` iznad nje vraća `fail` i null starost. Mergeani W9.3 kod koristio je literalnih 5.000 ms; cadence-derived formula `workerHeartbeatIntervalMilliseconds / 2` zadržava isti limit, a lokalni test veže vrijednost za cadence. PR #236 CI [`51188133934`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51188133934) je prošao na SHA-u `f4998930c65f877f414398c8d45e4b9a349f5eca`, pa je formula refactor sada CI-verificiran. Operatorski stale prag (30–900 s) ne širi future-skew dopuštenje. Ovo numerički dovršava auditov ranije neprecizan izraz „mali skew”; detalji su u [W9.3 paketu 498](../implementation/498-w93-ba-health-03-future-heartbeat-rejection.md).
+
+**W9.4 implementation addendum (zatvoreno nakon PR CI acceptancea):** `private.ops.thresholds.workerHeartbeatStaleSeconds` sada je zajednički izvor za `/health/worker` i DB-free worker CLI. PostgreSQL ostaje autoritativan; `SettingsService` best-effort zapisuje Redis mirror `ops:thresholds:worker-heartbeat-stale-seconds`, a startup/periodični cache sync ga obnavlja. HTTP i CLI čitaju isti mirror; nedostajuća/neispravna vrijednost koristi default 120 s, a registry opseg ostaje 30–900 s. Fokusirani contract/boundary testovi pokrivaju oba čitaoca i tačne granice. PR #236 CI [`51188133934`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51188133934) je **success**: backend build/test, PG+Redis integration, frontend build/test, Docs, container/supply-chain i CI gate prošli su; Perf [`51188133890`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51188133890) i mapirani E2E critical flows (28/28) prošli su. `BA-health-04` je zatvoreno u W9.4; bez DB migracije. PR #236 još nije mergean, a deployment nije potvrđen. Setup-gate nalaz `BA-health-05` nije promijenjen.
+
+Za više workera potreban je per-instance leased heartbeat i expected/active replica agregat ili jasno dokumentovana semantika “barem jedan worker”.
 
 ## 8. Ograničenje početnog podešavanja i proturječnost usmjeravanja
 
@@ -206,7 +212,7 @@ Nije dokazano:
 | BA-health-01 | P1       | `withTimeout` ne otkazuje DB/Redis operaciju; javna periodična provjera može gomilati zaglavljene operacije     | zatvoreno (W9.1) |
 | BA-health-02 | P2       | CachedProbe pokreće novu operaciju nakon TTL-a iako prethodna provjera još čeka          | zatvoreno (W9.2) |
 | BA-health-03 | P2       | Vremenska oznaka signala radnika iz budućnosti svodi se na starost nula i može prikriti neaktivan proces                        | zatvoreno (W9.3) |
-| BA-health-04 | P2       | Krajnja tačka/CLI radnika koristi fiksnih 120 s i može odstupati od konfigurisanog praga signala rada         | otvoreno |
+| BA-health-04 | P2       | Krajnja tačka/CLI radnika koristi fiksnih 120 s i može odstupati od konfigurisanog praga signala rada         | zatvoreno (W9.4) |
 | BA-health-05 | P2       | `/health/worker` nije izuzeta od početnog podešavanja i tokom prekida baze ne daje nezavisan signal radnika    | otvoreno |
 | BA-health-06 | P2       | `SELECT 1` pri provjeri spremnosti ne potvrđuje kompatibilnost sheme/migracija ni potrebne aplikacijske upite              | otvoreno |
 | BA-health-07 | P2       | Redis `PING` ne potvrđuje upis, TTL, pub/sub ni mogućnosti BullMQ-a koje aplikacija zahtijeva                     | otvoreno |
@@ -222,8 +228,9 @@ Nije dokazano:
 
 - **01:** DB driver deadline/transaction bound, Redis owned socket cancellation i AbortSignal ugovor — implementirano i zatvoreno u W9.1 uz zeleni realni PostgreSQL/Redis CI integration dokaz.
 - **02:** single-flight/overlap `CachedProbe` preko isteka TTL-a — implementirano i zatvoreno u W9.2 nakon zelenog PR CI-ja; detalji u [paketu 497](../implementation/497-w92-ba-health-02-cached-probe-single-flight.md).
-- **03 (W9.3, zatvoreno):** evaluator odbacuje heartbeat više od fiksnih 5.000 ms u budućnosti, a tačno 5.000 ms ostaje prihvatljivo. §7 traži „mali” clock-skew prozor bez numeričke vrijednosti; pregledani resolver precedent veže future toleranciju za stale prag, pa W9.3 koristi užu nezavisnu granicu. Red/green, lokalni gateovi, PR CI, PostgreSQL/Redis CI integracija, mapirani E2E critical flows i Perf smoke su zeleni; detalji i ID-jevi: [paket 498](../implementation/498-w93-ba-health-03-future-heartbeat-rejection.md).
-- **04–05:** jedinstveni threshold source i setup-exempt worker ruta.
+- **03 (W9.3, zatvoreno):** evaluator odbija offset veći od polovine heartbeat writer cadence-a (trenutno 5.000 ms); tačna granica ostaje prihvatljiva. Mergeani kod je koristio 5.000 ms literal; cadence-derived formula iz intervala pisanja potvrđena je i lokalnim testom i PR #236 CI `51188133934` na SHA-u `f4998930c65f877f414398c8d45e4b9a349f5eca`. PR #235 je mergean kao `693e6dac`; historijski i aktuelni dokaz: [paket 498](../implementation/498-w93-ba-health-03-future-heartbeat-rejection.md).
+- **04 (W9.4, zatvoreno):** registry postavka je PostgreSQL authority, Redis mirror je best-effort i dijele ga HTTP probe i DB-free CLI; default/range su 120 s / 30–900 s. Boundary/contract, backend suite i stvarna PG/Redis acceptance prolaze; PR #236 CI `51188133934` (uključujući container runtime Node check) i Perf `51188133890` su zeleni. Detalji: [paket 499](../implementation/499-w94-ba-health-04-configured-worker-staleness.md).
+- **05:** setup-exempt worker ruta ostaje otvorena; van opsega W9.4.
 - **06–08:** schema sentinel, potrebni Redis capability check te startup/drain readiness state.
 - **09,11,13:** network/edge limit, no-store headers i minimalni aggregate public signal.
 - **10,12,14:** controller/deployment/load testovi, monotonic cache clock, jitter i probe telemetry.
@@ -249,7 +256,7 @@ Ponderisani rezultat je približno **5,66/10**, konzervativno zaključen na **5,
 
 ### Faza 0 — sigurnosna osnova
 
-Controller HTTP testovi, setup-gate matrica, future timestamp, configured threshold, long-running/rejected cache, resource-leak i Compose contract testovi.
+Controller HTTP testovi, setup-gate matrica, future timestamp (W9.3 zatvoreno), configured threshold (W9.4 zatvoreno), long-running/rejected cache, resource-leak i Compose contract testovi.
 
 ### Faza 1 — strogi krajnji rokovi
 
@@ -261,7 +268,7 @@ Startup-complete, migration/schema sentinel, draining/preStop i dokumentovana Re
 
 ### Faza 3 — model radnika
 
-Future skew reject, jedinstven threshold source, setup exemption i per-instance/expected-worker heartbeat model.
+Future skew policy je zatvoren u W9.3 (limit = polovina writer cadence-a); formula je CI-verificirana u PR #236 runu `51188133934`. W9.4 implementira jedinstven stale-threshold source za endpoint/CLI i zatvoren je nakon green backend, PG/Redis, frontend, container/supply-chain, Docs, E2E, Perf i CI gateova u PR #236. Setup exemption i per-instance/expected-worker model ostaju otvoreni.
 
 ### Faza 4 — rubna zaštita i vidljivost sistema
 
@@ -275,7 +282,7 @@ Unit/integration/deployment/load testovi zeleni na finalnom SHA-u; dokazati DB/R
 
 1. Probe deadline stvarno prekida ili driver-level ograničava underlying operaciju.
 2. Nema više od jednog istovremenog probe worka po dependencyju/instanci.
-3. Future heartbeat izvan malog skew prozora je fail.
+3. Future heartbeat koji prelazi polovinu 10-sekundnog writer cadence-a je fail; tačno 5.000 ms ostaje dozvoljeno.
 4. Javni, CLI i ops-health koriste dosljedan threshold ili jasno različit dokumentovan ugovor.
 5. Worker health ostaje dostupan tokom setupa i DB outagea.
 6. Readiness dokazuje kompatibilnu schema/startup state i pada prije drain shutdowna.
@@ -309,4 +316,4 @@ Kod je testiran na `ccbfeb3bfcb8ab3c937657b379ffc76c234cbe66` u PR [#235](https:
 
 Odvojeni Perf smoke run [`51087094091`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51087094091) je **success** (`k6 smoke` job `157747066066`, **8m04s**); query budget **2.692 prosjek / 50,726 zahtjeva / p95 8 / maksimum 60**, unutar praga **3.24**.
 
-**Status:** `BA-health-02` je **zatvoreno (W9.2)** nakon dokumentovanog zelenog PR CI-ja. PR #235 je i dalje otvoren za review/merge; nije tvrdnja da je promjena mergeana ili deployana. Ostali nalazi Vala 9 ostaju nepromijenjeni.
+**Status:** `BA-health-02` je **zatvoreno (W9.2)** nakon dokumentovanog zelenog PR CI-ja. PR #235 je kasnije mergean u `master` kao `693e6dac` (uključujući W9.3); merge nije deployment dokaz. `BA-health-03` je zatvoreno (W9.3), a cadence-derived formula refactor je naknadno CI-verificiran u PR #236. `BA-health-04` je **zatvoreno (W9.4)** nakon CI `51188133934` i Perf `51188133890`; PR #236 još nije mergean i deployment nije potvrđen. Ostali nalazi Vala 9 ostaju nepromijenjeni.
