@@ -15,6 +15,7 @@ import {
   workerHeartbeatStaleSecondsRedisKey,
 } from '../settings/worker-heartbeat-staleness';
 import { WebsocketAdapterHealthService } from '../websocket/websocket-adapter-health.service';
+import { ApiLifecycleService } from './api-lifecycle.service';
 import { HealthController } from './health.controller';
 import { probeQueueWriteOnIsolatedRedis } from './queue-write-probe';
 
@@ -41,6 +42,7 @@ async function startHealthApplication(
 ): Promise<{
   readonly application: INestApplication;
   readonly baseUrl: string;
+  readonly lifecycle: ApiLifecycleService;
   readonly readCompletedAt: jest.Mock;
   readonly prisma: {
     readonly $transaction: jest.Mock;
@@ -102,6 +104,7 @@ async function startHealthApplication(
   const moduleRef = await Test.createTestingModule({
     controllers: [HealthController],
     providers: [
+      ApiLifecycleService,
       { provide: PrismaService, useValue: prisma },
       { provide: RedisService, useValue: { getClient: () => sharedRedis } },
       {
@@ -123,6 +126,7 @@ async function startHealthApplication(
     ],
   }).compile();
   const application = moduleRef.createNestApplication({ logger: false });
+  const lifecycle = application.get(ApiLifecycleService);
   await application.listen(0, '127.0.0.1');
 
   const address = application.getHttpServer().address() as AddressInfo | null;
@@ -134,6 +138,7 @@ async function startHealthApplication(
   return {
     application,
     baseUrl: `http://127.0.0.1:${address.port}`,
+    lifecycle,
     readCompletedAt,
     prisma,
     redisClient,
@@ -156,10 +161,12 @@ describe('health routes and the install setup gate', () => {
       const {
         application,
         baseUrl,
+        lifecycle,
         readCompletedAt,
         prisma,
         redisClient,
       } = await startHealthApplication(setupState);
+      lifecycle.markReady();
 
       try {
         const livenessResponse = await fetch(`${baseUrl}/health`);
@@ -175,13 +182,15 @@ describe('health routes and the install setup gate', () => {
           expect(readinessResponse.status).toBe(503);
           expect(readiness).toMatchObject({
             status: 'fail',
-            checks: { database: 'fail', redis: 'ok' },
+            lifecycle: 'ready',
+            checks: { database: 'fail', redis: 'ok', lifecycle: 'ok' },
           });
         } else {
           expect(readinessResponse.status).toBe(200);
           expect(readiness).toMatchObject({
             status: 'ok',
-            checks: { database: 'ok', redis: 'ok' },
+            lifecycle: 'ready',
+            checks: { database: 'ok', redis: 'ok', lifecycle: 'ok' },
           });
         }
         expect(JSON.stringify(readiness)).not.toMatch(
@@ -208,4 +217,76 @@ describe('health routes and the install setup gate', () => {
       }
     },
   );
+
+  it('keeps liveness up while readiness tracks startup, ready, and drain states', async () => {
+    const { application, baseUrl, lifecycle, prisma, redisClient } =
+      await startHealthApplication('incomplete');
+
+    try {
+      const startingLiveness = await fetch(`${baseUrl}/health`);
+      expect(startingLiveness.status).toBe(200);
+
+      const startingResponse = await fetch(`${baseUrl}/health/ready`);
+      const starting = await startingResponse.json();
+      expect(startingResponse.status).toBe(503);
+      expect(starting).toMatchObject({
+        status: 'fail',
+        lifecycle: 'starting',
+        checks: {
+          database: 'not_checked',
+          redis: 'not_checked',
+          lifecycle: 'fail',
+        },
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(redisClient.ping).not.toHaveBeenCalled();
+
+      lifecycle.markReady();
+      const readyResponse = await fetch(`${baseUrl}/health/ready`);
+      const ready = await readyResponse.json();
+      expect(readyResponse.status).toBe(200);
+      expect(ready).toMatchObject({
+        status: 'ok',
+        lifecycle: 'ready',
+        checks: { lifecycle: 'ok' },
+      });
+      const transactionsBeforeDrain = prisma.$transaction.mock.calls.length;
+      const redisPingsBeforeDrain = redisClient.ping.mock.calls.length;
+
+      lifecycle.beginDrain();
+      const drainingResponse = await fetch(`${baseUrl}/health/ready`);
+      const draining = await drainingResponse.json();
+      expect(drainingResponse.status).toBe(503);
+      expect(draining).toMatchObject({
+        status: 'fail',
+        lifecycle: 'draining',
+        checks: {
+          database: 'not_checked',
+          redis: 'not_checked',
+          lifecycle: 'fail',
+        },
+      });
+      expect(prisma.$transaction).toHaveBeenCalledTimes(transactionsBeforeDrain);
+      expect(redisClient.ping).toHaveBeenCalledTimes(redisPingsBeforeDrain);
+
+      const drainingLiveness = await fetch(`${baseUrl}/health`);
+      expect(drainingLiveness.status).toBe(200);
+    } finally {
+      await application.close();
+    }
+  });
+
+  it('enters the draining state before Nest closes the HTTP server', async () => {
+    const { application, lifecycle } = await startHealthApplication('incomplete');
+    lifecycle.markReady();
+    expect(lifecycle.getState()).toBe('ready');
+    let stateWhenServerCloses: string | undefined;
+    application.getHttpServer().once('close', () => {
+      stateWhenServerCloses = lifecycle.getState();
+    });
+
+    await application.close();
+
+    expect(stateWhenServerCloses).toBe('draining');
+  });
 });

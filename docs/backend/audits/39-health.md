@@ -8,7 +8,7 @@
 
 ## 1. Izvršni sažetak
 
-`health` pruža tri anonimna operativna endpointa: procesni liveness (`/health`), database+Redis readiness (`/health/ready`) i starost worker heartbeata (`/health/worker`). Pure probe helperi se koriste i u worker health CLI-ju i dijelovima `ops-health` modula. Docker Compose backend healthcheck pravilno koristi readiness, a worker kontejner poseban CLI heartbeat check.
+`health` pruža tri anonimna operativna endpointa: procesni liveness (`/health`), dependency + API lifecycle readiness (`/health/ready`) i starost worker heartbeata (`/health/worker`). Pure probe helperi se koriste i u worker health CLI-ju i dijelovima `ops-health` modula. Docker Compose backend healthcheck koristi readiness, a worker kontejner poseban CLI heartbeat check. W9.8 dodaje API-only startup/drain state; worker Redis lifecycle ostaje odvojen.
 
 Baseline je **5,64/10**. Osnova je razumna: liveness ne zavisi od eksternih sistema; readiness zahtijeva i bazu i Redis; greške ne iznose hostove/poruke; neuspjeh vraća 503; probe imaju vremenski budžet; burstovi se dedupliciraju petosekundnim per-instance cacheom; heartbeat je TTL-ovan i nedostajući/nevalidan/stale timestamp pada; direktni suite je 6/6 zelen.
 
@@ -22,10 +22,10 @@ I dalje nedostaju rate limit/edge politika, `Cache-Control: no-store`, lokalno f
 
 ## 2. Opseg i inventar
 
-- 3 produkcijska TypeScript fajla;
-- 1 direktni spec;
-- 184 direktno izmjerena produkcijska LOC (registar navodi 187);
-- 1 controller, bez injectable service klase;
+- baseline audit inventory: 3 produkcijska TypeScript fajla; W9.8 dodaje `api-lifecycle.service.ts` i bootstrap wiring u `main.ts`;
+- osnovni audit je imao 1 direktni spec; health endpointi sada imaju lifecycle/probe/controller/setup-gate pokrivač;
+- 184 direktno izmjerena baseline produkcijska LOC (registar navodi 187; W9.8 LOC nije retroaktivno pribrojan);
+- 1 controller i 1 injectable API lifecycle service;
 - 3 javna GET endpointa;
 - cross-module upotreba helpera u `ops-health` i worker health CLI-ju;
 - Docker Compose backend i worker healthcheck integracija;
@@ -39,7 +39,7 @@ I dalje nedostaju rate limit/edge politika, `Cache-Control: no-store`, lokalno f
 
 Ipak odgovor ne dokazuje event-loop responsiveness pod značajnim lagom osim same sposobnosti HTTP handlera da se izvrši. To je prihvatljivo za liveness, dok event-loop signal pripada metrics/ops-health sloju. Nedostaju eksplicitni `Cache-Control: no-store`, `Pragma` i stable content-type/response contract testovi. Shared proxy/monitor ne bi smio posluživati cacheirani health odgovor.
 
-Nema shutdown/draining stanja. Tokom graceful shutdowna liveness/readiness mogu ostati 200 dok server još prima zahtjeve i resursi se zatvaraju. Readiness treba postati fail prije prestanka prihvata prometa, uz preStop/drain ugovor.
+Baseline nije imao shutdown/draining stanje: tokom graceful shutdowna readiness je mogao ostati 200 dok server još prima zahtjeve i resursi se zatvaraju. W9.8 dodaje per-process API lifecycle (`starting` → `ready` → `draining`): readiness ostaje 503 dok `listen()` ne završi, a SIGINT/SIGTERM listener se registruje prije Nest shutdown hooka i sinhrono spušta readiness prije Nest teardowna. Liveness ostaje nezavisan i 200 tokom drain-a. Worker lifecycle ostaje zaseban Redis ugovor; nema zajedničkog stanja između API-ja i workera.
 
 ## 4. Readiness semantika
 
@@ -51,18 +51,21 @@ Nema shutdown/draining stanja. Tokom graceful shutdowna liveness/readiness mogu 
 - Redis `PING` provjerava osnovnu dostupnost;
 - izolirani queue write probe provjerava da se readiness posao može dodati/pročitati/ukloniti;
 - audit-anchor i WebSocket adapter stanja ostaju fatalne provjere;
-- DB/schema/Redis/audit/adapter kvar daje 503; neuspjeh DB write ili queue write provjere je `degraded` i ostaje 200;
-- probeovi su vremenski ograničeni, a dependency rezultat cacheira se pet sekundi.
+- API lifecycle `starting`/`draining` je fatalan (`checks.lifecycle=fail`, 503); dependency checkovi se tada ne pokreću i označeni su `not_checked`, pa se drain signal ne zadržava iza probeova koji se zatvaraju; `ready` je jedino stanje koje može ostati u rotaciji;
+- DB/schema/Redis/audit/adapter/lifecycle kvar daje 503; neuspjeh DB write ili queue write provjere je `degraded` i ostaje 200 samo dok lifecycle `ready`;
+- dependency probeovi su vremenski ograničeni i cacheiraju se pet sekundi; adapter i lifecycle se čitaju uživo, tako da cache ne odlaže njihov pad/oporavak.
 
 `BA-health-06` se pokazao kao zastarjela tvrdnja o produkcijskom kodu: sentinel i `AppSetting` write/read/rollback već su bili u runtime-u (W1.2/W1.10), ali audit ih nije evidentirao, a readiness sentinel nije imao direktan stvarni PostgreSQL integration test. W9.6 izdvaja istu schema provjeru u testabilan helper i dodaje CI integration dokaz. To zatvara nedostatak dokazivosti, ne uvodi novu API semantiku.
 
-Readiness sada dokazuje odabranu kompatibilnost migracijskog ledgera i jednu potrebnu aplikacijsku DML putanju. To nije dokaz da je svaka kolona/model kompatibilna niti zamjena za sve business query testove. `expectedSchemaMigration` mora ostati sinhronizovan s najnovijom migracijom; `db:migration-policy:check` štiti taj pin. Redis PING sam po sebi i dalje ne dokazuje TTL/pub-sub/BullMQ command matrix — to je odvojeni `BA-health-07`. Također još nedostaju eksplicitna startup/drain state komponenta i širi pokrivač svih aplikacijskih upita.
+Readiness sada dokazuje odabranu kompatibilnost migracijskog ledgera i jednu potrebnu aplikacijsku DML putanju. To nije dokaz da je svaka kolona/model kompatibilna niti zamjena za sve business query testove. `expectedSchemaMigration` mora ostati sinhronizovan s najnovijom migracijom; `db:migration-policy:check` štiti taj pin. W9.7 zatvara Redis command/capability dokaz kroz stvarnu CI matricu; W9.8 zatvara per-process startup/drain readiness state. Širi pokrivač svih aplikacijskih upita ostaje van ova dva nalaza.
 
 Readiness rezultat se cacheira pet sekundi. To štiti dependencyje od burstova, ali omogućava do pet sekundi stale-successa nakon outagea i stale-failurea nakon oporavka. To je uglavnom razuman tradeoff, ali treba biti dokumentovan u orchestrator failureThreshold/interval budžetu.
 
 **W9.6 (BA-health-06, P2; CI zelen na implementacijskom SHA-u `c2af21f`):** real PostgreSQL test prolazi kroz produkcijski schema helper na migriranoj bazi i `AppSetting` write/read/rollback probe. Transaction-local fixture koji samo zasjenjuje `_prisma_migrations` provjerava missing latest sentinel, nedovršen migration, rollback i nedostupan migration ledger bez mijenjanja `public` schema/ledger podataka. Svaka nekompatibilna varijanta se sanitizovano mapira u `checks.schema=fail`, ukupni readiness `fail` i preskače DB write probe. PostgreSQL + Redis CI integration job `158571034059` prošao je na runu `51322884835` (attempt 2). E2E retry je prošao: 28/28; prvi pokušaj je imao jedan runner-side `UND_ERR_CONNECT_TIMEOUT` do `/auth/login`, bez reprodukovanog schema assertion pada. Perf run `51322884794` je prošao. Potpuni closeout i CI status evidentirani su u [paketu 501](../implementation/501-w96-ba-health-06-schema-readiness.md). PR #239 je naknadno mergean kao `f60b7bfc3f81c248ed3a182553cd1c0180504b1a`; status „PR otvoren" u paketu 501 je historijski pre-merge snapshot.
 
-**W9.7 (BA-health-07, lokalno real-Redis provjereno; CI čeka):** novi registrirani integration matrix koristi stvarni Redis 7.4.2 i zasebnog ACL identiteta iz repozitorijskog policyja `ops/redis-acl.line` — ne kopiju live produkcijskog ACL-a. Live ACL koji je operater dostavio koristi `~production:servicedesk:*` / `~bull:production:servicedesk:*` (i staging ekvivalente), `&*` i `+@all` uz deny-listu opasnih komandi; time već dopušta potrebne Redis capabilityje i širi je od CI fixture command/channel allowlista. Matrica sada koristi UUID-scoped ključeve pod `production:servicedesk:` i queue keys pod `bull:production:servicedesk:`, što odgovara live key namespace obliku; CI testni identitet i dalje provjerava repozitorijski uži command/channel policy, ne identičnost live ACL-a. Četiri slučaja dokazuju SET/TTL/GET/expiry/DEL i key-prefix izolaciju, BullMQ add/read/remove i queue-prefix izolaciju, application-channel SUBSCRIBE/PUBLISH te Socket.IO subscriptions i real room-channel Pub/Sub echo. Sve četiri suite provjere prošle su lokalno; cleanup je UUID/prefix-ograničen, a socket-room echo ne emituje poslovni događaj. Harness je **33/33**, ACL fixture unit testovi **2/2**, ciljano ESLint je čist, wiring **99/642**. GitHub PostgreSQL + Redis CI job za W9.7 diff još nije pokrenut, zato BA-health-07 ostaje otvoren; potpuni opseg i ograničenje dokaza su u [paketu 502](../implementation/502-w97-ba-health-07-redis-capability-matrix.md). Live ACL nije mijenjan; readiness produkcijsko ponašanje nije mijenjano.
+**W9.7 (BA-health-07, zatvoreno):** novi registrirani integration matrix koristi stvarni Redis 7.4.2 i zasebnog ACL identiteta iz repozitorijskog policyja `ops/redis-acl.line` — ne kopiju live produkcijskog ACL-a. Live ACL koji je operater dostavio koristi `~production:servicedesk:*` / `~bull:production:servicedesk:*` (i staging ekvivalente), `&*` i `+@all` uz deny-listu opasnih komandi; time već dopušta potrebne Redis capabilityje i širi je od CI fixture command/channel allowlista. Matrica koristi UUID-scoped ključeve pod `production:servicedesk:` i queue keys pod `bull:production:servicedesk:`, što odgovara live key namespace obliku; CI testni identitet provjerava repozitorijski uži command/channel policy, ne identičnost live ACL-a. Četiri slučaja dokazuju SET/TTL/GET/expiry/DEL i key-prefix izolaciju, BullMQ add/read/remove i queue-prefix izolaciju, application-channel SUBSCRIBE/PUBLISH te Socket.IO subscriptions i real room-channel Pub/Sub echo. PR CI `51358424394` attempt 2, uključujući PostgreSQL + Redis job `158693766131`, E2E `158693764261`, CI gate `158701801829` i Perf `51358424613`, prošao je; post-merge CI `51367328023` također je prošao (E2E `158707168617`, CI gate `158715681678`; integration je preskočen po change-scopeu). PR #240 je mergean kao `b283a1b9962ec4dae32a2c133253f747ec9685dc`. Lokalni real-Redis testovi su prošli 4/4, harness **33/33**, ACL fixture **2/2**, targeted ESLint i wiring **99/642**. Live ACL i produkcijsko readiness ponašanje nisu mijenjani. [Paket 502](../implementation/502-w97-ba-health-07-redis-capability-matrix.md) ostaje historijski pre-merge snapshot i nije retroaktivno izmijenjen.
+
+**W9.8 (BA-health-08, zatvoreno nakon zelenog PR CI-ja):** `ApiLifecycleService` čuva `starting`/`ready`/`draining` per API process. Main bootstrap označava `ready` tek nakon što `application.listen()` uspije; SIGINT/SIGTERM drain listener se `prependOnceListener`-om registruje prije `enableShutdownHooks()`, a Nest `beforeApplicationShutdown` pokriva i programatski `app.close()`. `/health/ready` dodaje `lifecycle` i `checks.lifecycle`; u `starting` i `draining` odmah vraća 503 sa dependency checkovima `not_checked`, bez čekanja na probeove koji mogu biti usred gašenja. U `ready` zadržava postojeću dependency semantiku. `/health` liveness i worker Redis lifecycle ostaju odvojeni. Lokalni Nest HTTP/lifecycle skup prošao je **5 suiteova / 40 testova**, wiring **5 suiteova / 14 testova**, backend build, puni ESLint i wiring **99/642**; traceability, Docs guard i njihovi testovi su prošli. PR [#241](https://github.com/mudzy992/help-desk-enterprise/pull/241) na implementacijskom SHA-u `3706352603cc51ad998159892319cb8770301d3d` prošao je [CI `51384799062`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51384799062) i [Perf `51384799004`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51384799004): full backend build/test, PostgreSQL + Redis integration job `158764109028`, Docs, container, frontend, E2E critical flows `158770431661`, CI gate `158789113107` i k6 smoke job `158763642005` su zeleni. E2E install wizard i read-only inventories su `skipped` po change-scopeu. PR ostaje otvoren za review/merge; nema potvrđenog produkcijskog deploymenta. Detaljni closeout je u [paketu 503](../implementation/503-w98-ba-health-08-api-lifecycle-readiness.md).
 
 ## 5. Timeout bez otkazivanja — P1
 
@@ -217,8 +220,8 @@ Nije dokazano:
 | BA-health-04 | P2       | Krajnja tačka/CLI radnika koristi fiksnih 120 s i može odstupati od konfigurisanog praga signala rada         | zatvoreno (W9.4) |
 | BA-health-05 | P2       | `/health/worker` nije izuzeta od početnog podešavanja i tokom prekida baze ne daje nezavisan signal radnika    | zatvoreno (W9.5) |
 | BA-health-06 | P2       | `SELECT 1` pri provjeri spremnosti ne potvrđuje kompatibilnost sheme/migracija ni potrebne aplikacijske upite              | zatvoreno (W9.6) |
-| BA-health-07 | P2       | Redis `PING` ne potvrđuje upis, TTL, pub/sub ni mogućnosti BullMQ-a koje aplikacija zahtijeva                     | otvoreno (W9.7 implementirano; CI čeka) |
-| BA-health-08 | P2       | Nedostaje stanje dovršenog pokretanja i pražnjenja za sigurno postepeno puštanje nove verzije                          | otvoreno |
+| BA-health-07 | P2       | Redis `PING` ne potvrđuje upis, TTL, pub/sub ni mogućnosti BullMQ-a koje aplikacija zahtijeva                     | zatvoreno (W9.7; CI `51358424394`) |
+| BA-health-08 | P2       | Nedostaje stanje dovršenog pokretanja i pražnjenja za sigurno postepeno puštanje nove verzije                          | zatvoreno (W9.8; PR CI `51384799062`) |
 | BA-health-09 | P2       | Anonimnim rutama zdravlja nedostaje rubna zaštita, ograničenje učestalosti i čvrst budžet HTTP resursa                    | otvoreno |
 | BA-health-10 | P2       | Nema integracijskih dokaza za kontroler, isporuku, otkazivanje ni curenje resursa                           | otvoreno |
 | BA-health-11 | P3       | Odgovori provjere zdravlja ne postavljaju izričito `Cache-Control: no-store`                               | otvoreno |

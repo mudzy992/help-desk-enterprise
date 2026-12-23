@@ -3,12 +3,14 @@ import {
   CachedProbe,
   composeReadiness,
   evaluateWorkerHeartbeat,
+  lifecycleBlockedReadiness,
   probeReadiness,
   readWorkerHeartbeatValue,
   readinessTimeouts,
   readinessDegradedReason,
   resolveReadinessStatus,
   workerHeartbeatFutureSkewToleranceMs,
+  withApplicationLifecycle,
   withTimeout,
   withWebsocketAdapterHealth,
   type ReadinessChecks,
@@ -126,6 +128,55 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
     // A fatal failure wins over any degraded one, and drops the degraded reasons:
     // once the instance is out of rotation, its write paths are not the story.
     expect(resolveReadinessStatus({ ...healthyChecks, queue: 'fail', schema: 'fail' })).toEqual({
+      status: 'fail',
+      degradedReasons: [],
+    });
+  });
+
+  it('overlays startup and draining lifecycle failures without changing dependency checks', () => {
+    expect(lifecycleBlockedReadiness('starting')).toMatchObject({
+      status: 'fail',
+      lifecycle: 'starting',
+      checks: {
+        database: 'not_checked',
+        redis: 'not_checked',
+        lifecycle: 'fail',
+      },
+    });
+    expect(lifecycleBlockedReadiness('draining')).toMatchObject({
+      status: 'fail',
+      lifecycle: 'draining',
+      checks: {
+        database: 'not_checked',
+        redis: 'not_checked',
+        lifecycle: 'fail',
+      },
+    });
+
+    const healthy = composeReadiness(healthyChecks);
+    expect(withApplicationLifecycle(healthy, 'starting')).toMatchObject({
+      status: 'fail',
+      lifecycle: 'starting',
+      checks: { database: 'ok', lifecycle: 'fail' },
+    });
+    expect(withApplicationLifecycle(healthy, 'draining')).toMatchObject({
+      status: 'fail',
+      lifecycle: 'draining',
+      checks: { database: 'ok', lifecycle: 'fail' },
+    });
+    expect(withApplicationLifecycle(healthy, 'ready')).toMatchObject({
+      status: 'ok',
+      lifecycle: 'ready',
+      checks: { database: 'ok', lifecycle: 'ok' },
+    });
+
+    const degraded = composeReadiness({ ...healthyChecks, databaseWrite: 'fail' });
+    expect(withApplicationLifecycle(degraded, 'ready')).toMatchObject({
+      status: 'degraded',
+      lifecycle: 'ready',
+      checks: { databaseWrite: 'fail', lifecycle: 'ok' },
+    });
+    expect(withApplicationLifecycle(degraded, 'draining')).toMatchObject({
       status: 'fail',
       degradedReasons: [],
     });

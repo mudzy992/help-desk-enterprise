@@ -21,14 +21,18 @@ import { runReadinessDatabaseProbe } from './readiness-database-probe';
 import { probeQueueWriteOnIsolatedRedis } from './queue-write-probe';
 import { withReadinessRedisProbe } from './readiness-redis-probe';
 import { readDeployedRevision } from './deployed-revision';
+import { ApiLifecycleService } from './api-lifecycle.service';
 import {
   CachedProbe,
   evaluateWorkerHeartbeat,
+  lifecycleBlockedReadiness,
   probeReadiness,
   readinessCacheMs,
   readinessTimeouts,
+  withApplicationLifecycle,
   withTimeout,
   withWebsocketAdapterHealth,
+  type ApplicationReadinessResult,
   type ReadinessResult,
   type WorkerProbeResult,
 } from './health-probes';
@@ -41,10 +45,12 @@ type StatusResponse = { status(code: number): unknown };
  * post-merge browser gate can tell "the stack answers" from "the merged commit is
  * live" before it measures anything (`deployed-revision.ts`).
  *
- * `/health/ready` (W1.10, `BA-xcut-12`) proves seven things, not two:
+ * `/health/ready` (W1.10, `BA-xcut-12`) checks dependencies and the API
+ * lifecycle. Startup/draining is checked before dependency probes and returns
+ * immediately; a ready instance keeps the existing dependency semantics.
  *
- *   fatal (503):      database, schema (sentinel), redis (read), auditAnchor,
- *                     websocketAdapter
+ *   fatal (503):      lifecycle, database, schema (sentinel), redis (read),
+ *                     auditAnchor, websocketAdapter
  *   degraded (200):   databaseWrite (insert + read back + rollback) and queue
  *                     (add + get + remove on the real `integration` queue)
  *
@@ -57,7 +63,7 @@ type StatusResponse = { status(code: number): unknown };
  * (`ops/runbook/redis-down.md`); reporting it as `ok` (the old behaviour) hides a
  * real breakage. `/health/worker` exposes heartbeat age.
  *
- * Database/Redis checks are cached for 5 s; adapter state is read per request.
+ * Dependency checks are cached for 5 s; adapter and API lifecycle state are read per request.
  */
 @Controller('health')
 export class HealthController {
@@ -69,6 +75,7 @@ export class HealthController {
     prisma: PrismaService,
     redis: RedisService,
     private readonly websocketAdapterHealth: WebsocketAdapterHealthService,
+    private readonly apiLifecycle: ApiLifecycleService,
     @InjectQueue(integrationQueueName) private readonly queue: Queue,
   ) {
     this.readiness = new CachedProbe(
@@ -158,15 +165,26 @@ export class HealthController {
   }
 
   @Get('ready')
-  async getReadiness(@Res({ passthrough: true }) response: StatusResponse): Promise<ReadinessResult> {
+  async getReadiness(@Res({ passthrough: true }) response: StatusResponse): Promise<ApplicationReadinessResult> {
+    const lifecycle = this.apiLifecycle.getState();
+    if (lifecycle !== 'ready') {
+      // Do not make the load balancer wait on dependencies that may be closing.
+      response.status(503);
+      return lifecycleBlockedReadiness(lifecycle);
+    }
+
     const cachedDependencies = await this.readiness.get();
-    // Adapter health changes on Redis events/probe results, so do not let the
-    // five-second dependency cache delay either a degraded or recovered signal.
-    const result = withWebsocketAdapterHealth(
+    // Adapter and lifecycle health change independently of dependency probes, so
+    // never let the five-second dependency cache delay their transition signals.
+    const withAdapter = withWebsocketAdapterHealth(
       cachedDependencies,
       this.websocketAdapterHealth.isReady(),
     );
-    // 'degraded' is deliberately 200: it is in rotation and it says so in the body.
+    const result = withApplicationLifecycle(
+      withAdapter,
+      this.apiLifecycle.getState(),
+    );
+    // 'degraded' is deliberately 200: only a ready instance stays in rotation.
     if (result.status === 'fail') response.status(503);
     return result;
   }

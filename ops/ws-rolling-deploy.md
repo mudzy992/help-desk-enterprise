@@ -28,12 +28,19 @@ Cilj: nijedan klijent ne ostane bez događaja, a pauza ostane < 5 s za < 1% klij
    ostaju otvoreni, novi ne dolaze.
 2. **Zatvori sokete meko**: instanca šalje `server.disconnectSockets(false)` ili se
    gasi nakon `SO_LINGER`-a (postojeći `onModuleDestroy` prvo zatvara adapter, pa
-   onda HTTP server).
+   onda HTTP server). W9.8: na `SIGINT`/`SIGTERM` API readiness sinhrono postaje 503
+   prije Nest shutdown hooka i teardowna; `/health` liveness ostaje 200.
 3. **Kill instancu** tek kad je broj konekcija pao na 0 (metrika `ws_clients_count`
    iz Faze 0 se loguje svakih 30 s: `ws_clients_count=0` je zeleno svjetlo).
 4. Ponovi za sljedeću instancu. Klijentima je reconnect jitterovan
    (`randomizationFactor: 0.5`, 500 ms – 10 s), pa se ne vraćaju svi u istom
    milisekundu.
+
+Lifecycle flip na `SIGTERM`/`SIGINT` nije 30-sekundna pauza: readiness odmah
+signalizira da LB treba prestati slati novi promet, a Nest zatim nastavlja teardown
+bez umjetnog čekanja. Za planirani rolling deploy zato i dalje prvo uradi korak 1 i
+sačekaj da LB ukloni instancu; ne oslanjaj se na periodično healthcheck opažanje
+nakon što je proces već primio signal.
 
 **Rollback:** stara instanca i nova instanca koriste isti Redis adapter → emit-i s
 jedne vidljivi su i na drugoj; ako nova verzija ima grešku, vrati staru sliku —
