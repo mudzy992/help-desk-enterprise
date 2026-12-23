@@ -1,10 +1,10 @@
 # W9.5 — BA-health-05: setup-gate izuzeće za worker probe
 
 **Paket:** W9.5 — `BA-health-05` (P2)<br>
-**Status:** implementacija i lokalni dokaz su spremni; nalaz ostaje otvoren do CI acceptancea<br>
-**Radni osnov:** lokalni radni skup zasnovan na `aa3197777e3b11a133bf7637715f470e0cfc8623`; promjene ovog paketa nisu commitovane<br>
-**Grana / Arena status:** `arena/a3b25910-help-desk-enterprise` / `pr_open` (prema aktuelnom Arena kontekstu)<br>
-**CI:** nije pokrenut; nema W9.5 run ID-ja<br>
+**Status:** zatvoreno nakon PR CI/Perf, mergea i post-merge deploy/E2E acceptancea<br>
+**Kod:** PR head `373bac04fe591638b4a61a26b1bc546aa7bf548d`; PR #237 merged u `master` kao `0a4ecff63c7945f50092c79856e60a3a9056df81`<br>
+**Grana / PR:** `arena/a3b25910-help-desk-enterprise`; [PR #237](https://github.com/mudzy992/help-desk-enterprise/pull/237) merged<br>
+**CI:** PR CI [`51292156480`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51292156480) i Perf [`51292156535`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51292156535) — oba success; post-merge CI [`51297702772`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51297702772) — success, deploy wait i mapirani E2E prošli<br>
 **DB migracije:** nema
 
 ## Nalaz i granica paketa
@@ -35,22 +35,26 @@ Ovaj paket ne mijenja semantiku health controller-a, Redis heartbeat-a, stale th
 - `npm run build` (`nest build`) — prošao.
 - `npm run lint` (`eslint . --max-warnings=0`) — prošao, bez upozorenja.
 - `npm run wiring:check` — prošao: **99 controllera / 642 rute**; health ruta wiring nije promijenjen.
-- `npm run audit:traceability` — prošao: **700/700**, **486 zatvoreno / 214 otvoreno**, registar usklađen; `npm run audit:traceability:test` — **24/24 passed**.
+- W9.5 acceptance closeout: `npm run audit:traceability` — prošao: **700/700**, **487 zatvoreno / 213 otvoreno**, registar usklađen; `npm run audit:traceability:test` — **24/24 passed**.
 - Docs guard `node scripts/check-docs-content.mjs` — prošao: **32 stranice / 8 prevoda / 10 provjera**; guard testovi — **9/9 passed**.
 - `git diff --check` — prošao nakon završetka dokumentacije.
 
-HTTP test starta pravu Nest aplikaciju i koristi stvarni guard/controller, ali ubrizgava testne Prisma/Redis providere. Ne testira `PrismaService.onModuleInit()` konekciju niti dokazuje da produkcijski API proces može bootstrapovati bez PostgreSQL-a: `PrismaService` i dalje poziva `$connect()` pri inicijalizaciji modula. Test dokazuje ponašanje ruta u već pokrenutom procesu kada se setup/health DB poziv odbije. Nije pokrenut stvarni PostgreSQL/Redis outage integration suite; W9.5 ne mijenja Redis protokol, ključeve ili timeout/cancellation mehanizam. Zaseban browser E2E/dispatch nije pokrenut.
+HTTP test starta pravu Nest aplikaciju i koristi stvarni guard/controller, ali ubrizgava testne Prisma/Redis providere. Ne testira `PrismaService.onModuleInit()` konekciju niti dokazuje da produkcijski API proces može bootstrapovati bez PostgreSQL-a: `PrismaService` i dalje poziva `$connect()` pri inicijalizaciji modula. Test dokazuje ponašanje ruta u već pokrenutom procesu kada se setup/health DB poziv odbije. PR CI je izvršio stvarni PostgreSQL/Redis integration suite i prošao, ali to nije direktan test W9.5 health/setup-gate DB-outage scenarija; taj specifični HTTP test koristi kontrolisane provider overrides. Post-merge CI je izvršio mapirane E2E critical flows nakon deploy gatea, ali nije dodat zaseban browser spec/dispatch za health worker niti puni nightly E2E. W9.5 ne mijenja Redis protokol, ključeve ili timeout/cancellation mehanizam.
 
 ## CI i status prihvatanja
 
-Nijedan W9.5 CI, PR workflow, Perf ili E2E dispatch nije pokrenut u ovom koraku. Lokalni testovi/build/lint/wiring nisu CI dokaz. `BA-health-05` zato ostaje **otvoreno** u auditu i generisanom planu; promjena nije predstavljena kao CI-prihvaćena niti kao završeno zatvaranje.
+- PR CI [`51292156480`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51292156480) je **success**. Backend PostgreSQL + Redis integration prošao je za **27m58s**; backend build/test, Docs guard, frontend build/test, backend container + supply chain, E2E critical flows (**11m7s**) i CI gate također su prošli. Pomoćni inventory/repair i E2E install-wizard poslovi bili su `skipped` po uslovima workflowa.
+- Perf smoke [`51292156535`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51292156535) je **success** (**7m51s**); svi k6 CI pragovi i query-budget provjera prošli su.
+- [PR #237](https://github.com/mudzy992/help-desk-enterprise/pull/237) na head SHA-u `373bac04fe591638b4a61a26b1bc546aa7bf548d` merged je u `master` kao [`0a4ecff63c7945f50092c79856e60a3a9056df81`](https://github.com/mudzy992/help-desk-enterprise/commit/0a4ecff63c7945f50092c79856e60a3a9056df81).
+- Post-merge master CI [`51297702772`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51297702772) je **success**. Backend build/test, Docs, frontend i container/supply-chain prošli su. PostgreSQL + Redis job je u ovom push runu bio `skipped` po change-scopeu; stvarni integration acceptance je iz PR CI-ja iznad. E2E critical flows prošao je za **11m15s**, a prije browser testova uspješno je prošao `Wait for the merged revision to be deployed` gate za očekivani merge SHA (health commit ili, prema skriptnom ugovoru, post-merge process start time).
+- `BA-health-05` je **zatvoreno (W9.5)** u audit tabeli i sinhronizovanom planu/registaru. Deployment dokaz se odnosi na konfigurirani E2E target koji provjerava post-merge workflow; ne tvrdi se zasebna production-console provjera.
 
 ## Dokumentacija
 
-Ažurirani su audit 39 (§8, §14–15), W9.0 paketni plan 495, `EXECUTION-PLAN-REMAINING.md` (W9.5 matrica i živi ledger), `BACKEND-FINDINGS-REGISTER.md`, `backend-findings-plan.json`, `BACKEND-IMPLEMENTATION-MASTER-PLAN.md` i [historijski ledger](../EXECUTION-PLAN-HISTORY.md). Nalaz ostaje otvoren dok ne postoji prihvatljiv CI acceptance dokaz.
+Acceptance closeout ažurira audit 39 (§8, §14–15), W9.0 paketni plan 495, `EXECUTION-PLAN-REMAINING.md` (W9.5 matrica, zbir i sljedeći paket), `BACKEND-FINDINGS-REGISTER.md`, `backend-findings-plan.json`, `BACKEND-IMPLEMENTATION-MASTER-PLAN.md`, audit README i [historijski ledger](../EXECUTION-PLAN-HISTORY.md).
 
 ## Rizik i sljedeći korak
 
-Ostaju CI acceptance i stvarni PostgreSQL/Redis integration dokaz. Lokalni HTTP test potvrđuje granicu setup-guard/controllera, ali ne zamjenjuje provjeru deployment okruženja niti procesnog bootstrap-a bez baze. Nema migracije, promjene UI-ja ili promjene Redis ključa/praga.
+Ostaje granica dokaza: W9.5-specifični DB-outage HTTP test koristi kontrolisane Prisma/Redis providere i ne dokazuje bootstrap procesa bez PostgreSQL-a; PR integration suite je stvaran PG/Redis acceptance, ali nije direktna W9.5 outage provjera. Nema migracije, promjene UI-ja ili promjene Redis ključa/praga.
 
-**Sljedeći paket:** **W9.5 — `BA-health-05` (P2)** — završiti CI acceptance i statusno zatvaranje prije prelaska na W9.6.
+**Sljedeći paket:** **W9.6 — `BA-health-06` (P2)** — provjera spremnosti mora dokazati kompatibilnost sheme/migracija i potrebnih aplikacijskih upita.
