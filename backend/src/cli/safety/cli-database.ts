@@ -119,6 +119,17 @@ function validatedPoolConfig(input: {
   };
 }
 
+function safeInitReason(error: unknown): string {
+  if (error !== null && typeof error === 'object') {
+    if ('code' in error && typeof error.code === 'string' && /^[A-Z0-9_.:-]{1,64}$/u.test(error.code)) return error.code;
+    if ('message' in error && typeof error.message === 'string' && /^[A-Z][A-Z0-9_:./=@-]{2,128}$/u.test(error.message)) return error.message;
+    if ('name' in error && typeof error.name === 'string' && /^[A-Za-z][A-Za-z0-9]{0,48}$/u.test(error.name)) {
+      return error.name.toUpperCase();
+    }
+  }
+  return 'UNKNOWN';
+}
+
 export type CliPrismaHandle = Readonly<{
   readonly prisma: PrismaClient;
   readonly stats: () => CliDatabaseStats;
@@ -136,21 +147,41 @@ export function createCliPrismaClient(input: {
   readonly budget: CliExecutionBudget;
   readonly env?: NodeJS.ProcessEnv;
 }): CliPrismaHandle {
-  assertDatabaseTransport(input.connectionString, input.env ?? process.env);
-  const tracker = createCliStatementBudgetTracker({
-    maxStatements: input.budget.maxStatements,
-    maxRuntimeMs: input.budget.maxRuntimeMs,
-  });
-  const pool = new Pool(validatedPoolConfig(input));
-  pool.on('connect', (client) => instrumentClient(client, tracker));
-  const prisma = new PrismaClient({
-    adapter: new PrismaPg(pool, { disposeExternalPool: true }),
-    transactionOptions: {
-      maxWait: 5_000,
-      timeout: input.budget.transactionTimeoutMs,
-    },
-  });
-  capTransactionTimeout(prisma, input.budget.transactionTimeoutMs, tracker.recordTransaction);
+  try {
+    assertDatabaseTransport(input.connectionString, input.env ?? process.env);
+  } catch (error) {
+    throw new Error(`CLI_DB_INIT_TRANSPORT:${safeInitReason(error)}`);
+  }
+  let tracker: ReturnType<typeof createCliStatementBudgetTracker>;
+  try {
+    tracker = createCliStatementBudgetTracker({
+      maxStatements: input.budget.maxStatements,
+      maxRuntimeMs: input.budget.maxRuntimeMs,
+    });
+  } catch (error) {
+    throw new Error(`CLI_DB_INIT_BUDGET:${safeInitReason(error)}`);
+  }
+  let pool: Pool;
+  try {
+    pool = new Pool(validatedPoolConfig(input));
+    pool.on('connect', (client) => instrumentClient(client, tracker));
+  } catch (error) {
+    throw new Error(`CLI_DB_INIT_POOL:${safeInitReason(error)}`);
+  }
+  let prisma: PrismaClient;
+  try {
+    prisma = new PrismaClient({
+      adapter: new PrismaPg(pool, { disposeExternalPool: true }),
+      transactionOptions: {
+        maxWait: 5_000,
+        timeout: input.budget.transactionTimeoutMs,
+      },
+    });
+    capTransactionTimeout(prisma, input.budget.transactionTimeoutMs, tracker.recordTransaction);
+  } catch (error) {
+    void pool.end();
+    throw new Error(`CLI_DB_INIT_PRISMA:${safeInitReason(error)}`);
+  }
   return { prisma, stats: () => tracker.snapshot() };
 }
 
