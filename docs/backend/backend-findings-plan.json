@@ -1772,7 +1772,7 @@
     {
       "id": "BA-health-11",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W9.11; PR #244, CI `51611145868`, Perf `51611145856`, merge `211e35ab8d6c7fed04fba974a81b6dfb17accef4`, post-merge CI `51616171618`)",
       "source": "39-health.md",
       "owner": "WS-G",
       "wave": 9

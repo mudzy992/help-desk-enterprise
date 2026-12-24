@@ -73,8 +73,8 @@ W7.75 nema razlike između izvornih tabela, generisanog plana, globalnog registr
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **700** (P1 175 · P2 372 · P3 153)
-- Zatvoreno: **492**
-- Otvoreno: **208** (P1 53 / P2 106 / P3 49)
+- Zatvoreno: **493**
+- Otvoreno: **207** (P1 53 / P2 106 / P3 48)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->
 
