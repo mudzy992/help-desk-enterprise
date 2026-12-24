@@ -1,6 +1,11 @@
 import { getQueueToken } from '@nestjs/bullmq';
-import { Logger } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import {
+  Controller,
+  Get,
+  InternalServerErrorException,
+  Logger,
+} from '@nestjs/common';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import type { AddressInfo } from 'node:net';
@@ -9,6 +14,7 @@ import { RedisService } from '../../common/redis/redis.service';
 import { mountGlobalHttpRateLimitIngress } from '../../common/global-http-policy/global-http-rate-limit.bootstrap';
 import { GlobalHttpRateLimitMiddleware } from '../../common/global-http-policy/global-http-rate-limit.middleware';
 import { GlobalHttpRateLimiter } from '../../common/global-http-policy/global-http-rate-limit';
+import { HttpRequestExceptionFilter } from '../../common/request-context/http-exception.filter';
 import {
   defaultGlobalHttpRateLimitConfiguration,
   globalHttpRateLimitTokens,
@@ -25,6 +31,7 @@ import {
 import { WebsocketAdapterHealthService } from '../websocket/websocket-adapter-health.service';
 import { ApiLifecycleService } from './api-lifecycle.service';
 import { HealthController } from './health.controller';
+import { mountHealthResponseCacheControl } from './health-response-cache-control';
 import { probeQueueWriteOnIsolatedRedis } from './queue-write-probe';
 
 jest.mock('./queue-write-probe', () => ({
@@ -45,8 +52,16 @@ type ReadinessTransaction = {
   ) => Promise<T>;
 };
 
+@Controller('health')
+class HealthResponseExceptionProbeController {
+  @Get('test-error')
+  fail(): never {
+    throw new InternalServerErrorException('simulated health probe failure');
+  }
+}
+
 async function startHealthApplication(
-  setupState: 'incomplete' | 'database-unavailable',
+  setupState: 'incomplete' | 'database-unavailable' | 'complete',
   options: { readonly healthRequestLimit?: number } = {},
 ): Promise<{
   readonly application: INestApplication;
@@ -68,6 +83,9 @@ async function startHealthApplication(
   );
   const readCompletedAt = jest.fn(() => {
     if (setupState === 'incomplete') return Promise.resolve('');
+    if (setupState === 'complete') {
+      return Promise.resolve('2026-10-29T00:00:00.000Z');
+    }
     return Promise.reject(databaseUnavailable);
   });
   const runTransaction = async (
@@ -111,9 +129,10 @@ async function startHealthApplication(
     duplicate: jest.fn(() => redisClient),
   };
   const moduleRef = await Test.createTestingModule({
-    controllers: [HealthController],
+    controllers: [HealthController, HealthResponseExceptionProbeController],
     providers: [
       ApiLifecycleService,
+      { provide: APP_FILTER, useClass: HttpRequestExceptionFilter },
       { provide: PrismaService, useValue: prisma },
       { provide: RedisService, useValue: { getClient: () => sharedRedis } },
       {
@@ -153,6 +172,7 @@ async function startHealthApplication(
     logger: false,
     bodyParser: false,
   });
+  mountHealthResponseCacheControl(application);
   if (options.healthRequestLimit !== undefined) {
     mountGlobalHttpRateLimitIngress(
       application,
@@ -205,6 +225,7 @@ describe('health routes and the install setup gate', () => {
         const livenessResponse = await fetch(`${baseUrl}/health`);
         const liveness = await livenessResponse.json();
         expect(livenessResponse.status).toBe(200);
+        expect(livenessResponse.headers.get('cache-control')).toBe('no-store');
         expect(liveness).toMatchObject({ status: 'ok' });
 
         const readinessResponse = await fetch(`${baseUrl}/health/ready`);
@@ -213,6 +234,7 @@ describe('health routes and the install setup gate', () => {
           // This 503 is the readiness probe's own database result, not a setup-gate
           // response (SETUP_REQUIRED / SETUP_DATABASE_UNAVAILABLE).
           expect(readinessResponse.status).toBe(503);
+          expect(readinessResponse.headers.get('cache-control')).toBe('no-store');
           expect(readiness).toMatchObject({
             status: 'fail',
             lifecycle: 'ready',
@@ -220,6 +242,7 @@ describe('health routes and the install setup gate', () => {
           });
         } else {
           expect(readinessResponse.status).toBe(200);
+          expect(readinessResponse.headers.get('cache-control')).toBe('no-store');
           expect(readiness).toMatchObject({
             status: 'ok',
             lifecycle: 'ready',
@@ -233,6 +256,7 @@ describe('health routes and the install setup gate', () => {
         const workerResponse = await fetch(`${baseUrl}/health/worker`);
         const worker = await workerResponse.json();
         expect(workerResponse.status).toBe(200);
+        expect(workerResponse.headers.get('cache-control')).toBe('no-store');
         expect(worker).toEqual({ status: 'ok', heartbeatAgeSeconds: 0 });
 
         expect(readCompletedAt).not.toHaveBeenCalled();
@@ -265,12 +289,62 @@ describe('health routes and the install setup gate', () => {
       const limited = await fetch(`${baseUrl}/health/ready`);
 
       expect(allowed.status).toBe(200);
+      expect(allowed.headers.get('cache-control')).toBe('no-store');
       expect(limited.status).toBe(429);
+      expect(limited.headers.get('cache-control')).toBe('no-store');
       await expect(limited.json()).resolves.toMatchObject({
         code: 'GLOBAL_HTTP_RATE_LIMITED',
       });
       expect(setupGuard).toHaveBeenCalledTimes(1);
       expect(readCompletedAt).not.toHaveBeenCalled();
+    } finally {
+      await application.close();
+    }
+  });
+
+  it('sets no-store on health ingress errors, unknown routes, and thrown controller errors', async () => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { application, baseUrl } = await startHealthApplication('complete', {
+      healthRequestLimit: 10,
+    });
+
+    try {
+      const targetResponse = await fetch(`${baseUrl}/health/e2e-target`);
+      const methodRejected = await fetch(`${baseUrl}/health`, { method: 'POST' });
+      const preflight = await fetch(`${baseUrl}/health/ready`, {
+        method: 'OPTIONS',
+        headers: { 'Access-Control-Request-Method': 'GET' },
+      });
+      const unknownRoute = await fetch(`${baseUrl}/health/not-a-route`);
+      const thrownError = await fetch(`${baseUrl}/health/test-error`);
+
+      expect([200, 404]).toContain(targetResponse.status);
+      expect(targetResponse.headers.get('cache-control')).toBe('no-store');
+      expect(methodRejected.status).toBe(405);
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers.get('cache-control')).toBe('no-store');
+      expect(unknownRoute.status).toBe(404);
+      expect(thrownError.status).toBe(500);
+      for (const response of [methodRejected, unknownRoute, thrownError]) {
+        expect(response.headers.get('cache-control')).toBe('no-store');
+      }
+    } finally {
+      await application.close();
+    }
+  });
+
+  it('sets no-store when the worker health probe returns an unavailable result', async () => {
+    const { application, baseUrl, redisClient } =
+      await startHealthApplication('incomplete');
+    redisClient.mget.mockRejectedValue(
+      new Error('connect ECONNREFUSED redis.internal:6379'),
+    );
+
+    try {
+      const response = await fetch(`${baseUrl}/health/worker`);
+      expect(response.status).toBe(503);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      await expect(response.json()).resolves.toMatchObject({ status: 'fail' });
     } finally {
       await application.close();
     }
@@ -283,10 +357,12 @@ describe('health routes and the install setup gate', () => {
     try {
       const startingLiveness = await fetch(`${baseUrl}/health`);
       expect(startingLiveness.status).toBe(200);
+      expect(startingLiveness.headers.get('cache-control')).toBe('no-store');
 
       const startingResponse = await fetch(`${baseUrl}/health/ready`);
       const starting = await startingResponse.json();
       expect(startingResponse.status).toBe(503);
+      expect(startingResponse.headers.get('cache-control')).toBe('no-store');
       expect(starting).toMatchObject({
         status: 'fail',
         lifecycle: 'starting',
@@ -303,6 +379,7 @@ describe('health routes and the install setup gate', () => {
       const readyResponse = await fetch(`${baseUrl}/health/ready`);
       const ready = await readyResponse.json();
       expect(readyResponse.status).toBe(200);
+      expect(readyResponse.headers.get('cache-control')).toBe('no-store');
       expect(ready).toMatchObject({
         status: 'ok',
         lifecycle: 'ready',
@@ -315,6 +392,7 @@ describe('health routes and the install setup gate', () => {
       const drainingResponse = await fetch(`${baseUrl}/health/ready`);
       const draining = await drainingResponse.json();
       expect(drainingResponse.status).toBe(503);
+      expect(drainingResponse.headers.get('cache-control')).toBe('no-store');
       expect(draining).toMatchObject({
         status: 'fail',
         lifecycle: 'draining',
@@ -329,6 +407,7 @@ describe('health routes and the install setup gate', () => {
 
       const drainingLiveness = await fetch(`${baseUrl}/health`);
       expect(drainingLiveness.status).toBe(200);
+      expect(drainingLiveness.headers.get('cache-control')).toBe('no-store');
     } finally {
       await application.close();
     }
