@@ -266,17 +266,27 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
     expect(calls).toBe(2);
   });
 
-  it('worker heartbeat: fresh is ok; stale, missing, or malformed is fail-closed', () => {
+  it('worker heartbeat classifies fresh, stale, missing, and malformed timestamps', () => {
     const now = Date.parse('2026-09-28T12:00:00Z');
     expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: '2026-09-28T11:59:50Z', nowMs: now, staleSeconds: 120 })).toEqual({
       status: 'ok',
       heartbeatAgeSeconds: 10,
+      reason: 'fresh',
     });
-    expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: '2026-09-28T11:57:00Z', nowMs: now, staleSeconds: 120 }).status).toBe('fail');
-    expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: null, nowMs: now, staleSeconds: 120 })).toEqual({ status: 'fail', heartbeatAgeSeconds: null });
+    expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: '2026-09-28T11:57:00Z', nowMs: now, staleSeconds: 120 })).toEqual({
+      status: 'fail',
+      heartbeatAgeSeconds: 180,
+      reason: 'stale',
+    });
+    expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: null, nowMs: now, staleSeconds: 120 })).toEqual({
+      status: 'fail',
+      heartbeatAgeSeconds: null,
+      reason: 'missing',
+    });
     expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: 'garbage', nowMs: now, staleSeconds: 120 })).toEqual({
       status: 'fail',
       heartbeatAgeSeconds: null,
+      reason: 'invalid',
     });
   });
 
@@ -295,10 +305,12 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
     expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: toleratedFuture, nowMs: now, staleSeconds })).toEqual({
       status: 'ok',
       heartbeatAgeSeconds: 0,
+      reason: 'fresh',
     });
     expect(evaluateWorkerHeartbeat({ lastHeartbeatAt: excessiveFuture, nowMs: now, staleSeconds })).toEqual({
       status: 'fail',
       heartbeatAgeSeconds: null,
+      reason: 'invalid',
     });
   });
 
@@ -307,7 +319,7 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
       lastHeartbeatAt: '2026-09-28T12:00:00.000Z',
       nowMs: Number.NaN,
       staleSeconds: 120,
-    })).toEqual({ status: 'fail', heartbeatAgeSeconds: null });
+    })).toEqual({ status: 'fail', heartbeatAgeSeconds: null, reason: 'invalid' });
   });
 
   it('repeated timed-out work leaves no active operation after each abort', async () => {

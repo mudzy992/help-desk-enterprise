@@ -68,7 +68,11 @@ describe('HealthController worker heartbeat', () => {
 
       const result = await controller.getWorker(response);
 
-      expect(result.status).toBe(expected);
+      expect(result).toEqual(
+        expected === 'ok'
+          ? { status: 'ok' }
+          : { status: 'fail', reason: 'heartbeat_stale' },
+      );
       expect(response.status).toHaveBeenCalledTimes(expected === 'fail' ? 1 : 0);
       if (expected === 'fail') expect(response.status).toHaveBeenCalledWith(503);
       expect(ownedRedis.mget).toHaveBeenCalledWith(
@@ -86,11 +90,20 @@ describe('HealthController worker heartbeat', () => {
     );
     jest.spyOn(Date, 'now').mockReturnValue(nowMs);
 
-    await expect(controller.getWorker(response)).resolves.toMatchObject({
+    await expect(controller.getWorker(response)).resolves.toEqual({
       status: 'ok',
-      heartbeatAgeSeconds: 120,
     });
     expect(response.status).not.toHaveBeenCalled();
+  });
+
+  it('returns a minimal, classified failure when the heartbeat key is missing', async () => {
+    const { controller, response } = controllerWith(null, '120');
+
+    const result = await controller.getWorker(response);
+
+    expect(result).toEqual({ status: 'fail', reason: 'heartbeat_missing' });
+    expect(JSON.stringify(result)).not.toMatch(/heartbeatAgeSeconds|lastHeartbeatAt|redis\.internal/u);
+    expect(response.status).toHaveBeenCalledWith(503);
   });
 
   it.each([
@@ -104,10 +117,11 @@ describe('HealthController worker heartbeat', () => {
       const { controller, response } = controllerWith(futureHeartbeat, '120');
       jest.spyOn(Date, 'now').mockReturnValue(nowMs);
 
-      await expect(controller.getWorker(response)).resolves.toMatchObject({
-        status: expected,
-        heartbeatAgeSeconds: expected === 'ok' ? 0 : null,
-      });
+      await expect(controller.getWorker(response)).resolves.toEqual(
+        expected === 'ok'
+          ? { status: 'ok' }
+          : { status: 'fail', reason: 'heartbeat_invalid' },
+      );
       if (expected === 'fail') expect(response.status).toHaveBeenCalledWith(503);
       else expect(response.status).not.toHaveBeenCalled();
     },
@@ -131,7 +145,6 @@ describe('HealthController worker heartbeat', () => {
     ).resolves.toBe(true);
     await expect(controller.getWorker(response)).resolves.toEqual({
       status: 'ok',
-      heartbeatAgeSeconds: 0,
     });
 
     expect(readCompletedAt).not.toHaveBeenCalled();
@@ -166,7 +179,7 @@ describe('HealthController worker heartbeat', () => {
     ).resolves.toBe(true);
     const result = await controller.getWorker(response);
 
-    expect(result).toEqual({ status: 'ok', heartbeatAgeSeconds: 0 });
+    expect(result).toEqual({ status: 'ok' });
     expect(JSON.stringify(result)).not.toContain('db.internal');
     expect(readCompletedAt).not.toHaveBeenCalled();
     expect(ownedRedis.mget).toHaveBeenCalledTimes(1);
@@ -196,9 +209,9 @@ describe('HealthController worker heartbeat', () => {
     ).resolves.toBe(true);
     const result = await controller.getWorker(response);
 
-    expect(result).toEqual({ status: 'fail', heartbeatAgeSeconds: null });
+    expect(result).toEqual({ status: 'fail', reason: 'redis_unavailable' });
     expect(response.status).toHaveBeenCalledWith(503);
-    expect(JSON.stringify(result)).not.toMatch(/redis\.internal|redis-password|db\.internal/u);
+    expect(JSON.stringify(result)).not.toMatch(/heartbeatAgeSeconds|redis\.internal|redis-password|db\.internal/u);
     expect(readCompletedAt).not.toHaveBeenCalled();
     expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
