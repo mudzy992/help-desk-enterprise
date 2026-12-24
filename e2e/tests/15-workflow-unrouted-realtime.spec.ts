@@ -275,6 +275,13 @@ test.describe('15 workflow, unrouted target group, admin realtime', () => {
   test('a routing change reaches the admin room over the socket', async ({ page }) => {
     const env = readE2EEnvironment();
     const frames: string[] = [];
+    let roomsReadyObserved = false;
+    page.on('response', (response) => {
+      if (!response.url().includes('/socket.io/')) return;
+      void response.text().then((body) => {
+        if (body.includes('socket.rooms.ready')) roomsReadyObserved = true;
+      }).catch(() => undefined);
+    });
     page.on('websocket', (socket) => {
       socket.on('framereceived', (frame) => {
         if (typeof frame.payload === 'string') frames.push(frame.payload);
@@ -286,7 +293,12 @@ test.describe('15 workflow, unrouted target group, admin realtime', () => {
     // (including `role:admins` for a global admin) is joined. Use the protocol
     // signal rather than a fixed delay so slower E2E runners cannot race setup.
     await expect
-      .poll(() => frames.some((frame) => frame.includes('socket.rooms.ready')), { timeout: 15_000 })
+      .poll(
+        () =>
+          roomsReadyObserved ||
+          frames.some((frame) => frame.includes('socket.rooms.ready')),
+        { timeout: 15_000 },
+      )
       .toBe(true);
 
     const adminApi = new ApiClient();
