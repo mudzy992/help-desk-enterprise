@@ -90,6 +90,14 @@ test('ordinary operator commands get exactly one wrapper-owned target flag', () 
   ]);
 });
 
+test('privileged audit replay is routed to the isolated operator image', () => {
+  const result = runWrapper(['replay-privileged-audit', '--limit', '50']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.capturedArgs, [
+    ...expectedPrefix('replay-privileged-audit'), '--environment', 'staging', '--limit', '50',
+  ]);
+});
+
 test('read-only service-form inventory and workbook stdin use the reviewed wrapper syntax', () => {
   const inventory = runWrapper(['classify-service-form-patterns']);
   assert.equal(inventory.status, 0, inventory.stderr);

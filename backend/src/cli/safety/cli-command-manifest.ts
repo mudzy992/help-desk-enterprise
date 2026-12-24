@@ -145,6 +145,13 @@ export const cliCommandManifest = Object.freeze({
     },
     {
       commandVersion: 1,
+      command: 'replay-privileged-audit', source: 'src/cli/replay-privileged-audit.ts', mode: 'mixed', database: true,
+      packageScripts: [], budget: { ...short, maxRowsPerChunk: 100, maxStatements: 250 },
+      operations: { preview: 'read-only', replay: 'guarded-write' }, safety: 'shared-invocation',
+      boundary: 'Preview is read-only; replay only the four fixed audit.privileged metadata-schema dead-letter signatures in oldest-first batches of at most 100, through TransactionalOutboxService.replayDeadLetter with actor/reason audit; never reads payload.',
+    },
+    {
+      commandVersion: 1,
       command: 'rekey-asset-licenses', source: 'src/cli/rekey-asset-licenses.ts', mode: 'guarded-write', database: true,
       packageScripts: ['cli:rekey-asset-licenses'], budget: batch,
       operations: { preview: 'read-only', apply: 'guarded-write' }, safety: 'shared-invocation',

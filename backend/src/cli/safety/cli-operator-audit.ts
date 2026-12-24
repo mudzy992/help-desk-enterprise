@@ -357,18 +357,30 @@ function defaultCliAuditSummary<Result>(result: Result): CliCommandAuditSummary 
 
 /** Stable stderr/audit-safe error text; never includes SQL, database URLs or arbitrary messages. */
 export function safeCliErrorMessage(error: unknown): string {
-  if (error instanceof CliOperatorError) return error.reason;
-  if (error instanceof CliAuditError) return error.code;
-  if (error !== null && typeof error === 'object') {
-    if ('reason' in error && typeof error.reason === 'string' && /^[A-Z][A-Z0-9_:./=@-]{0,128}$/u.test(error.reason)) {
-      return error.reason;
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current !== null && typeof current === 'object' && !seen.has(current); depth += 1) {
+    seen.add(current);
+    if (current instanceof CliOperatorError) return current.reason;
+    if (current instanceof CliAuditError) return current.code;
+    if ('reason' in current && typeof current.reason === 'string' && /^[A-Z][A-Z0-9_:./=@-]{0,128}$/u.test(current.reason)) {
+      return current.reason;
     }
-    if ('code' in error && typeof error.code === 'string' && /^[A-Z][A-Z0-9_.:-]{0,96}$/u.test(error.code)) {
-      return error.code;
+    if ('code' in current && typeof current.code === 'string' && /^[A-Z][A-Z0-9_.:-]{0,96}$/u.test(current.code)) {
+      return current.code;
     }
-    if ('name' in error && typeof error.name === 'string' && /^[A-Za-z][A-Za-z0-9]{0,48}$/u.test(error.name)) {
-      return `CLI_${error.name.replace(/Error$/u, '').toUpperCase()}`;
+    if ('message' in current && typeof current.message === 'string' && /^[A-Z][A-Z0-9_:./=@-]{2,128}$/u.test(current.message)) {
+      return current.message;
     }
+    if ('cause' in current) {
+      current = current.cause;
+      continue;
+    }
+    if ('name' in current && typeof current.name === 'string' && /^[A-Za-z][A-Za-z0-9]{0,48}$/u.test(current.name)) {
+      const kind = current.name.replace(/Error$/u, '').toUpperCase();
+      return kind === '' ? 'CLI_ERROR' : `CLI_${kind}`;
+    }
+    break;
   }
   return 'CLI_OPERATION_FAILED';
 }
