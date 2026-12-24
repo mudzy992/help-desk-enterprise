@@ -1764,7 +1764,7 @@
     {
       "id": "BA-health-10",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "otvoreno (W9.10 prihvatanje u PR CI-ju prošlo; merge čeka)",
       "source": "39-health.md",
       "owner": "WS-G",
       "wave": 9
