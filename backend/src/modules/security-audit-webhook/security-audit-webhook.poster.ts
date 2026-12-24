@@ -127,7 +127,19 @@ export function nodeAuditWebhookRequest(
           'content-length': Buffer.byteLength(input.body),
         },
         // Pin: the socket can never be re-resolved after validation.
-        lookup: (_hostname, _options, callback) => {
+        lookup: (_hostname, options, callback) => {
+          // Node's net layer requests all lookup answers so it can select an
+          // address family. Honor that callback contract while still returning
+          // only the address that passed the egress policy (the pin).
+          if (options.all) {
+            (
+              callback as unknown as (
+                error: NodeJS.ErrnoException | null,
+                addresses: { address: string; family: number }[],
+              ) => void
+            )(null, [{ address: input.address, family: input.family }]);
+            return;
+          }
           (
             callback as unknown as (
               error: NodeJS.ErrnoException | null,

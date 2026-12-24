@@ -16,6 +16,11 @@ const bumpedSchemaVersions = new Map<string, number>([
   // W2.50 (BA-security-06): the bulk reset reports `skippedUsers` (targets that left the eligible
   // set between the listing and their block).
   [auditLogActions.authAdminBulkPasswordReset, 2],
+  // Privileged-auth entries now have the bounded producer metadata contract.
+  [auditLogActions.authMfaRecoveryUsed, 2],
+  [auditLogActions.authMfaPasskeyEnrolled, 2],
+  [auditLogActions.authSessionRevoked, 2],
+  [auditLogActions.authSessionsRevokedAll, 2],
   // W3.15 (BA-privacy-04): schema v2 — the redaction entry names its chain epoch.
   [auditLogActions.auditRedacted, 2],
   // W1.17: command-version, manifest-digest and checkpoint metadata contract.
