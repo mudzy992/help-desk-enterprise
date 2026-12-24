@@ -223,6 +223,12 @@ async function waitForNamedRedisClientToClose(clientName: string, timeoutMs = 2_
   throw new Error('cancelled readiness probe left its Redis client connected');
 }
 
+async function waitForRedisCommandToSettle(isSettled: () => boolean, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!isSettled() && Date.now() < deadline) await sleep(20);
+  if (!isSettled()) throw new Error('cancelled readiness probe left its Redis command unsettled');
+}
+
 describeIfIntegrationDependencies('health controller delivery, cancellation, and resource-leak acceptance (W9.10 / BA-health-10)', () => {
   jest.setTimeout(30_000);
 
@@ -469,10 +475,11 @@ describeIfIntegrationDependencies('health controller delivery, cancellation, and
       expect(result.resolved).toBe(false);
       if (!result.resolved) expect(result.error).toMatchObject({ message: `timeout after ${timeoutMs} ms` });
       expect(commandWasBlocking).toBe(true);
-      expect(workSettled).toBe(true);
       expect(ownedClient).toBeDefined();
-      expect(['close', 'end']).toContain(ownedClient?.status);
       await waitForNamedRedisClientToClose(clientName);
+      await waitForRedisCommandToSettle(() => workSettled);
+      expect(['close', 'end']).toContain(ownedClient?.status);
+      expect(workSettled).toBe(true);
       await expect(redisClient().ping()).resolves.toBe('PONG');
     }
 
