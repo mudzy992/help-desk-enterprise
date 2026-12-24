@@ -274,32 +274,34 @@ test.describe('15 workflow, unrouted target group, admin realtime', () => {
 
   test('a routing change reaches the admin room over the socket', async ({ page }) => {
     const env = readE2EEnvironment();
-    const frames: string[] = [];
-    let roomsReadyObserved = false;
+    const socketEvents = {
+      roomsReady: false,
+      routingRulesUpdated: false,
+      adminConfigRoutingUpdated: false,
+    };
+    const inspectSocketPayload = (payload: string) => {
+      if (payload.includes('socket.rooms.ready')) socketEvents.roomsReady = true;
+      if (payload.includes('routing.rules.updated')) socketEvents.routingRulesUpdated = true;
+      if (payload.includes('admin.config.updated') && payload.includes('"routing"')) {
+        socketEvents.adminConfigRoutingUpdated = true;
+      }
+    };
     page.on('response', (response) => {
       if (!response.url().includes('/socket.io/')) return;
-      void response.text().then((body) => {
-        if (body.includes('socket.rooms.ready')) roomsReadyObserved = true;
-      }).catch(() => undefined);
+      void response.text().then(inspectSocketPayload).catch(() => undefined);
     });
     page.on('websocket', (socket) => {
       socket.on('framereceived', (frame) => {
-        if (typeof frame.payload === 'string') frames.push(frame.payload);
+        if (typeof frame.payload === 'string') inspectSocketPayload(frame.payload);
       });
     });
     await signIn(page, env.superAdminEmail, env.superAdminPassword);
     await page.goto('/routing');
     // The gateway emits this only after authorization and every managed room
-    // (including `role:admins` for a global admin) is joined. Use the protocol
-    // signal rather than a fixed delay so slower E2E runners cannot race setup.
-    await expect
-      .poll(
-        () =>
-          roomsReadyObserved ||
-          frames.some((frame) => frame.includes('socket.rooms.ready')),
-        { timeout: 15_000 },
-      )
-      .toBe(true);
+    // (including `role:admins` for a global admin) is joined. Observe polling
+    // responses and WebSocket frames because Socket.IO may still be on polling
+    // when the room-ready event arrives; do not guess with a fixed delay.
+    await expect.poll(() => socketEvents.roomsReady, { timeout: 15_000 }).toBe(true);
 
     const adminApi = new ApiClient();
     await adminApi.login(env.superAdminEmail, env.superAdminPassword);
@@ -317,9 +319,9 @@ test.describe('15 workflow, unrouted target group, admin realtime', () => {
       }),
     });
     await expect
-      .poll(() => frames.some((frame) => frame.includes('routing.rules.updated')), { timeout: 10_000 })
+      .poll(() => socketEvents.routingRulesUpdated, { timeout: 10_000 })
       .toBe(true);
-    expect(frames.some((frame) => frame.includes('admin.config.updated') && frame.includes('"routing"'))).toBe(true);
+    expect(socketEvents.adminConfigRoutingUpdated).toBe(true);
     await adminApi.request(`/routing/rules/${rule.id}`, {
       method: 'DELETE',
       body: JSON.stringify({ originUnitId: root.id, serviceId: service.id, reason: 'E2E 15 cleanup' }),
