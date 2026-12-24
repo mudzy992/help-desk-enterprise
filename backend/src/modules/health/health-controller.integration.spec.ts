@@ -329,11 +329,11 @@ describeIfIntegrationDependencies('health controller delivery, cancellation, and
         },
       });
 
-      const worker = await getJson<{ readonly status: string; readonly heartbeatAgeSeconds: number | null }>(
+      const worker = await getJson<{ readonly status: string }>(
         `${application.baseUrl}/health/worker`,
       );
       expect(worker.status).toBe(200);
-      expect(worker.body).toMatchObject({ status: 'ok', heartbeatAgeSeconds: expect.any(Number) });
+      expect(worker.body).toEqual({ status: 'ok' });
 
       application.lifecycle.beginDrain();
       const draining = await getJson<ReadinessHttpBody>(`${application.baseUrl}/health/ready`);

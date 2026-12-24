@@ -4,7 +4,7 @@
 **Datum implementacije:** 2026-10-29<br>
 **Status:** zatvoreno nakon zelenog PR CI-ja, Perf/k6, mergea i post-merge CI-ja. Nema potvrđenog produkcijskog deploymenta.<br>
 **Nalaz:** odgovori provjere zdravlja ne postavljaju izričito `Cache-Control: no-store`.<br>
-**Sljedeći paket:** W9.12 — `BA-health-12` (P3), monotonic cache clock i ograničeni replica jitter.
+**Sljedeći paket nakon ovog closeouta:** W9.12 — `BA-health-12` (P3), monotonic cache clock i ograničeni replica jitter.
 
 ## Opseg i rješenje
 

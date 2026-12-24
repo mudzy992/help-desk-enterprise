@@ -29,11 +29,13 @@ import {
   probeReadiness,
   readinessCacheMs,
   readinessTimeouts,
+  toWorkerHealthResponse,
   withApplicationLifecycle,
   withTimeout,
   withWebsocketAdapterHealth,
   type ApplicationReadinessResult,
   type ReadinessResult,
+  type WorkerHealthResponse,
   type WorkerProbeResult,
 } from './health-probes';
 
@@ -61,9 +63,11 @@ type StatusResponse = { status(code: number): unknown };
  * second class would turn "the queue is down" into a full outage, which is the
  * opposite of what the installation's fail-open design promises
  * (`ops/runbook/redis-down.md`); reporting it as `ok` (the old behaviour) hides a
- * real breakage. `/health/worker` exposes heartbeat age.
+ * real breakage.
  *
- * Dependency checks are cached for 5 s; adapter and API lifecycle state are read per request.
+ * `/health/worker` returns a minimal status and a closed failure category; the
+ * exact heartbeat age stays internal. Dependency checks are cached for 5 s;
+ * adapter and API lifecycle state are read per request.
  */
 @Controller('health')
 export class HealthController {
@@ -132,7 +136,11 @@ export class HealthController {
         lastHeartbeatAt = values[0] ?? null;
         configuredStaleSeconds = values[1];
       } catch {
-        lastHeartbeatAt = null;
+        return {
+          status: 'fail',
+          heartbeatAgeSeconds: null,
+          reason: 'redis_unavailable',
+        };
       }
       return evaluateWorkerHeartbeat({
         lastHeartbeatAt,
@@ -190,8 +198,8 @@ export class HealthController {
   }
 
   @Get('worker')
-  async getWorker(@Res({ passthrough: true }) response: StatusResponse): Promise<WorkerProbeResult> {
-    const result = await this.worker.get();
+  async getWorker(@Res({ passthrough: true }) response: StatusResponse): Promise<WorkerHealthResponse> {
+    const result = toWorkerHealthResponse(await this.worker.get());
     if (result.status !== 'ok') response.status(503);
     return result;
   }

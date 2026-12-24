@@ -6,7 +6,7 @@ import { workerHeartbeatRedisKey } from "../modules/integration-queue/integratio
 import {
   evaluateWorkerHeartbeat,
   withTimeout,
-  type WorkerProbeResult,
+  type WorkerHeartbeatEvaluation,
 } from "../modules/health/health-probes";
 import {
   resolveWorkerHeartbeatStaleSeconds,
@@ -25,7 +25,7 @@ export type WorkerHealthCheckResult = {
   readonly ready: boolean;
   readonly exitCode: 0 | 1;
   readonly line: string;
-  readonly heartbeat: WorkerProbeResult;
+  readonly heartbeat: WorkerHeartbeatEvaluation;
   readonly lifecycleState: string | null;
 };
 

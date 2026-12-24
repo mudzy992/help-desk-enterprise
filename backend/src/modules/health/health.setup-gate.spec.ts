@@ -257,7 +257,7 @@ describe('health routes and the install setup gate', () => {
         const worker = await workerResponse.json();
         expect(workerResponse.status).toBe(200);
         expect(workerResponse.headers.get('cache-control')).toBe('no-store');
-        expect(worker).toEqual({ status: 'ok', heartbeatAgeSeconds: 0 });
+        expect(worker).toEqual({ status: 'ok' });
 
         expect(readCompletedAt).not.toHaveBeenCalled();
         expect(prisma.$transaction).toHaveBeenCalledTimes(
@@ -269,6 +269,41 @@ describe('health routes and the install setup gate', () => {
           workerHeartbeatStaleSecondsRedisKey,
         );
         expect(probeQueueWriteOnIsolatedRedis).toHaveBeenCalledTimes(1);
+      } finally {
+        await application.close();
+      }
+    },
+  );
+
+  it.each([
+    { category: 'missing', heartbeatAt: null, reason: 'heartbeat_missing' },
+    {
+      category: 'stale',
+      heartbeatAt: new Date(fixedNowMs - 120_001).toISOString(),
+      reason: 'heartbeat_stale',
+    },
+    {
+      category: 'invalid',
+      heartbeatAt: 'private-raw-redis-value',
+      reason: 'heartbeat_invalid',
+    },
+  ])(
+    'returns a minimal HTTP failure when the heartbeat is $category',
+    async ({ heartbeatAt, reason }) => {
+      jest.spyOn(Date, 'now').mockReturnValue(fixedNowMs);
+      const { application, baseUrl, redisClient } =
+        await startHealthApplication('incomplete');
+      redisClient.mget.mockResolvedValue([heartbeatAt, '120']);
+
+      try {
+        const response = await fetch(`${baseUrl}/health/worker`);
+        const body = await response.json();
+        expect(response.status).toBe(503);
+        expect(response.headers.get('cache-control')).toBe('no-store');
+        expect(body).toEqual({ status: 'fail', reason });
+        expect(JSON.stringify(body)).not.toMatch(
+          /heartbeatAgeSeconds|lastHeartbeatAt|private-raw-redis-value/u,
+        );
       } finally {
         await application.close();
       }
@@ -344,7 +379,11 @@ describe('health routes and the install setup gate', () => {
       const response = await fetch(`${baseUrl}/health/worker`);
       expect(response.status).toBe(503);
       expect(response.headers.get('cache-control')).toBe('no-store');
-      await expect(response.json()).resolves.toMatchObject({ status: 'fail' });
+      const body = await response.json();
+      expect(body).toEqual({ status: 'fail', reason: 'redis_unavailable' });
+      expect(JSON.stringify(body)).not.toMatch(
+        /redis\.internal|heartbeatAgeSeconds|lastHeartbeatAt/u,
+      );
     } finally {
       await application.close();
     }

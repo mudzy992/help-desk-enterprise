@@ -142,11 +142,61 @@ export const readinessDegradedReason = Object.freeze({
   queue: 'queue_write',
 } as const);
 
-export type WorkerProbeResult = {
-  readonly status: ProbeState;
-  /** Seconds since a valid heartbeat; null when absent, malformed, or beyond future-skew tolerance. */
-  readonly heartbeatAgeSeconds: number | null;
-};
+export type WorkerHeartbeatEvaluation =
+  | {
+      readonly status: 'ok';
+      readonly reason: 'fresh';
+      /** Internal signal used by CLI/ops-health; never include in the anonymous HTTP response. */
+      readonly heartbeatAgeSeconds: number;
+    }
+  | {
+      readonly status: 'fail';
+      readonly reason: 'stale';
+      /** Internal diagnostic retained for CLI/ops-health; never public. */
+      readonly heartbeatAgeSeconds: number;
+    }
+  | {
+      readonly status: 'fail';
+      readonly reason: 'missing' | 'invalid';
+      readonly heartbeatAgeSeconds: null;
+    };
+
+/** Result of the cached HTTP probe, including dependency availability. */
+export type WorkerProbeResult =
+  | WorkerHeartbeatEvaluation
+  | {
+      readonly status: 'fail';
+      readonly reason: 'redis_unavailable';
+      readonly heartbeatAgeSeconds: null;
+    };
+
+/** Minimal anonymous `/health/worker` payload: no timestamps, ages, or raw errors. */
+export type WorkerHealthResponse =
+  | { readonly status: 'ok' }
+  | {
+      readonly status: 'fail';
+      readonly reason:
+        | 'heartbeat_missing'
+        | 'heartbeat_invalid'
+        | 'heartbeat_stale'
+        | 'redis_unavailable';
+    };
+
+/** Convert internal probe detail into a closed-vocabulary public response. */
+export function toWorkerHealthResponse(result: WorkerProbeResult): WorkerHealthResponse {
+  if (result.status === 'ok') return { status: 'ok' };
+
+  switch (result.reason) {
+    case 'missing':
+      return { status: 'fail', reason: 'heartbeat_missing' };
+    case 'invalid':
+      return { status: 'fail', reason: 'heartbeat_invalid' };
+    case 'stale':
+      return { status: 'fail', reason: 'heartbeat_stale' };
+    case 'redis_unavailable':
+      return { status: 'fail', reason: 'redis_unavailable' };
+  }
+}
 
 export const readinessTimeouts = { databaseMs: 2_000, redisMs: 1_000, writeMs: 2_000 } as const;
 export const readinessCacheMs = 5_000;
@@ -359,27 +409,31 @@ export function evaluateWorkerHeartbeat(input: {
   readonly lastHeartbeatAt: string | null;
   readonly nowMs: number;
   readonly staleSeconds: number;
-}): WorkerProbeResult {
-  const at = input.lastHeartbeatAt === null ? Number.NaN : Date.parse(input.lastHeartbeatAt);
+}): WorkerHeartbeatEvaluation {
+  if (input.lastHeartbeatAt === null) {
+    return { status: 'fail', heartbeatAgeSeconds: null, reason: 'missing' };
+  }
+
+  const at = Date.parse(input.lastHeartbeatAt);
   if (
     !Number.isFinite(at) ||
     !Number.isFinite(input.nowMs) ||
     !Number.isSafeInteger(input.staleSeconds) ||
     input.staleSeconds < 1
   ) {
-    return { status: 'fail', heartbeatAgeSeconds: null };
+    return { status: 'fail', heartbeatAgeSeconds: null, reason: 'invalid' };
   }
 
   const ageMs = input.nowMs - at;
-  if (ageMs < -workerHeartbeatFutureSkewToleranceMs) {
-    return { status: 'fail', heartbeatAgeSeconds: null };
+  if (!Number.isFinite(ageMs) || ageMs < -workerHeartbeatFutureSkewToleranceMs) {
+    return { status: 'fail', heartbeatAgeSeconds: null, reason: 'invalid' };
   }
 
   const age = Math.max(0, Math.round(ageMs / 1000));
-  return {
-    status: ageMs <= input.staleSeconds * 1000 ? 'ok' : 'fail',
-    heartbeatAgeSeconds: age,
-  };
+  if (ageMs > input.staleSeconds * 1000) {
+    return { status: 'fail', heartbeatAgeSeconds: age, reason: 'stale' };
+  }
+  return { status: 'ok', heartbeatAgeSeconds: age, reason: 'fresh' };
 }
 
 /** Caches the probe promise for `ttlMs`; pending work stays single-flight after expiry. */
