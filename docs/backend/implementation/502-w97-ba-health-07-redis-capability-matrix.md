@@ -1,7 +1,7 @@
 # W9.7 — BA-health-07: stvarna Redis capability matrica
 
 **Paket:** W9.7 — `BA-health-07` (P2)<br>
-**Status:** implementirano i lokalno provjereno protiv stvarnog Redis servera; PR CI za ovaj diff još nije pokrenut, pa nalaz ostaje otvoren do zelenog CI integration joba<br>
+**Status (historijski pre-merge snapshot):** u trenutku pisanja ovog snapshot-a W9.7 je implementirano i lokalno provjereno protiv stvarnog Redis servera; PR CI još nije bio pokrenut, pa je nalaz tada ostao otvoren do zelenog CI integration joba<br>
 **DB migracije:** nema
 
 ## Nalaz
@@ -31,8 +31,10 @@ Postojeći readiness provjerava Redis `PING`, ali to samo potvrđuje dostupnost 
 - `git diff --check` — prošao.
 - Lokalni workspace nema Docker ni instalirani Redis binary; gore navedeni real-Redis rezultat je zato iz izolovanog, lokalno izgrađenog Redis servera, ne emulatora. GitHub PostgreSQL + Redis CI job za W9.7 diff još nije izvršen.
 
-## CI i status
+## CI status u trenutku pre-merge snapshota
 
 CI integration job sada prije stvarnih integration suiteova postavlja disposable ACL korisnika iz `ops/redis-acl.line`, a matrix je u obaveznoj listi izolovanog runnera. Ovo lokalno potvrđuje izvršivost i ACL opseg na realnom Redis serveru, ali još nije dokaz da je W9.7 test prošao na GitHub Actions Redis service-u. Zbog ugovora paketa nalaz `BA-health-07` ostaje `otvoreno`; nakon push/PR CI-ja potrebno je zabilježiti stvarni PostgreSQL + Redis integration rezultat i tek onda zatvoriti audit/register status.
 
-**Sljedeći paket nakon W9.7:** W9.8 — `BA-health-08` (P2), lifecycle readiness za startup/drain. W9.7 nema promjene produkcijskog readiness ponašanja.
+**Završni W9.7 closeout:** PR #240 CI [`51358424394`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51358424394), attempt 2, prošao je; disposable PostgreSQL + Redis job `158693766131`, E2E `158693764261`, CI gate `158701801829` i Perf `51358424613` su zeleni. PR #240 je mergean u `master` kao `b283a1b9962ec4dae32a2c133253f747ec9685dc`; post-merge CI `51367328023` je prošao, dok je post-merge PostgreSQL + Redis posao preskočen po change-scopeu. `BA-health-07` je zatvoren; nema potvrde produkcijskog deploymenta. Ovaj naknadni closeout dopunjava historijski pre-merge snapshot iznad.
+
+**Sljedeći paket u trenutku W9.7 closeouta:** W9.8 — `BA-health-08` (P2), lifecycle readiness za startup/drain. W9.7 nema promjene produkcijskog readiness ponašanja.

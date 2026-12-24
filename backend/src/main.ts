@@ -7,6 +7,7 @@ import {
   ApiLifecycleService,
   registerApiShutdownSignals,
 } from './modules/health/api-lifecycle.service';
+import { mountHealthResponseCacheControl } from './modules/health/health-response-cache-control';
 import { configureApplicationCors } from './common/cors/configure-application-cors';
 import { mountGlobalHttpRateLimitIngress } from './common/global-http-policy/global-http-rate-limit.bootstrap';
 import { GlobalHttpRateLimitMiddleware } from './common/global-http-policy/global-http-rate-limit.middleware';
@@ -46,6 +47,9 @@ async function bootstrap(): Promise<void> {
   // Extract W3C context at ingress so body-parser errors and downstream handlers
   // both execute inside the request context.
   application.use(createIncomingTraceContextMiddleware());
+  // Set the health cache policy before CORS, rate limiting, parsers, guards, and
+  // controllers so every health response (including errors) is non-cacheable.
+  mountHealthResponseCacheControl(application);
   const apiLifecycle = application.get(ApiLifecycleService);
   registerApiShutdownSignals(apiLifecycle);
   // The drain signal handlers above must run before Nest begins module teardown.

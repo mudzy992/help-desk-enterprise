@@ -2,7 +2,7 @@
 
 **Nalaz:** `BA-health-01` (P1) — `withTimeout` je prekidao čekanje, ali ostavljao DB/Redis operaciju aktivnom.<br>
 **Datum:** 2026-10-29<br>
-**Stanje:** `BA-health-01` zatvoren nakon zelenog PR CI-ja i stvarne PostgreSQL + Redis integracije. PR #233 ostaje otvoren i nije mergean; kod je testiran na SHA `70eee3826de70c13d68644adbd96fab8355f91bd`.<br>
+**Stanje:** `BA-health-01` je zatvoren nakon PR CI-ja `51056443190` i stvarne PostgreSQL + Redis integracije na testanom SHA-u `70eee3826de70c13d68644adbd96fab8355f91bd`. PR #233 je naknadno mergean u `master` kao `10b83e594d499d7cfdba13d27db4d965c15b79c4`; post-merge master CI `51071904197` je prošao. PostgreSQL + Redis job je post-merge preskočen po scopeu; stvarna integration acceptance je PR job `157641582802`. Nema DB migracije ni potvrde produkcijskog deploymenta.<br>
 **Opseg:** samo `BA-health-01`; `BA-health-02` ostaje zaseban W9.2 nalaz.
 
 ## Uzrok i acceptance
@@ -72,6 +72,6 @@ Push CI `51017044206` je prošao, ali PostgreSQL/Redis integration je bio `skipp
 
 ## Evidencija stanja
 
-`BA-health-01` je `zatvoreno (W9.1)` nakon zelenog retry CI-ja i stvarnog PG/Redis integration joba. PR #233 ostaje otvoren, nije mergean; nema migracije/deployment promjene, rollback je kodni revert. `BA-health-02` i svi ostali health nalazi ostaju nepromijenjeni.
+`BA-health-01` je `zatvoreno (W9.1)` nakon zelenog retry CI-ja i stvarnog PG/Redis integration joba. PR #233 je naknadno mergean kao `10b83e594d499d7cfdba13d27db4d965c15b79c4`; post-merge CI `51071904197` je prošao, a PG/Redis posao je preskočen po scopeu (realna integracija je PR job `157641582802`). Nema migracije ni potvrde produkcijskog deploymenta; rollback je kodni revert. `BA-health-02` i ostali nalazi nisu promijenjeni.
 
-**Sljedeći paket:** W9.2 — `BA-health-02` (P2), deterministic single-flight ponašanje `CachedProbe` preko isteka TTL-a. Nije započet.
+**Sljedeći paket u trenutku W9.1 closeouta:** W9.2 — `BA-health-02` (P2), deterministic single-flight ponašanje `CachedProbe` preko isteka TTL-a; tada još nije bio započet. W9.2 je naknadno zatvoren u paketu 497.
