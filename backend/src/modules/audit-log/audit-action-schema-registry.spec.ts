@@ -1,6 +1,7 @@
 import { auditActionSchemaRegistry } from './audit-action-schema-registry';
 import { auditLogActions, auditLogEntityTypes } from './audit-log.constants';
-import { prepareAuditEntry } from './audit-event-policy';
+import type { JsonValue } from '../change-log/change-log.types';
+import { auditRedactedValue, prepareAuditEntry } from './audit-event-policy';
 
 /**
  * Actions whose metadata allowlist changed after the closed registry was
@@ -22,6 +23,11 @@ const bumpedSchemaVersions = new Map<string, number>([
   // W2.50 (BA-security-06): the bulk reset reports `skippedUsers` (targets that left the eligible
   // set between the listing and their block).
   [auditLogActions.authAdminBulkPasswordReset, 2],
+  // Privileged-auth audit entries now accept the bounded metadata their producers emit.
+  [auditLogActions.authMfaRecoveryUsed, 2],
+  [auditLogActions.authMfaPasskeyEnrolled, 2],
+  [auditLogActions.authSessionRevoked, 2],
+  [auditLogActions.authSessionsRevokedAll, 2],
   // W3.15 (BA-privacy-04): the redaction entry names its chain epoch instead of a
   // truncated id list; completeness lives in `AuditChainEpochEntry`.
   [auditLogActions.auditRedacted, 2],
@@ -136,6 +142,36 @@ describe('audit action schema registry', () => {
           revision: '2027-01-01T10:05:00.000Z',
         },
       }),
+    ).not.toThrow();
+  });
+
+  it('accepts bounded metadata emitted by privileged authentication audit producers', () => {
+    const prepare = (action: string, metadata: { readonly [key: string]: JsonValue }) =>
+      prepareAuditEntry({
+        action,
+        entityType: auditLogEntityTypes.user,
+        entityId: 'user-1',
+        actorUserId: 'actor-1',
+        metadata,
+      });
+
+    expect(() =>
+      prepare(auditLogActions.authSessionsRevokedAll, {
+        reason: 'admin',
+        count: 3,
+        keptCurrent: true,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      prepare(auditLogActions.authMfaRecoveryUsed, { remaining: 2 }),
+    ).not.toThrow();
+    const revoked = prepare(auditLogActions.authSessionRevoked, {
+      sessionId: 'session-123',
+      reason: 'password_change',
+    });
+    expect(revoked.metadata).toEqual({ sessionId: auditRedactedValue, reason: 'password_change' });
+    expect(() =>
+      prepare(auditLogActions.authMfaPasskeyEnrolled, { aaguid: 'adce0002-35bc-c60a-648b-0b25f1f05503' }),
     ).not.toThrow();
   });
 

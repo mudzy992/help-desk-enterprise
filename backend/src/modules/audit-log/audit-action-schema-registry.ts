@@ -69,10 +69,10 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
   [auditLogActions.authMfaEnrolled]: schema([], 'restricted'),
   [auditLogActions.authMfaDisabled]: schema([], 'restricted'),
   [auditLogActions.authMfaReset]: schema(['reason', 'via'], 'restricted'),
-  [auditLogActions.authMfaRecoveryUsed]: schema([], 'restricted'),
+  [auditLogActions.authMfaRecoveryUsed]: schema(['remaining'], 'restricted', 2),
   [auditLogActions.authMfaRecoveryRegenerated]: schema([], 'restricted'),
   [auditLogActions.authMfaFailed]: schema([], 'restricted'),
-  [auditLogActions.authMfaPasskeyEnrolled]: schema([], 'restricted'),
+  [auditLogActions.authMfaPasskeyEnrolled]: schema(['aaguid'], 'restricted', 2),
   [auditLogActions.authMfaPasskeyRemoved]: schema([], 'restricted'),
   [auditLogActions.authMfaPasskeyCloneDetected]: schema(
     [
@@ -88,8 +88,8 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
     'restricted',
   ),
   [auditLogActions.authRateLimitsChanged]: schema(['accountDelayStartsAfterFailures', 'ipMaxFailures', 'ipWindowSeconds', 'otherMaxFailures'], 'restricted'),
-  [auditLogActions.authSessionRevoked]: schema([], 'restricted'),
-  [auditLogActions.authSessionsRevokedAll]: schema([], 'restricted'),
+  [auditLogActions.authSessionRevoked]: schema(['reason', 'sessionId'], 'restricted', 2),
+  [auditLogActions.authSessionsRevokedAll]: schema(['count', 'keptCurrent', 'reason'], 'restricted', 2),
   [auditLogActions.authSecurityTransitionApplied]: schema(
     ['cutoffAt', 'mfaFactors', 'passkeys', 'recoveryFactors', 'sessions', 'transition'],
     'restricted',
