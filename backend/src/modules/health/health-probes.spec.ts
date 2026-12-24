@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { workerHeartbeatIntervalMilliseconds } from '../integration-queue/worker-heartbeat.constants';
 import {
   CachedProbe,
@@ -7,6 +8,7 @@ import {
   probeReadiness,
   readWorkerHeartbeatValue,
   readinessTimeouts,
+  readinessCacheJitterFraction,
   readinessDegradedReason,
   resolveReadinessStatus,
   workerHeartbeatFutureSkewToleranceMs,
@@ -347,7 +349,7 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
   it('CachedProbe runs once per TTL window', async () => {
     let clock = 0;
     const run = jest.fn(async () => clock);
-    const cached = new CachedProbe(run, 5_000, () => clock);
+    const cached = new CachedProbe(run, 5_000, () => clock, () => 0);
     await cached.get();
     clock = 4_999;
     await cached.get();
@@ -355,6 +357,68 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
     clock = 5_000;
     await expect(cached.get()).resolves.toBe(5_000);
     expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('CachedProbe TTL is unaffected by wall-clock rollback', async () => {
+    let wallClockMs = 100_000;
+    let monotonicMs = 0;
+    const wallClockSpy = jest.spyOn(Date, 'now').mockImplementation(() => wallClockMs);
+    const monotonicClockSpy = jest.spyOn(performance, 'now').mockImplementation(() => monotonicMs);
+    const run = jest.fn()
+      .mockResolvedValueOnce('first')
+      .mockResolvedValueOnce('second');
+    const cached = new CachedProbe(run, 5_000, undefined, () => 0);
+
+    try {
+      await expect(cached.get()).resolves.toBe('first');
+      wallClockMs -= 60_000;
+      monotonicMs = 4_999;
+      await expect(cached.get()).resolves.toBe('first');
+      monotonicMs = 5_000;
+      await expect(cached.get()).resolves.toBe('second');
+      expect(run).toHaveBeenCalledTimes(2);
+    } finally {
+      wallClockSpy.mockRestore();
+      monotonicClockSpy.mockRestore();
+    }
+  });
+
+  it('bounds downward TTL jitter and disperses replica refreshes', async () => {
+    let monotonicMs = 0;
+    const samples = [0, 0.5, 1];
+    const runs = samples.map(() => jest.fn(async () => 0));
+    const replicas = samples.map((sample, index) =>
+      new CachedProbe(runs[index], 5_000, () => monotonicMs, () => sample),
+    );
+    expect(readinessCacheJitterFraction).toBe(0.1);
+
+    const readAll = () => Promise.all(replicas.map((replica) => replica.get()));
+    await readAll();
+    expect(runs.map((run) => run.mock.calls.length)).toEqual([1, 1, 1]);
+
+    monotonicMs = 4_499;
+    await readAll();
+    expect(runs.map((run) => run.mock.calls.length)).toEqual([1, 1, 1]);
+
+    monotonicMs = 4_500;
+    await readAll();
+    expect(runs.map((run) => run.mock.calls.length)).toEqual([1, 1, 2]);
+
+    monotonicMs = 4_749;
+    await readAll();
+    expect(runs.map((run) => run.mock.calls.length)).toEqual([1, 1, 2]);
+
+    monotonicMs = 4_750;
+    await readAll();
+    expect(runs.map((run) => run.mock.calls.length)).toEqual([1, 2, 2]);
+
+    monotonicMs = 4_999;
+    await readAll();
+    expect(runs.map((run) => run.mock.calls.length)).toEqual([1, 2, 2]);
+
+    monotonicMs = 5_000;
+    await readAll();
+    expect(runs.map((run) => run.mock.calls.length)).toEqual([2, 2, 2]);
   });
 
   it('keeps a pending probe single-flight after TTL expiry and retries when it settles', async () => {
@@ -381,7 +445,7 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
       starts += 1;
       return track(starts === 1 ? firstWork : secondWork);
     };
-    const cached = new CachedProbe(run, 5_000, () => clock);
+    const cached = new CachedProbe(run, 5_000, () => clock, () => 0);
 
     const firstRequest = cached.get();
     clock = 5_000;
@@ -432,7 +496,7 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
       starts += 1;
       return track(starts === 1 ? firstWork : secondWork);
     };
-    const cached = new CachedProbe(run, 5_000, () => clock);
+    const cached = new CachedProbe(run, 5_000, () => clock, () => 0);
 
     const firstRequest = cached.get();
     const cancellation = expect(firstRequest).rejects.toThrow('probe cancelled');

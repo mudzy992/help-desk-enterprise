@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { workerHeartbeatIntervalMilliseconds } from '../integration-queue/worker-heartbeat.constants';
 import { workerHeartbeatStaleSecondsDefault } from '../settings/worker-heartbeat-staleness';
 
@@ -149,6 +150,8 @@ export type WorkerProbeResult = {
 
 export const readinessTimeouts = { databaseMs: 2_000, redisMs: 1_000, writeMs: 2_000 } as const;
 export const readinessCacheMs = 5_000;
+/** Downward-only cache jitter is bounded to 10% of the configured TTL. */
+export const readinessCacheJitterFraction = 0.1;
 /** Default from `private.ops.thresholds.workerHeartbeatStaleSeconds`. */
 export const defaultWorkerHeartbeatStaleSeconds =
   workerHeartbeatStaleSecondsDefault;
@@ -381,13 +384,16 @@ export function evaluateWorkerHeartbeat(input: {
 
 /** Caches the probe promise for `ttlMs`; pending work stays single-flight after expiry. */
 export class CachedProbe<T> {
-  private value: { readonly at: number; readonly result: Promise<T> } | null = null;
+  private value: { readonly at: number; readonly ttlMs: number; readonly result: Promise<T> } | null = null;
   private inFlight: Promise<T> | null = null;
 
   constructor(
     private readonly run: () => Promise<T>,
     private readonly ttlMs: number,
-    private readonly now: () => number = Date.now,
+    /** Elapsed-time source; production defaults to a monotonic clock, never wall time. */
+    private readonly now: () => number = () => performance.now(),
+    /** Injected so replica-refresh jitter has a deterministic unit-test boundary. */
+    private readonly random: () => number = Math.random,
   ) {}
 
   get(): Promise<T> {
@@ -395,10 +401,17 @@ export class CachedProbe<T> {
     if (inFlight !== null) return inFlight;
 
     const current = this.value;
-    if (current !== null && this.now() - current.at < this.ttlMs) return current.result;
+    if (current !== null && this.now() - current.at < current.ttlMs) return current.result;
 
+    const sample = this.random();
+    const boundedSample = Number.isFinite(sample) ? Math.min(1, Math.max(0, sample)) : 0;
+    const effectiveTtlMs = Math.max(
+      0,
+      this.ttlMs * (1 - boundedSample * readinessCacheJitterFraction),
+    );
+    const at = this.now();
     const result = this.run();
-    this.value = { at: this.now(), result };
+    this.value = { at, ttlMs: effectiveTtlMs, result };
     this.inFlight = result;
     const clearInFlight = () => {
       if (this.inFlight === result) this.inFlight = null;

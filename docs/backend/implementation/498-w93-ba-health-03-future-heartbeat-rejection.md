@@ -59,4 +59,4 @@ Audit 39 §7 sada veže dozvoljeni offset za writer cadence: polovina 10-sekundn
 
 ## Sljedeći paket
 
-W9.4 — `BA-health-04` (P2) zatvoreno je nakon CI acceptancea u PR #236. Naredni paket u tom closeoutu bio je W9.5 (`BA-health-05`, setup-gate exemption i ponašanje worker probe-a tokom početnog podešavanja/DB outage-a); W9.5–W9.10 su naknadno zatvoreni. Trenutni aktivni paket je W9.11 (`BA-health-11`, P3), prema [živom handoffu](../EXECUTION-PLAN-REMAINING.md). W9.4 dokaz i preostala deployment ograničenja su u [paketu 499](499-w94-ba-health-04-configured-worker-staleness.md).
+W9.4 — `BA-health-04` (P2) zatvoreno je nakon CI acceptancea u PR #236. Naredni paket u tom closeoutu bio je W9.5 (`BA-health-05`, setup-gate exemption i ponašanje worker probe-a tokom početnog podešavanja/DB outage-a); W9.5–W9.11 su naknadno zatvoreni. Trenutni aktivni paket je W9.12 (`BA-health-12`, P3), prema [živom handoffu](../EXECUTION-PLAN-REMAINING.md). W9.4 dokaz i preostala deployment ograničenja su u [paketu 499](499-w94-ba-health-04-configured-worker-staleness.md).
