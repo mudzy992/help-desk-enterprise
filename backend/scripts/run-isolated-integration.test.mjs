@@ -189,6 +189,13 @@ test("W9.7 Redis capability matrix integration spec je registrovan za CI", () =>
   );
 });
 
+test("W9.10 health-controller delivery/cancellation integration spec je registrovan za CI", () => {
+  assert.ok(
+    integrationSpecs.includes("src/modules/health/health-controller.integration.spec.ts"),
+    "nedostaje BA-health-10 HTTP delivery, real PostgreSQL/Redis cancellation i resource-leak shard",
+  );
+});
+
 test("BA-xcut-21 API-to-BullMQ trace propagation integration spec je registrovan za CI", () => {
   assert.ok(
     integrationSpecs.includes("src/common/observability/trace-context-propagation.integration.spec.ts"),
