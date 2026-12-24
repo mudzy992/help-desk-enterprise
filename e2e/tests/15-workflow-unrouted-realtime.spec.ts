@@ -287,7 +287,12 @@ test.describe('15 workflow, unrouted target group, admin realtime', () => {
       }
     };
     page.on('response', (response) => {
-      if (!response.url().includes('/socket.io/')) return;
+      if (
+        response.request().method() !== 'GET' ||
+        !response.url().includes('/socket.io/')
+      ) {
+        return;
+      }
       void response.text().then(inspectSocketPayload).catch(() => undefined);
     });
     page.on('websocket', (socket) => {
