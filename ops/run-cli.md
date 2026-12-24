@@ -8,7 +8,7 @@ the dedicated non-root Compose `operator` service (`--profile ops`) through `ops
 The persistent uploads directory must already have been initialized by the normal deployment (`storage-init`).
 It is not part of a normal API/worker deploy and has no public port.
 
-The operator image contains the 17 reviewed maintenance CLIs from the safety manifest. It does **not** contain
+The operator image contains the 18 reviewed maintenance CLIs from the safety manifest. It does **not** contain
 `ensure-e2e-actors`; that test-only command is built and executed on the GitHub E2E runner only after the public
 API attests the pinned disposable target. Never use `docker exec` against the API/worker runtime for an
 operational command.
@@ -32,7 +32,16 @@ operational command.
 OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh change-log-integrity verify
 OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh secrets status
 OPS_TARGET_ENVIRONMENT=staging ./ops/run-cli.sh assets-seed-demo
+OPS_TARGET_ENVIRONMENT=production ./ops/run-cli.sh replay-privileged-audit --limit 50
 ```
+
+`replay-privileged-audit` defaults to a read-only preview. It selects only `audit.privileged` dead letters
+whose `lastError` exactly matches one of the four reviewed metadata-schema errors; it never reads or prints
+the outbox payload. Once the corrected schema is deployed and a preview is reviewed, a production replay is
+an explicitly guarded write, in oldest-first batches of at most 100, and records the operator/reason through
+the existing outbox replay metadata and the CLI operator audit. Replay one small batch, wait for the normal
+worker drain to reduce pending to zero, and re-preview before continuing. Do not replay if preview shows any
+other error category.
 
 For database-backed commands, the wrapper owns exactly one `--environment` value. It keeps positional
 subcommands first for `change-log-integrity`, `change-log-retention`, `config-package`,
@@ -80,7 +89,7 @@ production override and cannot be run from the operator image.
 The wrapper accepts the manifest's ordinary operator command names: `apply-settings`, `assets-directory-sync`,
 `assets-import`, `assets-seed-demo`, `change-log-integrity`, `change-log-retention`,
 `classify-service-form-patterns`, `config-package`, `config-version-snapshots`, `install-rerun`,
-`privacy-replay`, `rekey-asset-licenses`, `report-role-assignment-anomalies`, `reset-mfa`,
+`privacy-replay`, `replay-privileged-audit`, `rekey-asset-licenses`, `report-role-assignment-anomalies`, `reset-mfa`,
 `seed-default-role-permissions`, `secrets`, and `settings-secret-inventory`.
 
 For a command that creates a report/package file, choose an output path under `/usr/app/uploads` so the file

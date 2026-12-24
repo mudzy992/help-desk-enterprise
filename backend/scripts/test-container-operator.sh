@@ -21,7 +21,7 @@ docker run --rm \
       "apply-settings", "assets-directory-sync", "assets-import", "assets-seed-demo",
       "change-log-integrity", "change-log-retention", "classify-service-form-patterns",
       "config-package", "config-version-snapshots", "install-rerun", "privacy-replay",
-      "rekey-asset-licenses", "report-role-assignment-anomalies", "reset-mfa",
+      "replay-privileged-audit", "rekey-asset-licenses", "report-role-assignment-anomalies", "reset-mfa",
       "seed-default-role-permissions", "secrets", "settings-secret-inventory", "worker-health",
     ];
     if (process.getuid?.() === 0 || process.getgid?.() === 0) throw new Error("operator image is root");
@@ -51,5 +51,5 @@ docker run --rm \
     if (Object.keys(scripts).some((name) => name.startsWith("cli:") || name === "authz:assignments:report" || name === "service-forms:patterns:audit")) {
       throw new Error("operator package exposes a runnable CLI alias");
     }
-    console.log("operator image: 17 reviewed maintenance CLIs + worker-health; no E2E actor CLI, npm, or aliases");
+    console.log("operator image: 18 reviewed maintenance CLIs + worker-health; no E2E actor CLI, npm, or aliases");
   '

@@ -14,7 +14,7 @@ name="${1:-}"
 shift
 
 case "$name" in
-  apply-settings|assets-directory-sync|assets-import|assets-seed-demo|change-log-integrity|change-log-retention|classify-service-form-patterns|config-package|config-version-snapshots|install-rerun|privacy-replay|rekey-asset-licenses|report-role-assignment-anomalies|reset-mfa|seed-default-role-permissions|secrets|settings-secret-inventory)
+  apply-settings|assets-directory-sync|assets-import|assets-seed-demo|change-log-integrity|change-log-retention|classify-service-form-patterns|config-package|config-version-snapshots|install-rerun|privacy-replay|replay-privileged-audit|rekey-asset-licenses|report-role-assignment-anomalies|reset-mfa|seed-default-role-permissions|secrets|settings-secret-inventory)
     ;;
   ensure-e2e-actors)
     echo "ensure-e2e-actors is runner-only and requires the API-attested disposable target; use the opt-in CI path." >&2

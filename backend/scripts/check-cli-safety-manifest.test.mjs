@@ -83,8 +83,8 @@ function fixture({
 test('actual manifest covers all operational CLI sources and package aliases', async () => {
   const result = await checkCliSafetyManifest();
   assert.deepEqual(result.errors, []);
-  assert.equal(result.commandCount, 19);
-  assert.equal(result.sourceCount, 27);
+  assert.equal(result.commandCount, 20);
+  assert.equal(result.sourceCount, 28);
 });
 
 test('every command has a positive version so resume contracts can be invalidated deliberately', () => {
