@@ -2,7 +2,7 @@
 
 **Paket:** W9.12 — `BA-health-12` (P3)<br>
 **Datum implementacije:** 2026-10-29<br>
-**Status:** zatvoreno nakon zelenog PR CI-ja, Perf/k6, mergea i post-merge CI-ja. Nema DB migracije ni potvrđenog produkcijskog deploymenta.<br>
+**Status:** zatvoreno nakon zelenog PR CI-ja, Perf/k6, mergea i post-merge CI-ja. Nema DB migracije. Korisnik je potvrdio uspješan W9.12 produkcijski redeploy; prema potvrdi, post-merge E2E provjerava ciljni commit SHA i čeka deployment koji mu odgovara. Ova potvrda se ne odnosi na kasnije izmjene integrisane sa mastera.<br>
 **Nalaz:** `CachedProbe` koristi zidni sat; vraćanje sata unazad može produžiti predmemoriju, a replike bez jittera mogu sinhronizovano opterećivati DB/Redis.<br>
 **Prethodni paket:** W9.11 (`BA-health-11`) zatvoren je u PR #244; detalji u [paketu 506](506-w911-ba-health-11-health-cache-control.md).<br>
 **Sljedeći paket:** W9.13 — `BA-health-13` (P3), minimalni worker-health odgovor bez tačne starosti signala.
@@ -38,7 +38,7 @@ Postojeći single-flight lifecycle, cacheiranje dovršenog Promise-a (uključuju
 - PR #245 je mergean u `master` kao [`c5d8cf293954bba9e30a9b759dc62f6302d87431`](https://github.com/mudzy992/help-desk-enterprise/commit/c5d8cf293954bba9e30a9b759dc62f6302d87431).
 - Post-merge master CI [`51627174804`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51627174804) na merge SHA-u je **success**: backend build/test `159577435501`, container/supply-chain `159577435507`, frontend `159577435510`, Docs guard `159577435612`, E2E critical flows `159581138579` (**28/28; 0 failed, 0 flaky, 0 skipped**) i CI gate `159587314493` passed. PostgreSQL + Redis job `159577438034` bio je `skipped` po push-scope pravilu; stvarni integration acceptance je PR CI job naveden iznad.
 
-Nema DB migracije. CI i merge ne potvrđuju produkcijski deployment; produkcijski deploy nije potvrđen.
+Nema DB migracije. Potvrda produkcijskog redeploya odnosi se na W9.12 merge; ne potvrđuje deployment master izmjena koje su integrisane kasnije.
 
 ## Završni status
 
