@@ -1756,7 +1756,7 @@
     {
       "id": "BA-health-09",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W9.9; PR #242 CI `51460517619`, PG+Redis job `159040720843`, Perf `51460517504`; merge `fbd767a1c612e2fd010fc31ff2e262f87420710d`)",
       "source": "39-health.md",
       "owner": "WS-G",
       "wave": 9

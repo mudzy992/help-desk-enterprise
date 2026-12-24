@@ -1,10 +1,10 @@
 # W9.9 — BA-health-09: zaštita anonimnog health ingressa
 
 **Paket:** W9.9 — anonimni health ingress, rate limit i Node HTTP resource budget<br>
-**Nalaz:** `BA-health-09` (P2) — implementacija i CI acceptance status prate se na PR-u #242<br>
-**Kodni commit:** `c17c78d` (`feat(health): bound anonymous ingress and HTTP resources`); naredni test/docs commits su na istom PR-u<br>
-**Acceptance:** određuje se prema required checks-u za aktuelni head na [PR #242](https://github.com/mudzy992/help-desk-enterprise/pull/242); istorija CI pokušaja je u §4.<br>
-**CI:** acceptance se prati kroz required checks na W9.9 PR-u #242; live head SHA i završni status ne dupliciraju se u ovom implementacijskom paketu.<br>
+**Nalaz:** `BA-health-09` (P2) — zatvoreno u W9.9 nakon mergea PR-a #242 i zelenog PR CI acceptancea.<br>
+**Kodni commit:** `c17c78d` (`feat(health): bound anonymous ingress and HTTP resources`); PR head `6c1bce2abf6b0fd5170baecd3a2db93eaf91c763`<br>
+**Acceptance:** PR [#242](https://github.com/mudzy992/help-desk-enterprise/pull/242) spojen na `master` kao `fbd767a1c612e2fd010fc31ff2e262f87420710d`.<br>
+**CI:** PR run [`51460517619`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51460517619) zelen (uključujući PostgreSQL + Redis integration); Perf/k6 [`51460517504`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51460517504) zelen; post-merge CI [`51467132871`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51467132871) zelen.<br>
 **DB migracije:** nema
 
 ## Nalaz i acceptance
@@ -48,7 +48,7 @@ Posljednji lokalni prolazi na W9.9 radnoj kopiji:
 - `npm run container:check` i `npm run container:test` — **11/11**; ovo provjerava Compose/security statiku, ne build/pokretanje Docker imagea.
 - `npm run audit:traceability` — **700/700** (490 zatvoreno / 210 otvoreno); audit guard testovi **24/24**.
 - Docs guard — **32 stranice / 8 prijevoda / 10 provjera**; docs guard testovi **9/9**. `git diff --check` — passed.
-- Puni backend `npm test -- --ci --coverage=false` nije pokrenut lokalno; dokaz se ograničava na navedeni fokusirani skup i CI gate koji još čeka novi W9.9 SHA.
+- Puni backend `npm test -- --ci --coverage=false` nije pokrenut lokalno; konačni acceptance je potvrđen kasnijim PR CI-jem navedenim u završnom addendumu ispod.
 
 ### Neuspjeli lokalni pokušaji i korekcije
 
@@ -57,23 +57,27 @@ Posljednji lokalni prolazi na W9.9 radnoj kopiji:
 - Prvi container-contract test fixture nije sadržao health quota u shared app environment; fixture je poravnat sa stvarnim `x-app-environment` anchorom/backend-worker aliases, a konačni check je **11/11**.
 - Prvi wiring-negative fixture nije postavljao late resource-budget call na stranu `listen()` gdje ga static guard očekuje; fixture je ispravljen, a finalni static guard je **18/18**.
 
-Sandbox nema `REDIS_HOST`, `DATABASE_URL`, `redis-server` ni `docker`; zato nisu izvršeni lokalni PostgreSQL/Redis acceptance, container runtime test ni deploy/edge smoke. CI run za novi W9.9 commit mora potvrditi full Jest, stvarni PostgreSQL + Redis suite, container image, Docs/CI guards, mapirani E2E i Perf smoke prije zatvaranja nalaza.
+Sandbox tada nije imao `REDIS_HOST`, `DATABASE_URL`, `redis-server` ni `docker`; zato lokalno nisu izvršeni PostgreSQL/Redis acceptance, container runtime test ni deploy/edge smoke. Stvarni CI acceptance je naknadno prošao na PR runu `51460517619` i Perf/k6 runu `51460517504`; production edge rollout nije dio repo acceptancea.
 
 ## CI i prethodni neuspjeli pokušaj
 
 W9.9 je uključen u PR #242. Prvi CI pokušaj za head `380eb8ccd727fffac740c650b64c454aaa5179f3` bio je run [`51451523400`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51451523400), uz Perf smoke [`51451523448`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51451523448). Docs, frontend i container/supply-chain prošli su; backend full-suite job našao je test-platform razliku: `http-server-resource-budget.spec.ts` očekivao `400` za `maxHeadersCount` overflow, a CI Node runtime ispravno je vratio `431`. Route dispatch nije dostignut, ali assertion je pao. Test je ažuriran da prihvati Node parser rejection `400` ili standardni `431`, i i dalje zahtijeva da handler ne bude pozvan; retry lokalno je **4/4** i lint je passed. PG/Redis integration i Perf runs su otkazani nakon što je backend assertion mismatch pronađen; ne računaju se kao passed.
 
-Drugi pokušaj na headu `151937be3174a82d3da7b9a17cdbad4b758efa17` bio je PR run [`51453127511`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51453127511) i Perf run [`51453127606`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51453127606). Backend full suite, frontend, Docs, container/supply-chain, E2E critical flows i k6 Perf smoke prošli su. Real PostgreSQL + Redis job je izvršio **163/164 suiteova**; jedini neuspjeh je bio testna očekivana vrijednost general countera `5` naspram `6`. Redis atomically saturates at `requestsPerWindow + 1` (`5 + 1 = 6`) during parallel blocked hits; limit outcome (3 allowed health hits and 4 rejected) matched the contract. Integration assertion je ažuriran na `6` uz komentar o saturation contractu; lokalni sandbox nema real Redis da izvrši taj suite. Novi PR CI run za commit s ovim integration test correctionom treba potvrditi acceptance.
+Drugi pokušaj na headu `151937be3174a82d3da7b9a17cdbad4b758efa17` bio je PR run [`51453127511`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51453127511) i Perf run [`51453127606`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51453127606). Backend full suite, frontend, Docs, container/supply-chain, E2E critical flows i k6 Perf smoke prošli su. Real PostgreSQL + Redis job je izvršio **163/164 suiteova**; jedini neuspjeh je bio testna očekivana vrijednost general countera `5` naspram `6`. Redis atomically saturates at `requestsPerWindow + 1` (`5 + 1 = 6`) during parallel blocked hits; limit outcome (3 allowed health hits and 4 rejected) matched the contract. Integration assertion je ažuriran na `6` uz komentar o saturation contractu; lokalni sandbox tada nije imao real Redis da izvrši taj suite. U tom trenutku acceptance je čekao novi PR run; završni prolaz je naveden u addendumu ispod.
 
 Raniji PR #242 W9.8-only head `34c28784d1e7a993e0071d23c0f8df92a253108c` imao je CI run [`51440041566`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51440041566): backend build/full test, PostgreSQL + Redis integration, container/supply-chain, Docs, frontend i Perf smoke prošli su; `E2E critical flows` pao je u jednom testu (6 passed, 1 failed, 21 skipped) i `CI gate` je pao. Check annotation navodi runner-side timeout za `GET /organizational-units/tree` (`UND_ERR_CONNECT_TIMEOUT`, 10 s) prema `api.desk.ba101.top`; nije bilo assertion failurea u W9.9 kodu jer W9.9 tada još nije bio u PR-u. Pokušaj preuzimanja loga davao je `EOF`, pa je uzrok klasifikovan iz check annotation. Taj run nije acceptance za ovu promjenu.
 
+### Završni W9.9 acceptance
+
+Kasniji ispravljeni PR head `6c1bce2abf6b0fd5170baecd3a2db93eaf91c763` prošao je CI run [`51460517619`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51460517619), uključujući real PostgreSQL + Redis integration job `159040720843`, te Perf/k6 run [`51460517504`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51460517504). PR #242 je mergean na `master` kao `fbd767a1c612e2fd010fc31ff2e262f87420710d`; post-merge CI [`51467132871`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51467132871) također je zelen. Time je raniji integration assertion `5` naspram Redis bounded-counter vrijednosti `6` razriješen u CI-tested correctionu. **`BA-health-09` je zatvoren u W9.9.** Post-merge CI integration posao je preskočen po push-event pravilima; realni integration acceptance je PR run iznad. Nema tvrdnje o vanjskom WAF/CDN deploymentu.
+
 ## Status registra i rollout
 
-- `BA-health-09` ostaje otvoren dok W9.9 kod i closeout dokument ne prođu PR CI acceptance; `BA-health-10` i `BA-health-11`–`BA-health-14` ostaju izvan ovog paketa.
+- `BA-health-09` je zatvoren nakon zelenog PR CI/PG+Redis acceptancea; `BA-health-10` i `BA-health-11`–`BA-health-14` ostaju izvan ovog paketa.
 - Nema schema promjene ni migracije. Nema API payload promjene ni klijentske migracije.
 - Produkcija mora zadržati isti validni `GLOBAL_HTTP_RATE_LIMIT_KEY_SECRET` na svim API replikama, `TRUST_PROXY` mora odgovarati stvarnom trusted proxy lancu, a orchestration polling/NAT zbir ne smije premašiti 300 health zahtjeva/IP/minutu. Vanjski WAF/CDN/Traefik podešavanja i produkcijski rollout nisu dokazani ovom lokalnom provjerom.
 - Rollback je prethodni backend artifact/commit; limiter env var se može vratiti na default, ali health quota se ne smije podizati iznad hard ceiling 300. Break-glass disable gasi i opšti i health limiter, pa zahtijeva incident approval i restart.
 
 ## Sljedeći paket
 
-**W9.10 — `BA-health-10` (P2):** controller/delivery/cancellation/resource-leak integration acceptance. Nije započet prije zelenog CI-ja i closeouta W9.9.
+**Sljedeći paket nakon W9.9 closeouta:** W9.10 — `BA-health-10` (P2), controller/delivery/cancellation/resource-leak integration acceptance; aktivni testni rad i lokalni dokazi su u [paketu 505](505-w910-ba-health-10-controller-delivery-resource-leaks.md). Stvarna PostgreSQL + Redis acceptance za W9.10 još čeka CI.
