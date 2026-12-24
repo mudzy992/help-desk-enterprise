@@ -9,6 +9,7 @@ import {
 import {
   createAuditWebhookPoster,
   isValidAuditWebhookUrl,
+  nodeAuditWebhookRequest,
   type AuditWebhookPostResult,
   type AuditWebhookPoster,
   type AuditWebhookRequestInput,
@@ -30,6 +31,7 @@ import {
 import type { AuditWebhookOpenTransactions } from './security-audit-webhook.settle';
 import type { AuditWebhookStateDelta } from './security-audit-webhook.lease';
 import { Logger } from '@nestjs/common';
+import * as http from 'node:http';
 import { auditWebhookKeyId, generateAuditWebhookSecret } from './security-audit-webhook.key';
 import {
   prepareAuditWebhookEvent,
@@ -330,6 +332,38 @@ describe('audit webhook: url and poster', () => {
     expect(isValidAuditWebhookUrl('ftp://x')).toBe(false);
     expect(isValidAuditWebhookUrl('https://user:pw@x')).toBe(false);
     expect(isValidAuditWebhookUrl('not a url')).toBe(false);
+  });
+
+  it('sends a request through Node lookup with the pinned address in all-answer mode', async () => {
+    const server = http.createServer((_request, response) => {
+      response.statusCode = 204;
+      response.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const bound = server.address();
+    if (bound === null || typeof bound === 'string') {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      throw new Error('test server did not bind to a TCP address');
+    }
+
+    try {
+      await expect(
+        nodeAuditWebhookRequest({
+          url: new URL(`http://pinned.test:${bound.port}/hook`),
+          address: '127.0.0.1',
+          family: 4,
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+          timeoutMs: 1_000,
+        }),
+      ).resolves.toEqual({ status: 204 });
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
   });
 
   it('posts signed headers to the pinned address and reduces failures to codes', async () => {
