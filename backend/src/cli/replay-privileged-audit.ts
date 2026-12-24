@@ -3,7 +3,7 @@ import { cliBudgetFor } from './safety/cli-command-manifest';
 import { assertCliPageSize, createCliPrismaClient } from './safety/cli-database';
 import { resolveCliInvocation } from './safety/cli-invocation';
 import { runCliCommandWithAudit, safeCliErrorMessage, type CliAuditClient } from './safety/cli-operator-audit';
-import { formatCliTarget, hasCliFlag, readCliFlag } from './safety/cli-target';
+import { CliInvocationError, formatCliTarget, hasCliFlag, readCliFlag } from './safety/cli-target';
 import { TransactionalOutboxService } from '../common/outbox/transactional-outbox.service';
 import { privilegedAuditTopic } from '../common/privileged-audit/privileged-audit.outbox';
 import type { PrismaService } from '../common/prisma/prisma.service';
@@ -59,6 +59,14 @@ function summarizeErrors(rows: readonly ReplayCandidate[]): Readonly<Record<stri
   return counts;
 }
 
+async function previewOrFail(client: ReplayClient, limit: number) {
+  try {
+    return await previewPrivilegedAuditReplay(client, limit);
+  } catch (error) {
+    throw new CliInvocationError(`CLI_REPLAY_PREVIEW_QUERY_FAILED:${safeCliErrorMessage(error)}`);
+  }
+}
+
 export async function main(
   argv: readonly string[] = process.argv.slice(2),
   env: NodeJS.ProcessEnv = process.env,
@@ -97,13 +105,19 @@ export async function main(
 
   const connectionString = env.DATABASE_URL;
   if (!connectionString) throw new Error('CLI_DATABASE_URL_REQUIRED');
-  const { prisma, stats } = createCliPrismaClient({ connectionString, command, budget, env });
+  let cliDatabase: ReturnType<typeof createCliPrismaClient>;
+  try {
+    cliDatabase = createCliPrismaClient({ connectionString, command, budget, env });
+  } catch (error) {
+    throw new CliInvocationError(`CLI_REPLAY_DB_CLIENT_INIT_FAILED:${safeCliErrorMessage(error)}`);
+  }
+  const { prisma, stats } = cliDatabase;
   const client = prisma as unknown as ReplayClient;
   const outbox = new TransactionalOutboxService(prisma as unknown as PrismaService);
 
   try {
     if (!invocation.apply) {
-      const preview = await previewPrivilegedAuditReplay(client, limit);
+      const preview = await previewOrFail(client, limit);
       console.log(`Eligible matching rows: ${preview.eligible}; selected for next batch: ${preview.selected.length}.`);
       for (const [error, count] of Object.entries(summarizeErrors(preview.selected)).sort(([a], [b]) => a.localeCompare(b))) {
         console.log(`  ${error}: ${count}`);
@@ -128,7 +142,7 @@ export async function main(
         summarizeFailure: () => ({ outcome: 'failed', counts: { failed: 1 } }),
       },
       async () => {
-        const preview = await previewPrivilegedAuditReplay(client, limit);
+        const preview = await previewOrFail(client, limit);
         let replayed = 0;
         for (const row of preview.selected) {
           await outbox.replayDeadLetter(row.id, {

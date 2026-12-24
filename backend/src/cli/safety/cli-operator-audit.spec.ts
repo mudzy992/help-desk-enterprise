@@ -5,6 +5,7 @@ import {
   buildCliCommandAuditEntry,
   resolveCliOperatorId,
   runCliCommandWithAudit,
+  safeCliErrorMessage,
   type CliOperatorClient,
 } from './cli-operator-audit';
 import { computeCliManifestDigest } from './cli-manifest-digest';
@@ -32,6 +33,12 @@ function clientReturning(row: Awaited<ReturnType<CliOperatorClient['user']['find
 const privileged = (key: string) => ({ id: 'operator-1', userRoles: [{ role: { key } }] });
 
 describe('CLI operator and its audit row (W1.5, BA-xcut-08)', () => {
+  it('reports stable error names/codes without exposing arbitrary messages', () => {
+    expect(safeCliErrorMessage(new Error('private connection string'))).toBe('CLI_ERROR');
+    const nested = Object.assign(new Error('socket detail must stay hidden'), { code: 'ECONNREFUSED' });
+    expect(safeCliErrorMessage(new Error('adapter failed', { cause: nested }))).toBe('ECONNREFUSED');
+    expect(safeCliErrorMessage(new Error('CLI_DATABASE_TLS_REQUIRED'))).toBe('CLI_DATABASE_TLS_REQUIRED');
+  });
   it('resolves an active, administrative operator and asks only for active, non-anonymized rows', async () => {
     const { client, calls } = clientReturning(privileged('ADMIN'));
     await expect(resolveCliOperatorId(client, 'Admin@Example.invalid')).resolves.toBe('operator-1');
