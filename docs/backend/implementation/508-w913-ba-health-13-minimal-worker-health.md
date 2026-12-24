@@ -2,7 +2,7 @@
 
 **Paket:** W9.13 — `BA-health-13` (P3)<br>
 **Datum implementacije:** 2026-10-29<br>
-**Status:** runtime promjena i lokalna red/green provjera su završene; završni PR CI acceptance još nije izvršen. Nalaz ostaje otvoren do CI acceptancea. Nema DB migracije.<br>
+**Status:** runtime promjena i lokalna red/green provjera su završene; PR #246 CI acceptance, uključujući disposable PostgreSQL + Redis, prošao je. Merge i post-merge CI su pending; nalaz ostaje otvoren. Nema DB migracije.<br>
 **Nalaz:** anonimni `/health/worker` izlagao je tačnu starost heartbeata, a Redis outage je mapirao na isti `fail/null` odgovor kao missing, malformed ili stale heartbeat.<br>
 **Prethodni paket:** W9.12 (`BA-health-12`) zatvoren je u [paketu 507](507-w912-ba-health-12-monotonic-clock-cache-jitter.md).<br>
 **Sljedeći paket:** W9.14 — `BA-health-14` (P3), lokalne metrike/logovi health probeova.
@@ -38,12 +38,12 @@ Nakon implementacije:
 - `npm run build` — prošao (`nest build`; generisani Prisma klijent je kompletan).
 - Targeted ESLint `--max-warnings=0` nad izmijenjenim backend TypeScript fajlovima — prošao.
 - `npm run wiring:check` — prošao: **99 controllera / 642 rute**.
-- `npm run audit:traceability` — **700/700**, **494 zatvoreno / 206 otvoreno**; `audit:traceability:test` **24/24 passed**. W9.13 ostaje u registru kao otvoren dok se PR CI ne završi.
+- `npm run audit:traceability` — **700/700**, **494 zatvoreno / 206 otvoreno**; `audit:traceability:test` **24/24 passed**. PR #246 CI je prošao; nalaz ostaje otvoren do merge/post-merge evidencije.
 - Docs guard — **32 stranice / 8 prijevoda / 10 provjera**, docs guard tests **9/9 passed**.
 - `git diff --check` — passed.
 - Master baseline GitHub Actions run [`51660565878`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51660565878) za SHA `41b9d35d1c0d530b1fbdb9f0762c4a00f768a126` je **success**. Ovo potvrđuje čisto stanje prije W9.13, ne CI acceptance ove promjene.
-- Lokalne PostgreSQL + Redis env varijable nisu postavljene; **5 integration suiteova / 18 testova** ostaje skipped lokalno i nije acceptance. E2E/Perf za W9.13 još nisu pokrenuti.
+- Lokalne PostgreSQL + Redis env varijable nisu postavljene; **5 integration suiteova / 18 testova** ostaje skipped lokalno i nije acceptance. PR #246 CI [`51666849349`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51666849349) prošao je, uključujući disposable PostgreSQL + Redis job `159709470471`, E2E critical flows `159712798113` i CI gate `159722428747`; Perf/k6 [`51666849291`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51666849291) također je prošao. Merge/post-merge CI još nisu izvršeni; nema deployment tvrdnje.
 
 ## Status i sljedeći korak
 
-`BA-health-13` se ne označava zatvorenim samo na osnovu lokalnih mock/unit testova. Build, targeted ESLint, docs guard, findings traceability i wiring provjere ponovljeni su nakon posljednjih izmjena; lokalni PostgreSQL + Redis integration testovi i dalje su skipped. Sljedeći gate je uspješan PR CI sa disposable PostgreSQL + Redis acceptanceom. Nakon potvrde osvježiti ovaj closeout, audit/registar/JSON status, master/handoff i ledger u istom paketnom izmjenama.
+`BA-health-13` se ne označava zatvorenim samo na osnovu lokalnih mock/unit testova. Build, targeted ESLint, docs guard, findings traceability i wiring provjere su prošli; PR #246 CI/PG+Redis acceptance i Perf smoke su zeleni. Sljedeći korak je merge i post-merge CI. Nakon tih gateova zatvoriti nalaz i osvježiti ovaj closeout, audit/registar/JSON status, master/handoff i ledger.
