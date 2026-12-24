@@ -282,8 +282,12 @@ test.describe('15 workflow, unrouted target group, admin realtime', () => {
     });
     await signIn(page, env.superAdminEmail, env.superAdminPassword);
     await page.goto('/routing');
-    // Give the socket time to join `role:admins` after the handshake.
-    await page.waitForTimeout(1_500);
+    // The gateway emits this only after authorization and every managed room
+    // (including `role:admins` for a global admin) is joined. Use the protocol
+    // signal rather than a fixed delay so slower E2E runners cannot race setup.
+    await expect
+      .poll(() => frames.some((frame) => frame.includes('socket.rooms.ready')), { timeout: 15_000 })
+      .toBe(true);
 
     const adminApi = new ApiClient();
     await adminApi.login(env.superAdminEmail, env.superAdminPassword);
