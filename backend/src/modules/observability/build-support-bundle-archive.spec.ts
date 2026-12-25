@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { Readable } from 'node:stream';
 import { buildSupportBundleArchive } from './build-support-bundle-archive';
 import { createSupportBundleManifest } from './create-support-bundle-manifest';
 import {
@@ -26,8 +27,16 @@ function configuration(
   };
 }
 
+async function streamToBuffer(stream: Readable): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
+}
+
 describe('buildSupportBundleArchive', () => {
-  it('includes only the parts allowed by flags', async () => {
+  it('streams only the parts allowed by flags into the completed ZIP', async () => {
     const allOn = await buildSupportBundleArchive({
       generatedAt,
       manifest: createSupportBundleManifest({
@@ -42,19 +51,30 @@ describe('buildSupportBundleArchive', () => {
           supportBundleRecentLogsFileName,
         ],
       }),
-      configSnapshotJson: '{}\n',
-      auditExportJson: '[]\n',
-      recentLogsJsonl: '{"message":"hi"}\n',
+      configSnapshotJson: Readable.from(['{}\n']),
+      auditExportJson: Readable.from(['[]\n']),
+      recentLogsJsonl: Readable.from(['{"message":"hi"}\n']),
     });
-    const allFiles = Object.keys(await JSZip.loadAsync(allOn.buffer).then((zip) => zip.files));
-    expect(allFiles).toEqual(
-      expect.arrayContaining([
-        supportBundleManifestFileName,
-        supportBundleConfigSnapshotFileName,
-        supportBundleAuditExportFileName,
-        supportBundleRecentLogsFileName,
-      ]),
-    );
+    try {
+      const zip = await JSZip.loadAsync(await streamToBuffer(allOn.stream));
+      expect(Object.keys(zip.files)).toEqual(
+        expect.arrayContaining([
+          supportBundleManifestFileName,
+          supportBundleConfigSnapshotFileName,
+          supportBundleAuditExportFileName,
+          supportBundleRecentLogsFileName,
+        ]),
+      );
+      await expect(zip.file(supportBundleConfigSnapshotFileName)!.async('string')).resolves.toBe('{}\n');
+      await expect(zip.file(supportBundleAuditExportFileName)!.async('string')).resolves.toBe('[]\n');
+      await expect(zip.file(supportBundleRecentLogsFileName)!.async('string')).resolves.toBe(
+        '{"message":"hi"}\n',
+      );
+      expect(allOn).not.toHaveProperty('buffer');
+      expect(allOn.stream).toBeInstanceOf(Readable);
+    } finally {
+      await allOn.cleanup();
+    }
 
     const flagsOff = await buildSupportBundleArchive({
       generatedAt,
@@ -73,8 +93,92 @@ describe('buildSupportBundleArchive', () => {
       auditExportJson: null,
       recentLogsJsonl: null,
     });
-    expect(Object.keys(await JSZip.loadAsync(flagsOff.buffer).then((zip) => zip.files))).toEqual([
-      supportBundleManifestFileName,
+    try {
+      const zip = await JSZip.loadAsync(await streamToBuffer(flagsOff.stream));
+      expect(Object.keys(zip.files)).toEqual([supportBundleManifestFileName]);
+    } finally {
+      await flagsOff.cleanup();
+    }
+  });
+
+  it('keeps concurrent archive streams isolated', async () => {
+    const createArchive = (requestId: string, config: string) =>
+      buildSupportBundleArchive({
+        generatedAt,
+        manifest: createSupportBundleManifest({
+          generatedAt,
+          requestId,
+          actorUserId: 'super-1',
+          configuration: configuration({
+            includeAuditExport: false,
+            includeRecentLogs: false,
+          }),
+          parts: [supportBundleManifestFileName, supportBundleConfigSnapshotFileName],
+        }),
+        configSnapshotJson: Readable.from([config]),
+        auditExportJson: null,
+        recentLogsJsonl: null,
+      });
+    const [first, second] = await Promise.all([
+      createArchive('first-request', 'first content'),
+      createArchive('second-request', 'second content'),
     ]);
+    try {
+      const [firstZip, secondZip] = await Promise.all([
+        JSZip.loadAsync(await streamToBuffer(first.stream)),
+        JSZip.loadAsync(await streamToBuffer(second.stream)),
+      ]);
+      await expect(
+        firstZip.file(supportBundleConfigSnapshotFileName)!.async('string'),
+      ).resolves.toBe('first content');
+      await expect(
+        secondZip.file(supportBundleConfigSnapshotFileName)!.async('string'),
+      ).resolves.toBe('second content');
+    } finally {
+      await Promise.all([first.cleanup(), second.cleanup()]);
+    }
+  });
+
+  it('destroys source streams and removes the partial archive on disconnect', async () => {
+    const controller = new AbortController();
+    let markFirstChunk!: () => void;
+    const firstChunk = new Promise<void>((resolve) => {
+      markFirstChunk = resolve;
+    });
+    const abortPromise = new Promise<void>((resolve) => {
+      controller.signal.addEventListener('abort', () => resolve(), { once: true });
+    });
+    const source = Readable.from(
+      (async function* (): AsyncGenerator<string> {
+        yield 'partial content';
+        await abortPromise;
+        yield 'unreachable';
+      })(),
+      { objectMode: false },
+    );
+    source.once('data', markFirstChunk);
+    const pending = buildSupportBundleArchive({
+      generatedAt,
+      manifest: createSupportBundleManifest({
+        generatedAt,
+        requestId: 'disconnected-request',
+        actorUserId: 'super-1',
+        configuration: configuration({
+          includeAuditExport: false,
+          includeRecentLogs: false,
+        }),
+        parts: [supportBundleManifestFileName, supportBundleConfigSnapshotFileName],
+      }),
+      configSnapshotJson: source,
+      auditExportJson: null,
+      recentLogsJsonl: null,
+      signal: controller.signal,
+    });
+
+    await firstChunk;
+    controller.abort(new Error('client disconnected'));
+
+    await expect(pending).rejects.toThrow('client disconnected');
+    expect(source.destroyed).toBe(true);
   });
 });

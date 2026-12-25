@@ -4,9 +4,11 @@ import {
   Get,
   Header,
   Req,
+  Res,
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { SessionAuthenticationGuard } from '../authentication/session-authentication.guard';
 import type { AuthenticatedHttpRequest } from '../authentication/authenticated-request';
 import {
@@ -33,6 +35,7 @@ export class SupportBundleController {
   @Header('Cache-Control', 'no-store')
   async download(
     @Req() request: AuthenticatedHttpRequest,
+    @Res({ passthrough: true }) response: Response,
   ): Promise<StreamableFile> {
     const actorUserId = readSettingsActorUserId(request);
     if (actorUserId === null) {
@@ -41,16 +44,54 @@ export class SupportBundleController {
         message: 'Authorization failed',
       });
     }
+
+    const abortController = new AbortController();
+    const nodeRequest = request as unknown as Request;
+    const abortForDisconnect = (): void => {
+      abortController.abort(new Error('Support bundle download was disconnected'));
+    };
+    const onResponseClose = (): void => {
+      if (!response.writableEnded) abortForDisconnect();
+    };
+    const detachRequestListeners = (): void => {
+      nodeRequest.removeListener('aborted', abortForDisconnect);
+      response.removeListener('close', onResponseClose);
+    };
+    nodeRequest.once('aborted', abortForDisconnect);
+    response.once('close', onResponseClose);
+
     try {
       const archive = await this.supportBundleService.createArchive({
         actorUserId,
         requestId: getRequestId() ?? resolveRequestId(request.headers),
+        signal: abortController.signal,
       });
-      return new StreamableFile(archive.buffer, {
+      if (abortController.signal.aborted) {
+        await archive.cleanup();
+        throw abortController.signal.reason;
+      }
+
+      const cleanup = (): void => {
+        detachRequestListeners();
+        void archive.cleanup();
+      };
+      response.once('finish', cleanup);
+      response.once('close', () => {
+        if (!response.writableEnded) {
+          abortForDisconnect();
+          archive.stream.destroy(abortController.signal.reason as Error);
+        }
+        cleanup();
+      });
+      archive.stream.once('close', cleanup);
+      archive.stream.once('error', cleanup);
+
+      return new StreamableFile(archive.stream, {
         type: archive.contentType,
         disposition: `attachment; filename="${archive.fileName}"`,
       });
     } catch (error) {
+      detachRequestListeners();
       throw mapObservabilityError(error);
     }
   }

@@ -1,4 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
+import type { Prisma } from '../../generated/prisma/client';
 import { Readable } from 'node:stream';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuthorizationContextLoader } from '../authorization/authorization-context.loader';
@@ -254,6 +255,49 @@ export class AuditLogService {
     return serializeAuditLogJson(records.map(toAuditLogExportRow));
   }
 
+  streamSnapshotExportJson(
+    transaction: Prisma.TransactionClient,
+    signal?: AbortSignal,
+  ): Readable {
+    const chunks = async function* (
+      service: AuditLogService,
+    ): AsyncGenerator<string> {
+      const start = await service.repository.findRecentSnapshotStart(
+        auditLogSnapshotMaxRecords,
+        transaction,
+      );
+      let after: { readonly createdAt: Date; readonly id: string } | null = null;
+      let emitted = 0;
+      let first = true;
+      yield '[';
+      while (emitted < auditLogSnapshotMaxRecords) {
+        assertNotAborted(signal);
+        const page = await service.repository.listRecentSnapshotPage({
+          start,
+          after,
+          take: Math.min(
+            auditLogStreamPageSize,
+            auditLogSnapshotMaxRecords - emitted,
+          ),
+          client: transaction,
+        });
+        assertNotAborted(signal);
+        if (page.length === 0) break;
+        for (const record of page) {
+          yield first ? '' : ',';
+          yield serializeAuditLogJsonRow(toAuditLogExportRow(record));
+          first = false;
+          emitted += 1;
+        }
+        const last = page.at(-1);
+        if (last === undefined) break;
+        after = { createdAt: last.createdAt, id: last.id };
+      }
+      yield ']\n';
+    };
+    return Readable.from(chunks(this), { objectMode: false });
+  }
+
   async verify(): Promise<AuditLogVerifyResult> {
     const configuration = await this.configurationLoader.load();
     if (!configuration.tamperEvidentEnabled) {
@@ -286,5 +330,13 @@ export class AuditLogService {
       };
     }
     return { ...chain, redactionEpochs };
+  }
+}
+
+function assertNotAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new Error('Audit snapshot export was cancelled');
   }
 }

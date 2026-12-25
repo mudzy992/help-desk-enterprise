@@ -98,6 +98,8 @@ export const integrationSpecs = Object.freeze([
   "src/common/database/database-instrumentation.integration.spec.ts",
   // W1.20 (BA-xcut-28): one replica writes and a second reads the durable recent-log store.
   "src/common/request-context/recent-request-log.store.integration.spec.ts",
+  // W9.15 (BA-obs-01): PostgreSQL-backed 6,000-row support bundle is page-serialized into a valid ZIP.
+  "src/modules/observability/support-bundle-large-synthetic.integration.spec.ts",
   "src/common/bulk-command/bulk-command.integration.spec.ts",
   "src/common/storage-write/storage-write.integration.spec.ts",
   "src/common/cache-invalidation/cache-invalidation.integration.spec.ts",
