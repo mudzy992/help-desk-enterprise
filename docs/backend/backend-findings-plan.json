@@ -2476,7 +2476,7 @@
     {
       "id": "BA-obs-02",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "zatvoreno (W9.16)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9
