@@ -1796,7 +1796,7 @@
     {
       "id": "BA-health-14",
       "severity": "P3",
-      "status": "otvoreno",
+      "status": "zatvoreno (W9.14; PR #248 merged; final-head CI/PG+Redis/Perf i post-merge CI passed)",
       "source": "39-health.md",
       "owner": "WS-G",
       "wave": 9
