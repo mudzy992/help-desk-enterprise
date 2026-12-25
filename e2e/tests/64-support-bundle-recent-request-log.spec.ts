@@ -1,22 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import JSZip from "jszip";
-import { generateActorPassword } from "../helpers/actor-passwords";
+import {
+  generateActorPassword,
+  readRecordedActorPassword,
+} from "../helpers/actor-passwords";
 import { ApiClient } from "../helpers/api-client";
 import { assertDisposableTestAccount } from "../helpers/disposable-account";
 import { requireE2ETargetAttestation } from "../helpers/e2e-target-attestation";
 import { readE2EEnvironment } from "../helpers/environment";
-
-type CreatedUser = {
-  readonly user: { readonly id: string };
-  readonly temporaryPassword: string | null;
-  readonly temporaryPasswordDelivery: "ui" | "email";
-};
-
-type PasswordChangeChallenge = {
-  readonly status?: string;
-  readonly passwordChangeToken?: string;
-};
+import { restoreTestActorPassword } from "../helpers/provision-test-actors";
 
 type RunScopedSuperAdmin = {
   readonly userId: string;
@@ -34,45 +27,27 @@ async function createRunScopedSuperAdmin(
 ): Promise<RunScopedSuperAdmin> {
   const suffix = randomUUID();
   const email = `e2e.support-bundle-${suffix}@example.com`;
-  const password = generateActorPassword();
   assertDisposableTestAccount(email, "create a run-scoped SuperAdmin");
-
-  const created = await admin.requestJson<CreatedUser>("/users", {
-    method: "POST",
-    body: JSON.stringify({
-      displayName: `E2E Support Bundle ${suffix}`,
-      email,
-      roleKey: "SUPER_ADMIN",
-    }),
-  });
+  const created = await admin.requestJson<{ readonly user: { readonly id: string } }>(
+    "/users",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        displayName: `E2E Support Bundle ${suffix}`,
+        email,
+        roleKey: "SUPER_ADMIN",
+      }),
+    },
+  );
 
   try {
-    if (created.temporaryPassword === null) {
-      throw new Error(
-        `[e2e] temporary password for ${email} was delivered by email; ` +
-          "the reserved example.com address must use UI delivery.",
-      );
-    }
-    const challenge = await new ApiClient().requestJson<PasswordChangeChallenge>(
-      "/auth/login",
-      {
-        method: "POST",
-        body: JSON.stringify({ email, password: created.temporaryPassword }),
-      },
-    );
-    if (
-      challenge.status !== "MUST_CHANGE_PASSWORD" ||
-      challenge.passwordChangeToken === undefined
-    ) {
-      throw new Error(`[e2e] expected a forced password change for ${email}`);
-    }
-    const passwordChange = new ApiClient();
-    passwordChange.setBearerToken(challenge.passwordChangeToken);
-    await passwordChange.requestJson("/auth/change-password", {
-      method: "POST",
-      body: JSON.stringify({ newPassword: password }),
+    const candidatePassword = generateActorPassword();
+    await restoreTestActorPassword(admin, {
+      userId: created.user.id,
+      email,
+      password: candidatePassword,
     });
-
+    const password = readRecordedActorPassword(email) ?? candidatePassword;
     const client = new ApiClient();
     await client.login(email, password);
     return { userId: created.user.id, client };
