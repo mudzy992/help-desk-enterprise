@@ -1,7 +1,7 @@
 # W9.15 — `BA-obs-01` (P1): bounded support-bundle generation
 
 **Datum:** 2026-10-29
-**Stanje:** implementacija i lokalni ciljani gate prolaze; paket je **još otvoren** do završnog CI i DB-integracijskog dokaza.
+**Stanje:** W9.15 je prihvaćen; `BA-obs-01` je **zatvoren** nakon final-head PostgreSQL + Redis, CI/Perf i post-merge CI dokaza. Scope ostaje ograničen na ovaj nalaz.
 **Opseg:** samo `BA-obs-01`; concurrency/size/rate-limit nalaz `BA-obs-02` i privatnost `BA-obs-03` ostaju zasebni paketi.
 
 ## Promjena
@@ -39,13 +39,21 @@ ZIP struktura, nazivi dijelova, manifest, `application/zip`, `Content-Dispositio
 - `npm run build` — prošao.
 - `npm run lint` (`eslint . --max-warnings=0`) — prošao, 0 upozorenja.
 - `npm run wiring:check` — prošao, 99 controllera / 642 ruta.
-- `npm run audit:traceability` — prošao, 700/700 nalaza usklađeno (496 zatvoreno / 204 otvorena).
+- Pre-acceptance lokalni traceability snapshot: `npm run audit:traceability` prošao, 700/700 nalaza usklađeno (496 zatvoreno / 204 otvorena u tom checkpointu; aktuelno nakon W9.15 zatvaranja: 497/203).
 - Ciljani lokalni Jest: **10 suiteova / 30 testova prošlo**; PostgreSQL acceptance spec je registrovan, ali lokalno preskočen jer `PRIVACY_IT_DATABASE_URL` nije postavljen.
 - `npm run test:integration-harness` — prošao, 35/35; guard potvrđuje da svaki real-DB spec, uključujući novi W9.15 spec, ide kroz CI runner.
-- `DATABASE_URL`, `PRIVACY_IT_DATABASE_URL`, `REDIS_URL` su unset; Docker/`psql` nisu dostupni u sandboxu. Lokalni real PostgreSQL acceptance nije moguć. Završni W9.15 PR CI/Perf još nije pokrenut.
+- `DATABASE_URL`, `PRIVACY_IT_DATABASE_URL`, `REDIS_URL` su unset; Docker/`psql` nisu dostupni u sandboxu. Lokalni real PostgreSQL acceptance nije moguć; taj kriterij je naknadno potvrđen u final-head PR CI-ju na `d27c8c277d9c835573a65cd6acecb04b4b0926b7` (vidi status prihvatanja).
 
 ## Status prihvatanja
 
-`BA-obs-01` ostaje `otvoreno` dok W9.15 PostgreSQL test sa 6.000 stvarnih katalog redova i final-head PR CI/Perf ne prođu na istom SHA-u. Lokalni sintetički test provjerava page-bounded serijalizaciju i kompletnu/hash-konzistentnu ZIP arhivu; nije tvrdnja o production RSS-u, temp-volume kapacitetu ili deployment concurrency limitu. Real-DB spec je dodat u `scripts/run-isolated-integration.mjs`; ne zatvara `BA-obs-02`–`BA-obs-18` niti audit 40 §18.
+`BA-obs-01` je **zatvoren kroz W9.15**. Svi završni kodni kriteriji prošli su na istom final-head SHA-u `d27c8c277d9c835573a65cd6acecb04b4b0926b7`:
 
-Sljedeći paket: W9.15 (BA-obs-01) — završiti PostgreSQL acceptance i final-head PR CI/Perf na istom SHA-u prije zatvaranja nalaza.
+- PR CI [`51790628598`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51790628598), attempt 2, **success**; real PostgreSQL + Redis integration job [`160124603679`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51790628598/job/160124603679) je prošao, uključujući registrovani acceptance spec sa 6.000 stvarnih katalog redova. Backend build/test, frontend, container/supply-chain, Docs guard, mapirani E2E critical flows i CI gate su također prošli.
+- Perf smoke [`51790628590`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51790628590), k6 job `160110915542`, **success**. Svi pragovi su prošli: service-catalog payload p95 ≤1.024 KB; ticket-message p95 <1.000 ms; ticket detail/list i service catalog p95 <500 ms; contract failures <1 i HTTP failure rate <0,01%. Query budget: prosjek 2,692 kroz 50.342 zahtjeva, p95 8, maksimum 67, prag 3,24.
+- PR [#250](https://github.com/mudzy992/help-desk-enterprise/pull/250) je mergean kao [`5f47a16b9611c770fd34186e8f8f9262c7be792e`](https://github.com/mudzy992/help-desk-enterprise/commit/5f47a16b9611c770fd34186e8f8f9262c7be792e). Post-merge master CI [`51798622189`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51798622189) na tom merge SHA-u je **success**: backend `160136479200`, frontend `160136479293`, Docs guard `160136479339`, container/supply-chain `160136479410`, E2E critical flows `160139776754` i CI gate `160143884439` prošli. Post-merge PostgreSQL + Redis job `160136481810` je skipped po push change-scopeu; real-DB acceptance je PR job `160124603679`.
+
+Transparentnost: prvi pokušaj PR CI-ja pao je u PostgreSQL + Redis integraciji na `health-controller.integration.spec.ts`; logs/artifacts nisu bili dostupni, pa root cause nije potvrđen. Failed-jobs rerun (attempt 2) prošao je i obuhvatio W9.15 integration acceptance. Ovaj istorijski prvi pad se ne predstavlja kao objašnjen.
+
+Lokalni sintetički test provjerava page-bounded serijalizaciju i kompletnu/hash-konzistentnu ZIP arhivu; nije dokaz production RSS-a, temp-volume kapaciteta ili deployment concurrency/size/time limita. Privremeni spool i dalje zavisi od filesystem-backed `tmpdir`. Ovim se zatvara **samo** `BA-obs-01`; `BA-obs-02`–`BA-obs-18` i audit 40 §18 ostaju izvan ovog paketa i ne zatvaraju se ovim acceptanceom.
+
+Sljedeći paket po planu: **W9.16 (`BA-obs-02`, P1)**; nije dio W9.15 closeouta.

@@ -57,4 +57,4 @@ Acceptance closeout ažurira audit 39 (§8, §14–15), W9.0 paketni plan 495, `
 
 Ostaje granica dokaza: W9.5-specifični DB-outage HTTP test koristi kontrolisane Prisma/Redis providere i ne dokazuje bootstrap procesa bez PostgreSQL-a; PR integration suite je stvaran PG/Redis acceptance, ali nije direktna W9.5 outage provjera. Nema migracije, promjene UI-ja ili promjene Redis ključa/praga.
 
-**Sljedeći paket u trenutku W9.5 closeouta:** **W9.6 — `BA-health-06` (P2)** — provjera spremnosti mora dokazati kompatibilnost sheme/migracija i potrebnih aplikacijskih upita; zatvoren je kasnije u W9.6. W9.11 i W9.12 su kasnije zatvoreni; trenutni aktivni paket je W9.13 (`BA-health-13`, P3), prema [živom handoffu](../EXECUTION-PLAN-REMAINING.md).
+**Sljedeći paket u trenutku W9.5 closeouta:** **W9.6 — `BA-health-06` (P2)** — provjera spremnosti mora dokazati kompatibilnost sheme/migracija i potrebnih aplikacijskih upita; zatvoren je kasnije u W9.6. W9.11–W9.15 su kasnije zatvoreni; sljedeći nezapočeti paket je W9.16 (`BA-obs-02`, P1). Prije implementacije ponoviti Fazu 0 prema [živom handoffu](../EXECUTION-PLAN-REMAINING.md).
