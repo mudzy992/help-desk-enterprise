@@ -42,4 +42,4 @@ Nema DB migracije. Potvrda produkcijskog redeploya odnosi se na W9.12 merge; ne 
 
 ## Završni status
 
-`BA-health-12` je zatvoren nakon paketnih CI/Perf/merge/post-merge gateova. Novi testovi su deterministični i ne koriste DB, Redis, mrežu niti wall-clock sleep; lokalni DB/Redis `skipped` suiteovi nisu uračunati kao acceptance. Sljedeći aktivni paket je W9.13 (`BA-health-13`), prema [živom handoffu W9](../EXECUTION-PLAN-REMAINING.md) i [izvornom auditu 39](../audits/39-health.md).
+`BA-health-12` je zatvoren nakon paketnih CI/Perf/merge/post-merge gateova. Novi testovi su deterministični i ne koriste DB, Redis, mrežu niti wall-clock sleep; lokalni DB/Redis `skipped` suiteovi nisu uračunati kao acceptance. U trenutku ovog closeouta sljedeći paket bio je W9.13 (`BA-health-13`); W9.13–W9.15 su kasnije zatvoreni. Sljedeći nezapočeti paket je W9.16 (`BA-obs-02`, P1); prije implementacije ponoviti Fazu 0 prema [živom handoffu W9](../EXECUTION-PLAN-REMAINING.md).
