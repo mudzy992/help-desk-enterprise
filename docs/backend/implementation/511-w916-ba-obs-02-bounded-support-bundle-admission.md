@@ -1,7 +1,7 @@
 # W9.16 — `BA-obs-02` (P1): bounded support-bundle admission
 
 **Datum:** 2026-10-29<br>
-**Stanje:** implementacija je u toku; `BA-obs-02` ostaje **otvoren** do final-head CI-ja i stvarnog Redis integration acceptancea. Ovo je checkpoint, ne closeout.<br>
+**Stanje:** implementacija i final-head acceptance gateovi su prošli na PR #252 headu `187577de2341fd009df33952dbf1d026764296f3`; PR je još otvoren, pa je `BA-obs-02` i dalje **otvoren** do review/merge closeouta. Ovo je acceptance checkpoint, ne merged closeout.<br>
 **Opseg:** samo `BA-obs-02` — deployment admission/concurrency, frequency, byte size i deadline za postojeći support-bundle export. `BA-obs-03`–`BA-obs-18` i audit 40 §18 ostaju otvoreni.
 
 ## Faza 0 i granica paketa
@@ -40,13 +40,11 @@ Policy je trenutno verzionisan u `backend/src/modules/observability/support-bund
 - Controller test provjerava neutralni `429`, `Retry-After` i `no-store`; existing disconnect/stream lifecycle testovi ostaju aktivni.
 - Stvarni Redis spec je registrovan u izolovanom integration runneru. Dva Redis klijenta takmiče se paralelnim `acquire` pozivima; drugi scenario provjerava deployment cooldown, actor window i 100 paralelnih overflow pokušaja bez rasta hash cardinalityja.
 
-Lokalni fokusirani observability run sa stvarnim Redisom 7.4.2 (jedan server, dva odvojena Redis klijenta) prolazi **8 suiteova / 31 test**; W9.16 cross-replica lease, deployment cooldown, actor-window i overflow-cardinality testovi prolaze **2/2**. Samo PostgreSQL-backed large-synthetic integration suite (1 test) ostaje preskočena lokalno jer nema `DATABASE_URL`/PostgreSQL; to je W9.15 integration dokaz, ne W9.16 scope. `npm run test:integration-harness` prolazi **36/36**, uključujući W9.16 registration guard. Dodatno: `npm run build` i `npm run lint` prolaze; `wiring:check` potvrđuje 99 controllera / 642 ruta, wiring harness je **18/18**, pet module-wiring Jest suiteova provjerenih odvojeno daju **14/14** testova; traceability je **700/700** uz **24/24** checker testa; Docs guard/tests su 32 stranice, 8 prijevoda, 10 provjera i **9/9**. `git diff --check` se provjerava na finalnom tree-u. Lokalni real-Redis dokaz postoji; konačni GitHub CI na finalnom SHA-u i registrovani PR integration run ostaju obavezni acceptance gateovi.
+Lokalni fokusirani observability run sa stvarnim Redisom 7.4.2 (jedan server, dva odvojena Redis klijenta) prolazi **8 suiteova / 31 test**; W9.16 cross-replica lease, deployment cooldown, actor-window i overflow-cardinality testovi prolaze **2/2**. Samo PostgreSQL-backed large-synthetic integration suite (1 test) ostaje preskočena lokalno jer nema `DATABASE_URL`/PostgreSQL; to je W9.15 integration dokaz, ne W9.16 scope. `npm run test:integration-harness` prolazi **36/36**, uključujući W9.16 registration guard. Dodatno: `npm run build` i `npm run lint` prolaze; `wiring:check` potvrđuje 99 controllera / 642 ruta, wiring harness je **18/18**, pet module-wiring Jest suiteova provjerenih odvojeno daju **14/14** testova; traceability je **700/700** uz **24/24** checker testa; Docs guard/tests su 32 stranice, 8 prijevoda, 10 provjera i **9/9**; `git diff --check` je prošao. PR #252 final-head CI [run 51834282845](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51834282845) je **success** na SHA-u `187577de2341fd009df33952dbf1d026764296f3`: backend build/test `160250159442`, PostgreSQL + Redis integration `160250159471` (**32m56s**), container/supply-chain `160250159511`, frontend `160250159344`, Docs guard `160250159331` i CI gate `160262834929` prošli su. Perf/k6 [run 51834282756](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51834282756) je **success** (**8m03s**). E2E critical flows/install wizard i nezavisni inventory poslovi bili su `skipped`, ne passed i ne dio ovog acceptancea. GitHub log download je vratio EOF, pa W9.16 CI test-line nije zasebno izvučen; registration guard i cijeli real-Redis CI integration job su zeleni, a lokalni test potvrđuje specifičan rezultat **2/2**.
 
-## Preostalo prije prihvatanja
+## Status nakon final-head acceptancea
 
-1. Završiti finalni diff/status review i ponoviti lokalne gateove nakon eventualnih izmjena.
-2. Izvršiti registrovani cross-replica integration spec sa stvarnim Redisom u PR CI-ju; lokalni skip nije acceptance dokaz.
-3. Pregledati stvarni CI final-head rezultat i relevantne E2E/Perf gateove. Ne pripisivati W9.16 uspjeh baseline runovima.
-4. Potvrditi timeout/cancellation, Redis-lease i resource cleanup ponašanje na finalnom SHA-u; ažurirati ovaj checkpoint i paketni ledger prije zatvaranja `BA-obs-02`.
-
-Dok CI/Redis acceptance nije završen, finding registry ostaje `otvoreno`, a `BA-obs-03`–`BA-obs-18` i audit 40 §18 nisu dio ovog paketa.
+1. Lokalni stvarni Redis cross-replica acceptance **2/2** i svi fokusirani observability testovi su zeleni; timeout/cancellation, lease fencing i resource cleanup pokriveni su testovima na finalnom kodnom SHA-u.
+2. PR #252 final-head CI + stvarni PostgreSQL/Redis integration i Perf/k6 su **success** na `187577de2341fd009df33952dbf1d026764296f3`; run ID-evi i scope-aware `skipped` poslovi su zabilježeni iznad. Baseline runovi se ne računaju kao W9.16 evidence.
+3. PR #252 ostaje otvoren za review/merge. Finding registry ostaje `otvoreno` do project closeouta nakon mergea; ne tvrdi se produkcijski deployment.
+4. W9.15 (`BA-obs-01`) granica ostaje nepromijenjena. `BA-obs-03`–`BA-obs-18` i Audit 40 §18 ostaju van scopea i otvoreni.
