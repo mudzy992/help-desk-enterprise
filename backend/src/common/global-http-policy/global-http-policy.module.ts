@@ -141,6 +141,9 @@ export const GLOBAL_HTTP_POLICY_PROVIDERS = createGlobalHttpPolicyProviders();
     GlobalHttpRateLimiter,
     GlobalHttpRateLimitMiddleware,
   ],
-  exports: [GlobalHttpRateLimitMiddleware],
+  exports: [
+    GlobalHttpRateLimitMiddleware,
+    globalHttpRateLimitTokens.configuration,
+  ],
 })
 export class GlobalHttpPolicyModule {}

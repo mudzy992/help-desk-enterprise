@@ -1,8 +1,12 @@
 import JSZip from 'jszip';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { Readable } from 'node:stream';
 import { buildSupportBundleArchive } from './build-support-bundle-archive';
 import { createSupportBundleManifest } from './create-support-bundle-manifest';
 import {
+  observabilityErrorCodes,
   supportBundleAuditExportFileName,
   supportBundleConfigSnapshotFileName,
   supportBundleManifestFileName,
@@ -157,28 +161,101 @@ describe('buildSupportBundleArchive', () => {
       { objectMode: false },
     );
     source.once('data', markFirstChunk);
-    const pending = buildSupportBundleArchive({
-      generatedAt,
-      manifest: createSupportBundleManifest({
+    const temporaryRootDirectory = await mkdtemp(
+      path.join(tmpdir(), 'w916-support-bundle-abort-test-'),
+    );
+    try {
+      const pending = buildSupportBundleArchive({
         generatedAt,
-        requestId: 'disconnected-request',
-        actorUserId: 'super-1',
-        configuration: configuration({
-          includeAuditExport: false,
-          includeRecentLogs: false,
+        manifest: createSupportBundleManifest({
+          generatedAt,
+          requestId: 'disconnected-request',
+          actorUserId: 'super-1',
+          configuration: configuration({
+            includeAuditExport: false,
+            includeRecentLogs: false,
+          }),
+          parts: [supportBundleManifestFileName, supportBundleConfigSnapshotFileName],
         }),
-        parts: [supportBundleManifestFileName, supportBundleConfigSnapshotFileName],
-      }),
-      configSnapshotJson: source,
+        configSnapshotJson: source,
+        auditExportJson: null,
+        recentLogsJsonl: null,
+        signal: controller.signal,
+        temporaryRootDirectory,
+      });
+
+      await firstChunk;
+      controller.abort(new Error('client disconnected'));
+
+      await expect(pending).rejects.toThrow('client disconnected');
+      expect(source.destroyed).toBe(true);
+      await expect(readdir(temporaryRootDirectory)).resolves.toEqual([]);
+    } finally {
+      await rm(temporaryRootDirectory, { force: true, recursive: true });
+    }
+  });
+
+  it('fails closed on per-part, aggregate source, and compressed archive byte limits', async () => {
+    const manifest = createSupportBundleManifest({
+      generatedAt,
+      requestId: 'bounded-request',
+      actorUserId: 'super-1',
+      configuration: configuration(),
+      parts: [supportBundleManifestFileName, supportBundleConfigSnapshotFileName],
+    });
+    const common = {
+      generatedAt,
+      manifest,
       auditExportJson: null,
       recentLogsJsonl: null,
-      signal: controller.signal,
-    });
+    };
 
-    await firstChunk;
-    controller.abort(new Error('client disconnected'));
+    const oversizedPart = Readable.from(['x'.repeat(11)]);
+    await expect(
+      buildSupportBundleArchive({
+        ...common,
+        configSnapshotJson: oversizedPart,
+        limits: {
+          maximumArchiveBytes: 10_000,
+          maximumSourcePartBytes: 10,
+          maximumTotalSourceBytes: 10_000,
+        },
+      }),
+    ).rejects.toMatchObject({ code: observabilityErrorCodes.sizeLimitExceeded });
+    expect(oversizedPart.destroyed).toBe(true);
 
-    await expect(pending).rejects.toThrow('client disconnected');
-    expect(source.destroyed).toBe(true);
+    await expect(
+      buildSupportBundleArchive({
+        ...common,
+        configSnapshotJson: Readable.from(['a'.repeat(600)]),
+        auditExportJson: Readable.from(['b'.repeat(600)]),
+        limits: {
+          maximumArchiveBytes: 10_000,
+          maximumSourcePartBytes: 700,
+          maximumTotalSourceBytes: 1_000,
+        },
+      }),
+    ).rejects.toMatchObject({ code: observabilityErrorCodes.sizeLimitExceeded });
+
+    const temporaryRootDirectory = await mkdtemp(
+      path.join(tmpdir(), 'w916-support-bundle-limit-test-'),
+    );
+    try {
+      await expect(
+        buildSupportBundleArchive({
+          ...common,
+          configSnapshotJson: Readable.from(['small input']),
+          temporaryRootDirectory,
+          limits: {
+            maximumArchiveBytes: 1,
+            maximumSourcePartBytes: 1_000,
+            maximumTotalSourceBytes: 2_000,
+          },
+        }),
+      ).rejects.toMatchObject({ code: observabilityErrorCodes.sizeLimitExceeded });
+      await expect(readdir(temporaryRootDirectory)).resolves.toEqual([]);
+    } finally {
+      await rm(temporaryRootDirectory, { force: true, recursive: true });
+    }
   });
 });

@@ -4,7 +4,10 @@ import {
 } from './observability.constants';
 
 export class ObservabilityError extends Error {
-  constructor(readonly code: ObservabilityErrorCode) {
+  constructor(
+    readonly code: ObservabilityErrorCode,
+    readonly retryAfterSeconds?: number,
+  ) {
     super(code);
     this.name = 'ObservabilityError';
   }

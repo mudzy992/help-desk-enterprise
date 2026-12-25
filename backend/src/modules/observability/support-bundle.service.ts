@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
 import { Readable } from 'node:stream';
+import { performance } from 'node:perf_hooks';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RecentRequestLogStore } from '../../common/request-context/recent-request-log.store';
 import { AuditLogService } from '../audit-log/audit-log.service';
@@ -17,6 +18,8 @@ import {
   listSupportBundleParts,
 } from './create-support-bundle-manifest';
 import { recordSupportBundleAudit } from './record-support-bundle-audit';
+import { SupportBundleAdmissionControl } from './support-bundle-admission-control';
+import { supportBundleGenerationLimits } from './support-bundle.limits';
 import type {
   SupportBundleArchive,
   SupportBundleConfiguration,
@@ -30,6 +33,7 @@ export class SupportBundleService {
     private readonly auditLogService: AuditLogService,
     private readonly configurationLoader: ObservabilityConfigurationLoader,
     private readonly requestLogStore: RecentRequestLogStore,
+    private readonly admissionControl: SupportBundleAdmissionControl,
   ) {}
 
   async createArchive(input: {
@@ -37,36 +41,116 @@ export class SupportBundleService {
     readonly requestId: string;
     readonly signal?: AbortSignal;
   }): Promise<SupportBundleArchive> {
-    const configuration = await this.configurationLoader.load();
-    if (!configuration.supportBundleEnabled) {
-      throw new ObservabilityError(observabilityErrorCodes.disabled);
-    }
-    this.requestLogStore.setRetentionDays(
-      configuration.requestLogRetentionDays,
+    const startedAt = performance.now();
+    const operationController = new AbortController();
+    const abortOperation = (reason: unknown): void => {
+      if (operationController.signal.aborted) return;
+      operationController.abort(
+        reason instanceof Error
+          ? reason
+          : new Error('Support bundle generation was cancelled'),
+      );
+    };
+    const onInputAbort = (): void => abortOperation(input.signal?.reason);
+    if (input.signal?.aborted) onInputAbort();
+    else input.signal?.addEventListener('abort', onInputAbort, { once: true });
+    const timeout = setTimeout(
+      () =>
+        abortOperation(
+          new ObservabilityError(observabilityErrorCodes.timedOut),
+        ),
+      supportBundleGenerationLimits.maximumDurationMs,
     );
-    throwIfAborted(input.signal);
+    timeout.unref();
 
-    const generatedAt = new Date();
-    const parts = listSupportBundleParts({
-      includeConfigSnapshot: configuration.includeConfigSnapshot,
-      includeAuditExport: configuration.includeAuditExport,
-      includeRecentLogs: configuration.includeRecentLogs,
-    });
+    let lease: Awaited<ReturnType<SupportBundleAdmissionControl['acquire']>> | null =
+      null;
+    let archive: SupportBundleArchive | null = null;
+    let cleanupPromise: Promise<void> | null = null;
+    let onLeaseAbort: (() => void) | null = null;
+    let onOperationAbort: (() => void) | null = null;
+    const detachListeners = (): void => {
+      input.signal?.removeEventListener('abort', onInputAbort);
+      if (lease !== null && onLeaseAbort !== null) {
+        lease.signal.removeEventListener('abort', onLeaseAbort);
+      }
+      if (onOperationAbort !== null) {
+        operationController.signal.removeEventListener('abort', onOperationAbort);
+      }
+      clearTimeout(timeout);
+    };
+    const cleanup = (): Promise<void> => {
+      if (cleanupPromise !== null) return cleanupPromise;
+      cleanupPromise = (async () => {
+        detachListeners();
+        try {
+          if (archive !== null) await archive.cleanup();
+        } finally {
+          if (lease !== null) await lease.release();
+        }
+      })();
+      return cleanupPromise;
+    };
 
-    if (configuration.includeRecentLogs) {
-      await this.requestLogStore.prepareSnapshot();
-    }
-
-    const settings = configuration.includeConfigSnapshot
-      ? await this.readSettingsSnapshot()
-      : null;
-    throwIfAborted(input.signal);
-
-    const archiveHolder: { current?: SupportBundleArchive } = {};
     try {
-      const archive = await this.prisma.$transaction(
+      throwIfAborted(operationController.signal);
+      // The lease comes before even configuration reads, so overlapping
+      // requests cannot fan out settings queries. Frequency quota is consumed
+      // after the enabled flag check but before spool, snapshot, or export work.
+      lease = await this.admissionControl.acquire();
+      onLeaseAbort = (): void => abortOperation(lease?.signal.reason);
+      lease.signal.addEventListener('abort', onLeaseAbort, { once: true });
+      if (lease.signal.aborted) onLeaseAbort();
+      throwIfAborted(operationController.signal);
+
+      const configuration = await awaitWithAbort(
+        this.configurationLoader.load(),
+        operationController.signal,
+      );
+      if (!configuration.supportBundleEnabled) {
+        throw new ObservabilityError(observabilityErrorCodes.disabled);
+      }
+      throwIfAborted(operationController.signal);
+      await awaitWithAbort(
+        this.admissionControl.consumeRateLimit(input.actorUserId),
+        operationController.signal,
+      );
+      throwIfAborted(operationController.signal);
+
+      this.requestLogStore.setRetentionDays(
+        configuration.requestLogRetentionDays,
+      );
+      if (configuration.includeRecentLogs) {
+        await awaitWithAbort(
+          this.requestLogStore.prepareSnapshot(),
+          operationController.signal,
+        );
+      }
+      throwIfAborted(operationController.signal);
+
+      const generatedAt = new Date();
+      const parts = listSupportBundleParts({
+        includeConfigSnapshot: configuration.includeConfigSnapshot,
+        includeAuditExport: configuration.includeAuditExport,
+        includeRecentLogs: configuration.includeRecentLogs,
+      });
+      const settings = configuration.includeConfigSnapshot
+        ? await awaitWithAbort(
+            this.readSettingsSnapshot(),
+            operationController.signal,
+          )
+        : null;
+      throwIfAborted(operationController.signal);
+
+      const transactionTimeoutMs = Math.max(
+        1,
+        supportBundleGenerationLimits.maximumDurationMs -
+          (performance.now() - startedAt),
+      );
+      throwIfAborted(operationController.signal);
+      const transactionResult = this.prisma.$transaction(
         async (transaction) => {
-          throwIfAborted(input.signal);
+          throwIfAborted(operationController.signal);
           const configSnapshotJson =
             settings === null
               ? null
@@ -74,19 +158,24 @@ export class SupportBundleService {
                   prisma: transaction,
                   settings,
                   capturedAt: generatedAt,
-                  signal: input.signal,
+                  signal: operationController.signal,
                 });
           const auditExportJson = configuration.includeAuditExport
             ? this.auditLogService.streamSnapshotExportJson(
                 transaction,
-                input.signal,
+                operationController.signal,
               )
             : null;
           const recentLogsJsonl = configuration.includeRecentLogs
-            ? this.streamRecentLogs(configuration, generatedAt, transaction, input.signal)
+            ? this.streamRecentLogs(
+                configuration,
+                generatedAt,
+                transaction,
+                operationController.signal,
+              )
             : null;
 
-          const archive = await buildSupportBundleArchive({
+          const result = await buildSupportBundleArchive({
             generatedAt,
             manifest: createSupportBundleManifest({
               generatedAt,
@@ -98,28 +187,55 @@ export class SupportBundleService {
             configSnapshotJson,
             auditExportJson,
             recentLogsJsonl,
-            signal: input.signal,
+            signal: operationController.signal,
           });
-          archiveHolder.current = archive;
-          throwIfAborted(input.signal);
-          return archive;
+          throwIfAborted(operationController.signal);
+          return result;
         },
         {
           isolationLevel: 'RepeatableRead',
-          maxWait: 15_000,
-          timeout: 300_000,
+          maxWait: 5_000,
+          timeout: transactionTimeoutMs,
         },
       );
-      throwIfAborted(input.signal);
-      await recordSupportBundleAudit(this.prisma, {
-        actorUserId: input.actorUserId,
-        requestId: input.requestId,
-        parts,
+      archive = await transactionResult;
+      throwIfAborted(operationController.signal);
+      archive.stream.once('error', (error) => {
+        abortOperation(error);
+        void cleanup().catch(() => undefined);
       });
-      return archive;
+      onOperationAbort = (): void => {
+        if (archive !== null && !archive.stream.destroyed) {
+          const reason = operationController.signal.reason;
+          archive.stream.destroy(
+            reason instanceof Error ? reason : new Error('Support bundle aborted'),
+          );
+        }
+        void cleanup().catch(() => undefined);
+      };
+      operationController.signal.addEventListener('abort', onOperationAbort, {
+        once: true,
+      });
+      throwIfAborted(operationController.signal);
+
+      await awaitWithAbort(
+        recordSupportBundleAudit(this.prisma, {
+          actorUserId: input.actorUserId,
+          requestId: input.requestId,
+          parts,
+        }),
+        operationController.signal,
+      );
+      throwIfAborted(operationController.signal);
+
+      return {
+        ...archive,
+        cleanup,
+      };
     } catch (error) {
-      if (archiveHolder.current !== undefined) {
-        await archiveHolder.current.cleanup();
+      await cleanup();
+      if (operationController.signal.aborted) {
+        throw abortReason(operationController.signal);
       }
       throw error;
     }
@@ -139,7 +255,7 @@ export class SupportBundleService {
     configuration: SupportBundleConfiguration,
     generatedAt: Date,
     transaction: Prisma.TransactionClient,
-    signal: AbortSignal | undefined,
+    signal: AbortSignal,
   ): Readable {
     const since = new Date(
       generatedAt.getTime() - configuration.recentLogsMinutes * 60_000,
@@ -159,10 +275,31 @@ export class SupportBundleService {
   }
 }
 
-function throwIfAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) {
-    throw signal.reason instanceof Error
-      ? signal.reason
-      : new Error('Support bundle generation was cancelled');
+function awaitWithAbort<T>(
+  operation: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(abortReason(signal));
   }
+
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(abortReason(signal));
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) onAbort();
+  });
+  return Promise.race([operation, aborted]).finally(() => {
+    signal.removeEventListener('abort', onAbort);
+  });
+}
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw abortReason(signal);
+}
+
+function abortReason(signal: AbortSignal): Error {
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new Error('Support bundle generation was cancelled');
 }

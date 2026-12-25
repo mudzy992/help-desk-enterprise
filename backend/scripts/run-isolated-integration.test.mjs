@@ -182,6 +182,15 @@ test("W9.9 health/global limiter Redis integration spec je registrovan za CI", (
   );
 });
 
+test("W9.16 support-bundle admission Redis spec je registrovan za CI", () => {
+  assert.ok(
+    integrationSpecs.includes(
+      "src/modules/observability/support-bundle-admission.integration.spec.ts",
+    ),
+    "nedostaje BA-obs-02 cross-replica cooldown/lease/quota Redis shard",
+  );
+});
+
 test("W9.7 Redis capability matrix integration spec je registrovan za CI", () => {
   assert.ok(
     integrationSpecs.includes("src/modules/health/redis-capability-matrix.integration.spec.ts"),

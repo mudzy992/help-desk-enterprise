@@ -417,7 +417,10 @@ export function inspectGlobalHttpProviderContract({ centralSource, moduleSources
     !limiterConfigurationProvider.includes("loadGlobalHttpRateLimitConfiguration") ||
     central.providers[5] !== "GlobalHttpRateLimiter" ||
     central.providers[6] !== "GlobalHttpRateLimitMiddleware" ||
-    JSON.stringify(central.exports) !== JSON.stringify(["GlobalHttpRateLimitMiddleware"])
+    JSON.stringify(central.exports) !== JSON.stringify([
+      "GlobalHttpRateLimitMiddleware",
+      "globalHttpRateLimitTokens.configuration",
+    ])
   ) {
     throw new Error(`${globalHttpPolicySource}: limiter konfiguracija, servis i middleware moraju biti centralno registrovani/izvezeni tačno jednom`);
   }

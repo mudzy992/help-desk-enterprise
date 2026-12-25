@@ -130,6 +130,13 @@ describe('support bundle bounded-memory generation', () => {
         }),
       } as never,
       { setRetentionDays: jest.fn() } as never,
+      {
+        acquire: jest.fn().mockResolvedValue({
+          signal: new AbortController().signal,
+          release: jest.fn().mockResolvedValue(undefined),
+        }),
+        consumeRateLimit: jest.fn().mockResolvedValue(undefined),
+      } as never,
     );
 
     const archive = await service.createArchive({
