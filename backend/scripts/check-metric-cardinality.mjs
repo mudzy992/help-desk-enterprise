@@ -80,6 +80,12 @@ export function inspectMetricCardinality(manifest, contract = loadMetricCardinal
       `time-bucketed Redis metric keys ${redisMetricKeys} exceed budget ${contract.metricCardinalityBudget.redisMetricKeys}`,
     );
   }
+  const healthProbeSeries = contract.estimateHealthProbeSeriesCardinality();
+  if (healthProbeSeries > contract.metricCardinalityBudget.healthProbeSeries) {
+    errors.push(
+      `process-local health probe series ${healthProbeSeries} exceed budget ${contract.metricCardinalityBudget.healthProbeSeries}`,
+    );
+  }
 
   for (const [sourcePath, requiredToken] of centralWiringChecks) {
     const absolutePath = path.join(repositoryRoot, sourcePath);
@@ -89,7 +95,7 @@ export function inspectMetricCardinality(manifest, contract = loadMetricCardinal
     }
   }
 
-  return { errors, uniqueRouteCount: uniquePaths.size, routeLabels, httpSeries, redisMetricKeys };
+  return { errors, uniqueRouteCount: uniquePaths.size, routeLabels, httpSeries, redisMetricKeys, healthProbeSeries };
 }
 
 const centralWiringChecks = [
@@ -98,6 +104,7 @@ const centralWiringChecks = [
   ['backend/src/modules/websocket/websocket-emit-counter.ts', 'metricLabelValues.websocketEmitRoomKinds'],
   ['backend/src/modules/websocket/websocket-room-setup-counter.ts', 'metricLabelValues.websocketRoomSetupFailureKinds'],
   ['backend/src/common/request-context/request-metrics.middleware.ts', 'normalizeHttpRouteLabel'],
+  ['backend/src/modules/health/health-probe-telemetry.ts', 'metricLabelValues.healthProbeNames'],
   ['backend/src/modules/ops-health/http-metrics.service.ts', 'normalizeHttpRouteLabel'],
   ['backend/src/modules/ops-health/ops-state.store.ts', 'metricRetentionSeconds'],
   ['backend/src/modules/ops-health/http-metrics.service.ts', 'eventLoopGaugeTtlSeconds'],
@@ -151,7 +158,8 @@ function main() {
   console.log(
     `[metric-cardinality] routes=${result.uniqueRouteCount}+fallback=${result.routeLabels}/${loadMetricCardinalityContract().metricCardinalityBudget.httpRouteLabels}; ` +
       `http-series=${result.httpSeries}/${loadMetricCardinalityContract().metricCardinalityBudget.httpSeries}; ` +
-      `redis-keys=${result.redisMetricKeys}/${loadMetricCardinalityContract().metricCardinalityBudget.redisMetricKeys}`,
+      `redis-keys=${result.redisMetricKeys}/${loadMetricCardinalityContract().metricCardinalityBudget.redisMetricKeys}; ` +
+      `health-probe-series=${result.healthProbeSeries}/${loadMetricCardinalityContract().metricCardinalityBudget.healthProbeSeries}`,
   );
 }
 

@@ -6,6 +6,10 @@ import { workerHeartbeatStaleSecondsRedisKey } from '../settings/worker-heartbea
 import { ApiLifecycleService } from './api-lifecycle.service';
 import { HealthController } from './health.controller';
 import { workerHeartbeatFutureSkewToleranceMs } from './health-probes';
+import {
+  HealthProbeTelemetry,
+  healthProbeTelemetryLogContext,
+} from './health-probe-telemetry';
 
 function setupGateContext(method: string, path: string): ExecutionContext {
   return {
@@ -36,15 +40,18 @@ function controllerWith(
     $queryRawUnsafe: jest.fn().mockRejectedValue(databaseUnavailable),
     $transaction: jest.fn().mockRejectedValue(databaseUnavailable),
   };
+  const telemetryLogger = { log: jest.fn(), warn: jest.fn(), debug: jest.fn() };
+  const telemetry = new HealthProbeTelemetry({ logger: telemetryLogger, monotonicNow: () => 0 });
   const controller = new HealthController(
     prisma as never,
     { getClient: () => sharedRedis } as never,
     { isReady: () => true } as never,
     new ApiLifecycleService(),
     { opts: { prefix: 'bull' } } as never,
+    telemetry,
   );
   const response = { status: jest.fn() };
-  return { controller, response, ownedRedis, prisma };
+  return { controller, response, ownedRedis, prisma, telemetry, telemetryLogger };
 }
 
 describe('HealthController worker heartbeat', () => {
@@ -188,7 +195,7 @@ describe('HealthController worker heartbeat', () => {
   });
 
   it('returns a sanitized worker failure if Redis is also unavailable', async () => {
-    const { controller, response, ownedRedis, prisma } = controllerWith(
+    const { controller, response, ownedRedis, prisma, telemetry, telemetryLogger } = controllerWith(
       null,
       '120',
     );
@@ -211,9 +218,48 @@ describe('HealthController worker heartbeat', () => {
 
     expect(result).toEqual({ status: 'fail', reason: 'redis_unavailable' });
     expect(response.status).toHaveBeenCalledWith(503);
+    expect(telemetry.snapshot().probeResults).toContainEqual({
+      probe: 'worker_heartbeat',
+      outcome: 'failure',
+      errorCategory: 'redis_unavailable',
+      count: 1,
+    });
+    expect(JSON.stringify(telemetryLogger.warn.mock.calls)).not.toMatch(/redis\.internal|redis-password|db\.internal/u);
     expect(JSON.stringify(result)).not.toMatch(/heartbeatAgeSeconds|redis\.internal|redis-password|db\.internal/u);
     expect(readCompletedAt).not.toHaveBeenCalled();
     expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('HealthController readiness telemetry', () => {
+  it('records lifecycle transitions while keeping the readiness response contract unchanged', async () => {
+    const { controller, response, telemetry, telemetryLogger } = controllerWith(null, '120');
+
+    const result = await controller.getReadiness(response);
+
+    expect(result).toEqual({
+      status: 'fail',
+      lifecycle: 'starting',
+      degradedReasons: [],
+      checks: {
+        database: 'not_checked',
+        redis: 'not_checked',
+        auditAnchor: 'not_checked',
+        websocketAdapter: 'not_checked',
+        schema: 'not_checked',
+        databaseWrite: 'not_checked',
+        queue: 'not_checked',
+        lifecycle: 'fail',
+      },
+    });
+    expect(response.status).toHaveBeenCalledWith(503);
+    expect(telemetry.snapshot().readinessTransitions).toEqual([
+      { status: 'fail', lifecycle: 'starting', reason: 'lifecycle_starting', count: 1 },
+    ]);
+    expect(telemetryLogger.warn).toHaveBeenCalledWith(
+      'health_readiness_transition from=unknown to=fail lifecycle=starting reason=lifecycle_starting',
+      healthProbeTelemetryLogContext,
+    );
   });
 });

@@ -1,7 +1,9 @@
-import { Controller, Get, Res } from '@nestjs/common';
+import { Controller, Get, Optional, Res } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import type { Queue } from 'bullmq';
 import { randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
+import type { HealthProbeReadinessReason } from '../../common/observability/metric-cardinality.contract';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import {
@@ -24,6 +26,7 @@ import { readDeployedRevision } from './deployed-revision';
 import { ApiLifecycleService } from './api-lifecycle.service';
 import {
   CachedProbe,
+  classifyHealthProbeError,
   evaluateWorkerHeartbeat,
   lifecycleBlockedReadiness,
   probeReadiness,
@@ -33,13 +36,30 @@ import {
   withApplicationLifecycle,
   withTimeout,
   withWebsocketAdapterHealth,
+  workerHeartbeatTelemetryCategory,
   type ApplicationReadinessResult,
   type ReadinessResult,
   type WorkerHealthResponse,
   type WorkerProbeResult,
 } from './health-probes';
+import { HealthProbeTelemetry } from './health-probe-telemetry';
 
 type StatusResponse = { status(code: number): unknown };
+
+function readinessTelemetryReason(
+  result: ApplicationReadinessResult,
+): HealthProbeReadinessReason {
+  if (result.lifecycle === 'starting') return 'lifecycle_starting';
+  if (result.lifecycle === 'draining') return 'lifecycle_draining';
+  if (result.checks.database === 'fail') return 'database';
+  if (result.checks.redis === 'fail') return 'redis';
+  if (result.checks.schema === 'fail') return 'schema';
+  if (result.checks.auditAnchor === 'fail') return 'audit_anchor';
+  if (result.checks.websocketAdapter === 'fail') return 'websocket_adapter';
+  if (result.checks.databaseWrite === 'fail') return 'database_write';
+  if (result.checks.queue === 'fail') return 'queue';
+  return 'none';
+}
 
 /**
  * `/health` stays a pure liveness probe: no database, no Redis, no network. Since
@@ -73,6 +93,7 @@ type StatusResponse = { status(code: number): unknown };
 export class HealthController {
   private readonly readiness: CachedProbe<ReadinessResult>;
   private readonly worker: CachedProbe<WorkerProbeResult>;
+  private readonly telemetry: HealthProbeTelemetry;
   private readonly queueProbeJobId = `health-readiness-${randomUUID()}`;
 
   constructor(
@@ -81,7 +102,9 @@ export class HealthController {
     private readonly websocketAdapterHealth: WebsocketAdapterHealthService,
     private readonly apiLifecycle: ApiLifecycleService,
     @InjectQueue(integrationQueueName) private readonly queue: Queue,
+    @Optional() telemetry?: HealthProbeTelemetry,
   ) {
+    this.telemetry = telemetry ?? new HealthProbeTelemetry();
     this.readiness = new CachedProbe(
       () =>
         probeReadiness({
@@ -112,10 +135,14 @@ export class HealthController {
               probeJobId: this.queueProbeJobId,
             }),
           auditAnchorReady: () => readAuditAnchorRuntimeStatus().ready,
-        }),
+        }, this.telemetry),
       readinessCacheMs,
+      undefined,
+      undefined,
+      { telemetry: this.telemetry, cacheName: 'readiness' },
     );
     this.worker = new CachedProbe(async () => {
+      const startedAt = performance.now();
       let lastHeartbeatAt: string | null = null;
       let configuredStaleSeconds: unknown;
       try {
@@ -132,24 +159,51 @@ export class HealthController {
                 ),
             ),
           readinessTimeouts.redisMs,
+          {
+            started: () => this.telemetry.operationStarted('worker_heartbeat'),
+            cancelRequested: (abandoned) =>
+              this.telemetry.operationCancelRequested('worker_heartbeat', abandoned),
+            settled: (wasAbandoned) =>
+              this.telemetry.operationSettled('worker_heartbeat', wasAbandoned),
+          },
         );
         lastHeartbeatAt = values[0] ?? null;
         configuredStaleSeconds = values[1];
-      } catch {
+      } catch (error) {
+        const errorCategory = classifyHealthProbeError(error);
+        this.telemetry.recordProbe(
+          'worker_heartbeat',
+          'failure',
+          errorCategory === 'timeout' || errorCategory === 'cancelled'
+            ? errorCategory
+            : 'redis_unavailable',
+          performance.now() - startedAt,
+        );
         return {
           status: 'fail',
           heartbeatAgeSeconds: null,
           reason: 'redis_unavailable',
         };
       }
-      return evaluateWorkerHeartbeat({
+      const nowMs = Date.now();
+      const result = evaluateWorkerHeartbeat({
         lastHeartbeatAt,
-        nowMs: Date.now(),
+        nowMs,
         staleSeconds: resolveWorkerHeartbeatStaleSeconds(
           configuredStaleSeconds,
         ),
       });
-    }, readinessCacheMs);
+      this.telemetry.recordProbe(
+        'worker_heartbeat',
+        result.status === 'ok' ? 'success' : 'failure',
+        workerHeartbeatTelemetryCategory({ lastHeartbeatAt, nowMs }, result),
+        performance.now() - startedAt,
+      );
+      return result;
+    }, readinessCacheMs, undefined, undefined, {
+      telemetry: this.telemetry,
+      cacheName: 'worker',
+    });
   }
 
   @Get()
@@ -178,19 +232,37 @@ export class HealthController {
     if (lifecycle !== 'ready') {
       // Do not make the load balancer wait on dependencies that may be closing.
       response.status(503);
-      return lifecycleBlockedReadiness(lifecycle);
+      const blocked = lifecycleBlockedReadiness(lifecycle);
+      this.telemetry.recordReadinessTransition(
+        blocked.status,
+        blocked.lifecycle,
+        readinessTelemetryReason(blocked),
+      );
+      return blocked;
     }
 
     const cachedDependencies = await this.readiness.get();
     // Adapter and lifecycle health change independently of dependency probes, so
     // never let the five-second dependency cache delay their transition signals.
+    const websocketAdapterReady = this.websocketAdapterHealth.isReady();
+    this.telemetry.recordProbe(
+      'websocket_adapter',
+      websocketAdapterReady ? 'success' : 'failure',
+      websocketAdapterReady ? 'none' : 'dependency_unavailable',
+      0,
+    );
     const withAdapter = withWebsocketAdapterHealth(
       cachedDependencies,
-      this.websocketAdapterHealth.isReady(),
+      websocketAdapterReady,
     );
     const result = withApplicationLifecycle(
       withAdapter,
       this.apiLifecycle.getState(),
+    );
+    this.telemetry.recordReadinessTransition(
+      result.status,
+      result.lifecycle,
+      readinessTelemetryReason(result),
     );
     // 'degraded' is deliberately 200: only a ready instance stays in rotation.
     if (result.status === 'fail') response.status(503);
