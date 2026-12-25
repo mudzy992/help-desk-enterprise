@@ -9,6 +9,47 @@
 export const metricLabelValues = {
   httpMethods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS', 'HEAD', 'OTHER'],
   httpStatusClasses: ['1xx', '2xx', '3xx', '4xx', '5xx', 'other'],
+  healthProbeNames: [
+    'database',
+    'redis',
+    'schema',
+    'database_write',
+    'queue',
+    'worker_heartbeat',
+    'audit_anchor',
+    'websocket_adapter',
+    'other',
+  ],
+  healthProbeOutcomes: ['success', 'failure', 'skipped'],
+  healthProbeErrorCategories: [
+    'none',
+    'timeout',
+    'cancelled',
+    'dependency_error',
+    'dependency_unavailable',
+    'missing',
+    'malformed',
+    'future',
+    'stale',
+    'redis_unavailable',
+  ],
+  healthProbeCacheNames: ['readiness', 'worker'],
+  healthProbeCacheEvents: ['hit', 'miss', 'in_flight', 'stale_success'],
+  healthProbeReadinessStatuses: ['ok', 'degraded', 'fail'],
+  healthProbeLifecycleStates: ['starting', 'ready', 'draining'],
+  healthProbeReadinessReasons: [
+    'none',
+    'database',
+    'redis',
+    'schema',
+    'audit_anchor',
+    'websocket_adapter',
+    'database_write',
+    'queue',
+    'lifecycle_starting',
+    'lifecycle_draining',
+  ],
+  healthProbeDurationBucketsMs: [5, 10, 25, 50, 100, 250, 500, 1_000, 2_000, 5_000],
   websocketEmitRoomKinds: ['staff', 'public', 'user', 'group', 'group-legacy', 'broadcast'],
   websocketRoomSetupFailureKinds: ['user', 'group'],
   loginSecurityEvents: [
@@ -48,6 +89,8 @@ export const metricCardinalityBudget = {
   httpSeries: 40_000,
   /** Aggregate bound for the time-bucketed Redis metric keys listed in this contract. */
   redisMetricKeys: 2_000,
+  /** Fixed upper bound for process-local health probe metric series. */
+  healthProbeSeries: 640,
   unmatchedRouteLabel: '__unmatched__',
   maximumRouteTemplateLength: 256,
 } as const;
@@ -61,6 +104,18 @@ export type WebsocketRoomSetupFailureKind =
 export type LoginSecurityMetricEvent = (typeof metricLabelValues.loginSecurityEvents)[number];
 export type AssetOperationsMetricEvent =
   (typeof metricLabelValues.assetOperationsEvents)[keyof typeof metricLabelValues.assetOperationsEvents];
+export type HealthProbeMetricName = (typeof metricLabelValues.healthProbeNames)[number];
+export type HealthProbeMetricOutcome = (typeof metricLabelValues.healthProbeOutcomes)[number];
+export type HealthProbeMetricErrorCategory =
+  (typeof metricLabelValues.healthProbeErrorCategories)[number];
+export type HealthProbeCacheName = (typeof metricLabelValues.healthProbeCacheNames)[number];
+export type HealthProbeCacheEvent = (typeof metricLabelValues.healthProbeCacheEvents)[number];
+export type HealthProbeReadinessStatus =
+  (typeof metricLabelValues.healthProbeReadinessStatuses)[number];
+export type HealthProbeLifecycleState =
+  (typeof metricLabelValues.healthProbeLifecycleStates)[number];
+export type HealthProbeReadinessReason =
+  (typeof metricLabelValues.healthProbeReadinessReasons)[number];
 
 const minuteSeconds = 60;
 
@@ -94,5 +149,38 @@ export function totalEstimatedRedisMetricKeys(): number {
   return Object.values(estimateRedisMetricKeyCardinality()).reduce(
     (total, count) => total + count,
     0,
+  );
+}
+
+/**
+ * Upper bound for the bounded, process-local health metric series. Histogram
+ * accounting includes finite buckets, +Inf, sum and count. The result and cache
+ * series are products of closed enum dimensions only; durations are observations,
+ * never labels.
+ */
+export function estimateHealthProbeSeriesCardinality(): number {
+  const probeResultSeries =
+    metricLabelValues.healthProbeNames.length *
+    metricLabelValues.healthProbeOutcomes.length *
+    metricLabelValues.healthProbeErrorCategories.length;
+  const durationHistogramSeries =
+    metricLabelValues.healthProbeNames.length *
+    (metricLabelValues.healthProbeDurationBucketsMs.length + 3);
+  const cacheSeries =
+    metricLabelValues.healthProbeCacheNames.length *
+    metricLabelValues.healthProbeCacheEvents.length;
+  // in-flight gauge, abandoned gauge and cancellation-request counter per probe.
+  const operationStateSeries = metricLabelValues.healthProbeNames.length * 3;
+  const readinessTransitionSeries =
+    metricLabelValues.healthProbeReadinessStatuses.length *
+    metricLabelValues.healthProbeLifecycleStates.length *
+    metricLabelValues.healthProbeReadinessReasons.length;
+
+  return (
+    probeResultSeries +
+    durationHistogramSeries +
+    cacheSeries +
+    operationStateSeries +
+    readinessTransitionSeries
   );
 }

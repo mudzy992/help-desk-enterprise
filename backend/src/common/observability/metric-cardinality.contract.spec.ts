@@ -1,4 +1,5 @@
 import {
+  estimateHealthProbeSeriesCardinality,
   estimateRedisMetricKeyCardinality,
   metricCardinalityBudget,
   metricLabelValues,
@@ -31,10 +32,31 @@ describe('metric cardinality contract', () => {
     );
   });
 
+  it('keeps process-local health probe metrics below their finite series budget', () => {
+    expect(estimateHealthProbeSeriesCardinality()).toBe(512);
+    expect(estimateHealthProbeSeriesCardinality()).toBeLessThanOrEqual(
+      metricCardinalityBudget.healthProbeSeries,
+    );
+    expect(metricLabelValues.healthProbeDurationBucketsMs).toEqual(
+      [...metricLabelValues.healthProbeDurationBucketsMs].sort((a, b) => a - b),
+    );
+    expect(new Set(metricLabelValues.healthProbeDurationBucketsMs).size).toBe(
+      metricLabelValues.healthProbeDurationBucketsMs.length,
+    );
+  });
+
   it('declares finite unique event and label dimensions', () => {
     const dimensions = [
       metricLabelValues.httpMethods,
       metricLabelValues.httpStatusClasses,
+      metricLabelValues.healthProbeNames,
+      metricLabelValues.healthProbeOutcomes,
+      metricLabelValues.healthProbeErrorCategories,
+      metricLabelValues.healthProbeCacheNames,
+      metricLabelValues.healthProbeCacheEvents,
+      metricLabelValues.healthProbeReadinessStatuses,
+      metricLabelValues.healthProbeLifecycleStates,
+      metricLabelValues.healthProbeReadinessReasons,
       metricLabelValues.websocketEmitRoomKinds,
       metricLabelValues.websocketRoomSetupFailureKinds,
       metricLabelValues.loginSecurityEvents,

@@ -26,6 +26,8 @@ test('the generated route manifest fits the central metric cardinality budget', 
   assert.equal(result.routeLabels, 515); // route templates + unmatched fallback
   assert.equal(result.httpSeries, 36_864);
   assert.equal(result.redisMetricKeys, 1_754);
+  assert.equal(result.healthProbeSeries, 512);
+  assert.equal(result.healthProbeSeries <= contract.metricCardinalityBudget.healthProbeSeries, true);
 });
 
 test('the route-label limit reserves one slot for unmatched requests', () => {

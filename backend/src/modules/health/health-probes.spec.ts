@@ -2,6 +2,7 @@ import { performance } from 'node:perf_hooks';
 import { workerHeartbeatIntervalMilliseconds } from '../integration-queue/worker-heartbeat.constants';
 import {
   CachedProbe,
+  classifyHealthProbeError,
   composeReadiness,
   evaluateWorkerHeartbeat,
   lifecycleBlockedReadiness,
@@ -15,8 +16,10 @@ import {
   withApplicationLifecycle,
   withTimeout,
   withWebsocketAdapterHealth,
+  workerHeartbeatTelemetryCategory,
   type ReadinessChecks,
 } from './health-probes';
+import { HealthProbeTelemetry } from './health-probe-telemetry';
 
 const healthyChecks: ReadinessChecks = {
   database: 'ok',
@@ -247,6 +250,40 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
       await rejection;
       expect(cancelled).toBe(1);
       expect(active).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps timeout classification when an abort-aware operation rejects on cancellation', async () => {
+    jest.useFakeTimers();
+    const logger = { log: jest.fn(), warn: jest.fn(), debug: jest.fn() };
+    const telemetry = new HealthProbeTelemetry({ logger, monotonicNow: () => 0 });
+
+    try {
+      const pending = probeReadiness({
+        pingDatabase: (signal) => new Promise<void>((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(Object.assign(new Error('cancelled by timeout'), { name: 'AbortError' }));
+          }, { once: true });
+        }),
+        pingRedis: () => Promise.resolve('PONG'),
+      }, telemetry);
+      const outcome = expect(pending).resolves.toMatchObject({ checks: { database: 'fail' } });
+      await jest.advanceTimersByTimeAsync(readinessTimeouts.databaseMs);
+      await outcome;
+
+      expect(telemetry.snapshot().probeResults).toContainEqual({
+        probe: 'database',
+        outcome: 'failure',
+        errorCategory: 'timeout',
+        count: 1,
+      });
+      expect(telemetry.snapshot()).toMatchObject({
+        inFlight: { database: 0 },
+        abandoned: { database: 0 },
+        cancellationRequests: { database: 1 },
+      });
     } finally {
       jest.useRealTimers();
     }
@@ -535,5 +572,167 @@ describe('health probes (2.7 §3, W1.10/BA-xcut-12)', () => {
     await expect(retry).resolves.toBe(2);
     expect(active).toBe(0);
     expect(maximumActive).toBe(1);
+  });
+
+  it('records probe categories and skipped dependent work without logging raw errors', async () => {
+    const logger = { log: jest.fn(), warn: jest.fn(), debug: jest.fn() };
+    const telemetry = new HealthProbeTelemetry({ logger, monotonicNow: () => 0 });
+    const rawDatabaseError = new Error('postgres://operator:secret@db.internal:5432/helpdesk');
+
+    await probeReadiness({
+      pingDatabase: () => Promise.reject(rawDatabaseError),
+      pingRedis: () => Promise.resolve('PONG'),
+      checkSchema: jest.fn(),
+      writeDatabase: jest.fn(),
+      writeQueue: jest.fn(),
+    }, telemetry);
+
+    expect(telemetry.snapshot().probeResults).toEqual(expect.arrayContaining([
+      { probe: 'database', outcome: 'failure', errorCategory: 'dependency_error', count: 1 },
+      { probe: 'redis', outcome: 'success', errorCategory: 'none', count: 1 },
+      { probe: 'schema', outcome: 'skipped', errorCategory: 'dependency_unavailable', count: 1 },
+      { probe: 'database_write', outcome: 'skipped', errorCategory: 'dependency_unavailable', count: 1 },
+      { probe: 'queue', outcome: 'success', errorCategory: 'none', count: 1 },
+    ]));
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toMatch(/operator|secret|db\.internal|5432/u);
+  });
+
+  it('records timeout cancellation and retains the abandoned gauge until work settles', async () => {
+    jest.useFakeTimers();
+    const logger = { log: jest.fn(), warn: jest.fn(), debug: jest.fn() };
+    const telemetry = new HealthProbeTelemetry({ logger, monotonicNow: () => 0 });
+    let signal: AbortSignal | undefined;
+    let settleWork!: () => void;
+    const work = new Promise<void>((resolve) => {
+      settleWork = resolve;
+    });
+
+    try {
+      const pending = probeReadiness({
+        pingDatabase: (currentSignal) => {
+          signal = currentSignal;
+          return work;
+        },
+        pingRedis: () => Promise.resolve('PONG'),
+      }, telemetry);
+      const outcome = expect(pending).resolves.toMatchObject({
+        status: 'fail',
+        checks: { database: 'fail', redis: 'ok' },
+      });
+      await jest.advanceTimersByTimeAsync(readinessTimeouts.databaseMs);
+      await outcome;
+
+      expect(signal?.aborted).toBe(true);
+      expect(telemetry.snapshot()).toMatchObject({
+        inFlight: { database: 1 },
+        abandoned: { database: 1 },
+        cancellationRequests: { database: 1 },
+      });
+      expect(telemetry.snapshot().probeResults).toContainEqual({
+        probe: 'database',
+        outcome: 'failure',
+        errorCategory: 'timeout',
+        count: 1,
+      });
+
+      settleWork();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(telemetry.snapshot()).toMatchObject({
+        inFlight: { database: 0 },
+        abandoned: { database: 0 },
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('distinguishes malformed, future, stale, missing and Redis heartbeat categories', () => {
+    const nowMs = Date.parse('2026-10-29T12:00:00.000Z');
+    const staleSeconds = 120;
+    const result = (lastHeartbeatAt: string | null) =>
+      evaluateWorkerHeartbeat({ lastHeartbeatAt, nowMs, staleSeconds });
+
+    expect(workerHeartbeatTelemetryCategory({ lastHeartbeatAt: null, nowMs }, result(null))).toBe('missing');
+    expect(workerHeartbeatTelemetryCategory({ lastHeartbeatAt: 'not-a-date', nowMs }, result('not-a-date'))).toBe('malformed');
+    const future = new Date(nowMs + workerHeartbeatFutureSkewToleranceMs + 1).toISOString();
+    expect(workerHeartbeatTelemetryCategory({ lastHeartbeatAt: future, nowMs }, result(future))).toBe('future');
+    const stale = new Date(nowMs - 121_000).toISOString();
+    expect(workerHeartbeatTelemetryCategory({ lastHeartbeatAt: stale, nowMs }, result(stale))).toBe('stale');
+    expect(workerHeartbeatTelemetryCategory(
+      { lastHeartbeatAt: null, nowMs },
+      { status: 'fail', reason: 'redis_unavailable', heartbeatAgeSeconds: null },
+    )).toBe('redis_unavailable');
+    expect(classifyHealthProbeError(Object.assign(new Error('secret'), { name: 'AbortError' }))).toBe('cancelled');
+    expect(classifyHealthProbeError(Object.assign(new Error('pool timeout'), { code: 'P2024' }))).toBe('timeout');
+    expect(classifyHealthProbeError(Object.assign(new Error('query timeout'), {
+      code: 'P2010',
+      meta: { code: '57014', message: 'sensitive database detail' },
+    }))).toBe('timeout');
+    expect(classifyHealthProbeError(Object.assign(new Error('socket timeout'), { code: 'ETIMEDOUT' }))).toBe('timeout');
+    expect(classifyHealthProbeError(Object.assign(new Error('cancelled'), { code: 'ECANCELED' }))).toBe('cancelled');
+    expect(classifyHealthProbeError(new Error('raw dependency details'))).toBe('dependency_error');
+  });
+
+  it('records cache hits and a successful in-flight probe that outlives its TTL', async () => {
+    let clock = 0;
+    const telemetry = new HealthProbeTelemetry({
+      logger: { log: jest.fn(), warn: jest.fn(), debug: jest.fn() },
+      monotonicNow: () => clock,
+    });
+    const healthyCache = new CachedProbe(
+      async () => ({ status: 'ok' }),
+      100,
+      () => clock,
+      () => 0,
+      { telemetry, cacheName: 'readiness' },
+    );
+    await healthyCache.get();
+    await healthyCache.get();
+
+    let resolveWorker!: (value: { status: 'ok' }) => void;
+    const workerWork = new Promise<{ status: 'ok' }>((resolve) => {
+      resolveWorker = resolve;
+    });
+    const workerCache = new CachedProbe(
+      () => workerWork,
+      100,
+      () => clock,
+      () => 0,
+      { telemetry, cacheName: 'worker' },
+    );
+    const firstWorkerRead = workerCache.get();
+    clock = 101;
+    const overlappingWorkerRead = workerCache.get();
+    expect(overlappingWorkerRead).toBe(firstWorkerRead);
+    resolveWorker({ status: 'ok' });
+    await Promise.all([firstWorkerRead, overlappingWorkerRead]);
+
+    let resolveDegraded!: (value: { status: 'degraded' }) => void;
+    const degradedWork = new Promise<{ status: 'degraded' }>((resolve) => {
+      resolveDegraded = resolve;
+    });
+    const degradedCache = new CachedProbe(
+      () => degradedWork,
+      100,
+      () => clock,
+      () => 0,
+      { telemetry, cacheName: 'readiness' },
+    );
+    const firstDegradedRead = degradedCache.get();
+    clock = 202;
+    const overlappingDegradedRead = degradedCache.get();
+    resolveDegraded({ status: 'degraded' });
+    await Promise.all([firstDegradedRead, overlappingDegradedRead]);
+
+    expect(telemetry.snapshot().cacheEvents).toEqual([
+      { cache: 'readiness', event: 'miss', count: 2 },
+      { cache: 'readiness', event: 'hit', count: 1 },
+      { cache: 'worker', event: 'miss', count: 1 },
+      { cache: 'worker', event: 'in_flight', count: 1 },
+      { cache: 'worker', event: 'stale_success', count: 1 },
+      { cache: 'readiness', event: 'in_flight', count: 1 },
+      { cache: 'readiness', event: 'stale_success', count: 1 },
+    ]);
   });
 });
