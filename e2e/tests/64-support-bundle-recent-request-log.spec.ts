@@ -16,6 +16,26 @@ type RunScopedSuperAdmin = {
   readonly client: ApiClient;
 };
 
+type OrganizationalUnitNode = {
+  readonly id: string;
+  readonly children?: readonly OrganizationalUnitNode[];
+};
+
+async function firstOrganizationalUnitId(admin: ApiClient): Promise<string> {
+  const tree = await admin.requestJson<
+    OrganizationalUnitNode | readonly OrganizationalUnitNode[]
+  >("/organizational-units/tree");
+  const roots = Array.isArray(tree) ? tree : [tree];
+  const pending = [...roots];
+  while (pending.length > 0) {
+    const node = pending.shift();
+    if (node === undefined) break;
+    if (node.id.length > 0) return node.id;
+    pending.push(...(node.children ?? []));
+  }
+  throw new Error("[e2e] no organizational unit is available for the temporary SuperAdmin");
+}
+
 /**
  * Support-bundle frequency admission is deliberately keyed by actor. Using the
  * shared E2E SuperAdmin made this spec fail on a second CI/dispatch run inside
@@ -27,6 +47,7 @@ async function createRunScopedSuperAdmin(
 ): Promise<RunScopedSuperAdmin> {
   const suffix = randomUUID();
   const email = `e2e.support-bundle-${suffix}@example.com`;
+  const organizationalUnitId = await firstOrganizationalUnitId(admin);
   assertDisposableTestAccount(email, "create a run-scoped SuperAdmin");
   const created = await admin.requestJson<{ readonly user: { readonly id: string } }>(
     "/users",
@@ -36,6 +57,7 @@ async function createRunScopedSuperAdmin(
         displayName: `E2E Support Bundle ${suffix}`,
         email,
         roleKey: "SUPER_ADMIN",
+        organizationalUnitId,
       }),
     },
   );
