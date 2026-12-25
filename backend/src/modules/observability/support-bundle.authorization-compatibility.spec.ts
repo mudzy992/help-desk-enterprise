@@ -48,6 +48,9 @@ describe('support bundle authorization compatibility', () => {
         switchToHttp: () => ({
           getRequest: () => ({
             [AUTHENTICATED_PRINCIPAL_REQUEST_KEY]: createPrincipal('local-admin'),
+            // A caller-supplied marker is not recent-authentication proof and
+            // cannot upgrade this role to SuperAdmin.
+            headers: { 'x-step-up-token': 'forged-client-value' },
           }),
         }),
         getHandler: () => SupportBundleController.prototype.download,

@@ -102,6 +102,65 @@ describe('RecentRequestLogStore (W1.20, BA-xcut-28)', () => {
     ]);
   });
 
+  it('streams a large recent-log window through fixed-size keyset pages', async () => {
+    const rows = Array.from({ length: 600 }, (_, index) => ({
+      id: `log-${String(index).padStart(4, '0')}`,
+      createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)),
+      level: 'warn',
+      context: 'RequestMetrics',
+      message: `synthetic log ${index}`,
+      requestId: `request-${index}`,
+    }));
+    const pageSizes: number[] = [];
+    let queryCount = 0;
+    const streamedFindMany = jest.fn(async (query: {
+      readonly skip?: number;
+      readonly take: number;
+      readonly where?: { readonly AND?: readonly unknown[] };
+    }) => {
+      queryCount += 1;
+      if (query.skip !== undefined) {
+        expect(query.skip).toBe(49_999);
+        return [];
+      }
+      pageSizes.push(query.take);
+      expect(query.where?.AND).toEqual(expect.arrayContaining([expect.any(Object)]));
+      const offset = (queryCount - 2) * 256;
+      return rows.slice(offset, offset + query.take);
+    });
+    const transaction = {
+      recentRequestLog: { findMany: streamedFindMany },
+    };
+
+    const exported = [];
+    for await (const item of store.streamSince(
+      new Date('2025-12-31T00:00:00.000Z'),
+      transaction as never,
+    )) {
+      exported.push(item);
+    }
+
+    expect(exported).toHaveLength(rows.length);
+    expect(exported[0]?.requestId).toBe(rows[0]?.requestId);
+    expect(exported.at(-1)?.requestId).toBe(rows.at(-1)?.requestId);
+    expect(pageSizes).toEqual([256, 256, 256, 256]);
+    expect(queryCount).toBe(5);
+  });
+
+  it('cancels a recent-log page read before querying after disconnect', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('request disconnected'));
+    const streamedFindMany = jest.fn();
+    const stream = store.streamSince(
+      new Date('2025-12-31T00:00:00.000Z'),
+      { recentRequestLog: { findMany: streamedFindMany } } as never,
+      controller.signal,
+    );
+
+    await expect(stream.next()).rejects.toThrow('request disconnected');
+    expect(streamedFindMany).not.toHaveBeenCalled();
+  });
+
   it('retries a failed database batch without losing queued entries', async () => {
     createMany.mockRejectedValueOnce(new Error('database unavailable'));
     store.append(entry('survives retry'));

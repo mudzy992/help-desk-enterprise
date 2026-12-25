@@ -77,6 +77,12 @@ Nema distributed/single-instance locka, concurrency semafora, request timeouta n
 
 Ovo treba premjestiti u bounded worker job sa jednom aktivnom generacijom po tenant/deploymentu, cursor streamovima, per-part/total byte limitima, abortom, progressom, encrypted object storageom, kratkim TTL-om i jednokratnim preuzimanjem. API proces ne smije kompresovati globalni dataset u memoriji.
 
+### Napredak W9.15 (2026-10-29; prihvatanje nije završeno)
+
+Lokalna W9.15 izmjena zamjenjuje in-memory ZIP `Buffer` putanju sa `archiver` izlazom u privatni privremeni fajl i streamanim HTTP odgovorom. Snimak konfiguracije, audit export i recent-log zapisi čitaju se kroz ograničene stranice; čitanja konfiguracije/kataloga/audita/zapisa koriste `RepeatableRead` transakciju, a prekid/greška uništava djelimičnu arhivu i pokreće cleanup. Sintetički test sa 6.000 usluga provjerava stranice do 128 redova, potpun JSON izlaz i catalog hash; arhiva se vraća kao `Readable`, ne kao `Buffer`.
+
+Nakon remote reconciliation, Faza 0 je ponovo pregledana: dnevni full CI `51746500559` i post-merge master CI nakon W9.14 `51768141535` su zeleni. Lokalno su prošli build, lint, wiring (`99 controllera / 642 ruta`), traceability (`700/700`), fokusirana safety matrica (**10 suiteova / 30 testova**) i integration-harness guard (**35/35**). Dodan je izolovani real-PostgreSQL acceptance spec sa 6.000 katalog redova u CI runner; lokalno je spec preskočen jer `PRIVACY_IT_DATABASE_URL` nije postavljen. Final-head PR CI/Perf i stvarni PostgreSQL rezultat na W9.15 SHA-u još čekaju, pa `BA-obs-01` ostaje otvoren. Spool koristi deployment `tmpdir` i zato zavisi od filesystem-backed prostora; ova izmjena ne dokazuje limit disk-kapaciteta, mjerenje production RSS-a ni concurrency/size/time kontrole koje pripadaju `BA-obs-02`.
+
 ## 5. Recent logs i redakcija
 
 `RequestContextLogger` kopira svaku logger poruku u `RecentRequestLogBuffer`:

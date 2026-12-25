@@ -10,18 +10,18 @@ import type {
 } from './observability.types';
 
 export function listSupportBundleParts(input: {
-  readonly configSnapshotJson: string | null;
-  readonly auditExportJson: string | null;
-  readonly recentLogsJsonl: string | null;
+  readonly includeConfigSnapshot: boolean;
+  readonly includeAuditExport: boolean;
+  readonly includeRecentLogs: boolean;
 }): readonly string[] {
   const parts = [supportBundleManifestFileName];
-  if (input.configSnapshotJson !== null) {
+  if (input.includeConfigSnapshot) {
     parts.push(supportBundleConfigSnapshotFileName);
   }
-  if (input.auditExportJson !== null) {
+  if (input.includeAuditExport) {
     parts.push(supportBundleAuditExportFileName);
   }
-  if (input.recentLogsJsonl !== null) {
+  if (input.includeRecentLogs) {
     parts.push(supportBundleRecentLogsFileName);
   }
   return parts;

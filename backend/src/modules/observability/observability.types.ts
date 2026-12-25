@@ -1,3 +1,5 @@
+import type { Readable } from 'node:stream';
+
 export type SupportBundleConfiguration = {
   readonly auditRetentionDays: number;
   readonly requestLogRetentionDays: number;
@@ -24,5 +26,6 @@ export type SupportBundleManifest = {
 export type SupportBundleArchive = {
   readonly fileName: string;
   readonly contentType: string;
-  readonly buffer: Buffer;
+  readonly stream: Readable;
+  readonly cleanup: () => Promise<void>;
 };

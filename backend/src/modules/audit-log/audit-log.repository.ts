@@ -4,6 +4,8 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import type { AuditLogRecord } from './audit-log.types';
 import type { AuditChainStart } from './verify-audit-log-chain';
 
+type AuditLogSnapshotReadClient = Pick<Prisma.TransactionClient, 'auditLog'>;
+
 @Injectable()
 export class AuditLogRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -96,6 +98,54 @@ export class AuditLogRepository {
       take,
     });
     return records.map(toAuditLogRecord).reverse();
+  }
+
+  async findRecentSnapshotStart(
+    take: number,
+    client: AuditLogSnapshotReadClient = this.prisma,
+  ): Promise<{ readonly createdAt: Date; readonly id: string } | null> {
+    const [row] = await client.auditLog.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: take - 1,
+      take: 1,
+      select: { createdAt: true, id: true },
+    });
+    return row ?? null;
+  }
+
+  async listRecentSnapshotPage(input: {
+    readonly start: { readonly createdAt: Date; readonly id: string } | null;
+    readonly after: { readonly createdAt: Date; readonly id: string } | null;
+    readonly take: number;
+    readonly client?: AuditLogSnapshotReadClient;
+  }): Promise<readonly AuditLogRecord[]> {
+    const client = input.client ?? this.prisma;
+    const filters: Prisma.AuditLogWhereInput[] = [];
+    if (input.start !== null) {
+      filters.push({
+        OR: [
+          { createdAt: { gt: input.start.createdAt } },
+          {
+            createdAt: input.start.createdAt,
+            id: { gte: input.start.id },
+          },
+        ],
+      });
+    }
+    if (input.after !== null) {
+      filters.push({
+        OR: [
+          { createdAt: { gt: input.after.createdAt } },
+          { createdAt: input.after.createdAt, id: { gt: input.after.id } },
+        ],
+      });
+    }
+    const records = await client.auditLog.findMany({
+      ...(filters.length === 0 ? {} : { where: { AND: filters } }),
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: input.take,
+    });
+    return records.map(toAuditLogRecord);
   }
 
   async listChainPage(input: {

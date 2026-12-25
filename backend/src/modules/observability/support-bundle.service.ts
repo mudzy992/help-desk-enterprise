@@ -1,14 +1,17 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '../../generated/prisma/client';
+import { Readable } from 'node:stream';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RecentRequestLogStore } from '../../common/request-context/recent-request-log.store';
 import { AuditLogService } from '../audit-log/audit-log.service';
-import { collectConfigSnapshot } from '../config-versioning/collect-config-snapshot';
-import { configVersioningScopeValues } from '../config-versioning/config-versioning.constants';
+import { mergeSettingRecords } from '../config-versioning/serialize-config-snapshot';
 import { SettingsService } from '../settings/settings.service';
+import type { SettingValue } from '../settings/settings.types';
 import { ObservabilityConfigurationLoader } from './observability-configuration.loader';
 import { observabilityErrorCodes } from './observability.constants';
 import { ObservabilityError } from './observability.error';
 import { buildSupportBundleArchive } from './build-support-bundle-archive';
+import { createSupportBundleConfigSnapshotStream } from './stream-support-bundle-config-snapshot';
 import {
   createSupportBundleManifest,
   listSupportBundleParts,
@@ -32,6 +35,7 @@ export class SupportBundleService {
   async createArchive(input: {
     readonly actorUserId: string;
     readonly requestId: string;
+    readonly signal?: AbortSignal;
   }): Promise<SupportBundleArchive> {
     const configuration = await this.configurationLoader.load();
     if (!configuration.supportBundleEnabled) {
@@ -40,75 +44,125 @@ export class SupportBundleService {
     this.requestLogStore.setRetentionDays(
       configuration.requestLogRetentionDays,
     );
+    throwIfAborted(input.signal);
+
     const generatedAt = new Date();
-    const configSnapshotJson = await this.readConfigSnapshot(configuration);
-    const auditExportJson = await this.readAuditExport(configuration);
-    const recentLogsJsonl = await this.readRecentLogs(
-      configuration,
-      generatedAt,
-    );
     const parts = listSupportBundleParts({
-      configSnapshotJson,
-      auditExportJson,
-      recentLogsJsonl,
+      includeConfigSnapshot: configuration.includeConfigSnapshot,
+      includeAuditExport: configuration.includeAuditExport,
+      includeRecentLogs: configuration.includeRecentLogs,
     });
-    const archive = await buildSupportBundleArchive({
-      generatedAt,
-      manifest: createSupportBundleManifest({
-        generatedAt,
-        requestId: input.requestId,
+
+    if (configuration.includeRecentLogs) {
+      await this.requestLogStore.prepareSnapshot();
+    }
+
+    const settings = configuration.includeConfigSnapshot
+      ? await this.readSettingsSnapshot()
+      : null;
+    throwIfAborted(input.signal);
+
+    const archiveHolder: { current?: SupportBundleArchive } = {};
+    try {
+      const archive = await this.prisma.$transaction(
+        async (transaction) => {
+          throwIfAborted(input.signal);
+          const configSnapshotJson =
+            settings === null
+              ? null
+              : createSupportBundleConfigSnapshotStream({
+                  prisma: transaction,
+                  settings,
+                  capturedAt: generatedAt,
+                  signal: input.signal,
+                });
+          const auditExportJson = configuration.includeAuditExport
+            ? this.auditLogService.streamSnapshotExportJson(
+                transaction,
+                input.signal,
+              )
+            : null;
+          const recentLogsJsonl = configuration.includeRecentLogs
+            ? this.streamRecentLogs(configuration, generatedAt, transaction, input.signal)
+            : null;
+
+          const archive = await buildSupportBundleArchive({
+            generatedAt,
+            manifest: createSupportBundleManifest({
+              generatedAt,
+              requestId: input.requestId,
+              actorUserId: input.actorUserId,
+              configuration,
+              parts,
+            }),
+            configSnapshotJson,
+            auditExportJson,
+            recentLogsJsonl,
+            signal: input.signal,
+          });
+          archiveHolder.current = archive;
+          throwIfAborted(input.signal);
+          return archive;
+        },
+        {
+          isolationLevel: 'RepeatableRead',
+          maxWait: 15_000,
+          timeout: 300_000,
+        },
+      );
+      throwIfAborted(input.signal);
+      await recordSupportBundleAudit(this.prisma, {
         actorUserId: input.actorUserId,
-        configuration,
+        requestId: input.requestId,
         parts,
-      }),
-      configSnapshotJson,
-      auditExportJson,
-      recentLogsJsonl,
-    });
-    await recordSupportBundleAudit(this.prisma, {
-      actorUserId: input.actorUserId,
-      requestId: input.requestId,
-      parts,
-    });
-    return archive;
-  }
-
-  private async readConfigSnapshot(
-    configuration: SupportBundleConfiguration,
-  ): Promise<string | null> {
-    if (!configuration.includeConfigSnapshot) {
-      return null;
+      });
+      return archive;
+    } catch (error) {
+      if (archiveHolder.current !== undefined) {
+        await archiveHolder.current.cleanup();
+      }
+      throw error;
     }
-    const snapshot = await collectConfigSnapshot(
-      this.prisma,
-      this.settingsService,
-      configVersioningScopeValues,
-    );
-    return `${JSON.stringify(snapshot, null, 2)}\n`;
   }
 
-  private async readAuditExport(
-    configuration: SupportBundleConfiguration,
-  ): Promise<string | null> {
-    if (!configuration.includeAuditExport) {
-      return null;
-    }
-    return this.auditLogService.snapshotExportJson();
+  private async readSettingsSnapshot(): Promise<
+    Readonly<Record<string, SettingValue>>
+  > {
+    const [publicSettings, privateSettings] = await Promise.all([
+      this.settingsService.getPublicSettings(),
+      this.settingsService.getPrivateSettings(),
+    ]);
+    return mergeSettingRecords(publicSettings, privateSettings);
   }
 
-  private async readRecentLogs(
+  private streamRecentLogs(
     configuration: SupportBundleConfiguration,
     generatedAt: Date,
-  ): Promise<string | null> {
-    if (!configuration.includeRecentLogs) {
-      return null;
-    }
+    transaction: Prisma.TransactionClient,
+    signal: AbortSignal | undefined,
+  ): Readable {
     const since = new Date(
       generatedAt.getTime() - configuration.recentLogsMinutes * 60_000,
     );
-    const lines = (await this.requestLogStore.listSince(since)).map((entry) =>
-      JSON.stringify(entry),
+    const entries = this.requestLogStore.streamSince(
+      since,
+      transaction,
+      signal,
     );
-    return lines.length === 0 ? '' : `${lines.join('\n')}\n`;
+    async function* lines(): AsyncGenerator<string> {
+      for await (const entry of entries) {
+        throwIfAborted(signal);
+        yield `${JSON.stringify(entry)}\n`;
+      }
+    }
+    return Readable.from(lines(), { objectMode: false });
+  }
+}
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new Error('Support bundle generation was cancelled');
   }
 }

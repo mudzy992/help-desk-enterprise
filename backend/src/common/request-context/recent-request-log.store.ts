@@ -4,6 +4,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleInit,
 } from '@nestjs/common';
+import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { recentRequestLogMaxEntries } from './request-context.constants';
 import type { RecentRequestLogEntry } from './recent-request-log.types';
@@ -20,6 +21,11 @@ type StoredRecentRequestLogEntry = {
 const writeBatchSize = 250;
 const flushIntervalMs = 1_000;
 const maintenanceIntervalMs = 60_000;
+const readPageSize = 256;
+type RecentRequestLogReadClient = Pick<
+  Prisma.TransactionClient,
+  'recentRequestLog'
+>;
 
 /**
  * Bounded write-behind persistence for the sanitized support-bundle log stream.
@@ -73,9 +79,13 @@ export class RecentRequestLogStore
     this.retentionDays = retentionDays;
   }
 
-  async listSince(since: Date): Promise<readonly RecentRequestLogEntry[]> {
+  async prepareSnapshot(): Promise<void> {
     await this.flush();
     await this.pruneExpiredAndExcess();
+  }
+
+  async listSince(since: Date): Promise<readonly RecentRequestLogEntry[]> {
+    await this.prepareSnapshot();
     const rows = await this.prisma.recentRequestLog.findMany({
       where: { createdAt: { gte: since } },
       // Prefer the newest rows before applying the safety cap. An ascending
@@ -91,6 +101,69 @@ export class RecentRequestLogStore
       message: row.message,
       requestId: row.requestId,
     }));
+  }
+
+  async *streamSince(
+    since: Date,
+    client: RecentRequestLogReadClient,
+    signal?: AbortSignal,
+  ): AsyncGenerator<RecentRequestLogEntry> {
+    assertNotAborted(signal);
+    const [start] = await client.recentRequestLog.findMany({
+      where: { createdAt: { gte: since } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: recentRequestLogMaxEntries - 1,
+      take: 1,
+      select: { createdAt: true, id: true },
+    });
+    const startRow = start ?? null;
+    let after: { readonly createdAt: Date; readonly id: string } | null = null;
+    let emitted = 0;
+    while (emitted < recentRequestLogMaxEntries) {
+      assertNotAborted(signal);
+      const filters: Prisma.RecentRequestLogWhereInput[] = [
+        { createdAt: { gte: since } },
+      ];
+      if (startRow !== null) {
+        filters.push({
+          OR: [
+            { createdAt: { gt: startRow.createdAt } },
+            {
+              createdAt: startRow.createdAt,
+              id: { gte: startRow.id },
+            },
+          ],
+        });
+      }
+      if (after !== null) {
+        filters.push({
+          OR: [
+            { createdAt: { gt: after.createdAt } },
+            { createdAt: after.createdAt, id: { gt: after.id } },
+          ],
+        });
+      }
+      const page = await client.recentRequestLog.findMany({
+        where: { AND: filters },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: Math.min(readPageSize, recentRequestLogMaxEntries - emitted),
+      });
+      assertNotAborted(signal);
+      if (page.length === 0) return;
+      for (const row of page) {
+        yield {
+          timestamp: row.createdAt.toISOString(),
+          level: row.level as RecentRequestLogEntry['level'],
+          context: row.context,
+          message: row.message,
+          requestId: row.requestId,
+        };
+        emitted += 1;
+      }
+      const last = page.at(-1);
+      if (last === undefined) return;
+      after = { createdAt: last.createdAt, id: last.id };
+    }
   }
 
   async flush(): Promise<void> {
@@ -180,5 +253,13 @@ export class RecentRequestLogStore
       // Retention cleanup is retried on the next maintenance interval. Failed
       // pruning does not turn a successful log write into a logging failure.
     }
+  }
+}
+
+function assertNotAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new Error('Recent request log export was cancelled');
   }
 }
