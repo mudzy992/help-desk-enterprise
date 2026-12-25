@@ -5,6 +5,8 @@ import type { AuthenticatedHttpRequest } from '../authentication/authenticated-r
 import { AUTHENTICATED_PRINCIPAL_REQUEST_KEY } from '../authentication/authenticated-request';
 import { SupportBundleController } from './support-bundle.controller';
 import type { SupportBundleArchive } from './observability.types';
+import { observabilityErrorCodes } from './observability.constants';
+import { ObservabilityError } from './observability.error';
 
 describe('SupportBundleController download lifecycle', () => {
   it('aborts generation when the client disconnects before the response starts', async () => {
@@ -41,6 +43,39 @@ describe('SupportBundleController download lifecycle', () => {
 
     await expect(download).rejects.toThrow('Support bundle download was disconnected');
     expect(signal?.aborted).toBe(true);
+  });
+
+  it('returns a neutral rate-limit response with Retry-After', async () => {
+    const request = Object.assign(new EventEmitter(), {
+      headers: {},
+      [AUTHENTICATED_PRINCIPAL_REQUEST_KEY]: {
+        subjectId: 'super-admin',
+        email: 'admin@example.com',
+        displayName: 'Admin',
+        isLocalOnly: true,
+      },
+    }) as unknown as AuthenticatedHttpRequest & Request;
+    const response = Object.assign(new EventEmitter(), {
+      writableEnded: false,
+      headersSent: false,
+      setHeader: jest.fn(),
+    }) as unknown as Response;
+    const createArchive = jest
+      .fn()
+      .mockRejectedValue(
+        new ObservabilityError(observabilityErrorCodes.rateLimited, 90),
+      );
+    const controller = new SupportBundleController({ createArchive } as never);
+
+    await expect(controller.download(request, response)).rejects.toMatchObject({
+      status: 429,
+      response: expect.objectContaining({
+        code: observabilityErrorCodes.rateLimited,
+        details: { retryAfterSeconds: 90 },
+      }),
+    });
+    expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(response.setHeader).toHaveBeenCalledWith('Retry-After', '90');
   });
 
   it('returns a StreamableFile backed by the archive stream', async () => {

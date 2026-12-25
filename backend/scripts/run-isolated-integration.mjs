@@ -100,6 +100,8 @@ export const integrationSpecs = Object.freeze([
   "src/common/request-context/recent-request-log.store.integration.spec.ts",
   // W9.15 (BA-obs-01): PostgreSQL-backed 6,000-row support bundle is page-serialized into a valid ZIP.
   "src/modules/observability/support-bundle-large-synthetic.integration.spec.ts",
+  // W9.16 (BA-obs-02): real Redis proves cross-replica export admission, cooldown, and bounded quota cardinality.
+  "src/modules/observability/support-bundle-admission.integration.spec.ts",
   "src/common/bulk-command/bulk-command.integration.spec.ts",
   "src/common/storage-write/storage-write.integration.spec.ts",
   "src/common/cache-invalidation/cache-invalidation.integration.spec.ts",

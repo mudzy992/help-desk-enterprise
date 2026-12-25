@@ -115,6 +115,7 @@ describe('GlobalHttpPolicyModule', () => {
 
     expect(providerNames).toContain('GlobalHttpRateLimitMiddleware');
     expect(exports).toContain('GlobalHttpRateLimitMiddleware');
+    expect(exports).toContain(String(globalHttpRateLimitTokens.configuration));
   });
 
   it('resolves feature dependencies through explicit module exports', () => {

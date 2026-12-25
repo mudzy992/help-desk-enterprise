@@ -22,6 +22,7 @@ import { getRequestId } from '../../common/request-context/request-context.stora
 import { resolveRequestId } from '../../common/request-context/resolve-request-id';
 import { readSettingsActorUserId } from '../settings/read-settings-actor-user-id';
 import { mapObservabilityError } from './map-observability-error';
+import { ObservabilityError } from './observability.error';
 import { SupportBundleService } from './support-bundle.service';
 
 @Controller('support-bundle')
@@ -73,7 +74,7 @@ export class SupportBundleController {
 
       const cleanup = (): void => {
         detachRequestListeners();
-        void archive.cleanup();
+        void archive.cleanup().catch(() => undefined);
       };
       response.once('finish', cleanup);
       response.once('close', () => {
@@ -92,6 +93,15 @@ export class SupportBundleController {
       });
     } catch (error) {
       detachRequestListeners();
+      if (!response.headersSent && typeof response.setHeader === 'function') {
+        response.setHeader('Cache-Control', 'no-store');
+        if (
+          error instanceof ObservabilityError &&
+          error.retryAfterSeconds !== undefined
+        ) {
+          response.setHeader('Retry-After', String(error.retryAfterSeconds));
+        }
+      }
       throw mapObservabilityError(error);
     }
   }

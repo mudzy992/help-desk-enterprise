@@ -25,7 +25,7 @@ export const GLOBAL_HTTP_PROVIDER_MANIFEST = [
     GlobalHttpRateLimiter,
     GlobalHttpRateLimitMiddleware,
   ],
-  exports: [GlobalHttpRateLimitMiddleware],
+  exports: [GlobalHttpRateLimitMiddleware, globalHttpRateLimitTokens.configuration],
 })
 export class GlobalHttpPolicyModule {}
 `;

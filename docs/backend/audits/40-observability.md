@@ -85,6 +85,10 @@ Nakon remote reconciliation, Faza 0 je ponovo pregledana: dnevni full CI `517465
 
 `BA-obs-01` je zatvoren samo za bounded generation opseg ovog paketa. Spool koristi deployment `tmpdir` i zato zavisi od filesystem-backed prostora; ova izmjena ne dokazuje limit disk-kapaciteta ni mjerenje production RSS-a i ne zatvara concurrency/size/time kontrole iz `BA-obs-02`. `BA-obs-02`–`BA-obs-18` i audit 40 §18 ostaju otvoreni/izvan W9.15 acceptancea; detalji i testne granice su u [paketu 510](../implementation/510-w915-ba-obs-01-bounded-support-bundle.md).
 
+### Napredak W9.16 (`BA-obs-02`; acceptance još otvoren)
+
+Faza 0 je završena; implementacija deployment-wide Redis admission/lease, deployment cooldown i per-actor windowa, source/archive byte caps, monotonic deadline i abort cleanup je u toku. Lokalni cross-replica integration test sa stvarnim Redisom 7.4.2 prolazi 2/2 preko dva odvojena klijenta; focused observability run prolazi 8 suiteova / 31 test. PostgreSQL-backed W9.15 large-synthetic integration ostaje lokalno preskočen, a final-head GitHub CI/PR integration još nije acceptance dokaz. Kode-level limiti ne predstavljaju production RSS ili tmp-volume capacity guarantee; `tmpdir` i crash-stale artifacts ostaju deployment granice. Vidi [checkpoint paket 511](../implementation/511-w916-ba-obs-02-bounded-support-bundle-admission.md); `BA-obs-02` ostaje otvoren do obaveznih acceptance gateova.
+
 ## 5. Recent logs i redakcija
 
 `RequestContextLogger` kopira svaku logger poruku u `RecentRequestLogBuffer`:
