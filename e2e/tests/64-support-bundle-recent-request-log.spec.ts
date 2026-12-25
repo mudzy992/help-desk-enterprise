@@ -1,15 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import JSZip from "jszip";
-import {
-  generateActorPassword,
-  readRecordedActorPassword,
-} from "../helpers/actor-passwords";
+import { generateActorPassword } from "../helpers/actor-passwords";
 import { ApiClient } from "../helpers/api-client";
 import { assertDisposableTestAccount } from "../helpers/disposable-account";
 import { requireE2ETargetAttestation } from "../helpers/e2e-target-attestation";
 import { readE2EEnvironment } from "../helpers/environment";
-import { restoreTestActorPassword } from "../helpers/provision-test-actors";
 
 type RunScopedSuperAdmin = {
   readonly userId: string;
@@ -49,33 +45,59 @@ async function createRunScopedSuperAdmin(
   const email = `e2e.support-bundle-${suffix}@example.com`;
   const organizationalUnitId = await firstOrganizationalUnitId(admin);
   assertDisposableTestAccount(email, "create a run-scoped SuperAdmin");
-  const created = await admin.requestJson<{ readonly user: { readonly id: string } }>(
-    "/users",
-    {
-      method: "POST",
-      body: JSON.stringify({
-        displayName: `E2E Support Bundle ${suffix}`,
-        email,
-        roleKey: "SUPER_ADMIN",
-        organizationalUnitId,
-      }),
-    },
-  );
+  const created = await admin.requestJson<{
+    readonly user: { readonly id: string };
+    readonly temporaryPassword: string | null;
+    readonly temporaryPasswordDelivery: "ui" | "email";
+  }>("/users", {
+    method: "POST",
+    body: JSON.stringify({
+      displayName: `E2E Support Bundle ${suffix}`,
+      email,
+      roleKey: "ADMIN",
+      organizationalUnitId,
+    }),
+  });
+  const userId = created.user.id;
 
   try {
-    const candidatePassword = generateActorPassword();
-    await restoreTestActorPassword(admin, {
-      userId: created.user.id,
-      email,
-      password: candidatePassword,
+    if (created.temporaryPassword === null) {
+      throw new Error(
+        `[e2e] temporary password for ${email} was delivered by email ` +
+          `(delivery=${created.temporaryPasswordDelivery}); expected UI delivery for example.com`,
+      );
+    }
+    const password = generateActorPassword();
+    const temporaryLogin = await new ApiClient().requestJson<{
+      readonly status?: string;
+      readonly passwordChangeToken?: string;
+    }>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password: created.temporaryPassword }),
     });
-    const password = readRecordedActorPassword(email) ?? candidatePassword;
+    if (
+      temporaryLogin.status !== "MUST_CHANGE_PASSWORD" ||
+      temporaryLogin.passwordChangeToken === undefined
+    ) {
+      throw new Error(`[e2e] expected forced password change for ${email}`);
+    }
+    const passwordChange = new ApiClient();
+    passwordChange.setBearerToken(temporaryLogin.passwordChangeToken);
+    await passwordChange.requestJson("/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ newPassword: password }),
+    });
+
+    await admin.requestJson(`/users/${userId}/roles`, {
+      method: "POST",
+      body: JSON.stringify({ roleKey: "SUPER_ADMIN" }),
+    });
     const client = new ApiClient();
     await client.login(email, password);
-    return { userId: created.user.id, client };
+    return { userId, client };
   } catch (error) {
     try {
-      await deleteRunScopedSuperAdmin(admin, created.user.id);
+      await deleteRunScopedSuperAdmin(admin, userId);
     } catch (cleanupError) {
       console.error(
         `[e2e] temporary SuperAdmin cleanup also failed: ${errorMessage(cleanupError)}`,
