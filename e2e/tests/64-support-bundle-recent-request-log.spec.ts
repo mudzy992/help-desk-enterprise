@@ -141,7 +141,7 @@ test("support bundle includes recent logs from the shared durable store", async 
 
   const actor = await createRunScopedSuperAdmin(admin);
   try {
-    const requestId = randomUUID();
+    const requestId = `w917-request-id-canary-${randomUUID()}`;
     const health = await actor.client.request("/health", {
       headers: { "x-request-id": requestId },
     });
@@ -168,11 +168,12 @@ test("support bundle includes recent logs from the shared durable store", async 
     expect(lines).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          requestId,
+          requestId: "[redacted]",
           context: "RequestMetrics",
         }),
       ]),
     );
+    expect(JSON.stringify(lines)).not.toContain(requestId);
   } finally {
     await deleteRunScopedSuperAdmin(admin, actor.userId);
   }
