@@ -2484,7 +2484,7 @@
     {
       "id": "BA-obs-03",
       "severity": "P1",
-      "status": "otvoreno (PR-head CI/Perf passed after reruns; spec 64 pending)",
+      "status": "otvoreno (19fb349 CI/Perf passed na attemptu 1; deploy-gated spec 64 pending)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9
