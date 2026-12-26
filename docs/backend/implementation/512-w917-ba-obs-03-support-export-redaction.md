@@ -1,14 +1,14 @@
 # W9.17 — `BA-obs-03` (P1): redakcija podataka na granici izvoza
 
 **Datum:** 2026-10-29<br>
-**Stanje:** **u toku** — implementacija i lokalna validacija su završene; nalaz nije prihvaćen. PR CI/Perf, ciljani E2E spec 64 i deploy-gated post-merge acceptance još nisu izvršeni.<br>
+**Stanje:** **u toku** — PR #255 je otvoren; final-head CI sa PostgreSQL + Redis integration i Perf su prošli, ali spec 64 nije još izvršen na deployed revisionu, pa `BA-obs-03` nije prihvaćen.<br>
 **Opseg:** samo `BA-obs-03` — centralna export-time redakcija nedavnih request logova i audit JSON/CSV/snapshot izvoza. Ne mijenja pohranjene logove, audit redove, hash chain ni konfiguracijski snapshot. `BA-obs-04`–`BA-obs-18` i Audit 40 §18 ostaju otvoreni.
 
 ## Faza 0
 
 Prije implementacije pregledani su bazni CI/integration rezultati. Scheduled CI [`51912217546`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51912217546) na baznom SHA `ab023ff3767891fe114d29615aefafad926a1267` imao je neobjašnjen pad PostgreSQL + Redis integration joba `160541038554` i CI gatea; Backend build/test, frontend, container/supply-chain, E2E critical flows i Docs guard su prošli. Root cause tog integration pokušaja nije utvrđen i ovdje se ne pripisuje ni kodu ni okolini bez dokaza.
 
-Integration-only dispatch [`51974867491`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51974867491), pa ponovljeni bazni dispatch [`51983847174`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51983847174), završili su uspješno na SHA `b369adac6c6227707c70f598fb6a250896d5e6fd`. U ponovljenom runu PostgreSQL + Redis job `160726401641` i CI gate `160739404723` su `success`. To su baseline dokazi, ne W9.17 acceptance. Faza 0 je dozvolila početak uz eksplicitno očuvanu, neklasifikovanu istorijsku anomaliju; final-head CI i integration job i dalje moraju proći.
+Integration-only dispatch [`51974867491`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51974867491), pa ponovljeni bazni dispatch [`51983847174`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51983847174), završili su uspješno na SHA `b369adac6c6227707c70f598fb6a250896d5e6fd`. U ponovljenom runu PostgreSQL + Redis job `160726401641` i CI gate `160739404723` su `success`. To su baseline dokazi, ne W9.17 acceptance. Faza 0 je dozvolila početak uz eksplicitno očuvanu, neklasifikovanu istorijsku anomaliju; final-head CI i PostgreSQL + Redis integration su kasnije prošli na PR #255 (vidi E2E i acceptance ispod).
 
 ## Implementacija
 
@@ -48,7 +48,9 @@ Lokalni ciljani Jest skup za helper, recent-log serializer, audit JSON/CSV, snap
 
 Spec [`e2e/tests/64-support-bundle-recent-request-log.spec.ts`](../../../e2e/tests/64-support-bundle-recent-request-log.spec.ts) sada koristi jedinstveni `w917-request-id-canary-*`, traži `[redacted]` u `recent-logs.jsonl` i potvrđuje da arhiva ne sadrži izvorni request ID. Ciljani lokalni Playwright pokušaj (`E2E_STACK_WAIT_MS=1000 npx playwright test tests/64-support-bundle-recent-request-log.spec.ts --retries=0`) stao je u global setupu sa `STACK_UNAVAILABLE` na `http://localhost:10001/health`; test body i target attestation nisu pokrenuti. **Ovo nije passed E2E niti kodni test failure** — lokalni sandbox nema E2E `.env`, `E2E_*` varijable ni pokrenut/attestovan disposable stack. Global setup ovog suitea može mijenjati testno okruženje; zato se spec neće pokretati bez pozitivne target attestation.
 
-Workflow CI-ja izričito odgađa spec 64 na PR-u jer dijeljeni E2E deployment još ne služi PR revision; nakon mergea master post-merge gate čeka da `/health` potvrdi merged SHA i tek onda bira mapirane specove. Potrebni su final-head PR CI (uključujući PostgreSQL + Redis integration), Perf i spec-64 acceptance u deploy-gated post-merge runu. Do tih rezultata BA-obs-03 ostaje `otvoreno`, a package status `u toku`.
+PR #255 je otvoren na final-head SHA `ed4d79b04a052ecc9d260390770f733e1d0cadb7`. CI [`51993173887`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51993173887) je `success`: Backend build/test `160756140853`, PostgreSQL + Redis integration `160756140907`, frontend `160756140830`, container/supply-chain `160756140850`, Docs guard `160756140897`, E2E critical flows `160758532909` i CI gate `160765101168` prošli su. E2E install wizard i read-only/secret inventory poslovi su `skipped`, ne passed. Perf [`51993173942`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51993173942) je `success` (k6 job `160755904763`). PR E2E critical-flows job je prošao svoj smoke set, ali nije izvršio spec 64: workflow ga namjerno odgađa jer dijeljeni E2E deployment još ne služi PR revision.
+
+Preostaje merge i post-merge master gate koji čeka da `/health` potvrdi merged SHA, pa pokreće mapirani spec 64 nad deployed revisionom. Spec 64 **nije passed**; do tog deploy-gated acceptancea `BA-obs-03` ostaje `otvoreno`, a package status `u toku`.
 
 ## Ograničenja i preostala površina
 
