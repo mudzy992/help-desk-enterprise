@@ -83,7 +83,12 @@ describe('AuditLogService support-bundle snapshot stream', () => {
     expect(exported[0]?.id).toBe(rows[startIndex]?.id);
     expect(exported.at(-1)?.id).toBe(rows.at(-1)?.id);
     expect(exported).toEqual(
-      rows.slice(startIndex).map((row) => toAuditLogExportRow(row)),
+      rows.slice(startIndex).map((row) => ({
+        ...toAuditLogExportRow(row),
+        entityId: '[redacted]',
+        actorUserId: '[redacted]',
+        requestId: '[redacted]',
+      })),
     );
     expect(Math.max(...pageSizes)).toBe(auditLogStreamPageSize);
     expect(pageSizes).toHaveLength(

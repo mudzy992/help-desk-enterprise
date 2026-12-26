@@ -12,6 +12,7 @@ import { ObservabilityConfigurationLoader } from './observability-configuration.
 import { observabilityErrorCodes } from './observability.constants';
 import { ObservabilityError } from './observability.error';
 import { buildSupportBundleArchive } from './build-support-bundle-archive';
+import { serializeSupportBundleRecentLogLine } from './serialize-support-bundle-recent-log';
 import { createSupportBundleConfigSnapshotStream } from './stream-support-bundle-config-snapshot';
 import {
   createSupportBundleManifest,
@@ -268,7 +269,7 @@ export class SupportBundleService {
     async function* lines(): AsyncGenerator<string> {
       for await (const entry of entries) {
         throwIfAborted(signal);
-        yield `${JSON.stringify(entry)}\n`;
+        yield serializeSupportBundleRecentLogLine(entry);
       }
     }
     return Readable.from(lines(), { objectMode: false });

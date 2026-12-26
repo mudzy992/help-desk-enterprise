@@ -2484,7 +2484,7 @@
     {
       "id": "BA-obs-03",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "otvoreno (W9.17 implementirano; acceptance u toku)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9

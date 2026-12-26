@@ -12,13 +12,13 @@
 
 Baseline je **4,08/10**. Četiri P1 nalaza proizlaze iz kombinacije osjetljivosti i neograničenog synchronous request workflowa. Cijeli audit chain, veliki configuration graph, recent logovi, JSON stringovi, JSZip struktura i finalni ZIP istovremeno se drže u memoriji; nema row/byte limita, streaminga, joba, timeouta, concurrency locka ni rate limita. Više paralelnih SuperAdmin requestova može izazvati memory/CPU/event-loop incident.
 
-Recent logs bez centralne redakcije čuvaju i izvoze proizvoljne logger poruke. Logger hvata string, `Error.message` ili JSON objekat iz svih modula; repo već sadrži logove sa transportnim greškama, adresama, identifikatorima i provider odgovorima. Nema schema-based uklanjanja tokena, cookies, authorization headera, emaila ili poslovnog teksta prije Support Bundle izvoza. Audit export slično uključuje globalni chain i proizvoljne metadata vrijednosti bez export-time privacy filtera.
+Prije W9.17 recent logs su bez centralne redakcije čuvali i izvozili proizvoljne logger poruke. Logger hvata string, `Error.message` ili JSON objekat iz svih modula; repo već sadrži logove sa transportnim greškama, adresama, identifikatorima i provider odgovorima. Audit export je također izlagao proizvoljne metadata vrijednosti. W9.17 sada dodaje heuristički export-time filter za recent log `context`/`message`/`requestId` i audit JSON/CSV/snapshot redove; lokalni regresijski skup prolazi, ali PR/Perf/E2E acceptance još nije završen.
 
-Configuration snapshot koristi široki config-versioning snapshot, uključujući privatne postavke, routing/SLA/catalog/forms, response template bodies i organizacijske reference. Taj collector nema eksplicitni registry-driven `isSecret` filter na ovoj export granici; oslanja se na trenutnu semantiku `getPrivateSettings()` i raniju klasifikaciju. Nova pogrešno klasifikovana ili buduća sensitive postavka automatski ulazi u bundle. Za ovako širok export nedostaju explicit allowlist, redaction report i automated “no secret key/value” invariant.
+Configuration snapshot i dalje koristi široki config-versioning snapshot, uključujući privatne postavke, routing/SLA/catalog/forms, response template bodies i organizacijske reference. Taj collector nema eksplicitni registry-driven `isSecret` filter na ovoj export granici; oslanja se na trenutnu semantiku `getPrivateSettings()` i raniju klasifikaciju. Nova pogrešno klasifikovana ili buduća sensitive postavka automatski može ući u bundle. Za ovako širok export nedostaju explicit allowlist, redaction report i automated “no secret key/value” invariant.
 
 Bundle je omogućen po defaultu sa sva tri osjetljiva dijela uključena. Jedan postojeći session SuperAdmina može bez password/MFA step-upa, razloga/ticket reference ili two-person approvala pokrenuti one-click GET download globalnog security/audit/config skupa. Permission i role zaštita su dobre, ali nisu dovoljne za enterprise break-glass export.
 
-Od pet direktnih suiteova četiri prolaze, jedan je compile-blockiran zbog nepotpunog generated Prisma clienta; 12/12 izvršenih testova je zeleno. Nema service/controller integration testa, size/concurrency/load testa, PII/secret redaction testa, interrupted downloada ni audit-failure scenarija. Popravke nisu implementirane.
+Na baselineu nije bilo service/controller integration testa, size/concurrency/load testa, PII/secret redaction testa, interrupted downloada ni audit-failure scenarija. W9.15/W9.16 su od tada dodali ograničenu/streaming arhivu i admission granice; W9.17 je dodao ciljane canary regresije. Implementacija i dalje čeka CI/Perf te deploy-gated spec-64 acceptance prije zatvaranja `BA-obs-03`.
 
 ## 2. Opseg i inventar
 
@@ -93,27 +93,35 @@ Prvi targeted post-merge dispatch [`51849959789`](https://github.com/mudzy992/he
 
 Post-merge master CI [`51856096570`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51856096570) potvrdio je deploy-wait korak za merged revision prije E2E-a, a spec 64 je prošao **1/1**; E2E critical flows i CI gate su zeleni. Dodatni targeted post-merge dispatch [`51857318940`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/51857318940) prošao je spec 64 **1/1** (dispatch sam po sebi nije deployment attestation). Lokalni real-Redis cross-replica acceptance je **2/2** preko dva odvojena klijenta, a focused observability run je **8 suiteova / 31 test**; PR #252 integration job je acceptance za stvarni PostgreSQL + Redis. Ovim se zatvara samo `BA-obs-02`; produkcijski admission limiti nisu mijenjani. `tmpdir` kapacitet, production RSS i crash-stale artefakti ostaju deployment granice; `BA-obs-03`–`BA-obs-18` i Audit 40 §18 nisu dio ovog paketa. Detalji: [paket 511](../implementation/511-w916-ba-obs-02-bounded-support-bundle-admission.md).
 
+### W9.17 (`BA-obs-03`; lokalna implementacija završena, acceptance gateovi nisu završeni)
+
+W9.17 dodaje zajednički export-time redakcijski helper i poziva ga na obje granice serijalizacije: support-bundle recent logovi prolaze kroz JSONL serializer prije `JSON.stringify`, a audit JSON/CSV redovi kroz isti helper prije JSON/CSV pretvaranja (uključujući snapshot stream). Obuhvaćeni su normalizovani nazivi osjetljivih polja, tajne, direktni identifikatori i uobičajeni PII oblici u tekstu; `requestId`, `actorUserId`, `entityId` i `organizationalUnitId` u audit redu eksplicitno su u opsegu i rediguju se. Opaque audit record `id`, vremenska oznaka, akcija/tip i chain hash polja ostaju radi strukture. Redakcija ne mijenja pohranjene audit redove ni hash chain.
+
+Canary regresije pokrivaju email, telefon, IP, bearer/password vrijednosti, body/payload i top-level audit identifikatore; JSON/CSV row i kompletni exporti ne sadrže sirove canary vrijednosti. Redakcija ostaje heuristička za slobodan tekst, nije allowlista za cijeli bundle i ne mijenja config snapshot. Lokalno ciljano: **3 suitea / 8 testova**; prošireni helper/serializer/archive/service/snapshot regression: **6 suiteova / 23 testa**. Širi observability/audit-log/logging skup je **35 suiteova / 166 testova passed**; 4 DB/Redis integration suitea (**7 testova**) su skipped bez `PRIVACY_IT_DATABASE_URL`/`REDIS_HOST`, pa nisu acceptance. Offline E2E helper suite **59/59** i E2E TypeScript check prošli su. Spec 64 je ažuriran da provjeri redakciju request-ID canary-ja u arhivi, ali lokalni pokušaj je blokiran u global setupu (`STACK_UNAVAILABLE` prije test bodyja) jer nema disposable/attested targeta. PR CI/Perf i deploy-gated E2E prihvatanje još su kapija paketa; detalji i preostale granice su u [paketu 512](../implementation/512-w917-ba-obs-03-support-export-redaction.md).
+
 ## 5. Recent logs i redakcija
 
-`RequestContextLogger` kopira svaku logger poruku u `RecentRequestLogBuffer`:
+`RequestContextLogger` kopira svaku logger poruku u `RecentRequestLogBuffer` bez promjene na ingestion granici:
 
 - string ostaje nepromijenjen;
 - `Error` daje `message`;
 - objekat se `JSON.stringify`-uje;
 - context i requestId se čuvaju;
-- nema redakcije, dužinskog limita po entryju ni schema allowlista.
+- pohranjeni entry nema redakciju ni dužinski limit po entryju.
 
-Buffer je ograničen na 50.000 entries, ali pojedinačni message nije bounded. Jedan veliki log objekat može potrošiti značajnu memoriju i završiti u bundleu. Log poruke mogu nositi email, ticket/entity ID, URL, provider error body, host, query detalj ili accidental credential. Export samo poziva `JSON.stringify(entry)`.
+W9.17 rediguje samo export: JSONL serializer obrađuje `context` i `message`, a neprazan `requestId` zamjenjuje oznakom `[redacted]`. Ovo nije schema allowlista niti promjena storage/retention ponašanja.
 
-Potreban je centralni structured logger sa deny/allow redakcijom (`authorization`, `cookie`, token, secret, password, key, certificate, payload/body), field size/depth limitom, PII klasifikacijom i regression corpusom. Support bundle treba napraviti drugi export-time redaction pass i manifest redaction statistics. Raw stack/body ne treba automatski uključiti.
+Buffer je ograničen na 50.000 entries, ali pojedinačni message nije bounded. Jedan veliki log objekat može potrošiti značajnu memoriju i završiti u bundleu. Log poruke mogu nositi email, ticket/entity ID, URL, provider error body, host, query detalj ili accidental credential. **Prije W9.17** Support Bundle je pozivao `JSON.stringify(entry)` bez centralnog export-time PII filtera.
+
+W9.17 dodaje drugi, centralni redakcijski prolaz u JSONL serializeru: message i context čiste se od poznatih tajni i čestih PII oblika, a request ID se uklanja kao korelacijski identifikator prije serijalizacije. To ne mijenja format ni redove pohranjene u PostgreSQL-u. Slučajna imena i druga neprepoznata slobodna poslovna proza nisu potpuno prepoznatljiva heurističkim filtrom; veličina/dubina polja, allowlista i redaction-statistics manifest ostaju izvan paketa (`BA-obs-05`, `BA-obs-15`). Raw stack/body ne postaju automatski dozvoljeni.
 
 `requestLogRetentionDays` nije stvarna persistent retention politika: buffer ima hard count 50.000, process restart sve briše, a setting se primjenjuje tek kada neko generiše bundle. Do tada ostaje startup default 14 dana. Na prometnom sistemu 50.000 entries može predstavljati minute, a na tihom dane; opis settinga je obmanjujući.
 
 ## 6. Audit export privatnost i integritet
 
-Bundle uključuje cijeli audit chain preko `snapshotExportJson()`, bez OU scopea, date windowa ili record limita. SuperAdmin scope je globalan, ali privacy minimization i dalje zahtijeva purpose/time range. Audit metadata potiče iz svih modula i nije centralno ograničena na bezopasna polja; može sadržati identifikatore, prije/poslije vrijednosti i poslovni kontekst.
+Support bundle audit dio je od W9.15 bounded recent snapshot, maksimalno **5.000** redova, bez OU scopea ili date-window izbora. SuperAdmin scope je globalan, ali privacy minimization i dalje zahtijeva purpose/time range. Audit metadata potiče iz svih modula i može sadržati identifikatore, prije/poslije vrijednosti i poslovni kontekst.
 
-Support bundle export ne poziva standardni audit export tok sa njegovim scope/config pravilima, nego posebni raw snapshot helper. Ne provjerava chain integrity prije uključivanja i manifest ne navodi chain checkpoint/hash status, record count ni date range. Primatelj ne može potvrditi da je audit fajl kompletan ili tamper-evident.
+W9.17 veže support-bundle snapshot stream i standardni JSON/CSV export za isti export-row serializer, koji prije serijalizacije rediguje poznate osjetljive metadata vrijednosti i top-level actor/entity/OU/request identifikatore. Pohranjeni audit redovi i hash chain ostaju nepromijenjeni. Audit chain se i dalje ne verificira prije uključivanja, manifest ne navodi chain checkpoint/hash status, a sanitizovani red nije dovoljan za nezavisno ponovno računanje hash-a iz izvornog metadata sadržaja. Primatelj zato ne može potvrditi da je izvezeni excerpt potpun ili tamper-evident.
 
 Export action audit se piše tek nakon kompletne ZIP izgradnje. Ako generation padne, memorija nestane, klijent prekine ili audit insert padne, nema attempt/failure evidencije. Ako audit insert padne, archive se ne vraća, ali skupi sensitive read se već dogodio. Potrebni su immutable export intent prije čitanja, status lifecycle (`REQUESTED/RUNNING/READY/DOWNLOADED/FAILED/EXPIRED`), counts/hashes i download audit.
 
@@ -223,7 +231,7 @@ Zeleni testovi pokrivaju include flagove/fajlove, osnovni config parser, event-l
 | --------- | -------- | ----------------------------------------------------------------------------------------------------- | -------- |
 | BA-obs-01 | P1       | Globalni skup konfiguracije, audita i zapisa učitava se, serijalizuje i komprimuje u ZIP u memoriji API procesa     | zatvoreno |
 | BA-obs-02 | P1       | Nema ograničenja istovremenosti, učestalosti, veličine ni trajanja; paralelni izvozi mogu iscrpiti memoriju, CPU i petlju događaja     | zatvoreno (W9.16) |
-| BA-obs-03 | P1       | Nedavna evidencija i metapodaci audita izvoze se bez centralne redakcije ličnih i povjerljivih podataka                         | otvoreno |
+| BA-obs-03 | P1       | Nedavna evidencija i metapodaci audita izvoze se bez centralne redakcije ličnih i povjerljivih podataka                         | otvoreno (W9.17 implementirano; acceptance u toku) |
 | BA-obs-04 | P1       | Podrazumijevano uključen globalni izvoz osjetljivih podataka nema ponovnu provjeru identiteta, razlog, odobrenje, opseg ni vremensko ograničenje | otvoreno |
 | BA-obs-05 | P2       | Snimku konfiguracije nedostaje posebna lista dozvoljenih polja i pravilo za tajne; uključuje preširok poslovni sadržaj | otvoreno |
 | BA-obs-06 | P2       | Izvoz obuhvata cijeli lanac audita bez ograničenja opsega/datuma/zapisa/veličine i sažetka integriteta                  | otvoreno |
