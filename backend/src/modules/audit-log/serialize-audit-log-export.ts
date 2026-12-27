@@ -1,3 +1,4 @@
+import { redactSensitiveExportValue } from '../../common/logging/sensitive-export-redaction';
 import { canonicalizeJson } from '../change-log/canonicalize-json';
 import type { JsonValue } from '../change-log/change-log.types';
 import { auditLogExportColumns } from './audit-log.constants';
@@ -28,7 +29,8 @@ export function serializeAuditLogCsvHeader(): string {
 }
 
 export function serializeAuditLogCsvRow(row: AuditLogExportRow): string {
-  return `${auditLogExportColumns.map((column) => csvCell(row[column])).join(',')}\n`;
+  const safeRow = canonicalizeExportRow(row);
+  return `${auditLogExportColumns.map((column) => csvCell(safeRow[column])).join(',')}\n`;
 }
 
 export function serializeAuditLogJson(rows: readonly AuditLogExportRow[]): string {
@@ -36,20 +38,21 @@ export function serializeAuditLogJson(rows: readonly AuditLogExportRow[]): strin
 }
 
 export function serializeAuditLogCsv(rows: readonly AuditLogExportRow[]): string {
-  const lines = [
-    auditLogExportColumns.join(','),
-    ...rows.map((row) =>
-      auditLogExportColumns.map((column) => csvCell(row[column])).join(','),
-    ),
-  ];
-  return `${lines.join('\n')}\n`;
+  return `${serializeAuditLogCsvHeader()}${rows.map(serializeAuditLogCsvRow).join('')}`;
 }
 
 function canonicalizeExportRow(row: AuditLogExportRow): AuditLogExportRow {
+  // Redact the complete export row, not only metadata: actor/entity/OU/request
+  // identifiers are privacy-bearing too. Keep the audit record id and chain
+  // hashes intact so the export retains its structural references; persisted
+  // rows and their hashes are never changed here.
+  const redactedRow = redactSensitiveExportValue(row) as AuditLogExportRow;
   return {
-    ...row,
+    ...redactedRow,
     metadata:
-      row.metadata === null ? null : (canonicalizeJson(row.metadata) as JsonValue),
+      redactedRow.metadata === null
+        ? null
+        : (canonicalizeJson(redactedRow.metadata) as JsonValue),
   };
 }
 
