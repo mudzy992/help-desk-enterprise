@@ -1,92 +1,47 @@
 import JSZip from 'jszip';
 import { Readable } from 'node:stream';
-import { createHash } from 'node:crypto';
 import { SupportBundleService } from './support-bundle.service';
 import { recordSupportBundleAudit } from './record-support-bundle-audit';
-import { stableJsonStringify } from '../config-versioning/catalog-state-hash';
 import { supportBundleConfigSnapshotFileName } from './observability.constants';
+import { applicationSettings } from '../settings/definitions/application-settings';
+import { settingKeys } from '../settings/setting-keys';
+import type {
+  SettingDefinition,
+  SettingsRegistry,
+} from '../settings/settings.types';
+import { createSettingsRegistry } from '../settings/registry/create-settings-registry';
 
 jest.mock('./record-support-bundle-audit', () => ({
   recordSupportBundleAudit: jest.fn().mockResolvedValue(undefined),
 }));
 
-type SyntheticService = {
-  readonly id: string;
-  readonly name: string;
-  readonly slug: string;
-  readonly categoryId: string;
-  readonly lifecycle: string;
-  readonly availability: string;
-  readonly classification: string;
-  readonly requiresApproval: boolean;
-  readonly isConfidentialDefault: boolean;
-  readonly autoAssignStrategy: string;
-  readonly slaProfileId: string | null;
-  readonly policyPackId: string | null;
-  readonly createdAt: Date;
-  readonly updatedAt: Date;
-};
-
 const syntheticServiceCount = 6_000;
-const pageSize = 128;
+const testSettingsRegistry = createSettingsRegistry(applicationSettings);
+const protectedSettingKey = settingKeys.privateObservabilitySupportBundleEnabled;
+const protectedSettingDefinition = testSettingsRegistry.requireDefinition(
+  protectedSettingKey,
+);
+const registryWithSecretAllowlistedSetting = {
+  ...testSettingsRegistry,
+  getDefinition: (key: string) =>
+    key === protectedSettingKey
+      ? ({
+          ...protectedSettingDefinition,
+          visibility: 'secret',
+        } as SettingDefinition)
+      : testSettingsRegistry.getDefinition(key),
+} as SettingsRegistry;
 
 describe('support bundle bounded-memory generation', () => {
-  it('writes a complete, consistent large catalog without buffering the archive or whole table pages', async () => {
-    const syntheticServiceAt = (index: number): SyntheticService => ({
-      id: `service-${String(index).padStart(6, '0')}`,
-      name: `Synthetic service ${String(index).padStart(6, '0')}`,
-      slug: `synthetic-service-${index}`,
-      categoryId: `category-${index % 17}`,
-      lifecycle: 'ACTIVE',
-      availability: 'STANDARD',
-      classification: 'INTERNAL',
-      requiresApproval: index % 2 === 0,
-      isConfidentialDefault: false,
-      autoAssignStrategy: 'ROUND_ROBIN',
-      slaProfileId: null,
-      policyPackId: null,
-      createdAt: new Date('2026-01-01T00:00:00.000Z'),
-      updatedAt: new Date('2026-01-02T00:00:00.000Z'),
-    });
-    const requestedPageSizes: number[] = [];
-    let maximumRowsReturnedByQuery = 0;
-    let servicePageCalls = 0;
-    const serviceDelegate = {
-      findMany: jest.fn(async (query: {
-        readonly take: number;
-        readonly skip?: number;
-        readonly where?: { readonly id?: { readonly gt?: string } };
-        readonly select?: Readonly<Record<string, boolean>>;
-      }) => {
-        requestedPageSizes.push(query.take);
-        servicePageCalls += 1;
-        const afterId = query.where?.id?.gt;
-        const afterIndex =
-          afterId === undefined ? 0 : Number(afterId.slice('service-'.length)) + 1;
-        const firstIndex = afterIndex + (query.skip ?? 0);
-        const endIndex = Math.min(
-          syntheticServiceCount,
-          firstIndex + query.take,
-        );
-        const page = Array.from(
-          { length: Math.max(0, endIndex - firstIndex) },
-          (_, offset) => syntheticServiceAt(firstIndex + offset),
-        );
-        maximumRowsReturnedByQuery = Math.max(
-          maximumRowsReturnedByQuery,
-          page.length,
-        );
-        if (query.select === undefined) return page;
-        return page.map((row) =>
-          Object.fromEntries(
-            Object.entries(query.select ?? {})
-              .filter(([, included]) => included)
-              .map(([key]) => [key, row[key as keyof SyntheticService]]),
-          ),
-        );
+  it('summarizes a large catalog with counts and never reads or exports business rows', async () => {
+    const countDelegate = (count: number) => ({
+      count: jest.fn().mockResolvedValue(count),
+      findMany: jest.fn(() => {
+        throw new Error('Config snapshot must not read catalog rows');
       }),
-    };
-    const emptyDelegate = { findMany: jest.fn().mockResolvedValue([]) };
+    });
+    const serviceDelegate = countDelegate(syntheticServiceCount);
+    const emptyDelegate = countDelegate(0);
     const transaction = {
       routingRule: emptyDelegate,
       businessHoursCalendar: emptyDelegate,
@@ -112,12 +67,13 @@ describe('support bundle bounded-memory generation', () => {
         },
       ),
     };
+    const getSetting = jest.fn().mockResolvedValue(undefined);
     const service = new SupportBundleService(
       prisma as never,
       {
         getPublicSettings: jest.fn().mockResolvedValue({}),
         getPrivateSettings: jest.fn().mockResolvedValue({}),
-        getSetting: jest.fn().mockResolvedValue(undefined),
+        getSetting,
       } as never,
       emptyAuditLogService() as never,
       {
@@ -141,13 +97,14 @@ describe('support bundle bounded-memory generation', () => {
       } as never,
       {} as never,
       {} as never,
+      registryWithSecretAllowlistedSetting,
     );
 
     const archive = await service.createArchive({
       actorUserId: 'synthetic-super-admin',
       requestId: 'synthetic-request',
-  scope: ['configuration'],
-});
+      scope: ['configuration'],
+    });
     try {
       expect(archive).not.toHaveProperty('buffer');
       expect(archive.stream).toBeDefined();
@@ -160,41 +117,23 @@ describe('support bundle bounded-memory generation', () => {
         .file(supportBundleConfigSnapshotFileName)!
         .async('string');
       const snapshot = JSON.parse(serialized) as {
-        readonly catalogStateHash: string;
-        readonly catalog: { readonly services: readonly SyntheticService[] };
+        readonly settings: Readonly<Record<string, unknown>>;
+        readonly inventory: Readonly<Record<string, number>>;
       };
-      const expectedHash = hashSyntheticCatalog(syntheticServiceAt);
-      const expectedIds = Array.from(
-        { length: syntheticServiceCount },
-        (_, index) => syntheticServiceAt(index).id,
-      );
 
-      expect(snapshot.catalog.services.map(({ id }) => id)).toEqual(expectedIds);
-      expect(snapshot.catalogStateHash).toBe(expectedHash);
-      expect(servicePageCalls).toBeGreaterThan(
-        Math.ceil(syntheticServiceCount / pageSize),
-      );
-      expect(Math.max(...requestedPageSizes)).toBe(pageSize);
-      expect(maximumRowsReturnedByQuery).toBeLessThanOrEqual(pageSize);
+      expect(snapshot.inventory.services).toBe(syntheticServiceCount);
+      expect(serialized).not.toContain('Synthetic service');
+      expect(serialized).not.toContain('synthetic-service');
+      expect(snapshot.settings).not.toHaveProperty(protectedSettingKey);
+      expect(getSetting).not.toHaveBeenCalledWith(protectedSettingKey);
+      expect(serviceDelegate.count).toHaveBeenCalledTimes(1);
+      expect(serviceDelegate.findMany).not.toHaveBeenCalled();
       expect(recordSupportBundleAudit).toHaveBeenCalledTimes(1);
     } finally {
       await archive.cleanup();
     }
   }, 30_000);
 });
-
-function hashSyntheticCatalog(
-  serviceAt: (index: number) => SyntheticService,
-): string {
-  const hash = createHash('sha256');
-  hash.update('{"forms":[],"services":[');
-  for (let index = 0; index < syntheticServiceCount; index += 1) {
-    if (index > 0) hash.update(',');
-    hash.update(stableJsonStringify(serviceAt(index)));
-  }
-  hash.update(']}');
-  return hash.digest('hex');
-}
 
 function emptyAuditLogService() {
   return {

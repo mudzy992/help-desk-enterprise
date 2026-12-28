@@ -1,7 +1,7 @@
 # Registar backend audita po modulima
 
 **Status:** aktuelno<br>
-**Val 9 / W9.13–W9.18:** šest nalaza zatvoreno, uključujući prihvaćene `BA-obs-03` i `BA-obs-04`; trenutni Val 9 presjek je 19/71 zatvoreno. Detalji i ograničenja dokaza: [službeni izvještaj](../IZVJESTAJ-W9.13-W9.18.md).<br>
+**Val 9 / W9.13–W9.18:** šest nalaza zatvoreno, uključujući prihvaćene `BA-obs-03` i `BA-obs-04`; trenutni Val 9 presjek je 19/71 zatvoreno. W9.19 (`BA-obs-05`) je aktivan nakon završene Faze 0: kod je implementiran; observability Jest (12/63), build/lint, wiring 99/645, traceability 700/700 (24/24 tests) i Docs guard/tests 32/8/10 (9/9) su passed; PR CI, disposable PostgreSQL integration i attested E2E acceptance pending. Detalji ranijih paketa: [službeni izvještaj](../IZVJESTAJ-W9.13-W9.18.md); W9.19 handoff: [paket 514](../implementation/514-w919-ba-obs-05-config-snapshot-allowlist.md).<br>
 
 **Aktuelni Val 6:** 111/111 nalaza zatvoreno; posljednjih 10 owner-directed uz prihvaćene granice dokaza ([closeout](../implementation/226-val6-owner-directed-closeout.md)). CI `43430133509` je failure, ne zelen. [WebSocket reaudit](../implementation/227-websocket-reaudit-live-refresh.md) je zaseban follow-up.
 

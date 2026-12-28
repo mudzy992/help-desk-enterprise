@@ -5,19 +5,21 @@ import { PrismaClient } from '../../generated/prisma/client';
 import { buildSupportBundleArchive } from './build-support-bundle-archive';
 import { createSupportBundleConfigSnapshotStream } from './stream-support-bundle-config-snapshot';
 import { createSupportBundleManifest } from './create-support-bundle-manifest';
-import { supportBundleConfigSnapshotFileName } from './observability.constants';
 import type {
   SupportBundleConfiguration,
   SupportBundleManifest,
 } from './observability.types';
-import { computeCatalogStateHash } from '../config-versioning/catalog-state-hash';
+import { supportBundleConfigSnapshotFileName } from './observability.constants';
+import { applicationSettings } from '../settings/definitions/application-settings';
+import { createSettingsRegistry } from '../settings/registry/create-settings-registry';
 
 const databaseUrl = process.env.PRIVACY_IT_DATABASE_URL;
 const describeIfDatabase = databaseUrl ? describe : describe.skip;
 const syntheticServiceCount = 6_000;
 const integrationRunId = randomUUID();
+const settingsRegistry = createSettingsRegistry(applicationSettings);
 
-describeIfDatabase('support bundle large synthetic PostgreSQL acceptance (W9.15)', () => {
+describeIfDatabase('support bundle large synthetic PostgreSQL acceptance (W9.19)', () => {
   jest.setTimeout(180_000);
 
   let prisma: PrismaClient | undefined;
@@ -39,8 +41,8 @@ describeIfDatabase('support bundle large synthetic PostgreSQL acceptance (W9.15)
 
     const category = await db().serviceCategory.create({
       data: {
-        name: `W915 synthetic category ${integrationRunId}`,
-        slug: `w915-synthetic-${integrationRunId}`,
+        name: `W919 synthetic category ${integrationRunId}`,
+        slug: `w919-synthetic-${integrationRunId}`,
       },
       select: { id: true },
     });
@@ -48,8 +50,8 @@ describeIfDatabase('support bundle large synthetic PostgreSQL acceptance (W9.15)
 
     const services = Array.from({ length: syntheticServiceCount }, (_, index) => ({
       id: randomUUID(),
-      name: `W915 synthetic service ${integrationRunId} ${String(index).padStart(5, '0')}`,
-      slug: `w915-${integrationRunId}-${index}`,
+      name: `W919 synthetic service ${integrationRunId} ${String(index).padStart(5, '0')}`,
+      slug: `w919-${integrationRunId}-${index}`,
       categoryId: category.id,
       lifecycle: 'ACTIVE' as const,
     }));
@@ -72,7 +74,7 @@ describeIfDatabase('support bundle large synthetic PostgreSQL acceptance (W9.15)
     }
   });
 
-  it('pages real catalog rows into a valid ZIP and preserves the complete catalog hash', async () => {
+  it('reports real large-catalog counts without exporting row identifiers or business content', async () => {
     const generatedAt = new Date();
     const configuration: SupportBundleConfiguration = {
       auditRetentionDays: 90,
@@ -84,33 +86,28 @@ describeIfDatabase('support bundle large synthetic PostgreSQL acceptance (W9.15)
       recentLogsMinutes: 60,
     };
 
-    const { archive, expectedCatalogStateHash } = await db().$transaction(
+    const archive = await db().$transaction(
       async (transaction) => {
-        const [services, forms] = await Promise.all([
-          transaction.service.findMany(),
-          transaction.formVersion.findMany(),
-        ]);
-        const expectedCatalogStateHash = computeCatalogStateHash(services, forms);
         const configSnapshotJson = createSupportBundleConfigSnapshotStream({
           prisma: transaction,
           settings: {},
+          registry: settingsRegistry,
           capturedAt: generatedAt,
         });
         const manifest: SupportBundleManifest = createSupportBundleManifest({
           generatedAt,
-          requestId: `w915-${integrationRunId}`,
-          actorUserId: 'w915-synthetic-acceptance',
+          requestId: `w919-${integrationRunId}`,
+          actorUserId: 'w919-synthetic-acceptance',
           configuration,
           parts: ['manifest.json', supportBundleConfigSnapshotFileName],
         });
-        const archive = await buildSupportBundleArchive({
+        return buildSupportBundleArchive({
           generatedAt,
           manifest,
           configSnapshotJson,
           auditExportJson: null,
           recentLogsJsonl: null,
         });
-        return { archive, expectedCatalogStateHash };
       },
       { isolationLevel: 'RepeatableRead', maxWait: 15_000, timeout: 150_000 },
     );
@@ -125,17 +122,16 @@ describeIfDatabase('support bundle large synthetic PostgreSQL acceptance (W9.15)
         .file(supportBundleConfigSnapshotFileName)!
         .async('string');
       const snapshot = JSON.parse(serializedSnapshot) as {
-        readonly catalogStateHash: string;
-        readonly catalog: { readonly services: readonly { readonly id: string }[] };
+        readonly inventory: Readonly<Record<string, number>>;
       };
-      const fixtureIds = new Set(serviceIds);
-      const exportedFixtureIds = snapshot.catalog.services
-        .map(({ id }) => id)
-        .filter((id) => fixtureIds.has(id))
-        .sort();
 
-      expect(exportedFixtureIds).toEqual([...serviceIds].sort());
-      expect(snapshot.catalogStateHash).toBe(expectedCatalogStateHash);
+      expect(snapshot.inventory.services).toBeGreaterThanOrEqual(
+        syntheticServiceCount,
+      );
+      expect(serializedSnapshot).not.toContain(serviceIds[0]);
+      expect(serializedSnapshot).not.toContain(serviceIds.at(-1));
+      expect(serializedSnapshot).not.toContain(`W919 synthetic service ${integrationRunId}`);
+      expect(serializedSnapshot).not.toContain(`w919-${integrationRunId}-`);
       expect(archive).not.toHaveProperty('buffer');
     } finally {
       await archive.cleanup();

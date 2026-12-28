@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
 import { Readable } from 'node:stream';
 import { performance } from 'node:perf_hooks';
@@ -11,7 +11,11 @@ import { auditLogActions, auditLogEntityTypes } from '../audit-log/audit-log.con
 import { AuditLogService } from '../audit-log/audit-log.service';
 import type { JsonValue } from '../change-log/change-log.types';
 import { SettingsService } from '../settings/settings.service';
-import type { SettingValue } from '../settings/settings.types';
+import { SETTINGS_REGISTRY } from '../settings/settings.registry-token';
+import type {
+  SettingsRegistry,
+  SettingValue,
+} from '../settings/settings.types';
 import { StepUpPolicyService } from '../security/step-up-policy.service';
 import { stepUpPurposes } from '../security/step-up-purposes';
 import { ObservabilityConfigurationLoader } from './observability-configuration.loader';
@@ -21,7 +25,11 @@ import { buildSupportBundleArchive } from './build-support-bundle-archive';
 import { supportBundleGenerationLimits } from './support-bundle.limits';
 import { serializeSupportBundleRecentLogLine } from './serialize-support-bundle-recent-log';
 import { createSupportBundleConfigSnapshotStream } from './stream-support-bundle-config-snapshot';
-import { supportBundleConfigSettingAllowlist, selectSupportBundleConfigSettings } from './support-bundle-content-allowlist';
+import {
+  isSupportBundleConfigSettingDefinitionAllowed,
+  supportBundleConfigSettingAllowlist,
+  selectSupportBundleConfigSettings,
+} from './support-bundle-content-allowlist';
 import {
   createSupportBundleManifest,
   listSupportBundleParts,
@@ -52,6 +60,8 @@ export class SupportBundleService {
     private readonly admissionControl: SupportBundleAdmissionControl,
     private readonly stepUpPolicy: StepUpPolicyService,
     private readonly exportRequests: SupportBundleExportRequestStore,
+    @Inject(SETTINGS_REGISTRY)
+    private readonly settingsRegistry: SettingsRegistry,
   ) {}
 
   /** Create a short-lived, immutable request; it is not usable until its audit write succeeds. */
@@ -452,6 +462,7 @@ export class SupportBundleService {
               : createSupportBundleConfigSnapshotStream({
                   prisma: transaction,
                   settings,
+                  registry: this.settingsRegistry,
                   capturedAt: generatedAt,
                   signal: operationController.signal,
                 });
@@ -542,17 +553,18 @@ export class SupportBundleService {
   private async readSettingsSnapshot(): Promise<
     Readonly<Record<string, SettingValue>>
   > {
-    const values = await Promise.all(
-      supportBundleConfigSettingAllowlist.map((key) =>
-        this.settingsService.getSetting(key),
-      ),
-    );
     const settings: Record<string, SettingValue> = {};
-    supportBundleConfigSettingAllowlist.forEach((key, index) => {
-      const value = values[index];
-      if (value !== undefined) settings[key] = value;
-    });
-    return selectSupportBundleConfigSettings(settings);
+    await Promise.all(
+      supportBundleConfigSettingAllowlist.map(async (key) => {
+        const definition = this.settingsRegistry.getDefinition(key);
+        if (!isSupportBundleConfigSettingDefinitionAllowed(definition)) {
+          return;
+        }
+        const value = await this.settingsService.getSetting(key);
+        if (value !== undefined) settings[key] = value;
+      }),
+    );
+    return selectSupportBundleConfigSettings(settings, this.settingsRegistry);
   }
 
   private prismaAuditStream(

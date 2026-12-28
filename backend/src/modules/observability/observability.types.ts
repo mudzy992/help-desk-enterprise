@@ -23,6 +23,13 @@ export type SupportBundleManifest = {
   readonly parts: readonly string[];
   /** W9.18: the exact immutable scope approved for this archive. */
   readonly scope?: readonly string[];
+  /** W9.19: disclosed config allowlist and categories intentionally omitted. */
+  readonly redactions: {
+    readonly configSnapshot: null | {
+      readonly includedSettingKeys: readonly string[];
+      readonly omittedCategories: readonly string[];
+    };
+  };
 };
 
 export type SupportBundleArchive = {
