@@ -2500,7 +2500,7 @@
     {
       "id": "BA-obs-05",
       "severity": "P2",
-      "status": "otvoreno (W9.18 dopušta sedam observability policy postavki; širi BA-obs-05 acceptance ostaje pending)",
+      "status": "otvoreno (W9.19 implementirano; PR #257 CI + isolated PostgreSQL passed; PR E2E smoke 28/28, target attested; spec-64 pending post-merge deploy-gated run)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9

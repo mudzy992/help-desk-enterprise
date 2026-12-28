@@ -190,7 +190,7 @@ test("support bundle requires independent approval and only the requester can do
     expect(health.ok, `GET /health returned ${health.status}`).toBe(true);
     await health.arrayBuffer();
 
-    const scope = ["recent-logs"] as const;
+    const scope = ["configuration", "recent-logs"] as const;
     const approvalPath = (exportRequestId: string) =>
       `/support-bundle/requests/${encodeURIComponent(exportRequestId)}/approve`;
     const downloadPath = (exportRequestId: string) =>
@@ -262,6 +262,77 @@ test("support bundle requires independent approval and only the requester can do
     const archive = await JSZip.loadAsync(
       Buffer.from(await bundleResponse.arrayBuffer()),
     );
+    const manifestFile = archive.file("manifest.json");
+    expect(manifestFile, "support bundle must include its manifest").not.toBeNull();
+    const manifest = JSON.parse(await manifestFile!.async("string")) as {
+      readonly redactions: {
+        readonly configSnapshot: {
+          readonly includedSettingKeys: readonly string[];
+          readonly omittedCategories: readonly string[];
+        } | null;
+      };
+    };
+    const configFile = archive.file("config-snapshot.json");
+    expect(configFile, "support bundle must include the diagnostic snapshot").not.toBeNull();
+    const configSnapshot = JSON.parse(await configFile!.async("string")) as {
+      readonly schemaVersion: number;
+      readonly settings: Readonly<Record<string, unknown>>;
+      readonly inventory: Readonly<Record<string, unknown>>;
+    };
+    const allowedSettingKeys = [
+      "private.observability.auditRetentionDays",
+      "private.observability.requestLogRetentionDays",
+      "private.observability.supportBundle.enabled",
+      "private.observability.supportBundle.includeConfigSnapshot",
+      "private.observability.supportBundle.includeRecentLogs",
+      "private.observability.supportBundle.includeAuditExport",
+      "private.observability.supportBundle.recentLogsMinutes",
+    ];
+    const allowedInventoryFields = [
+      "routingRules",
+      "businessHoursCalendars",
+      "slaProfiles",
+      "slaRules",
+      "slaEscalationRules",
+      "priorityMatrixRules",
+      "services",
+      "formVersions",
+      "organizationalUnits",
+      "groups",
+      "responseTemplates",
+      "playbooks",
+    ];
+    expect(Object.keys(configSnapshot).sort()).toEqual(
+      ["capturedAt", "inventory", "schemaVersion", "settings"].sort(),
+    );
+    expect(configSnapshot.schemaVersion).toBe(2);
+    expect(Object.keys(configSnapshot.settings).sort()).toEqual(
+      [...allowedSettingKeys].sort(),
+    );
+    expect(
+      Object.values(configSnapshot.settings).every(
+        (value) => typeof value === "boolean" || typeof value === "number",
+      ),
+    ).toBe(true);
+    expect(Object.keys(configSnapshot.inventory).sort()).toEqual(
+      [...allowedInventoryFields].sort(),
+    );
+    expect(
+      Object.values(configSnapshot.inventory).every(
+        (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
+      ),
+    ).toBe(true);
+    expect(manifest.redactions.configSnapshot).toMatchObject({
+      includedSettingKeys: allowedSettingKeys,
+      omittedCategories: expect.arrayContaining([
+        "registry-secret-settings",
+        "non-allowlisted-settings",
+        "form-schemas-and-content",
+        "response-template-bodies",
+        "playbook-content",
+      ]),
+    });
+
     const logsFile = archive.file("recent-logs.jsonl");
     expect(
       logsFile,

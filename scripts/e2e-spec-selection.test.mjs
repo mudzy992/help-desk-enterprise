@@ -45,6 +45,16 @@ test('authorization and principal-context changes use the same pair', () => {
   }
 });
 
+test('W9.19: observability config-snapshot changes select only support-bundle spec 64', () => {
+  const selection = selectE2eSpecs([
+    'backend/src/modules/observability/support-bundle-content-allowlist.ts',
+    'backend/src/modules/observability/stream-support-bundle-config-snapshot.ts',
+    'e2e/tests/64-support-bundle-recent-request-log.spec.ts',
+  ]);
+  assert.deepEqual(selection.specs, ['64']);
+  assert.equal(selection.fallback, false);
+});
+
 test('W1.20: durable request-log storage and its migration run support-bundle E2E', () => {
   for (const file of [
     'backend/prisma/schema/ops.prisma',

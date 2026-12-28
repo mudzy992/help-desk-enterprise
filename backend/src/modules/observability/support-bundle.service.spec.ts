@@ -5,6 +5,10 @@ import { recordSupportBundleAudit } from './record-support-bundle-audit';
 import { observabilityErrorCodes } from './observability.constants';
 import { ObservabilityError } from './observability.error';
 import { supportBundleGenerationLimits } from './support-bundle.limits';
+import { applicationSettings } from '../settings/definitions/application-settings';
+import { createSettingsRegistry } from '../settings/registry/create-settings-registry';
+
+const testSettingsRegistry = createSettingsRegistry(applicationSettings);
 
 jest.mock('./build-support-bundle-archive', () => ({
   buildSupportBundleArchive: jest.fn(),
@@ -37,6 +41,7 @@ describe('SupportBundleService baseline safety', () => {
       { ...admission, consumeRateLimit } as never,
       {} as never,
       {} as never,
+      testSettingsRegistry,
     );
 
     await expect(
@@ -74,6 +79,7 @@ describe('SupportBundleService baseline safety', () => {
       } as never,
       {} as never,
       {} as never,
+      testSettingsRegistry,
     );
 
     await expect(
@@ -116,6 +122,7 @@ describe('SupportBundleService baseline safety', () => {
       { acquire, consumeRateLimit } as never,
       {} as never,
       {} as never,
+      testSettingsRegistry,
     );
 
     await expect(
@@ -166,6 +173,7 @@ describe('SupportBundleService baseline safety', () => {
       } as never,
       {} as never,
       {} as never,
+      testSettingsRegistry,
     );
 
     const result = await service.createArchive({
@@ -210,6 +218,7 @@ describe('SupportBundleService baseline safety', () => {
       } as never,
       {} as never,
       {} as never,
+      testSettingsRegistry,
     );
 
     const result = await service.createArchive({
@@ -248,6 +257,7 @@ describe('SupportBundleService baseline safety', () => {
         { acquire, consumeRateLimit } as never,
         {} as never,
         {} as never,
+        testSettingsRegistry,
       );
       const pending = service.createArchive({
         actorUserId: 'super-admin',
@@ -313,6 +323,7 @@ describe('SupportBundleService baseline safety', () => {
         } as never,
         {} as never,
         {} as never,
+        testSettingsRegistry,
       );
       const pending = service.createArchive({
         actorUserId: 'super-admin',
@@ -374,6 +385,7 @@ describe('SupportBundleService baseline safety', () => {
         } as never,
         {} as never,
         {} as never,
+        testSettingsRegistry,
       );
       const pending = service.createArchive({
         actorUserId: 'super-admin',
@@ -433,6 +445,7 @@ describe('SupportBundleService baseline safety', () => {
       } as never,
       {} as never,
       {} as never,
+      testSettingsRegistry,
     );
 
     await expect(

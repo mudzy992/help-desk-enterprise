@@ -9,6 +9,10 @@ import type {
   SupportBundleManifest,
 } from './observability.types';
 import type { SupportBundleExportScope } from './support-bundle-export-policy';
+import {
+  supportBundleConfigRedactedCategories,
+  supportBundleConfigSettingAllowlist,
+} from './support-bundle-content-allowlist';
 
 export function listSupportBundleParts(input: {
   readonly includeConfigSnapshot: boolean;
@@ -48,5 +52,13 @@ export function createSupportBundleManifest(input: {
     },
     parts: input.parts,
     ...(input.scope === undefined ? {} : { scope: [...input.scope] }),
+    redactions: {
+      configSnapshot: input.configuration.includeConfigSnapshot
+        ? {
+            includedSettingKeys: [...supportBundleConfigSettingAllowlist],
+            omittedCategories: [...supportBundleConfigRedactedCategories],
+          }
+        : null,
+    },
   };
 }

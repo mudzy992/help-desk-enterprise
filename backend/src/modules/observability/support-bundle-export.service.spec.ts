@@ -7,6 +7,10 @@ import { supportBundleExportPolicy } from './support-bundle-export-policy';
 import type { SupportBundleExportRequestRecord } from './support-bundle-export-request.types';
 import type { SupportBundleArchive, SupportBundleConfiguration } from './observability.types';
 import { getAuditWriterDouble } from '../../test-support/audit-writer-double';
+import { applicationSettings } from '../settings/definitions/application-settings';
+import { createSettingsRegistry } from '../settings/registry/create-settings-registry';
+
+const testSettingsRegistry = createSettingsRegistry(applicationSettings);
 
 jest.mock('../audit-log/record-audit-entry', () => {
   const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
@@ -101,6 +105,7 @@ function createHarness(initialRecord: SupportBundleExportRequestRecord | null = 
     {} as never,
     stepUpPolicy as never,
     store as never,
+    testSettingsRegistry,
   );
   return { service, store, stepUpPolicy, configurationLoader, events, state: () => state };
 }
