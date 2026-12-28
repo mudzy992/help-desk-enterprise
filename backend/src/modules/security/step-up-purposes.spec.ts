@@ -22,12 +22,18 @@ describe('step-up purpose registry', () => {
       'config-export',
       // W3.65 (`BA-config-versioning-13`): accepting a package nothing here can verify.
       'config-import',
+      'support-bundle-export-request',
+      'support-bundle-export-approval',
+      'support-bundle-export-download',
     ]);
     expect(isStepUpPurpose('identity-confirmation')).toBe(true);
     expect(isStepUpPurpose('bulk-password-reset')).toBe(true);
     expect(isStepUpPurpose('rate-limits-change')).toBe(true);
     expect(isStepUpPurpose('config-export')).toBe(true);
     expect(isStepUpPurpose('config-import')).toBe(true);
+    expect(isStepUpPurpose('support-bundle-export-request')).toBe(true);
+    expect(isStepUpPurpose('support-bundle-export-approval')).toBe(true);
+    expect(isStepUpPurpose('support-bundle-export-download')).toBe(true);
     // The string the client used to be free to mint.
     expect(isStepUpPurpose('../../admin')).toBe(false);
     expect(isStepUpPurpose('identity-confirmation ')).toBe(false);
@@ -52,6 +58,17 @@ describe('step-up purpose registry', () => {
     }
     expect(stepUpPurposePolicy[stepUpPurposes.identity].requiredRoleKeys).toHaveLength(0);
     expect(stepUpPurposePolicy[stepUpPurposes.bulkPasswordReset].requiredRoleKeys).toEqual(['SUPER_ADMIN']);
+  });
+
+  it('requires a local SuperAdmin proof for each support-bundle phase', () => {
+    for (const purpose of [
+      stepUpPurposes.supportBundleRequest,
+      stepUpPurposes.supportBundleApproval,
+      stepUpPurposes.supportBundleDownload,
+    ]) {
+      expect(stepUpPurposePolicy[purpose].requiredRoleKeys).toEqual(['SUPER_ADMIN']);
+      expect(stepUpPurposePolicy[purpose].requiresLocalSuperAdmin).toBe(true);
+    }
   });
 
   it('agrees with the purposes the frontend sends', () => {

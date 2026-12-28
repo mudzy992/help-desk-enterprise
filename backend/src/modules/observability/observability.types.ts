@@ -21,6 +21,8 @@ export type SupportBundleManifest = {
     readonly recentLogsMinutes: number;
   };
   readonly parts: readonly string[];
+  /** W9.18: the exact immutable scope approved for this archive. */
+  readonly scope?: readonly string[];
 };
 
 export type SupportBundleArchive = {

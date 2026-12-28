@@ -15,6 +15,7 @@ import type {
   ConfigServiceSnapshot,
 } from '../config-versioning/config-versioning.types';
 import { configVersioningScopeValues } from '../config-versioning/config-versioning.constants';
+import { selectSupportBundleConfigSettings } from './support-bundle-content-allowlist';
 
 const supportBundleReadPageSize = 128;
 
@@ -58,6 +59,7 @@ async function* streamConfigSnapshotJson(input: {
   throwIfAborted(signal);
   const catalogStateHash = await computeCatalogStateHashByPage(prisma, signal);
   const scopes = stringify(configVersioningScopeValues);
+  const allowlistedSettings = selectSupportBundleConfigSettings(settings);
 
   yield '{"schemaVersion":1,"capturedAt":';
   yield stringify(capturedAt.toISOString());
@@ -66,7 +68,7 @@ async function* streamConfigSnapshotJson(input: {
   yield ',"rollbackOfVersion":null,"catalogStateHash":';
   yield stringify(catalogStateHash);
   yield ',"settings":';
-  yield stringify(settings);
+  yield stringify(allowlistedSettings);
   yield ',"routing":{"rules":';
   yield* jsonArray(
     rowsByOffset((skip) =>
@@ -90,7 +92,7 @@ async function* streamConfigSnapshotJson(input: {
     }),
   );
   yield ',"configuration":';
-  yield stringify(routingConfigurationFromSettings(settings));
+  yield stringify(routingConfigurationFromSettings(allowlistedSettings));
   yield '},"sla":{"calendars":';
   yield* jsonArray(
     rowsByOffset((skip) =>

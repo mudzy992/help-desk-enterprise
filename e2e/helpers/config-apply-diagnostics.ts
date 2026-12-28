@@ -1,14 +1,7 @@
 import { createHash } from "node:crypto";
 import { Client } from "pg";
-import JSZip from "jszip";
-
-/** The E2E client interface, kept small so the diagnostic can be tested offline. */
-export type SupportBundleRequester = {
-  request(path: string, init?: RequestInit): Promise<Response>;
-};
 
 const configApplyFailureCode = "CONFIG_APPLY_FAILED";
-const maxSupportBundleBytes = 8 * 1024 * 1024;
 const requestIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const settingKeyPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
@@ -345,55 +338,15 @@ function formatTimestamp(value: Date | string): string {
 }
 
 /**
- * Fetch the existing SuperAdmin support bundle, but keep the archive in memory,
- * extract only recent-logs.jsonl, and return a small structured excerpt for the
- * exact failed request. The bundle's config snapshot and audit export are never
- * written to disk, printed, or uploaded as CI artifacts.
+ * The four-eyes export cannot be requested implicitly by a diagnostic helper:
+ * it needs a reason, a requester, and an independent approver. Keep the failure
+ * report useful without making a legacy or unattended support-bundle request.
  */
-export async function readConfigApplyServerDiagnostics(
-  requester: SupportBundleRequester,
-  requestId: string,
-): Promise<string> {
+export function readConfigApplyServerDiagnostics(requestId: string): string {
   if (!requestIdPattern.test(requestId)) {
     return "[server diagnostics unavailable: invalid request ID]";
   }
-
-  let response: Response;
-  try {
-    response = await requester.request("/support-bundle", {
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch {
-    return "[server diagnostics unavailable: support bundle request failed; details suppressed]";
-  }
-  if (!response.ok) {
-    return `[server diagnostics unavailable: support bundle HTTP ${response.status}]`;
-  }
-
-  let archiveBytes: Buffer | null;
-  try {
-    archiveBytes = await readResponseBodyBounded(
-      response,
-      maxSupportBundleBytes,
-    );
-  } catch {
-    return "[server diagnostics unavailable: support bundle read failed; details suppressed]";
-  }
-  if (archiveBytes === null) {
-    return "[server diagnostics unavailable: support bundle exceeded the 8 MiB diagnostic limit]";
-  }
-
-  try {
-    const archive = await JSZip.loadAsync(archiveBytes);
-    const logsFile = archive.file("recent-logs.jsonl");
-    if (logsFile === null) {
-      return "[server diagnostics unavailable: recent logs were not included in the support bundle]";
-    }
-    const recentLogs = await logsFile.async("string");
-    return summarizeConfigApplyLogEntries(recentLogs, requestId);
-  } catch {
-    return "[server diagnostics unavailable: support bundle parse failed; details suppressed]";
-  }
+  return "[server diagnostics unavailable: support-bundle export requires an explicit request and independent approval]";
 }
 
 /** Pure filter/formatter: no raw log message or non-matching request is emitted. */
@@ -473,31 +426,4 @@ function readSettingsContext(message: string): string {
 
 function readField(message: string, pattern: RegExp): string | null {
   return message.match(pattern)?.[1] ?? null;
-}
-
-async function readResponseBodyBounded(
-  response: Response,
-  maximumBytes: number,
-): Promise<Buffer | null> {
-  const reader = response.body?.getReader();
-  if (reader === undefined) return Buffer.alloc(0);
-
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value === undefined) continue;
-      totalBytes += value.byteLength;
-      if (totalBytes > maximumBytes) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return Buffer.concat(chunks, totalBytes);
 }

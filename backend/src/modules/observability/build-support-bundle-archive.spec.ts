@@ -195,6 +195,25 @@ describe('buildSupportBundleArchive', () => {
     }
   });
 
+  it('rejects any archive entry outside the explicit content allowlist', async () => {
+    const manifest = createSupportBundleManifest({
+      generatedAt,
+      requestId: 'unallowlisted-request',
+      actorUserId: 'super-1',
+      configuration: configuration({ includeAuditExport: false, includeRecentLogs: false }),
+      parts: [supportBundleManifestFileName, 'credentials.env'],
+    });
+    await expect(
+      buildSupportBundleArchive({
+        generatedAt,
+        manifest,
+        configSnapshotJson: null,
+        auditExportJson: null,
+        recentLogsJsonl: null,
+      }),
+    ).rejects.toMatchObject({ code: observabilityErrorCodes.invalidConfiguration });
+  });
+
   it('fails closed on per-part, aggregate source, and compressed archive byte limits', async () => {
     const manifest = createSupportBundleManifest({
       generatedAt,
@@ -227,6 +246,17 @@ describe('buildSupportBundleArchive', () => {
     await expect(
       buildSupportBundleArchive({
         ...common,
+        manifest: createSupportBundleManifest({
+          generatedAt,
+          requestId: 'bounded-request',
+          actorUserId: 'super-1',
+          configuration: configuration({ includeAuditExport: true }),
+          parts: [
+            supportBundleManifestFileName,
+            supportBundleConfigSnapshotFileName,
+            supportBundleAuditExportFileName,
+          ],
+        }),
         configSnapshotJson: Readable.from(['a'.repeat(600)]),
         auditExportJson: Readable.from(['b'.repeat(600)]),
         limits: {

@@ -7,9 +7,11 @@ import { AuthenticationModule } from '../authentication/authentication.module';
 import { AuthorizationModule } from '../authorization/authorization.module';
 import { AuditLogModule } from '../audit-log/audit-log.module';
 import { SettingsModule } from '../settings/settings.module';
+import { SecurityModule } from '../security/security.module';
 import { ObservabilityConfigurationLoader } from './observability-configuration.loader';
 import { SupportBundleAdmissionControl } from './support-bundle-admission-control';
 import { SupportBundleController } from './support-bundle.controller';
+import { SupportBundleExportRequestStore } from './support-bundle-export-request-store';
 import { SupportBundleRateLimiter } from './support-bundle-rate-limiter';
 import { SupportBundleService } from './support-bundle.service';
 
@@ -21,6 +23,7 @@ import { SupportBundleService } from './support-bundle.service';
     AuthorizationModule,
     SettingsModule,
     AuditLogModule,
+    SecurityModule,
   ],
   controllers: [SupportBundleController],
   providers: [
@@ -29,6 +32,7 @@ import { SupportBundleService } from './support-bundle.service';
     ObservabilityConfigurationLoader,
     SupportBundleRateLimiter,
     SupportBundleAdmissionControl,
+    SupportBundleExportRequestStore,
     SupportBundleService,
   ],
   exports: [RecentRequestLogBuffer, RecentRequestLogStore],

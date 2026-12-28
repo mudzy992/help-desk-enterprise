@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
 import { SupportBundleService } from './support-bundle.service';
 import { recordSupportBundleAudit } from './record-support-bundle-audit';
@@ -116,8 +117,9 @@ describe('support bundle bounded-memory generation', () => {
       {
         getPublicSettings: jest.fn().mockResolvedValue({}),
         getPrivateSettings: jest.fn().mockResolvedValue({}),
+        getSetting: jest.fn().mockResolvedValue(undefined),
       } as never,
-      {} as never,
+      emptyAuditLogService() as never,
       {
         load: jest.fn().mockResolvedValue({
           auditRetentionDays: 90,
@@ -137,12 +139,15 @@ describe('support bundle bounded-memory generation', () => {
         }),
         consumeRateLimit: jest.fn().mockResolvedValue(undefined),
       } as never,
+      {} as never,
+      {} as never,
     );
 
     const archive = await service.createArchive({
       actorUserId: 'synthetic-super-admin',
       requestId: 'synthetic-request',
-    });
+  scope: ['configuration'],
+});
     try {
       expect(archive).not.toHaveProperty('buffer');
       expect(archive.stream).toBeDefined();
@@ -189,4 +194,10 @@ function hashSyntheticCatalog(
   }
   hash.update(']}');
   return hash.digest('hex');
+}
+
+function emptyAuditLogService() {
+  return {
+    streamSnapshotExportJson: jest.fn().mockReturnValue(Readable.from([])),
+  };
 }

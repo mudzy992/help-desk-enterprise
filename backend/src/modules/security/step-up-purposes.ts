@@ -39,6 +39,12 @@ export const stepUpPurposes = {
    * from a trusted source" has to prove they are the person they claim to be.
    */
   configImport: 'config-import',
+  /** W9.18: initiate one narrowly scoped, reasoned export request. */
+  supportBundleRequest: 'support-bundle-export-request',
+  /** W9.18: a distinct local SuperAdmin approves the exact requested sections. */
+  supportBundleApproval: 'support-bundle-export-approval',
+  /** W9.18: the requester re-confirms identity immediately before one-time download. */
+  supportBundleDownload: 'support-bundle-export-download',
 } as const;
 
 export type StepUpPurpose = (typeof stepUpPurposes)[keyof typeof stepUpPurposes];
@@ -49,6 +55,8 @@ export type StepUpPurposePolicy = {
    * case only for the generic identity confirmation.
    */
   readonly requiredRoleKeys: readonly string[];
+  /** Some consumers additionally require a local, installation SuperAdmin. */
+  readonly requiresLocalSuperAdmin?: boolean;
   /** Why this purpose exists — quoted by the implementation doc and the audit closeout. */
   readonly description: string;
 };
@@ -79,6 +87,21 @@ export const stepUpPurposePolicy: Readonly<Record<StepUpPurpose, StepUpPurposePo
     // role list here and cannot be satisfied by a scoped assignment.
     requiredRoleKeys: [],
     description: 'config package export (identity proof before private values leave)',
+  },
+  [stepUpPurposes.supportBundleRequest]: {
+    requiredRoleKeys: [authorizationRoleKeys.superAdmin],
+    requiresLocalSuperAdmin: true,
+    description: 'request a time-limited, reasoned support-bundle export',
+  },
+  [stepUpPurposes.supportBundleApproval]: {
+    requiredRoleKeys: [authorizationRoleKeys.superAdmin],
+    requiresLocalSuperAdmin: true,
+    description: 'four-eyes approval of the exact support-bundle export scope',
+  },
+  [stepUpPurposes.supportBundleDownload]: {
+    requiredRoleKeys: [authorizationRoleKeys.superAdmin],
+    requiresLocalSuperAdmin: true,
+    description: 'one-time download after approval of a support-bundle export',
   },
 });
 

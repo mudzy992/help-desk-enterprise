@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { AuthenticationUserLoader } from '../authentication/authentication-user.loader';
+import { authorizationRoleKeys } from '../authorization/authorization.constants';
 import {
   isStepUpPurpose,
   stepUpPurposeAllowedForRoles,
+  stepUpPurposePolicy,
   stepUpPurposes,
   type StepUpPurpose,
 } from './step-up-purposes';
@@ -36,6 +38,12 @@ export class StepUpPurposeService {
     const subject = await this.userLoader.findById(subjectId);
     if (subject === null || !subject.isActive) throw new StepUpPurposeError('STEP_UP_PURPOSE_FORBIDDEN');
     if (!stepUpPurposeAllowedForRoles(purpose, subject.roleKeys)) {
+      throw new StepUpPurposeError('STEP_UP_PURPOSE_FORBIDDEN');
+    }
+    if (
+      stepUpPurposePolicy[purpose].requiresLocalSuperAdmin === true &&
+      (!subject.isLocalOnly || !subject.roleKeys.includes(authorizationRoleKeys.superAdmin))
+    ) {
       throw new StepUpPurposeError('STEP_UP_PURPOSE_FORBIDDEN');
     }
     return purpose;

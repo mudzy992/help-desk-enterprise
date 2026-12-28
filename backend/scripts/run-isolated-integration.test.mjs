@@ -191,6 +191,15 @@ test("W9.16 support-bundle admission Redis spec je registrovan za CI", () => {
   );
 });
 
+test("W9.18 support-bundle approval Redis spec je registrovan za CI", () => {
+  assert.ok(
+    integrationSpecs.includes(
+      "src/modules/observability/support-bundle-export-request.integration.spec.ts",
+    ),
+    "nedostaje W9.18 four-eyes CAS, immutable scope, TTL, and one-time-use Redis shard",
+  );
+});
+
 test("W9.7 Redis capability matrix integration spec je registrovan za CI", () => {
   assert.ok(
     integrationSpecs.includes("src/modules/health/redis-capability-matrix.integration.spec.ts"),

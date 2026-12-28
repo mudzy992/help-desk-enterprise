@@ -6,10 +6,20 @@ import { ApiClient } from "../helpers/api-client";
 import { assertDisposableTestAccount } from "../helpers/disposable-account";
 import { requireE2ETargetAttestation } from "../helpers/e2e-target-attestation";
 import { readE2EEnvironment } from "../helpers/environment";
+import { withFreshTotpCode } from "../helpers/mfa";
 
 type RunScopedSuperAdmin = {
   readonly userId: string;
+  readonly email: string;
   readonly client: ApiClient;
+};
+
+type SupportBundleExportRequest = {
+  readonly id: string;
+  readonly status: "PENDING_APPROVAL" | "APPROVED";
+  readonly requestedByUserId: string;
+  readonly approvedByUserId: string | null;
+  readonly scope: readonly string[];
 };
 
 type OrganizationalUnitNode = {
@@ -94,7 +104,7 @@ async function createRunScopedSuperAdmin(
     });
     const client = new ApiClient();
     await client.login(email, password);
-    return { userId, client };
+    return { userId, email, client };
   } catch (error) {
     try {
       await deleteRunScopedSuperAdmin(admin, userId);
@@ -123,8 +133,38 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-test("support bundle includes recent logs from the shared durable store", async () => {
-  test.setTimeout(60_000);
+async function requestJsonWithFreshStepUp<T>(
+  client: ApiClient,
+  email: string,
+  path: string,
+  init: RequestInit,
+): Promise<T> {
+  return withFreshTotpCode(email, (code) => {
+    const headers = new Headers(init.headers);
+    headers.set("x-step-up-code", code);
+    return client.requestJson<T>(path, { ...init, headers });
+  });
+}
+
+async function requestWithFreshStepUp(
+  client: ApiClient,
+  email: string,
+  path: string,
+  init: RequestInit,
+): Promise<Response> {
+  return withFreshTotpCode(email, async (code) => {
+    const headers = new Headers(init.headers);
+    headers.set("x-step-up-code", code);
+    const response = await client.request(path, { ...init, headers });
+    if (!response.ok && (await response.clone().text()).includes("MFA_INVALID_CODE")) {
+      throw new Error("MFA_INVALID_CODE: support-bundle step-up code was replayed");
+    }
+    return response;
+  });
+}
+
+test("support bundle requires independent approval and only the requester can download once", async () => {
+  test.setTimeout(180_000);
   const env = readE2EEnvironment();
   const admin = new ApiClient(env.apiUrl, env.baseUrl);
   await admin.login(env.superAdminEmail, env.superAdminPassword);
@@ -139,19 +179,85 @@ test("support bundle includes recent logs from the shared durable store", async 
     attestedDatabaseName: process.env.E2E_TARGET_DATABASE_NAME,
   });
 
-  const actor = await createRunScopedSuperAdmin(admin);
+  const requester = await createRunScopedSuperAdmin(admin);
+  let approver: RunScopedSuperAdmin | null = null;
   try {
-    const requestId = `w917-request-id-canary-${randomUUID()}`;
-    const health = await actor.client.request("/health", {
+    approver = await createRunScopedSuperAdmin(admin);
+    const requestId = `w918-request-id-canary-${randomUUID()}`;
+    const health = await requester.client.request("/health", {
       headers: { "x-request-id": requestId },
     });
     expect(health.ok, `GET /health returned ${health.status}`).toBe(true);
     await health.arrayBuffer();
 
-    const bundleResponse = await actor.client.request("/support-bundle");
+    const scope = ["recent-logs"] as const;
+    const approvalPath = (exportRequestId: string) =>
+      `/support-bundle/requests/${encodeURIComponent(exportRequestId)}/approve`;
+    const downloadPath = (exportRequestId: string) =>
+      `/support-bundle/requests/${encodeURIComponent(exportRequestId)}/download`;
+    const request = await requestJsonWithFreshStepUp<SupportBundleExportRequest>(
+      requester.client,
+      requester.email,
+      "/support-bundle/requests",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          reason: "Investigate recent request-log redaction",
+          scope,
+        }),
+      },
+    );
+    expect(request.status).toBe("PENDING_APPROVAL");
+    expect(request.requestedByUserId).toBe(requester.userId);
+    expect(request.scope).toEqual(scope);
+
+    const selfApproval = await requester.client.request(approvalPath(request.id), {
+      method: "POST",
+      body: JSON.stringify({ scope }),
+    });
+    expect(selfApproval.status).toBe(403);
+    expect(await selfApproval.json()).toMatchObject({
+      code: "SUPPORT_BUNDLE_APPROVER_MUST_DIFFER",
+    });
+
+    const mismatchedScope = await approver.client.request(approvalPath(request.id), {
+      method: "POST",
+      body: JSON.stringify({ scope: ["audit"] }),
+    });
+    expect(mismatchedScope.status).toBe(409);
+    expect(await mismatchedScope.json()).toMatchObject({
+      code: "SUPPORT_BUNDLE_SCOPE_MISMATCH",
+    });
+
+    const approved = await requestJsonWithFreshStepUp<SupportBundleExportRequest>(
+      approver.client,
+      approver.email,
+      approvalPath(request.id),
+      {
+        method: "POST",
+        body: JSON.stringify({ scope }),
+      },
+    );
+    expect(approved.status).toBe("APPROVED");
+    expect(approved.approvedByUserId).toBe(approver.userId);
+
+    const otherRequesterDownload = await approver.client.request(downloadPath(request.id), {
+      method: "POST",
+    });
+    expect(otherRequesterDownload.status).toBe(403);
+    expect(await otherRequesterDownload.json()).toMatchObject({
+      code: "SUPPORT_BUNDLE_REQUEST_NOT_OWNED",
+    });
+
+    const bundleResponse = await requestWithFreshStepUp(
+      requester.client,
+      requester.email,
+      downloadPath(request.id),
+      { method: "POST" },
+    );
     expect(
       bundleResponse.ok,
-      `GET /support-bundle returned ${bundleResponse.status}`,
+      `POST support-bundle download returned ${bundleResponse.status}`,
     ).toBe(true);
     const archive = await JSZip.loadAsync(
       Buffer.from(await bundleResponse.arrayBuffer()),
@@ -174,7 +280,29 @@ test("support bundle includes recent logs from the shared durable store", async 
       ]),
     );
     expect(JSON.stringify(lines)).not.toContain(requestId);
+
+    const reusedDownload = await requester.client.request(downloadPath(request.id), {
+      method: "POST",
+    });
+    expect(reusedDownload.status).toBe(409);
+    expect(await reusedDownload.json()).toMatchObject({
+      code: "SUPPORT_BUNDLE_REQUEST_ALREADY_CONSUMED",
+    });
   } finally {
-    await deleteRunScopedSuperAdmin(admin, actor.userId);
+    const cleanupResults = await Promise.allSettled([
+      ...(approver === null
+        ? []
+        : [deleteRunScopedSuperAdmin(admin, approver.userId)]),
+      deleteRunScopedSuperAdmin(admin, requester.userId),
+    ]);
+    const cleanupFailures = cleanupResults.filter(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+    if (cleanupFailures.length > 0) {
+      throw new AggregateError(
+        cleanupFailures.map((result) => result.reason),
+        "[e2e] failed to clean up run-scoped support-bundle SuperAdmins",
+      );
+    }
   }
 });

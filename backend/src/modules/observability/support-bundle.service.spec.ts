@@ -31,14 +31,18 @@ describe('SupportBundleService baseline safety', () => {
     const service = new SupportBundleService(
       { $transaction: jest.fn() } as never,
       {} as never,
-      {} as never,
+      emptyAuditLogService() as never,
       { load } as never,
       { setRetentionDays: jest.fn(), prepareSnapshot: jest.fn() } as never,
       { ...admission, consumeRateLimit } as never,
+      {} as never,
+      {} as never,
     );
 
     await expect(
-      service.createArchive({ actorUserId: 'super-admin', requestId: 'request-busy' }),
+      service.createArchive({ actorUserId: 'super-admin', requestId: 'request-busy',
+        scope: ['audit'],
+      }),
     ).rejects.toMatchObject({
       code: observabilityErrorCodes.busy,
       retryAfterSeconds: 12,
@@ -53,7 +57,7 @@ describe('SupportBundleService baseline safety', () => {
     const service = new SupportBundleService(
       { $transaction: jest.fn() } as never,
       {} as never,
-      {} as never,
+      emptyAuditLogService() as never,
       {
         load: jest.fn().mockResolvedValue({
           ...configuration(),
@@ -68,10 +72,14 @@ describe('SupportBundleService baseline safety', () => {
         }),
         consumeRateLimit,
       } as never,
+      {} as never,
+      {} as never,
     );
 
     await expect(
-      service.createArchive({ actorUserId: 'super-admin', requestId: 'request-disabled' }),
+      service.createArchive({ actorUserId: 'super-admin', requestId: 'request-disabled',
+        scope: ['audit'],
+      }),
     ).rejects.toMatchObject({ code: observabilityErrorCodes.disabled });
     expect(consumeRateLimit).not.toHaveBeenCalled();
     expect(release).toHaveBeenCalledTimes(1);
@@ -96,7 +104,7 @@ describe('SupportBundleService baseline safety', () => {
     const service = new SupportBundleService(
       { $transaction: transaction } as never,
       { getPublicSettings, getPrivateSettings } as never,
-      {} as never,
+      emptyAuditLogService() as never,
       {
         load: jest.fn().mockResolvedValue({
           ...configuration(),
@@ -106,10 +114,14 @@ describe('SupportBundleService baseline safety', () => {
       } as never,
       { setRetentionDays: jest.fn(), prepareSnapshot } as never,
       { acquire, consumeRateLimit } as never,
+      {} as never,
+      {} as never,
     );
 
     await expect(
-      service.createArchive({ actorUserId: 'super-admin', requestId: 'request-2' }),
+      service.createArchive({ actorUserId: 'super-admin', requestId: 'request-2',
+        scope: ['audit'],
+      }),
     ).rejects.toMatchObject({
       code: observabilityErrorCodes.rateLimited,
       retryAfterSeconds: 60,
@@ -142,7 +154,7 @@ describe('SupportBundleService baseline safety', () => {
     const service = new SupportBundleService(
       prisma as never,
       {} as never,
-      {} as never,
+      emptyAuditLogService() as never,
       { load: jest.fn().mockResolvedValue(configuration()) } as never,
       { setRetentionDays: jest.fn() } as never,
       {
@@ -152,12 +164,15 @@ describe('SupportBundleService baseline safety', () => {
         }),
         consumeRateLimit: jest.fn().mockResolvedValue(undefined),
       } as never,
+      {} as never,
+      {} as never,
     );
 
     const result = await service.createArchive({
       actorUserId: 'super-admin',
       requestId: 'request-3',
-    });
+  scope: ['audit'],
+});
     expect(release).not.toHaveBeenCalled();
     await result.cleanup();
     await result.cleanup();
@@ -183,7 +198,7 @@ describe('SupportBundleService baseline safety', () => {
         ),
       } as never,
       {} as never,
-      {} as never,
+      emptyAuditLogService() as never,
       { load: jest.fn().mockResolvedValue(configuration()) } as never,
       { setRetentionDays: jest.fn() } as never,
       {
@@ -193,12 +208,15 @@ describe('SupportBundleService baseline safety', () => {
         }),
         consumeRateLimit: jest.fn().mockResolvedValue(undefined),
       } as never,
+      {} as never,
+      {} as never,
     );
 
     const result = await service.createArchive({
       actorUserId: 'super-admin',
       requestId: 'request-cleanup-failure',
-    });
+  scope: ['audit'],
+});
     await expect(result.cleanup()).rejects.toThrow('filesystem cleanup failed');
     expect(release).toHaveBeenCalledTimes(1);
   });
@@ -219,7 +237,7 @@ describe('SupportBundleService baseline safety', () => {
       const service = new SupportBundleService(
         { $transaction: jest.fn() } as never,
         {} as never,
-        {} as never,
+        emptyAuditLogService() as never,
         {
           load: jest.fn(() => {
             markLoadStarted();
@@ -228,11 +246,14 @@ describe('SupportBundleService baseline safety', () => {
         } as never,
         { setRetentionDays: jest.fn() } as never,
         { acquire, consumeRateLimit } as never,
+        {} as never,
+        {} as never,
       );
       const pending = service.createArchive({
         actorUserId: 'super-admin',
         requestId: 'request-stalled-load',
-      });
+  scope: ['audit'],
+});
       const observed = pending.then(
         () => null,
         (error: unknown) => error,
@@ -280,7 +301,7 @@ describe('SupportBundleService baseline safety', () => {
           ),
         } as never,
         {} as never,
-        {} as never,
+        emptyAuditLogService() as never,
         { load: jest.fn().mockResolvedValue(configuration()) } as never,
         { setRetentionDays: jest.fn() } as never,
         {
@@ -290,11 +311,14 @@ describe('SupportBundleService baseline safety', () => {
           }),
           consumeRateLimit: jest.fn().mockResolvedValue(undefined),
         } as never,
+        {} as never,
+        {} as never,
       );
       const pending = service.createArchive({
         actorUserId: 'super-admin',
         requestId: 'request-timeout',
-      });
+  scope: ['audit'],
+});
       const observed = pending.then(
         () => null,
         (error: unknown) => error,
@@ -338,7 +362,7 @@ describe('SupportBundleService baseline safety', () => {
           ),
         } as never,
         {} as never,
-        {} as never,
+        emptyAuditLogService() as never,
         { load: jest.fn().mockResolvedValue(configuration()) } as never,
         { setRetentionDays: jest.fn() } as never,
         {
@@ -348,11 +372,14 @@ describe('SupportBundleService baseline safety', () => {
           }),
           consumeRateLimit: jest.fn().mockResolvedValue(undefined),
         } as never,
+        {} as never,
+        {} as never,
       );
       const pending = service.createArchive({
         actorUserId: 'super-admin',
         requestId: 'request-audit-timeout',
-      });
+  scope: ['audit'],
+});
       const observed = pending.then(
         () => null,
         (error: unknown) => error,
@@ -394,7 +421,7 @@ describe('SupportBundleService baseline safety', () => {
     const service = new SupportBundleService(
       prisma as never,
       {} as never,
-      {} as never,
+      emptyAuditLogService() as never,
       { load: jest.fn().mockResolvedValue(configuration()) } as never,
       { setRetentionDays: jest.fn() } as never,
       {
@@ -404,10 +431,14 @@ describe('SupportBundleService baseline safety', () => {
         }),
         consumeRateLimit: jest.fn().mockResolvedValue(undefined),
       } as never,
+      {} as never,
+      {} as never,
     );
 
     await expect(
-      service.createArchive({ actorUserId: 'super-admin', requestId: 'request-1' }),
+      service.createArchive({ actorUserId: 'super-admin', requestId: 'request-1',
+        scope: ['audit'],
+      }),
     ).rejects.toThrow('audit write failed');
     expect(buildSupportBundleArchive).toHaveBeenCalledTimes(1);
     expect(recordSupportBundleAudit).toHaveBeenCalledTimes(1);
@@ -423,7 +454,13 @@ function configuration() {
     supportBundleEnabled: true,
     includeConfigSnapshot: false,
     includeRecentLogs: false,
-    includeAuditExport: false,
+    includeAuditExport: true,
     recentLogsMinutes: 60,
+  };
+}
+
+function emptyAuditLogService() {
+  return {
+    streamSnapshotExportJson: jest.fn().mockReturnValue(Readable.from([])),
   };
 }

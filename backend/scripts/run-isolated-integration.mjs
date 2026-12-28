@@ -102,6 +102,8 @@ export const integrationSpecs = Object.freeze([
   "src/modules/observability/support-bundle-large-synthetic.integration.spec.ts",
   // W9.16 (BA-obs-02): real Redis proves cross-replica export admission, cooldown, and bounded quota cardinality.
   "src/modules/observability/support-bundle-admission.integration.spec.ts",
+  // W9.18: real Redis proves the four-eyes approval CAS, scope binding, ownership, TTL, and one-time use.
+  "src/modules/observability/support-bundle-export-request.integration.spec.ts",
   "src/common/bulk-command/bulk-command.integration.spec.ts",
   "src/common/storage-write/storage-write.integration.spec.ts",
   "src/common/cache-invalidation/cache-invalidation.integration.spec.ts",
