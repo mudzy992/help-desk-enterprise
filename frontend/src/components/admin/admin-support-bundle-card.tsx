@@ -72,9 +72,7 @@ export function AdminSupportBundleCard({
 
   const toggleScope = (value: SupportBundleExportScope, checked: boolean) => {
     setScope((current) =>
-      checked
-        ? [...current, value]
-        : current.filter((entry) => entry !== value),
+      checked ? [...current, value] : current.filter((entry) => entry !== value),
     );
   };
 
@@ -129,34 +127,38 @@ export function AdminSupportBundleCard({
     }
   };
 
-  const confirmTitle = pendingAction === null
-    ? ""
-    : pendingAction.kind === "request"
-      ? t("admin.ops.supportRequestConfirmTitle")
-      : pendingAction.kind === "approve"
-        ? t("admin.ops.supportApprovalConfirmTitle")
-        : t("admin.ops.supportDownloadConfirmTitle");
-  const confirmDescription = pendingAction === null
-    ? undefined
-    : pendingAction.kind === "request"
-      ? t("admin.ops.supportRequestConfirmBody")
-      : pendingAction.kind === "approve"
-        ? t("admin.ops.supportApprovalConfirmBody")
-        : t("admin.ops.supportDownloadConfirmBody");
-  const confirmPurpose = pendingAction === null
-    ? identityStepUpPurpose.supportBundleRequest
-    : pendingAction.kind === "request"
+  const confirmTitle =
+    pendingAction === null
+      ? ""
+      : pendingAction.kind === "request"
+        ? t("admin.ops.supportRequestConfirmTitle")
+        : pendingAction.kind === "approve"
+          ? t("admin.ops.supportApprovalConfirmTitle")
+          : t("admin.ops.supportDownloadConfirmTitle");
+  const confirmDescription =
+    pendingAction === null
+      ? undefined
+      : pendingAction.kind === "request"
+        ? t("admin.ops.supportRequestConfirmBody")
+        : pendingAction.kind === "approve"
+          ? t("admin.ops.supportApprovalConfirmBody")
+          : t("admin.ops.supportDownloadConfirmBody");
+  const confirmPurpose =
+    pendingAction === null
       ? identityStepUpPurpose.supportBundleRequest
-      : pendingAction.kind === "approve"
-        ? identityStepUpPurpose.supportBundleApproval
-        : identityStepUpPurpose.supportBundleDownload;
-  const confirmSubmitLabel = pendingAction === null
-    ? t("ui.confirm")
-    : pendingAction.kind === "request"
-      ? t("admin.ops.supportRequestSubmit")
-      : pendingAction.kind === "approve"
-        ? t("admin.ops.supportApprove")
-        : t("admin.ops.supportDownload");
+      : pendingAction.kind === "request"
+        ? identityStepUpPurpose.supportBundleRequest
+        : pendingAction.kind === "approve"
+          ? identityStepUpPurpose.supportBundleApproval
+          : identityStepUpPurpose.supportBundleDownload;
+  const confirmSubmitLabel =
+    pendingAction === null
+      ? t("ui.confirm")
+      : pendingAction.kind === "request"
+        ? t("admin.ops.supportRequestSubmit")
+        : pendingAction.kind === "approve"
+          ? t("admin.ops.supportApprove")
+          : t("admin.ops.supportDownload");
 
   return (
     <>
@@ -182,7 +184,10 @@ export function AdminSupportBundleCard({
               />
             </label>
             <p className={hintClassName}>
-              {t("admin.ops.supportReasonHint", { min: minimumReasonLength, max: maximumReasonLength })}
+              {t("admin.ops.supportReasonHint", {
+                min: minimumReasonLength,
+                max: maximumReasonLength,
+              })}
             </p>
             <fieldset className="grid gap-2">
               <legend className="mb-1 text-[12px] font-medium text-foreground">
@@ -262,9 +267,7 @@ export function AdminSupportBundleCard({
                       className="grid gap-2 rounded-md border border-border/70 bg-elevated/30 p-3"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <p className="text-[12px] font-medium text-foreground">
-                          {request.reason}
-                        </p>
+                        <p className="text-[12px] font-medium text-foreground">{request.reason}</p>
                         <span className="text-[10.5px] text-muted-foreground">
                           {request.status === "PENDING_APPROVAL"
                             ? t("admin.ops.supportStatusPending")

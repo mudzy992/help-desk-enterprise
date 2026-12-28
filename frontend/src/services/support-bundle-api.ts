@@ -38,14 +38,11 @@ export function approveSupportBundleExport(input: {
   readonly code?: string;
 }): Promise<SupportBundleExportRequest> {
   const code = input.code?.trim() ?? "";
-  return apiRequest(
-    `/support-bundle/requests/${encodeURIComponent(input.requestId)}/approve`,
-    {
-      method: "POST",
-      body: JSON.stringify({ scope: input.scope }),
-      headers: code.length > 0 ? { "X-Step-Up-Code": code } : {},
-    },
-  );
+  return apiRequest(`/support-bundle/requests/${encodeURIComponent(input.requestId)}/approve`, {
+    method: "POST",
+    body: JSON.stringify({ scope: input.scope }),
+    headers: code.length > 0 ? { "X-Step-Up-Code": code } : {},
+  });
 }
 
 export function downloadApprovedSupportBundleExport(input: {
