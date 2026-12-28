@@ -2500,7 +2500,7 @@
     {
       "id": "BA-obs-05",
       "severity": "P2",
-      "status": "otvoreno (W9.19 implementirano; lokalni testovi/build/lint passed, PR CI + disposable integration + attested E2E acceptance pending)",
+      "status": "otvoreno (W9.19 implementirano; PR #257 CI + isolated PostgreSQL passed; attested spec-64 E2E pending)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9

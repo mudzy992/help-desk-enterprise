@@ -2,7 +2,7 @@
 
 **Datum:** 2026-10-29
 
-**Stanje:** implementacija je na aktivnoj grani; **nalaz ostaje otvoren do PR CI, disposable PostgreSQL integration i attested E2E acceptancea**. Faza 0 je završena prije prvog koda; klasifikacija je u [historiji §2.11](../EXECUTION-PLAN-HISTORY.md). Lokalni backend observability Jest skup **12 suite / 63 test passed**, `nest build` i puni backend ESLint (`--max-warnings=0`) prošli su.
+**Stanje:** PR [#257](https://github.com/mudzy992/help-desk-enterprise/pull/257) je otvoren; implementacija W9.19 je na SHA-u `40072d221b29d5c4e7129fb56aca9282f73d44e2`. PR CI [run `52307189536`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52307189536), uključujući backend build/test, izolovanu PostgreSQL + Redis integraciju, Docs i CI gate, prošao je; Perf [run `52307189613`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52307189613) također je prošao. `BA-obs-05` ostaje otvoren do **attested E2E acceptancea speca 64**; PR E2E poslovi su po deployment-scopeu bili `skipped`. Faza 0 je završena prije prvog koda; klasifikacija je u [historiji §2.11](../EXECUTION-PLAN-HISTORY.md). Lokalni backend observability Jest skup **12 suite / 63 test passed**, `nest build` i puni backend ESLint (`--max-warnings=0`) prošli su.
 
 **Opseg:** samo `BA-obs-05` — posebna default-deny schema/field allowlista, registry-driven isključenje tajni i dokaz da se preširok poslovni sadržaj ne serijalizuje. W9.18 i W9.17 ostaju nepromijenjeni; `BA-obs-06`–`BA-obs-18` ostaju zasebni nalazi. Nema Prisma sheme ni migracije.
 
@@ -33,22 +33,22 @@ Novi/prošireni `support-bundle-content-allowlist.spec.ts` dokazuje: sedam dozvo
 
 Synthetic unit acceptance je promijenjen sa „izvoz svih 6.000 service redova/hash-a“ na „broji 6.000 redova, ali ne čita niti izvozi redove“. `support-bundle-large-synthetic.integration.spec.ts` sada koristi disposable PostgreSQL i provjerava stvarni count uz odsustvo fixture ID-a, naziva i slug-a u JSON snapshotu.
 
-Spec 64 je proširen da preuzme `configuration + recent-logs`, provjeri config snapshot v2/root/settings/inventory allowliste i manifest disclosure, uz postojeći redaction assertion za recent logs. Spec nije pokrenut lokalno: ovaj rad nije dobio pozitivnu disposable-target attestation. Integration test je samo učitan/kompajliran u Jestu sa `PRIVACY_IT_DATABASE_URL` eksplicitno unset; rezultat je **1 skipped**, ne integration pass. Nije izvršeno spajanje baze niti E2E na produkciji.
+Spec 64 je proširen da preuzme `configuration + recent-logs`, provjeri config snapshot v2/root/settings/inventory allowliste i manifest disclosure, uz postojeći redaction assertion za recent logs. Spec nije pokrenut lokalno: ovaj rad nije dobio pozitivnu disposable-target attestation. Lokalni Jest collect integration testa je sa `PRIVACY_IT_DATABASE_URL` eksplicitno unset dao **1 skipped** — to samo po sebi nije integration pass. PR CI disposable-database rezultat je naveden u gateovima ispod. Nema migracije ni E2E izvršavanja na produkciji.
 
 ## Lokalni gateovi i preostali acceptance
 
-- Targeted backend Jest (12 observability suiteova): **61 passed / 0 failed**. Prvi focused run (5 suiteova) bio je **28/28**.
+- Targeted backend Jest (12 observability suiteova): **63 passed / 0 failed**. Prvi focused run (5 suiteova) bio je **28/28**.
 - `npm run build` (`nest build`): **passed**.
 - `npm run lint` (`eslint . --max-warnings=0`): **passed**.
-- PostgreSQL integration: **pending** — mora proći u CI-u na pozitivno potvrđenom disposable targetu; lokalno nije izvršen. Sam integration-runner/harness contract test: **38/38 passed**; to nije real-DB acceptance.
-- E2E: spec 64 izmijenjen, **run pending**. Koristiti CI selector koji preskače install-wizard specove; prije speca zahtijevati pozitivnu disposable-target attestation. Ne resetovati bazu; ne koristiti produkciju.
+- PostgreSQL integration: **passed in PR CI** — backend PostgreSQL + Redis job [`161768581889`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52307189536/job/161768581889) prošao je, uključujući korak `Run real PostgreSQL integration suites`. W9.19 synthetic integration shard je registrovan u isolated runneru. Pokušaj dohvaćanja CI job loga radi potvrde konkretnog testa završio je EOF, pa se ne tvrdi pojedinačni spec rezultat. Lokalni safe collect ostaje **1 skipped** jer `PRIVACY_IT_DATABASE_URL` nije postavljen. Harness test **38/38** je samo registration/isolation contract, ne zamjena za CI DB pass.
+- E2E: spec 64 izmijenjen; **attested run pending**. PR CI je označio `E2E critical flows` i `E2E install wizard` kao `skipped`; spec 64 nije izvršen. Post-merge/dispatch spec 64 zahtijeva pozitivnu disposable-target attestation. Ne resetovati bazu; ne koristiti produkciju.
 - `wiring:check`: **passed**, 99 controllera / 645 ruta.
 - `audit:traceability`: **700/700**, 500 zatvoreno / 200 otvoreno; `audit:traceability:test` **24/24 passed**.
 - Docs guard: **32 stranice / 8 prijevoda / 10 provjera**; docs tests **9/9 passed**; `git diff --check` passed.
 - E2E statička provjera: `npx tsc --noEmit` passed; selector/completeness testovi **29/29 passed**. Stvarni changed-path selector mapira ovu granu na `47,64` bez fallbacka (W9.19 putanje na 64); full Playwright `--list` nalazi **136 testova / 61 fajl**, uključujući spec 64, bez install-wizard 51–53. Samo lista/selector provjere — browser/setup nije pokrenut, bazi nije pristupljeno niti resetovana.
-- CI PR: **pending**; lokalni gateovi ne zamjenjuju CI/DB/E2E acceptance.
+- CI PR: **passed** — [run `52307189536`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52307189536), including backend build/test, PG + Redis integration, Docs and CI gate; [Perf `52307189613`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52307189613) passed. PR E2E je `skipped`; nema E2E acceptancea.
 - Nema migracije niti produkcijske promjene.
 
 ## Registar i handoff
 
-`BA-obs-05` ostaje **otvoren** dok PR CI, disposable PostgreSQL integration i attested E2E 64 ne prođu i paket ne dođe do predviđenog merge/acceptance closeouta. Val 9 zato zasad ostaje **19/71 zatvoreno, 52 otvorena**. W9.20 (`BA-obs-06`, P2) se ne započinje prije W9.19.
+`BA-obs-05` ostaje **otvoren**: PR #257 CI i izolovana PostgreSQL integration su prošli, ali spec 64 još nema attested E2E acceptance ni merge/closeout. Val 9 zato ostaje **19/71 zatvoreno, 52 otvorena**. W9.20 (`BA-obs-06`, P2) se ne započinje prije W9.19.
