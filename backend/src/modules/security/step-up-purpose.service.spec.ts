@@ -13,6 +13,7 @@ function world(user: { id: string; isActive: boolean; roleKeys: string[] } | nul
 
 const superAdmin = { id: 'user-1', isActive: true, roleKeys: ['SUPER_ADMIN'] };
 const admin = { id: 'user-2', isActive: true, roleKeys: ['ADMIN'] };
+const localSuperAdmin = { ...superAdmin, isLocalOnly: true };
 
 describe('StepUpPurposeService', () => {
   it('accepts the registered purposes the caller is entitled to', async () => {
@@ -46,6 +47,36 @@ describe('StepUpPurposeService', () => {
     await expect(service.resolveForSubject('user-2', 'rate-limits-change')).rejects.toMatchObject({
       code: 'STEP_UP_PURPOSE_FORBIDDEN',
     });
+  });
+
+  it('only mints support-bundle proofs for a local SuperAdmin', async () => {
+    const local = world(localSuperAdmin);
+    await expect(
+      local.service.resolveForSubject(
+        localSuperAdmin.id,
+        'support-bundle-export-request',
+      ),
+    ).resolves.toBe('support-bundle-export-request');
+    await expect(
+      local.service.resolveForSubject(
+        localSuperAdmin.id,
+        'support-bundle-export-approval',
+      ),
+    ).resolves.toBe('support-bundle-export-approval');
+    await expect(
+      local.service.resolveForSubject(
+        localSuperAdmin.id,
+        'support-bundle-export-download',
+      ),
+    ).resolves.toBe('support-bundle-export-download');
+
+    const federated = world(superAdmin);
+    await expect(
+      federated.service.resolveForSubject(
+        superAdmin.id,
+        'support-bundle-export-request',
+      ),
+    ).rejects.toMatchObject({ code: 'STEP_UP_PURPOSE_FORBIDDEN' });
   });
 
   it('refuses a missing or deactivated subject instead of minting anything', async () => {

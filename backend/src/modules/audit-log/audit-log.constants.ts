@@ -43,6 +43,8 @@ export const auditLogActions = {
   auditExport: 'audit.export',
   reportsExport: 'reports.export',
   supportBundleExport: 'support_bundle.export',
+  supportBundleExportRequested: 'support_bundle.export_requested',
+  supportBundleExportApproved: 'support_bundle.export_approved',
   notificationReceipt: 'notification.receipt',
   ticketRemoteAcknowledged: 'ticket.remote.acknowledged',
   rolePermissionReplace: 'role_permission.replace',

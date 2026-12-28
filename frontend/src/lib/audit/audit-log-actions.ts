@@ -22,6 +22,8 @@ export const knownAuditActions = [
   // W1.5: a destructive CLI run is an installation-level audit event.
   "cli.command.executed",
   "support_bundle.export",
+  "support_bundle.export_requested",
+  "support_bundle.export_approved",
   "notification.receipt",
   "ticket.remote.acknowledged",
   "role_permission.replace",

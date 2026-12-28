@@ -28,6 +28,27 @@ test('test user copies the repository ACL policy and replaces the source identit
   assert.ok(command.includes('&socket.io-response#*'));
 });
 
+test('W9.18 support-bundle approval keys and Lua operations fit the restricted ACL', () => {
+  const rules = repositoryAcl.trim().split(/\s+/u).slice(3);
+  // The Redis client prefixes these app keys with `servicedesk:` locally and
+  // `<deployment>:servicedesk:` in production. Both are covered without adding
+  // a support-bundle-specific key glob or broadening the Redis account.
+  assert.ok(rules.includes('~servicedesk:*'));
+  assert.ok(rules.includes('~*servicedesk:*'));
+  assert.ok(rules.includes('-@all'));
+  assert.ok(rules.includes('-@dangerous'));
+  for (const permission of [
+    '+eval',
+    '+@read',
+    '+@write',
+    '+@keyspace',
+    '+@string',
+    '+@sortedset',
+  ]) {
+    assert.ok(rules.includes(permission), `ACL does not grant ${permission}`);
+  }
+});
+
 test('rejects incomplete or malformed ACL identities and source policy', () => {
   assert.throws(() => buildRedisCapabilityAclCommand(repositoryAcl, '', testPassword), /username/u);
   assert.throws(() => buildRedisCapabilityAclCommand(repositoryAcl, testUsername, ''), /password/iu);

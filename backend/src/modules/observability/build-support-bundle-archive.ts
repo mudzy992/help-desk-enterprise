@@ -14,6 +14,10 @@ import {
 } from './observability.constants';
 import { ObservabilityError } from './observability.error';
 import {
+  isAllowedSupportBundleEntry,
+  normalizeSupportBundleExportScope,
+} from './support-bundle-export-policy';
+import {
   supportBundleGenerationLimits,
   type SupportBundleArchiveLimits,
 } from './support-bundle.limits';
@@ -63,6 +67,35 @@ export async function buildSupportBundleArchive(input: {
       ? null
       : { stream: input.recentLogsJsonl, name: supportBundleRecentLogsFileName },
   ].filter((source): source is ArchiveSource => source !== null);
+  const actualEntries = [supportBundleManifestFileName, ...sources.map(({ name }) => name)];
+  const manifestScope =
+    input.manifest.scope === undefined
+      ? undefined
+      : normalizeSupportBundleExportScope(input.manifest.scope);
+  const scopeEntries =
+    manifestScope === undefined || manifestScope === null
+      ? null
+      : [
+          supportBundleManifestFileName,
+          ...(manifestScope.includes('configuration')
+            ? [supportBundleConfigSnapshotFileName]
+            : []),
+          ...(manifestScope.includes('audit') ? [supportBundleAuditExportFileName] : []),
+          ...(manifestScope.includes('recent-logs')
+            ? [supportBundleRecentLogsFileName]
+            : []),
+        ];
+  if (
+    actualEntries.some((name) => !isAllowedSupportBundleEntry(name)) ||
+    input.manifest.parts.length !== actualEntries.length ||
+    actualEntries.some((name, index) => input.manifest.parts[index] !== name) ||
+    (input.manifest.scope !== undefined &&
+      (scopeEntries === null ||
+        scopeEntries.length !== actualEntries.length ||
+        scopeEntries.some((name, index) => actualEntries[index] !== name)))
+  ) {
+    throw new ObservabilityError(observabilityErrorCodes.invalidConfiguration);
+  }
   const limitedSources = sources.map((source) =>
     createLimitedSource(source, sourceBudget, limits),
   );

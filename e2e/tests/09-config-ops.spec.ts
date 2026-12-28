@@ -109,7 +109,7 @@ async function runConfigFlow(page: Page): Promise<void> {
   if (!activationResponse.ok()) {
     const requestId = readConfigApplyRequestId(activationBody);
     if (requestId !== null) {
-      const diagnostic = await readConfigApplyServerDiagnostics(api, requestId);
+      const diagnostic = readConfigApplyServerDiagnostics(requestId);
       const settingKey = readConfigApplySettingKey(diagnostic);
       const databaseDiagnostic =
         settingKey === null

@@ -29,6 +29,9 @@ export const identityStepUpPurpose = {
    * the person who accepts the file proves who they are first.
    */
   configImport: "config-import",
+  supportBundleRequest: "support-bundle-export-request",
+  supportBundleApproval: "support-bundle-export-approval",
+  supportBundleDownload: "support-bundle-export-download",
 } as const;
 
 export type IdentityStepUpPurpose =

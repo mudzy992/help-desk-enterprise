@@ -23,7 +23,6 @@ import {
   type AuditLogVerifyResult,
 } from "@/services/audit-log-api";
 import { listOrganizationalUnitTree } from "@/services/organizational-units-api";
-import { downloadSupportBundle } from "@/services/support-bundle-api";
 
 export function AdminOpsPanel() {
   const { t } = useTranslation();
@@ -36,6 +35,9 @@ export function AdminOpsPanel() {
   const [errorKey, setErrorKey] = useState<AdminOpsMessageKey | null>(null);
   const [verifyResult, setVerifyResult] = useState<AuditLogVerifyResult | null>(null);
   const unitRequestSequence = useRef(0);
+  const reportAdminOpsError = useCallback((error: unknown) => {
+    setErrorKey(mapAdminOpsError(error));
+  }, []);
 
   const loadUnits = useCallback(async () => {
     const sequence = ++unitRequestSequence.current;
@@ -93,19 +95,6 @@ export function AdminOpsPanel() {
     setVerifyResult(null);
     try {
       setVerifyResult(await verifyAuditLogChain());
-    } catch (error) {
-      setErrorKey(mapAdminOpsError(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const runSupportBundle = async () => {
-    setBusy(true);
-    setErrorKey(null);
-    try {
-      const file = await downloadSupportBundle();
-      triggerBlobDownload(file.blob, file.fileName);
     } catch (error) {
       setErrorKey(mapAdminOpsError(error));
     } finally {
@@ -174,9 +163,14 @@ export function AdminOpsPanel() {
           onVerify={() => void runVerify()}
         />
         <AdminSupportBundleCard
-          canGenerate={visibility.supportBundle}
+          canGenerate={
+            visibility.supportBundle &&
+            capabilities.session?.isSuperAdmin === true &&
+            capabilities.session.principal.isLocalOnly
+          }
+          currentUserId={capabilities.session?.principal.subjectId ?? null}
           isBusy={busy}
-          onGenerate={() => void runSupportBundle()}
+          onError={reportAdminOpsError}
         />
       </div>
       {errorKey ? (

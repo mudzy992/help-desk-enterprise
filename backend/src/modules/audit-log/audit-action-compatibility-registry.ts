@@ -22,6 +22,8 @@ export const auditActionCompatibilityRegistry: Readonly<Record<string, AuditActi
   [auditLogActions.auditExport]: compatibility([auditLogEntityTypes.auditLog]),
   [auditLogActions.reportsExport]: compatibility([auditLogEntityTypes.reportPack]),
   [auditLogActions.supportBundleExport]: compatibility([auditLogEntityTypes.supportBundle]),
+  [auditLogActions.supportBundleExportRequested]: compatibility([auditLogEntityTypes.supportBundle]),
+  [auditLogActions.supportBundleExportApproved]: compatibility([auditLogEntityTypes.supportBundle]),
   [auditLogActions.notificationReceipt]: compatibility([auditLogEntityTypes.notification]),
   [auditLogActions.ticketRemoteAcknowledged]: compatibility([auditLogEntityTypes.ticket]),
   [auditLogActions.rolePermissionReplace]: compatibility([auditLogEntityTypes.role]),

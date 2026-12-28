@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import JSZip from "jszip";
 import {
   readConfigApplyDatabaseDiagnostics,
   readConfigApplyRequestId,
@@ -157,45 +156,11 @@ test("does not query a database without the disposable-target attestation", asyn
   expect(summary).not.toContain("password");
 });
 
-test("extracts recent logs in memory and never returns other support-bundle parts", async () => {
-  const zip = new JSZip();
-  zip.file(
-    "recent-logs.jsonl",
-    logEntry(
-      requestId,
-      `requestId=${requestId} config_version_apply_failed phase=settings settingKey=private.observability.test settingsLockAcquired=true settingsRevision=12\nPrismaClientKnownRequestError: code=P2002`,
-    ),
+test("does not bypass four-eyes approval for config-apply diagnostics", () => {
+  expect(readConfigApplyServerDiagnostics(requestId)).toBe(
+    "[server diagnostics unavailable: support-bundle export requires an explicit request and independent approval]",
   );
-  zip.file("config-snapshot.json", '{"secretValue":"must-not-be-emitted"}');
-  zip.file("audit-export.json", '{"actor":"must-not-be-emitted"}');
-  const archive = await zip.generateAsync({ type: "nodebuffer" });
-  let requestedPath = "";
-  const requester = {
-    request: async (path: string) => {
-      requestedPath = path;
-      return new Response(new Uint8Array(archive), { status: 200 });
-    },
-  };
-
-  const summary = await readConfigApplyServerDiagnostics(requester, requestId);
-
-  expect(requestedPath).toBe("/support-bundle");
-  expect(summary).toContain("event=apply_failed");
-  expect(summary).toContain("settingKey=private.observability.test");
-  expect(summary).not.toContain("secretValue");
-  expect(summary).not.toContain("must-not-be-emitted");
-});
-
-test("reports only the HTTP status when support-bundle export is unavailable", async () => {
-  const requester = {
-    request: async () =>
-      new Response("sensitive response body", { status: 503 }),
-  };
-
-  const summary = await readConfigApplyServerDiagnostics(requester, requestId);
-
-  expect(summary).toBe(
-    "[server diagnostics unavailable: support bundle HTTP 503]",
-  );
-  expect(summary).not.toContain("sensitive response body");
+  expect(
+    readConfigApplyServerDiagnostics("not-a-request-id"),
+  ).toBe("[server diagnostics unavailable: invalid request ID]");
 });

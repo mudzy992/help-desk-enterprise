@@ -1,30 +1,45 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
 import { Readable } from 'node:stream';
 import { performance } from 'node:perf_hooks';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RecentRequestLogStore } from '../../common/request-context/recent-request-log.store';
+import { redactSensitiveExportText } from '../../common/logging/sensitive-export-redaction';
+import { recordAuditEntry } from '../audit-log/record-audit-entry';
+import { auditLogActions, auditLogEntityTypes } from '../audit-log/audit-log.constants';
 import { AuditLogService } from '../audit-log/audit-log.service';
-import { mergeSettingRecords } from '../config-versioning/serialize-config-snapshot';
+import type { JsonValue } from '../change-log/change-log.types';
 import { SettingsService } from '../settings/settings.service';
 import type { SettingValue } from '../settings/settings.types';
+import { StepUpPolicyService } from '../security/step-up-policy.service';
+import { stepUpPurposes } from '../security/step-up-purposes';
 import { ObservabilityConfigurationLoader } from './observability-configuration.loader';
 import { observabilityErrorCodes } from './observability.constants';
 import { ObservabilityError } from './observability.error';
 import { buildSupportBundleArchive } from './build-support-bundle-archive';
+import { supportBundleGenerationLimits } from './support-bundle.limits';
 import { serializeSupportBundleRecentLogLine } from './serialize-support-bundle-recent-log';
 import { createSupportBundleConfigSnapshotStream } from './stream-support-bundle-config-snapshot';
+import { supportBundleConfigSettingAllowlist, selectSupportBundleConfigSettings } from './support-bundle-content-allowlist';
 import {
   createSupportBundleManifest,
   listSupportBundleParts,
 } from './create-support-bundle-manifest';
 import { recordSupportBundleAudit } from './record-support-bundle-audit';
 import { SupportBundleAdmissionControl } from './support-bundle-admission-control';
-import { supportBundleGenerationLimits } from './support-bundle.limits';
+import { SupportBundleExportRequestStore } from './support-bundle-export-request-store';
+import {
+  normalizeSupportBundleExportScope,
+  supportBundleExportPolicy,
+  type SupportBundleExportScope,
+} from './support-bundle-export-policy';
 import type {
   SupportBundleArchive,
   SupportBundleConfiguration,
 } from './observability.types';
+import type { SupportBundleExportRequestRecord } from './support-bundle-export-request.types';
+import { toSupportBundleExportRequestView } from './support-bundle-export-request.types';
 
 @Injectable()
 export class SupportBundleService {
@@ -35,13 +50,291 @@ export class SupportBundleService {
     private readonly configurationLoader: ObservabilityConfigurationLoader,
     private readonly requestLogStore: RecentRequestLogStore,
     private readonly admissionControl: SupportBundleAdmissionControl,
+    private readonly stepUpPolicy: StepUpPolicyService,
+    private readonly exportRequests: SupportBundleExportRequestStore,
   ) {}
 
+  /** Create a short-lived, immutable request; it is not usable until its audit write succeeds. */
+  async requestExport(input: {
+    readonly actorUserId: string;
+    readonly sessionId: string | null;
+    readonly requestId: string;
+    readonly code?: string;
+    readonly reason: string;
+    readonly scope: readonly unknown[];
+    readonly now?: Date;
+  }): Promise<ReturnType<typeof toSupportBundleExportRequestView>> {
+    const reason = normalizeExportReason(input.reason);
+    if (reason === null) {
+      throw new ObservabilityError(observabilityErrorCodes.invalidReason);
+    }
+    const scope = normalizeSupportBundleExportScope(input.scope);
+    if (scope === null) {
+      throw new ObservabilityError(observabilityErrorCodes.invalidScope);
+    }
+    await this.stepUpPolicy.assertConfirmed({
+      caller: { subjectId: input.actorUserId, sessionId: input.sessionId },
+      purpose: stepUpPurposes.supportBundleRequest,
+      code: input.code,
+      requireLocalSuperAdmin: true,
+    });
+    const configuration = await this.configurationLoader.load();
+    assertScopeAllowed(scope, configuration);
+
+    const now = input.now ?? new Date();
+    const nowMs = now.getTime();
+    const request: SupportBundleExportRequestRecord = {
+      id: randomUUID(),
+      status: 'PENDING_AUDIT',
+      requestedByUserId: input.actorUserId,
+      reason,
+      scope,
+      createdAt: now.toISOString(),
+      createdAtMs: nowMs,
+      expiresAtMs: nowMs + supportBundleExportPolicy.requestValidityMs,
+    };
+    await this.exportRequests.create(request);
+
+    try {
+      await recordAuditEntry(this.prisma, {
+        action: auditLogActions.supportBundleExportRequested,
+        entityType: auditLogEntityTypes.supportBundle,
+        entityId: request.id,
+        metadata: {
+          expiresAt: new Date(request.expiresAtMs).toISOString(),
+          reason: redactSensitiveExportText(reason),
+          scope: [...scope],
+        } as JsonValue,
+        actorUserId: input.actorUserId,
+        requestId: input.requestId,
+      });
+    } catch (error) {
+      // PENDING_AUDIT is never listed, approved, or downloadable. Try to release
+      // the per-actor slot; if Redis is unavailable, expiry remains the safe backstop.
+      await this.exportRequests
+        .transition({
+          requestId: request.id,
+          expectedStatus: 'PENDING_AUDIT',
+          nextStatus: 'FAILED',
+          nowMs: Date.now(),
+          releaseActorLock: true,
+        })
+        .catch(() => undefined);
+      throw error;
+    }
+
+    const activated = await this.exportRequests.transition({
+      requestId: request.id,
+      expectedStatus: 'PENDING_AUDIT',
+      nextStatus: 'PENDING_APPROVAL',
+      nowMs: input.now?.getTime() ?? Date.now(),
+    });
+    return toSupportBundleExportRequestView(activated);
+  }
+
+  async listOpenExportRequests(now = new Date()) {
+    const requests = await this.exportRequests.listOpen(now.getTime());
+    return requests.map(toSupportBundleExportRequestView);
+  }
+
+  /** A second, distinct SuperAdmin approves the exact scope after a fresh factor check. */
+  async approveExport(input: {
+    readonly requestId: string;
+    readonly actorUserId: string;
+    readonly sessionId: string | null;
+    readonly requestContextId: string;
+    readonly code?: string;
+    readonly scope: readonly unknown[];
+    readonly now?: Date;
+  }): Promise<ReturnType<typeof toSupportBundleExportRequestView>> {
+    const request = await this.requireExportRequest(input.requestId);
+    if (request.requestedByUserId === input.actorUserId) {
+      throw new ObservabilityError(observabilityErrorCodes.approverMustDiffer);
+    }
+    if (request.status !== 'PENDING_APPROVAL') {
+      throw new ObservabilityError(
+        request.status === 'APPROVED'
+          ? observabilityErrorCodes.requestAlreadyConsumed
+          : observabilityErrorCodes.approvalRequired,
+      );
+    }
+    const requestedScope = normalizeSupportBundleExportScope(request.scope);
+    const approvedScope = normalizeSupportBundleExportScope(input.scope);
+    if (
+      requestedScope === null ||
+      approvedScope === null ||
+      !sameScope(requestedScope, approvedScope)
+    ) {
+      throw new ObservabilityError(observabilityErrorCodes.scopeMismatch);
+    }
+
+    const now = input.now ?? new Date();
+    if (now.getTime() >= request.expiresAtMs) {
+      throw new ObservabilityError(observabilityErrorCodes.requestExpired);
+    }
+    await this.stepUpPolicy.assertConfirmed({
+      caller: { subjectId: input.actorUserId, sessionId: input.sessionId },
+      purpose: stepUpPurposes.supportBundleApproval,
+      code: input.code,
+      requireLocalSuperAdmin: true,
+    });
+    const currentConfiguration = await this.configurationLoader.load();
+    assertScopeAllowed(requestedScope, currentConfiguration);
+
+    const approvalExpiresAtMs = Math.min(
+      request.expiresAtMs,
+      now.getTime() + supportBundleExportPolicy.approvalValidityMs,
+    );
+    await this.exportRequests.transition({
+      requestId: request.id,
+      expectedStatus: 'PENDING_APPROVAL',
+      nextStatus: 'APPROVAL_AUDIT_PENDING',
+      nowMs: now.getTime(),
+      actorUserId: input.actorUserId,
+      requireDifferentApprover: true,
+      expectedScope: requestedScope,
+      patch: {
+        approvedByUserId: input.actorUserId,
+        approvedAt: now.toISOString(),
+        approvedAtMs: now.getTime(),
+        approvalExpiresAtMs,
+      },
+      nextOpenExpiryMs: approvalExpiresAtMs,
+    });
+
+    try {
+      await recordAuditEntry(this.prisma, {
+        action: auditLogActions.supportBundleExportApproved,
+        entityType: auditLogEntityTypes.supportBundle,
+        entityId: request.id,
+        metadata: {
+          approvalExpiresAt: new Date(approvalExpiresAtMs).toISOString(),
+          scope: [...requestedScope],
+        } as JsonValue,
+        actorUserId: input.actorUserId,
+        requestId: input.requestContextId,
+      });
+    } catch (error) {
+      await this.exportRequests
+        .transition({
+          requestId: request.id,
+          expectedStatus: 'APPROVAL_AUDIT_PENDING',
+          nextStatus: 'FAILED',
+          nowMs: Date.now(),
+          releaseActorLock: true,
+        })
+        .catch(() => undefined);
+      throw error;
+    }
+
+    const approved = await this.exportRequests.transition({
+      requestId: request.id,
+      expectedStatus: 'APPROVAL_AUDIT_PENDING',
+      nextStatus: 'APPROVED',
+      nowMs: input.now?.getTime() ?? Date.now(),
+    });
+    return toSupportBundleExportRequestView(approved);
+  }
+
+  /** Consume approval and identity proof exactly once before any archive work begins. */
+  async downloadApprovedExport(input: {
+    readonly requestId: string;
+    readonly actorUserId: string;
+    readonly sessionId: string | null;
+    readonly requestContextId: string;
+    readonly code?: string;
+    readonly signal?: AbortSignal;
+    readonly now?: Date;
+  }): Promise<SupportBundleArchive> {
+    const request = await this.requireExportRequest(input.requestId);
+    if (request.requestedByUserId !== input.actorUserId) {
+      throw new ObservabilityError(observabilityErrorCodes.requestNotOwned);
+    }
+    if (request.status !== 'APPROVED') {
+      throw new ObservabilityError(
+        request.status === 'PENDING_APPROVAL' ||
+          request.status === 'PENDING_AUDIT' ||
+          request.status === 'APPROVAL_AUDIT_PENDING'
+          ? observabilityErrorCodes.approvalRequired
+          : observabilityErrorCodes.requestAlreadyConsumed,
+      );
+    }
+    const scope = normalizeSupportBundleExportScope(request.scope);
+    if (scope === null || request.approvedByUserId === undefined) {
+      throw new ObservabilityError(observabilityErrorCodes.requestStorageUnavailable);
+    }
+    const now = input.now ?? new Date();
+    if (
+      now.getTime() >= request.expiresAtMs ||
+      request.approvalExpiresAtMs === undefined ||
+      now.getTime() >= request.approvalExpiresAtMs
+    ) {
+      throw new ObservabilityError(observabilityErrorCodes.requestExpired);
+    }
+
+    await this.stepUpPolicy.assertConfirmed({
+      caller: { subjectId: input.actorUserId, sessionId: input.sessionId },
+      purpose: stepUpPurposes.supportBundleDownload,
+      code: input.code,
+      requireLocalSuperAdmin: true,
+    });
+
+    await this.exportRequests.transition({
+      requestId: request.id,
+      expectedStatus: 'APPROVED',
+      nextStatus: 'GENERATING',
+      nowMs: now.getTime(),
+      actorUserId: input.actorUserId,
+      expectedScope: scope,
+      releaseActorLock: true,
+    });
+
+    let archive: SupportBundleArchive | null = null;
+    try {
+      archive = await this.createArchive({
+        actorUserId: input.actorUserId,
+        requestId: input.requestContextId,
+        exportRequestId: request.id,
+        scope,
+        signal: input.signal,
+      });
+      await this.exportRequests.transition({
+        requestId: request.id,
+        expectedStatus: 'GENERATING',
+        nextStatus: 'COMPLETED',
+        nowMs: Date.now(),
+        patch: {
+          completedAt: new Date().toISOString(),
+          completedAtMs: Date.now(),
+        },
+      });
+      return archive;
+    } catch (error) {
+      if (archive !== null) await archive.cleanup().catch(() => undefined);
+      await this.exportRequests
+        .transition({
+          requestId: request.id,
+          expectedStatus: 'GENERATING',
+          nextStatus: 'FAILED',
+          nowMs: Date.now(),
+        })
+        .catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /**
+   * Internal archive pipeline. The controller never exposes this method: the
+   * only HTTP download path consumes an approved request through the method above.
+   */
   async createArchive(input: {
     readonly actorUserId: string;
     readonly requestId: string;
+    readonly exportRequestId?: string;
+    readonly scope: readonly SupportBundleExportScope[];
     readonly signal?: AbortSignal;
   }): Promise<SupportBundleArchive> {
+    assertValidInternalScope(input.scope);
     const startedAt = performance.now();
     const operationController = new AbortController();
     const abortOperation = (reason: unknown): void => {
@@ -95,22 +388,23 @@ export class SupportBundleService {
 
     try {
       throwIfAborted(operationController.signal);
-      // The lease comes before even configuration reads, so overlapping
-      // requests cannot fan out settings queries. Frequency quota is consumed
-      // after the enabled flag check but before spool, snapshot, or export work.
+      // Admission precedes every configuration/read path; concurrent requests
+      // do not fan out settings reads and denied requests do not charge quota.
       lease = await this.admissionControl.acquire();
       onLeaseAbort = (): void => abortOperation(lease?.signal.reason);
       lease.signal.addEventListener('abort', onLeaseAbort, { once: true });
       if (lease.signal.aborted) onLeaseAbort();
       throwIfAborted(operationController.signal);
 
-      const configuration = await awaitWithAbort(
+      const loadedConfiguration = await awaitWithAbort(
         this.configurationLoader.load(),
         operationController.signal,
       );
-      if (!configuration.supportBundleEnabled) {
-        throw new ObservabilityError(observabilityErrorCodes.disabled);
-      }
+      assertScopeAllowed(input.scope, loadedConfiguration);
+      const configuration = applyRequestedScope(
+        input.scope,
+        loadedConfiguration,
+      );
       throwIfAborted(operationController.signal);
       await awaitWithAbort(
         this.admissionControl.consumeRateLimit(input.actorUserId),
@@ -162,7 +456,7 @@ export class SupportBundleService {
                   signal: operationController.signal,
                 });
           const auditExportJson = configuration.includeAuditExport
-            ? this.auditLogService.streamSnapshotExportJson(
+            ? this.prismaAuditStream(
                 transaction,
                 operationController.signal,
               )
@@ -180,10 +474,11 @@ export class SupportBundleService {
             generatedAt,
             manifest: createSupportBundleManifest({
               generatedAt,
-              requestId: input.requestId,
+              requestId: input.exportRequestId ?? input.requestId,
               actorUserId: input.actorUserId,
               configuration,
               parts,
+              scope: input.scope,
             }),
             configSnapshotJson,
             auditExportJson,
@@ -223,6 +518,8 @@ export class SupportBundleService {
         recordSupportBundleAudit(this.prisma, {
           actorUserId: input.actorUserId,
           requestId: input.requestId,
+          exportRequestId: input.exportRequestId,
+          scope: input.scope,
           parts,
         }),
         operationController.signal,
@@ -245,11 +542,24 @@ export class SupportBundleService {
   private async readSettingsSnapshot(): Promise<
     Readonly<Record<string, SettingValue>>
   > {
-    const [publicSettings, privateSettings] = await Promise.all([
-      this.settingsService.getPublicSettings(),
-      this.settingsService.getPrivateSettings(),
-    ]);
-    return mergeSettingRecords(publicSettings, privateSettings);
+    const values = await Promise.all(
+      supportBundleConfigSettingAllowlist.map((key) =>
+        this.settingsService.getSetting(key),
+      ),
+    );
+    const settings: Record<string, SettingValue> = {};
+    supportBundleConfigSettingAllowlist.forEach((key, index) => {
+      const value = values[index];
+      if (value !== undefined) settings[key] = value;
+    });
+    return selectSupportBundleConfigSettings(settings);
+  }
+
+  private prismaAuditStream(
+    transaction: Prisma.TransactionClient,
+    signal: AbortSignal,
+  ): Readable {
+    return this.auditLogService.streamSnapshotExportJson(transaction, signal);
   }
 
   private streamRecentLogs(
@@ -274,6 +584,75 @@ export class SupportBundleService {
     }
     return Readable.from(lines(), { objectMode: false });
   }
+
+  private async requireExportRequest(
+    requestId: string,
+  ): Promise<SupportBundleExportRequestRecord> {
+    const request = await this.exportRequests.get(requestId);
+    if (request === null) {
+      throw new ObservabilityError(observabilityErrorCodes.requestNotFound);
+    }
+    return request;
+  }
+}
+
+function normalizeExportReason(value: string): string | null {
+  const reason = value
+    .normalize('NFKC')
+    // eslint-disable-next-line no-control-regex -- remove control characters from untrusted audit reason text
+    .replace(/[\u0000-\u001f\u007f]/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  return reason.length >= supportBundleExportPolicy.minimumReasonLength &&
+    reason.length <= supportBundleExportPolicy.maximumReasonLength
+    ? reason
+    : null;
+}
+
+function sameScope(
+  left: readonly SupportBundleExportScope[],
+  right: readonly SupportBundleExportScope[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((section, index) => section === right[index])
+  );
+}
+
+function assertValidInternalScope(
+  values: readonly SupportBundleExportScope[],
+): void {
+  if (normalizeSupportBundleExportScope(values) === null) {
+    throw new ObservabilityError(observabilityErrorCodes.invalidScope);
+  }
+}
+
+function assertScopeAllowed(
+  scope: readonly SupportBundleExportScope[],
+  configuration: SupportBundleConfiguration,
+): void {
+  if (!configuration.supportBundleEnabled) {
+    throw new ObservabilityError(observabilityErrorCodes.disabled);
+  }
+  if (
+    (scope.includes('configuration') && !configuration.includeConfigSnapshot) ||
+    (scope.includes('audit') && !configuration.includeAuditExport) ||
+    (scope.includes('recent-logs') && !configuration.includeRecentLogs)
+  ) {
+    throw new ObservabilityError(observabilityErrorCodes.scopeUnavailable);
+  }
+}
+
+function applyRequestedScope(
+  scope: readonly SupportBundleExportScope[],
+  configuration: SupportBundleConfiguration,
+): SupportBundleConfiguration {
+  return {
+    ...configuration,
+    includeConfigSnapshot: scope.includes('configuration'),
+    includeAuditExport: scope.includes('audit'),
+    includeRecentLogs: scope.includes('recent-logs'),
+  };
 }
 
 function awaitWithAbort<T>(

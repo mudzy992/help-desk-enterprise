@@ -8,6 +8,7 @@ import type {
   SupportBundleConfiguration,
   SupportBundleManifest,
 } from './observability.types';
+import type { SupportBundleExportScope } from './support-bundle-export-policy';
 
 export function listSupportBundleParts(input: {
   readonly includeConfigSnapshot: boolean;
@@ -33,6 +34,7 @@ export function createSupportBundleManifest(input: {
   readonly actorUserId: string;
   readonly configuration: SupportBundleConfiguration;
   readonly parts: readonly string[];
+  readonly scope?: readonly SupportBundleExportScope[];
 }): SupportBundleManifest {
   return {
     generatedAt: input.generatedAt.toISOString(),
@@ -45,5 +47,6 @@ export function createSupportBundleManifest(input: {
       recentLogsMinutes: input.configuration.recentLogsMinutes,
     },
     parts: input.parts,
+    ...(input.scope === undefined ? {} : { scope: [...input.scope] }),
   };
 }
