@@ -6,6 +6,7 @@ import { ApiClient } from "../helpers/api-client";
 import { assertDisposableTestAccount } from "../helpers/disposable-account";
 import { requireE2ETargetAttestation } from "../helpers/e2e-target-attestation";
 import { readE2EEnvironment } from "../helpers/environment";
+import { withLoginRateLimitBackoff } from "../helpers/login-with-backoff";
 import { withFreshTotpCode } from "../helpers/mfa";
 
 type RunScopedSuperAdmin = {
@@ -50,6 +51,7 @@ async function firstOrganizationalUnitId(admin: ApiClient): Promise<string> {
  */
 async function createRunScopedSuperAdmin(
   admin: ApiClient,
+  purpose: "requester" | "approver",
 ): Promise<RunScopedSuperAdmin> {
   const suffix = randomUUID();
   const email = `e2e.support-bundle-${suffix}@example.com`;
@@ -78,13 +80,18 @@ async function createRunScopedSuperAdmin(
       );
     }
     const password = generateActorPassword();
-    const temporaryLogin = await new ApiClient().requestJson<{
-      readonly status?: string;
-      readonly passwordChangeToken?: string;
-    }>("/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ email, password: created.temporaryPassword }),
-    });
+    const temporaryLoginClient = new ApiClient();
+    const temporaryLogin = await withLoginRateLimitBackoff(
+      () =>
+        temporaryLoginClient.requestJson<{
+          readonly status?: string;
+          readonly passwordChangeToken?: string;
+        }>("/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ email, password: created.temporaryPassword }),
+        }),
+      `spec 64 ${purpose} temporary-password login`,
+    );
     if (
       temporaryLogin.status !== "MUST_CHANGE_PASSWORD" ||
       temporaryLogin.passwordChangeToken === undefined
@@ -103,7 +110,10 @@ async function createRunScopedSuperAdmin(
       body: JSON.stringify({ roleKey: "SUPER_ADMIN" }),
     });
     const client = new ApiClient();
-    await client.login(email, password);
+    await withLoginRateLimitBackoff(
+      () => client.login(email, password),
+      `spec 64 ${purpose} SuperAdmin login`,
+    );
     return { userId, email, client };
   } catch (error) {
     try {
@@ -167,7 +177,10 @@ test("support bundle requires independent approval and only the requester can do
   test.setTimeout(180_000);
   const env = readE2EEnvironment();
   const admin = new ApiClient(env.apiUrl, env.baseUrl);
-  await admin.login(env.superAdminEmail, env.superAdminPassword);
+  await withLoginRateLimitBackoff(
+    () => admin.login(env.superAdminEmail, env.superAdminPassword),
+    "spec 64 shared SuperAdmin login",
+  );
   await requireE2ETargetAttestation({
     apiUrl: env.apiUrl,
     expectedTargetId: process.env.E2E_TARGET_ID?.trim(),
@@ -179,10 +192,10 @@ test("support bundle requires independent approval and only the requester can do
     attestedDatabaseName: process.env.E2E_TARGET_DATABASE_NAME,
   });
 
-  const requester = await createRunScopedSuperAdmin(admin);
+  const requester = await createRunScopedSuperAdmin(admin, "requester");
   let approver: RunScopedSuperAdmin | null = null;
   try {
-    approver = await createRunScopedSuperAdmin(admin);
+    approver = await createRunScopedSuperAdmin(admin, "approver");
     const requestId = `w918-request-id-canary-${randomUUID()}`;
     const health = await requester.client.request("/health", {
       headers: { "x-request-id": requestId },

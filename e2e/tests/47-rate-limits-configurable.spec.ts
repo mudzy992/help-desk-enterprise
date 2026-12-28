@@ -47,9 +47,9 @@ type MetricsSnapshot = {
 };
 
 /**
- * A fresh account per failed attempt: the *account* bucket delays a repeated
- * failure (250 ms, then 500 ms, …) while the *IP* bucket is the one under test.
- * Distinct unknown addresses keep the IP counter counting at full speed.
+ * A fresh unknown account per failed attempt: the *account* bucket delays a
+ * repeated failure (250 ms, then 500 ms, …), while all requests intentionally
+ * use the same E2E runner IP to exercise the *IP* bucket.
  */
 function rateLimitProbeEmail(index: number): string {
   return `e2e.rate-limit-probe-${index}@example.com`;
@@ -234,7 +234,8 @@ test.describe('47 configurable login rate limits (5.4.0-b/e)', () => {
     const recoveryCodes = await freshRecoveryCodes(admin, env.superAdminEmail);
 
     // Ten failures, ten seconds: the smallest window the bounds allow, so the
-    // block is provable inside one test and expires by itself.
+    // block is provable inside one test and expires by itself. The IP bucket is
+    // not cleared by a later successful login; its fixed window must actually expire.
     const retuned: RateLimitConfig = { ...original.config, ipMaxFailures: 10, ipWindowSeconds: 10 };
     const applied = await putConfig(
       admin,
@@ -249,9 +250,11 @@ test.describe('47 configurable login rate limits (5.4.0-b/e)', () => {
     try {
       const metricsBefore = await admin.requestJson<MetricsSnapshot>('/security/metrics/last-hour');
 
-      // Sanity: the retuned limit did not break a normal sign-in.
+      // Sanity: the original disposable USER credential still signs in normally.
       const normal = new ApiClient();
-      await expect(normal.login(env.userEmail, env.userPassword)).resolves.toEqual(expect.any(String));
+      await expect(
+        normal.login(env.userEmail, env.userPassword, { newSession: true }),
+      ).resolves.toEqual(expect.any(String));
 
       for (let attempt = 0; attempt < retuned.ipMaxFailures; attempt += 1) {
         const response = await admin.request('/auth/login', {
@@ -303,7 +306,9 @@ test.describe('47 configurable login rate limits (5.4.0-b/e)', () => {
     // a correct sign-in is accepted again as soon as the short window expires.
     await expect(async () => {
       const fresh = new ApiClient();
-      await fresh.login(env.userEmail, env.userPassword);
+      // Bypass ApiClient's cached-cookie shortcut: this must exercise POST /auth/login
+      // after the threshold window actually expires, not merely validate a session.
+      await fresh.login(env.userEmail, env.userPassword, { newSession: true });
     }).toPass({ timeout: 20_000 });
   });
 });

@@ -77,6 +77,11 @@ const rules = [
   // W1.16/W9.9: policy, health ingress and API Node HTTP resource-budget changes run the security/login flow smoke.
   { name: 'global-http-policy', match: /^backend\/src\/common\/global-http-policy\//, specs: ['47'] },
   {
+    name: 'e2e-login-rate-limit-backoff',
+    match: /^e2e\/(?:helpers\/login-with-backoff\.ts|unit\/login-with-backoff\.spec\.ts)$/,
+    specs: ['43', '64'],
+  },
+  {
     name: 'recent-request-log-bootstrap',
     match: /^(?:backend\/src\/main\.ts|backend\/src\/common\/request-context\/recent-request-log\.(?:buffer|store|types)(?:\.spec|\.integration\.spec)?\.ts)$/,
     specs: ['47', '64'],

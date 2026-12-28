@@ -76,6 +76,26 @@ test('W1.16/W9.9: global HTTP and health-ingress policy changes run the security
   assert.equal(selection.fallback, false);
 });
 
+test('login backoff helper changes retain the browser specs that use it', () => {
+  const selection = selectE2eSpecs([
+    'e2e/helpers/login-with-backoff.ts',
+    'e2e/unit/login-with-backoff.spec.ts',
+  ]);
+  assert.deepEqual(selection.specs, ['43', '64']);
+  assert.equal(selection.fallback, false);
+});
+
+test('login rate-limit helper changes preserve their browser coverage alongside spec 47', () => {
+  const selection = selectE2eSpecs([
+    'e2e/helpers/login-with-backoff.ts',
+    'e2e/unit/login-with-backoff.spec.ts',
+    'e2e/tests/47-rate-limits-configurable.spec.ts',
+    'e2e/tests/64-support-bundle-recent-request-log.spec.ts',
+  ]);
+  assert.deepEqual(selection.specs, ['43', '47', '64']);
+  assert.equal(selection.fallback, false);
+});
+
 test('W1.16/W9.9: API ingress bootstrap, CORS and Node HTTP budget changes use the same security E2E smoke', () => {
   for (const file of [
     'backend/src/main.ts',
