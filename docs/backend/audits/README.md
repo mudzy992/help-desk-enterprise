@@ -1,6 +1,7 @@
 # Registar backend audita po modulima
 
 **Status:** aktuelno<br>
+**Val 9 / W9.13–W9.18:** šest nalaza zatvoreno, uključujući prihvaćene `BA-obs-03` i `BA-obs-04`; trenutni Val 9 presjek je 19/71 zatvoreno. Detalji i ograničenja dokaza: [službeni izvještaj](../IZVJESTAJ-W9.13-W9.18.md).<br>
 
 **Aktuelni Val 6:** 111/111 nalaza zatvoreno; posljednjih 10 owner-directed uz prihvaćene granice dokaza ([closeout](../implementation/226-val6-owner-directed-closeout.md)). CI `43430133509` je failure, ne zelen. [WebSocket reaudit](../implementation/227-websocket-reaudit-live-refresh.md) je zaseban follow-up.
 
@@ -73,8 +74,8 @@ W7.75 nema razlike između izvornih tabela, generisanog plana, globalnog registr
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **700** (P1 175 · P2 372 · P3 153)
-- Zatvoreno: **498**
-- Otvoreno: **202** (P1 51 / P2 106 / P3 45)
+- Zatvoreno: **500**
+- Otvoreno: **200** (P1 49 / P2 106 / P3 45)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->
 

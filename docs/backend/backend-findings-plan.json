@@ -2484,7 +2484,7 @@
     {
       "id": "BA-obs-03",
       "severity": "P1",
-      "status": "otvoreno (PR [#255](https://github.com/mudzy992/help-desk-enterprise/pull/255) merged; korisnički spec-64 rezultat pending)",
+      "status": "zatvoreno (W9.17; PR #255 merged; spec 64 1/1 u `52277687167` i u skupu 21/21 u `52278310244`; deploy-wait dispatcha skipped, merge-SHA izvršenje se ne tvrdi; korisnik prihvatio)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9
@@ -2492,7 +2492,7 @@
     {
       "id": "BA-obs-04",
       "severity": "P1",
-      "status": "otvoreno (W9.18 PR [#256](https://github.com/mudzy992/help-desk-enterprise/pull/256); [CI `52246538168`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52246538168) / [Perf `52246538167`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52246538167) at code head; final PR-head checks and user spec 64 pending)",
+      "status": "zatvoreno (W9.18; PR #256 merged kao `823a1fda`; spec 64 1/1 u `52277687167` i u skupu 21/21 u `52278310244`; dispatch deploy-wait skipped, merge-SHA izvršenje se ne tvrdi; korisnik prihvatio)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9

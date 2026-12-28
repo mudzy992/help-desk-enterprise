@@ -2,6 +2,7 @@
 
 **Status:** aktuelno<br>
 **Ažurirano:** 2026-10-29<br>
+**Službeni izvještaj W9.13–W9.18:** svih šest paketa je zatvoreno; W9.17/W9.18 su korisnički prihvaćeni uz zabilježene granice deploy-wait dokaza. [Izvještaj](IZVJESTAJ-W9.13-W9.18.md).<br>
 **Val 6 / W6.55 implementacija:** `BA-integration-queue-05` dobio je bounded quarantine isteklim `PROCESSING` claimovima bez automatskog replaya; nalaz ostaje otvoren do sigurnog recovery ugovora i CI/acceptance dokaza. [Paket 170](implementation/170-integration-queue-05-expired-processing-quarantine.md).<br>
 **Val 6 / W6.54 implementacija:** `BA-websocket-11` ograničava aktivne i pending ticket subscriptione na 20 po socketu; ciljani Jest 4 suitea/26 testova i ESLint su prošli. Nalaz ostaje otvoren do CI/generated-Prisma i acceptance potvrde; frontend još ne obrađuje limit ack. [Paket 169](implementation/169-websocket-11-bounded-ticket-subscriptions.md).<br>
 **Val 6 / W6.53 implementacija:** `BA-websocket-10` koristi batch room authorization read do 250 korisnika uz bounded concurrency, single-flight i duration/lag/overlap logove; nalaz ostaje otvoren do CI/generated-Prisma i acceptance dokaza. Lokalni ciljani Jest 2 suitea/22 testa i ESLint su prošli; detalji i ograničenja su u [paketu 168](implementation/168-websocket-10-batched-room-revalidation.md).<br>
