@@ -2,15 +2,15 @@
   "schemaVersion": 4,
   "generatedFrom": "backend/src/**/*.controller.ts + explicit guards + backend/route-policy-overrides.json + main.ts HTTP ingress + app.module.ts + worker.module.ts + global-http-policy.module.ts",
   "controllerFiles": 99,
-  "routeCount": 642,
+  "routeCount": 645,
   "classificationCounts": {
     "worker": 1,
-    "authenticated": 621,
+    "authenticated": 624,
     "public": 20,
     "webhook": 1
   },
   "guardBoundaryCounts": {
-    "explicit": 621,
+    "explicit": 624,
     "inherited-or-public": 21
   },
   "routes": [
@@ -8497,9 +8497,57 @@
     {
       "source": "backend/src/modules/observability/support-bundle.controller.ts",
       "controller": "SupportBundleController",
-      "handler": "download",
+      "handler": "listRequests",
       "method": "GET",
-      "path": "/support-bundle",
+      "path": "/support-bundle/requests",
+      "classGuards": [
+        "SessionAuthenticationGuard",
+        "RoleGuard"
+      ],
+      "methodGuards": [],
+      "guardBoundary": "explicit",
+      "classification": "authenticated",
+      "policyOwner": "observability",
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
+    },
+    {
+      "source": "backend/src/modules/observability/support-bundle.controller.ts",
+      "controller": "SupportBundleController",
+      "handler": "requestExport",
+      "method": "POST",
+      "path": "/support-bundle/requests",
+      "classGuards": [
+        "SessionAuthenticationGuard",
+        "RoleGuard"
+      ],
+      "methodGuards": [],
+      "guardBoundary": "explicit",
+      "classification": "authenticated",
+      "policyOwner": "observability",
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
+    },
+    {
+      "source": "backend/src/modules/observability/support-bundle.controller.ts",
+      "controller": "SupportBundleController",
+      "handler": "approveExport",
+      "method": "POST",
+      "path": "/support-bundle/requests/:requestId/approve",
+      "classGuards": [
+        "SessionAuthenticationGuard",
+        "RoleGuard"
+      ],
+      "methodGuards": [],
+      "guardBoundary": "explicit",
+      "classification": "authenticated",
+      "policyOwner": "observability",
+      "policyProof": "SessionAuthenticationGuard, RoleGuard"
+    },
+    {
+      "source": "backend/src/modules/observability/support-bundle.controller.ts",
+      "controller": "SupportBundleController",
+      "handler": "download",
+      "method": "POST",
+      "path": "/support-bundle/requests/:requestId/download",
       "classGuards": [
         "SessionAuthenticationGuard",
         "RoleGuard"

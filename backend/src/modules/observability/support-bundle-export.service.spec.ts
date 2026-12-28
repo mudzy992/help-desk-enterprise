@@ -6,10 +6,19 @@ import { observabilityErrorCodes } from './observability.constants';
 import { supportBundleExportPolicy } from './support-bundle-export-policy';
 import type { SupportBundleExportRequestRecord } from './support-bundle-export-request.types';
 import type { SupportBundleArchive, SupportBundleConfiguration } from './observability.types';
+import { getAuditWriterDouble } from '../../test-support/audit-writer-double';
 
-jest.mock('../audit-log/record-audit-entry', () => ({
-  recordAuditEntry: jest.fn().mockResolvedValue(undefined),
-}));
+jest.mock('../audit-log/record-audit-entry', () => {
+  const { createAuditWriterDouble } = jest.requireActual('../../test-support/audit-writer-double');
+  return {
+    recordAuditEntry: jest.fn(
+      createAuditWriterDouble(
+        'supportBundleExport',
+        jest.requireActual('../audit-log/record-audit-entry').recordAuditEntry,
+      ).run,
+    ),
+  };
+});
 
 const now = new Date('2026-10-29T12:00:00.000Z');
 const requestId = '4a7e8921-e31d-4c03-9360-3c1f65d64650';
@@ -79,8 +88,9 @@ function createHarness(initialRecord: SupportBundleExportRequestRecord | null = 
   const configurationLoader = {
     load: jest.fn().mockResolvedValue(configuration()),
   };
-  jest.mocked(recordAuditEntry).mockImplementation(async () => {
+  jest.mocked(recordAuditEntry).mockImplementation(async (client, input) => {
     events.push('audit');
+    await getAuditWriterDouble('supportBundleExport')!.run(client, input as never);
   });
   const service = new SupportBundleService(
     {} as never,
@@ -98,6 +108,7 @@ function createHarness(initialRecord: SupportBundleExportRequestRecord | null = 
 describe('SupportBundleService four-eyes export flow (W9.18)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    getAuditWriterDouble('supportBundleExport')?.reset();
   });
 
   it('requires a normalized reason and one or more allowlisted sections', async () => {
@@ -175,7 +186,11 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
 
   it('does not make a request approvable if its audit write fails', async () => {
     const harness = createHarness(null);
-    jest.mocked(recordAuditEntry).mockRejectedValueOnce(new Error('audit offline'));
+    jest.mocked(recordAuditEntry).mockImplementationOnce(async (client, input) => {
+      harness.events.push('audit');
+      await getAuditWriterDouble('supportBundleExport')!.run(client, input as never);
+      throw new Error('audit offline');
+    });
 
     await expect(
       harness.service.requestExport({
@@ -187,7 +202,7 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
         now,
       }),
     ).rejects.toThrow('audit offline');
-    expect(harness.events).toEqual(['create', 'transition:FAILED']);
+    expect(harness.events).toEqual(['create', 'audit', 'transition:FAILED']);
     expect(harness.store.transition).toHaveBeenCalledWith(
       expect.objectContaining({
         expectedStatus: 'PENDING_AUDIT',
