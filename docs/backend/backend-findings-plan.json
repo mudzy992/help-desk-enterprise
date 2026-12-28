@@ -2484,7 +2484,7 @@
     {
       "id": "BA-obs-03",
       "severity": "P1",
-      "status": "otvoreno (19fb349 CI/Perf passed na attemptu 1; deploy-gated spec 64 pending)",
+      "status": "otvoreno (PR [#255](https://github.com/mudzy992/help-desk-enterprise/pull/255) merged; korisnički spec-64 rezultat pending)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9
@@ -2492,7 +2492,7 @@
     {
       "id": "BA-obs-04",
       "severity": "P1",
-      "status": "otvoreno",
+      "status": "otvoreno (W9.18 PR [#256](https://github.com/mudzy992/help-desk-enterprise/pull/256); [CI `52246538168`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52246538168) / [Perf `52246538167`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52246538167) at code head; final PR-head checks and user spec 64 pending)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9
@@ -2500,7 +2500,7 @@
     {
       "id": "BA-obs-05",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "otvoreno (W9.18 dopušta sedam observability policy postavki; širi BA-obs-05 acceptance ostaje pending)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9
@@ -2524,7 +2524,7 @@
     {
       "id": "BA-obs-08",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "otvoreno (W9.18 je uklonio legacy GET download; preostali prefetch/CSRF ugovor nije prihvaćen)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9
