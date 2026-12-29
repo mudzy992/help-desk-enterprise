@@ -8,6 +8,12 @@ import type { JsonValue } from '../change-log/change-log.types';
 export const auditHashVersions = { v1: 1, v2: 2, v3: 3, v4: 4, v5: 5, v6: 6 } as const;
 export type AuditHashVersion = (typeof auditHashVersions)[keyof typeof auditHashVersions];
 
+const supportedAuditHashVersions = new Set<AuditHashVersion>(Object.values(auditHashVersions));
+
+export function isSupportedAuditHashVersion(version: number): version is AuditHashVersion {
+  return supportedAuditHashVersions.has(version as AuditHashVersion);
+}
+
 export function buildCanonicalAuditPayload(input: {
   readonly action: string;
   readonly entityType: string;
@@ -39,33 +45,33 @@ export function buildCanonicalAuditPayload(input: {
           actionSchemaVersion: input.actionSchemaVersion ?? 0,
         }
       : input.hashVersion === auditHashVersions.v5
-      ? {
-          hashVersion: auditHashVersions.v5,
-          hashAlgorithm: input.hashAlgorithm ?? '',
-          metadataDigest: input.metadataDigest ?? '',
-          rowId: input.rowId ?? '',
-          createdAt: input.createdAt?.toISOString() ?? '',
-          redactedAt: input.redactedAt?.toISOString() ?? null,
-          chainPartition: input.chainPartition ?? '',
-        }
-      : input.hashVersion === auditHashVersions.v4
-      ? {
-          hashVersion: auditHashVersions.v4,
-          hashAlgorithm: input.hashAlgorithm ?? '',
-          metadataDigest: input.metadataDigest ?? '',
-          rowId: input.rowId ?? '',
-          createdAt: input.createdAt?.toISOString() ?? '',
-          redactedAt: input.redactedAt?.toISOString() ?? null,
-        }
-      : input.hashVersion === auditHashVersions.v3
-      ? {
-          hashVersion: auditHashVersions.v3,
-          hashAlgorithm: input.hashAlgorithm ?? '',
-          metadataDigest: input.metadataDigest ?? '',
-        }
-      : input.hashVersion === auditHashVersions.v2
-        ? { hashVersion: auditHashVersions.v2, metadataDigest: input.metadataDigest ?? '' }
-        : { metadata: input.metadata };
+        ? {
+            hashVersion: auditHashVersions.v5,
+            hashAlgorithm: input.hashAlgorithm ?? '',
+            metadataDigest: input.metadataDigest ?? '',
+            rowId: input.rowId ?? '',
+            createdAt: input.createdAt?.toISOString() ?? '',
+            redactedAt: input.redactedAt?.toISOString() ?? null,
+            chainPartition: input.chainPartition ?? '',
+          }
+        : input.hashVersion === auditHashVersions.v4
+          ? {
+              hashVersion: auditHashVersions.v4,
+              hashAlgorithm: input.hashAlgorithm ?? '',
+              metadataDigest: input.metadataDigest ?? '',
+              rowId: input.rowId ?? '',
+              createdAt: input.createdAt?.toISOString() ?? '',
+              redactedAt: input.redactedAt?.toISOString() ?? null,
+            }
+          : input.hashVersion === auditHashVersions.v3
+            ? {
+                hashVersion: auditHashVersions.v3,
+                hashAlgorithm: input.hashAlgorithm ?? '',
+                metadataDigest: input.metadataDigest ?? '',
+              }
+            : input.hashVersion === auditHashVersions.v2
+              ? { hashVersion: auditHashVersions.v2, metadataDigest: input.metadataDigest ?? '' }
+              : { metadata: input.metadata };
   return {
     action: input.action,
     actorUserId: input.actorUserId,

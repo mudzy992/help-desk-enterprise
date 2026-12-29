@@ -4,6 +4,31 @@ import type { AuditLogRecord } from './audit-log.types';
 import { verifyAuditLogChain } from './verify-audit-log-chain';
 
 describe('verifyAuditLogChain', () => {
+  it.each([null, new Date('2026-09-15T10:00:00.000Z')])(
+    'fails closed for an unsupported hash version even when redactedAt is %s',
+    (redactedAt) => {
+      const unsupported = {
+        ...createRecord({
+          id: 'unknown-version',
+          previousHash: auditLogGenesisHash,
+          createdAt: new Date('2026-09-14T10:00:00.000Z'),
+        }),
+        hashVersion: 99,
+        ...(redactedAt === null ? {} : { redactedAt }),
+      } satisfies AuditLogRecord;
+
+      expect(
+        verifyAuditLogChain({ records: [unsupported], hashAlgorithm: 'sha256' }),
+      ).toMatchObject({
+        enabled: true,
+        valid: false,
+        checkedCount: 1,
+        firstMismatchId: 'unknown-version',
+        firstMismatchIndex: 0,
+      });
+    },
+  );
+
   it('accepts a two-entry chain and reports the first tampered record', () => {
     const first = createRecord({
       id: 'a',

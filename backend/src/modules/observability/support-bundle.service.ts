@@ -8,6 +8,10 @@ import { RecentRequestLogStore } from '../../common/request-context/recent-reque
 import { redactSensitiveExportText } from '../../common/logging/sensitive-export-redaction';
 import { recordAuditEntry } from '../audit-log/record-audit-entry';
 import { auditLogActions, auditLogEntityTypes } from '../audit-log/audit-log.constants';
+import {
+  AuditLogSupportBundleSnapshotError,
+  type AuditLogSupportBundleSnapshotSummary,
+} from '../audit-log/audit-log.support-bundle-snapshot.types';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import type { JsonValue } from '../change-log/change-log.types';
 import { SettingsService } from '../settings/settings.service';
@@ -37,6 +41,12 @@ import {
 import { recordSupportBundleAudit } from './record-support-bundle-audit';
 import { SupportBundleAdmissionControl } from './support-bundle-admission-control';
 import { SupportBundleExportRequestStore } from './support-bundle-export-request-store';
+import {
+  isCanonicalSupportBundleAuditSelection,
+  normalizeSupportBundleAuditSelection,
+  sameSupportBundleAuditSelection,
+  type SupportBundleAuditSelection,
+} from './support-bundle-audit-policy';
 import {
   normalizeSupportBundleExportScope,
   supportBundleExportPolicy,
@@ -72,6 +82,7 @@ export class SupportBundleService {
     readonly code?: string;
     readonly reason: string;
     readonly scope: readonly unknown[];
+    readonly auditSelection?: unknown;
     readonly now?: Date;
   }): Promise<ReturnType<typeof toSupportBundleExportRequestView>> {
     const reason = normalizeExportReason(input.reason);
@@ -82,6 +93,12 @@ export class SupportBundleService {
     if (scope === null) {
       throw new ObservabilityError(observabilityErrorCodes.invalidScope);
     }
+    const now = input.now ?? new Date();
+    const auditSelection = normalizeRequestedAuditSelection(
+      scope,
+      input.auditSelection,
+      now,
+    );
     await this.stepUpPolicy.assertConfirmed({
       caller: { subjectId: input.actorUserId, sessionId: input.sessionId },
       purpose: stepUpPurposes.supportBundleRequest,
@@ -91,7 +108,6 @@ export class SupportBundleService {
     const configuration = await this.configurationLoader.load();
     assertScopeAllowed(scope, configuration);
 
-    const now = input.now ?? new Date();
     const nowMs = now.getTime();
     const request: SupportBundleExportRequestRecord = {
       id: randomUUID(),
@@ -99,6 +115,7 @@ export class SupportBundleService {
       requestedByUserId: input.actorUserId,
       reason,
       scope,
+      auditSelection,
       createdAt: now.toISOString(),
       createdAtMs: nowMs,
       expiresAtMs: nowMs + supportBundleExportPolicy.requestValidityMs,
@@ -114,6 +131,7 @@ export class SupportBundleService {
           expiresAt: new Date(request.expiresAtMs).toISOString(),
           reason: redactSensitiveExportText(reason),
           scope: [...scope],
+          auditSelection,
         } as JsonValue,
         actorUserId: input.actorUserId,
         requestId: input.requestId,
@@ -138,6 +156,7 @@ export class SupportBundleService {
       expectedStatus: 'PENDING_AUDIT',
       nextStatus: 'PENDING_APPROVAL',
       nowMs: input.now?.getTime() ?? Date.now(),
+      expectedAuditSelection: auditSelection,
     });
     return toSupportBundleExportRequestView(activated);
   }
@@ -155,6 +174,7 @@ export class SupportBundleService {
     readonly requestContextId: string;
     readonly code?: string;
     readonly scope: readonly unknown[];
+    readonly auditSelection?: unknown;
     readonly now?: Date;
   }): Promise<ReturnType<typeof toSupportBundleExportRequestView>> {
     const request = await this.requireExportRequest(input.requestId);
@@ -179,6 +199,15 @@ export class SupportBundleService {
     }
 
     const now = input.now ?? new Date();
+    const requestedAuditSelection = request.auditSelection ?? null;
+    const approvedAuditSelection = normalizeRequestedAuditSelection(
+      requestedScope,
+      input.auditSelection,
+      now,
+    );
+    if (!sameSupportBundleAuditSelection(requestedAuditSelection, approvedAuditSelection)) {
+      throw new ObservabilityError(observabilityErrorCodes.scopeMismatch);
+    }
     if (now.getTime() >= request.expiresAtMs) {
       throw new ObservabilityError(observabilityErrorCodes.requestExpired);
     }
@@ -203,6 +232,7 @@ export class SupportBundleService {
       actorUserId: input.actorUserId,
       requireDifferentApprover: true,
       expectedScope: requestedScope,
+      expectedAuditSelection: requestedAuditSelection,
       patch: {
         approvedByUserId: input.actorUserId,
         approvedAt: now.toISOString(),
@@ -220,6 +250,7 @@ export class SupportBundleService {
         metadata: {
           approvalExpiresAt: new Date(approvalExpiresAtMs).toISOString(),
           scope: [...requestedScope],
+          auditSelection: requestedAuditSelection,
         } as JsonValue,
         actorUserId: input.actorUserId,
         requestId: input.requestContextId,
@@ -242,6 +273,7 @@ export class SupportBundleService {
       expectedStatus: 'APPROVAL_AUDIT_PENDING',
       nextStatus: 'APPROVED',
       nowMs: input.now?.getTime() ?? Date.now(),
+      expectedAuditSelection: requestedAuditSelection,
     });
     return toSupportBundleExportRequestView(approved);
   }
@@ -270,7 +302,14 @@ export class SupportBundleService {
       );
     }
     const scope = normalizeSupportBundleExportScope(request.scope);
-    if (scope === null || request.approvedByUserId === undefined) {
+    const auditSelection = request.auditSelection ?? null;
+    if (
+      scope === null ||
+      request.approvedByUserId === undefined ||
+      (scope.includes('audit')
+        ? auditSelection === null || !isCanonicalSupportBundleAuditSelection(auditSelection)
+        : auditSelection !== null)
+    ) {
       throw new ObservabilityError(observabilityErrorCodes.requestStorageUnavailable);
     }
     const now = input.now ?? new Date();
@@ -296,6 +335,7 @@ export class SupportBundleService {
       nowMs: now.getTime(),
       actorUserId: input.actorUserId,
       expectedScope: scope,
+      expectedAuditSelection: auditSelection,
       releaseActorLock: true,
     });
 
@@ -306,6 +346,7 @@ export class SupportBundleService {
         requestId: input.requestContextId,
         exportRequestId: request.id,
         scope,
+        auditSelection,
         signal: input.signal,
       });
       await this.exportRequests.transition({
@@ -342,9 +383,18 @@ export class SupportBundleService {
     readonly requestId: string;
     readonly exportRequestId?: string;
     readonly scope: readonly SupportBundleExportScope[];
+    readonly auditSelection: SupportBundleAuditSelection | null;
     readonly signal?: AbortSignal;
   }): Promise<SupportBundleArchive> {
     assertValidInternalScope(input.scope);
+    const normalizedAuditSelection = normalizeRequestedAuditSelection(
+      input.scope,
+      input.auditSelection,
+      new Date(),
+    );
+    if (!sameSupportBundleAuditSelection(normalizedAuditSelection, input.auditSelection)) {
+      throw new ObservabilityError(observabilityErrorCodes.invalidAuditSelection);
+    }
     const startedAt = performance.now();
     const operationController = new AbortController();
     const abortOperation = (reason: unknown): void => {
@@ -453,9 +503,34 @@ export class SupportBundleService {
           (performance.now() - startedAt),
       );
       throwIfAborted(operationController.signal);
-      const transactionResult = this.prisma.$transaction(
+      const auditSelectionForExport = configuration.includeAuditExport
+        ? normalizedAuditSelection
+        : null;
+      if (configuration.includeAuditExport && auditSelectionForExport === null) {
+        throw new ObservabilityError(observabilityErrorCodes.invalidAuditSelection);
+      }
+      const transactionResult = await this.prisma.$transaction(
         async (transaction) => {
           throwIfAborted(operationController.signal);
+          const auditFilter =
+            auditSelectionForExport === null
+              ? null
+              : await this.auditLogService.resolveSupportBundleSnapshotQuery(
+                  auditSelectionForExport,
+                  transaction,
+                );
+          const auditSummary =
+            auditFilter === null
+              ? null
+              : await this.auditLogService.prepareSupportBundleSnapshot(
+                  auditFilter,
+                  transaction,
+                  operationController.signal,
+                );
+          const auditExport =
+            auditSummary === null || auditSelectionForExport === null
+              ? null
+              : { ...auditSummary, selection: auditSelectionForExport };
           const configSnapshotJson =
             settings === null
               ? null
@@ -466,12 +541,15 @@ export class SupportBundleService {
                   capturedAt: generatedAt,
                   signal: operationController.signal,
                 });
-          const auditExportJson = configuration.includeAuditExport
-            ? this.prismaAuditStream(
-                transaction,
-                operationController.signal,
-              )
-            : null;
+          const auditExportJson =
+            auditFilter === null || auditSummary === null
+              ? null
+              : this.auditLogService.streamSupportBundleSnapshotJson(
+                  auditFilter,
+                  auditSummary,
+                  transaction,
+                  operationController.signal,
+                );
           const recentLogsJsonl = configuration.includeRecentLogs
             ? this.streamRecentLogs(
                 configuration,
@@ -490,6 +568,7 @@ export class SupportBundleService {
               configuration,
               parts,
               scope: input.scope,
+              auditExport,
             }),
             configSnapshotJson,
             auditExportJson,
@@ -497,7 +576,7 @@ export class SupportBundleService {
             signal: operationController.signal,
           });
           throwIfAborted(operationController.signal);
-          return result;
+          return { archive: result, auditExport };
         },
         {
           isolationLevel: 'RepeatableRead',
@@ -505,7 +584,7 @@ export class SupportBundleService {
           timeout: transactionTimeoutMs,
         },
       );
-      archive = await transactionResult;
+      archive = transactionResult.archive;
       throwIfAborted(operationController.signal);
       archive.stream.once('error', (error) => {
         abortOperation(error);
@@ -532,6 +611,7 @@ export class SupportBundleService {
           exportRequestId: input.exportRequestId,
           scope: input.scope,
           parts,
+          auditExport: transactionResult.auditExport,
         }),
         operationController.signal,
       );
@@ -545,6 +625,9 @@ export class SupportBundleService {
       await cleanup();
       if (operationController.signal.aborted) {
         throw abortReason(operationController.signal);
+      }
+      if (error instanceof AuditLogSupportBundleSnapshotError) {
+        throw mapAuditSnapshotError(error);
       }
       throw error;
     }
@@ -565,13 +648,6 @@ export class SupportBundleService {
       }),
     );
     return selectSupportBundleConfigSettings(settings, this.settingsRegistry);
-  }
-
-  private prismaAuditStream(
-    transaction: Prisma.TransactionClient,
-    signal: AbortSignal,
-  ): Readable {
-    return this.auditLogService.streamSnapshotExportJson(transaction, signal);
   }
 
   private streamRecentLogs(
@@ -605,6 +681,39 @@ export class SupportBundleService {
       throw new ObservabilityError(observabilityErrorCodes.requestNotFound);
     }
     return request;
+  }
+}
+
+function normalizeRequestedAuditSelection(
+  scope: readonly SupportBundleExportScope[],
+  value: unknown,
+  now: Date,
+): SupportBundleAuditSelection | null {
+  if (!scope.includes('audit')) {
+    if (value !== undefined && value !== null) {
+      throw new ObservabilityError(observabilityErrorCodes.invalidAuditSelection);
+    }
+    return null;
+  }
+  const selection = normalizeSupportBundleAuditSelection(value, now);
+  if (selection === null) {
+    throw new ObservabilityError(observabilityErrorCodes.invalidAuditSelection);
+  }
+  return selection;
+}
+
+function mapAuditSnapshotError(
+  error: AuditLogSupportBundleSnapshotError,
+): ObservabilityError {
+  switch (error.code) {
+    case 'INVALID_SELECTION':
+      return new ObservabilityError(observabilityErrorCodes.invalidAuditSelection);
+    case 'SIZE_LIMIT_EXCEEDED':
+      return new ObservabilityError(observabilityErrorCodes.sizeLimitExceeded);
+    case 'INTEGRITY_FAILED':
+      return new ObservabilityError(observabilityErrorCodes.auditIntegrityFailed);
+    case 'SNAPSHOT_CHANGED':
+      return new ObservabilityError(observabilityErrorCodes.auditSnapshotChanged);
   }
 }
 

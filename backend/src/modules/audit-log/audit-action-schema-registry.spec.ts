@@ -20,6 +20,10 @@ const bumpedSchemaVersions = new Map<string, number>([
   // W2.47 (BA-users-09): the deletion entry names the subject as a fingerprint plus the
   // retention contract; the shape that carried `before.displayName`/`before.email` is gone.
   [auditLogActions.userDeleted, 2],
+  // W9.20 (BA-obs-06): export, request and approval events bind the exact audit window and integrity summary.
+  [auditLogActions.supportBundleExport, 2],
+  [auditLogActions.supportBundleExportRequested, 2],
+  [auditLogActions.supportBundleExportApproved, 2],
   // W2.50 (BA-security-06): the bulk reset reports `skippedUsers` (targets that left the eligible
   // set between the listing and their block).
   [auditLogActions.authAdminBulkPasswordReset, 2],
@@ -172,6 +176,54 @@ describe('audit action schema registry', () => {
     expect(revoked.metadata).toEqual({ sessionId: auditRedactedValue, reason: 'password_change' });
     expect(() =>
       prepare(auditLogActions.authMfaPasskeyEnrolled, { aaguid: 'adce0002-35bc-c60a-648b-0b25f1f05503' }),
+    ).not.toThrow();
+  });
+
+  it('accepts the immutable W9.20 support-bundle audit selection and integrity summary', () => {
+    const auditSelection = {
+      fromDate: '2026-10-01',
+      throughDate: '2026-10-29',
+      organizationalUnitId: 'ou_test-1',
+    };
+    const actions = [
+      auditLogActions.supportBundleExportRequested,
+      auditLogActions.supportBundleExportApproved,
+    ];
+    for (const action of actions) {
+      expect(() =>
+        prepareAuditEntry({
+          action,
+          entityType: auditLogEntityTypes.supportBundle,
+          entityId: 'request-1',
+          actorUserId: 'actor-1',
+          metadata: { auditSelection, scope: ['audit'] },
+        }),
+      ).not.toThrow();
+    }
+    expect(() =>
+      prepareAuditEntry({
+        action: auditLogActions.supportBundleExport,
+        entityType: auditLogEntityTypes.supportBundle,
+        entityId: 'request-1',
+        actorUserId: 'actor-1',
+        metadata: {
+          auditSelection,
+          parts: ['manifest.json', 'audit-export.json'],
+          scope: ['audit'],
+          auditExport: {
+            recordCount: 12,
+            serializedBytes: 4096,
+            sha256: 'a'.repeat(64),
+            integrity: {
+              status: 'verified',
+              verification: 'selected-record-hashes',
+              chainContinuity: 'not-verified-for-filtered-snapshot',
+              checkedRecordCount: 12,
+              sealedRecordCount: 0,
+            },
+          },
+        },
+      }),
     ).not.toThrow();
   });
 

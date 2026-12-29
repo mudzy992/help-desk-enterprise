@@ -8,6 +8,10 @@ export type AdminOpsMessageKey =
   | "admin.ops.verifyBroken"
   | "admin.ops.errorForbidden"
   | "admin.ops.errorExportDisabled"
+  | "admin.ops.errorSupportAuditSelectionInvalid"
+  | "admin.ops.errorSupportAuditIntegrityFailed"
+  | "admin.ops.errorSupportAuditSnapshotChanged"
+  | "admin.ops.errorSupportAuditLimit"
   | "admin.ops.errorGeneric";
 
 export function mapAdminOpsError(error: unknown): AdminOpsMessageKey {
@@ -17,6 +21,18 @@ export function mapAdminOpsError(error: unknown): AdminOpsMessageKey {
     }
     if (error.code === "AUDIT_EXPORT_DISABLED") {
       return "admin.ops.errorExportDisabled";
+    }
+    if (error.code === "SUPPORT_BUNDLE_AUDIT_SELECTION_INVALID") {
+      return "admin.ops.errorSupportAuditSelectionInvalid";
+    }
+    if (error.code === "SUPPORT_BUNDLE_AUDIT_INTEGRITY_FAILED") {
+      return "admin.ops.errorSupportAuditIntegrityFailed";
+    }
+    if (error.code === "SUPPORT_BUNDLE_AUDIT_SNAPSHOT_CHANGED") {
+      return "admin.ops.errorSupportAuditSnapshotChanged";
+    }
+    if (error.code === "SUPPORT_BUNDLE_SIZE_LIMIT_EXCEEDED") {
+      return "admin.ops.errorSupportAuditLimit";
     }
   }
   return "admin.ops.errorGeneric";

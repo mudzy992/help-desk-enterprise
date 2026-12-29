@@ -4,10 +4,9 @@ import {
   supportBundleManifestFileName,
   supportBundleRecentLogsFileName,
 } from './observability.constants';
-import type {
-  SupportBundleConfiguration,
-  SupportBundleManifest,
-} from './observability.types';
+import type { AuditLogSupportBundleSnapshotSummary } from '../audit-log/audit-log.support-bundle-snapshot.types';
+import type { SupportBundleConfiguration, SupportBundleManifest } from './observability.types';
+import type { SupportBundleAuditSelection } from './support-bundle-audit-policy';
 import type { SupportBundleExportScope } from './support-bundle-export-policy';
 import {
   supportBundleConfigRedactedCategories,
@@ -39,6 +38,11 @@ export function createSupportBundleManifest(input: {
   readonly configuration: SupportBundleConfiguration;
   readonly parts: readonly string[];
   readonly scope?: readonly SupportBundleExportScope[];
+  readonly auditExport?:
+    | null
+    | (AuditLogSupportBundleSnapshotSummary & {
+        readonly selection: SupportBundleAuditSelection;
+      });
 }): SupportBundleManifest {
   return {
     generatedAt: input.generatedAt.toISOString(),
@@ -52,6 +56,7 @@ export function createSupportBundleManifest(input: {
     },
     parts: input.parts,
     ...(input.scope === undefined ? {} : { scope: [...input.scope] }),
+    auditExport: input.auditExport ?? null,
     redactions: {
       configSnapshot: input.configuration.includeConfigSnapshot
         ? {

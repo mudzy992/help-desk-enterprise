@@ -2,6 +2,7 @@ import type {
   SupportBundleExportScope,
   SupportBundleExportStatus,
 } from './support-bundle-export-policy';
+import type { SupportBundleAuditSelection } from './support-bundle-audit-policy';
 
 /** Redis-only request state; the short TTL is intentional and fail-closed. */
 export type SupportBundleExportRequestRecord = {
@@ -10,6 +11,8 @@ export type SupportBundleExportRequestRecord = {
   readonly requestedByUserId: string;
   readonly reason: string;
   readonly scope: readonly SupportBundleExportScope[];
+  /** Immutable OU/date selection bound to the four-eyes approval when `audit` is requested. */
+  readonly auditSelection: SupportBundleAuditSelection | null;
   readonly createdAt: string;
   readonly createdAtMs: number;
   readonly expiresAtMs: number;
@@ -29,6 +32,7 @@ export type SupportBundleExportRequestView = {
   readonly approvedByUserId: string | null;
   readonly reason: string;
   readonly scope: readonly SupportBundleExportScope[];
+  readonly auditSelection: SupportBundleAuditSelection | null;
   readonly createdAt: string;
   readonly expiresAt: string;
   readonly approvalExpiresAt: string | null;
@@ -47,6 +51,7 @@ export function toSupportBundleExportRequestView(
     approvedByUserId: request.approvedByUserId ?? null,
     reason: request.reason,
     scope: [...request.scope],
+    auditSelection: request.auditSelection ?? null,
     createdAt: request.createdAt,
     expiresAt: new Date(request.expiresAtMs).toISOString(),
     approvalExpiresAt:

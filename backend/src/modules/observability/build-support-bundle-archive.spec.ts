@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -15,6 +16,23 @@ import {
 import type { SupportBundleConfiguration } from './observability.types';
 
 const generatedAt = new Date('2026-09-14T10:00:00.000Z');
+const emptyAuditExport = {
+  recordCount: 0,
+  serializedBytes: 3,
+  sha256: createHash('sha256').update('[]\n').digest('hex'),
+  integrity: {
+    status: 'verified',
+    verification: 'selected-record-hashes',
+    chainContinuity: 'not-verified-for-filtered-snapshot',
+    checkedRecordCount: 0,
+    sealedRecordCount: 0,
+  },
+  selection: {
+    fromDate: '2026-09-01',
+    throughDate: '2026-09-14',
+    organizationalUnitId: null,
+  },
+} as const;
 
 function configuration(
   overrides: Partial<SupportBundleConfiguration> = {},
@@ -54,6 +72,7 @@ describe('buildSupportBundleArchive', () => {
           supportBundleAuditExportFileName,
           supportBundleRecentLogsFileName,
         ],
+        auditExport: emptyAuditExport,
       }),
       configSnapshotJson: Readable.from(['{}\n']),
       auditExportJson: Readable.from(['[]\n']),
@@ -69,8 +88,12 @@ describe('buildSupportBundleArchive', () => {
           supportBundleRecentLogsFileName,
         ]),
       );
-      await expect(zip.file(supportBundleConfigSnapshotFileName)!.async('string')).resolves.toBe('{}\n');
-      await expect(zip.file(supportBundleAuditExportFileName)!.async('string')).resolves.toBe('[]\n');
+      await expect(zip.file(supportBundleConfigSnapshotFileName)!.async('string')).resolves.toBe(
+        '{}\n',
+      );
+      await expect(zip.file(supportBundleAuditExportFileName)!.async('string')).resolves.toBe(
+        '[]\n',
+      );
       await expect(zip.file(supportBundleRecentLogsFileName)!.async('string')).resolves.toBe(
         '{"message":"hi"}\n',
       );
@@ -214,6 +237,26 @@ describe('buildSupportBundleArchive', () => {
     ).rejects.toMatchObject({ code: observabilityErrorCodes.invalidConfiguration });
   });
 
+  it('rejects audit bytes that do not match the manifest integrity summary', async () => {
+    const manifest = createSupportBundleManifest({
+      generatedAt,
+      requestId: 'audit-digest-mismatch',
+      actorUserId: 'super-1',
+      configuration: configuration({ includeConfigSnapshot: false, includeRecentLogs: false }),
+      parts: [supportBundleManifestFileName, supportBundleAuditExportFileName],
+      auditExport: emptyAuditExport,
+    });
+    await expect(
+      buildSupportBundleArchive({
+        generatedAt,
+        manifest,
+        configSnapshotJson: null,
+        auditExportJson: Readable.from(['[{}]\n']),
+        recentLogsJsonl: null,
+      }),
+    ).rejects.toMatchObject({ code: observabilityErrorCodes.auditSnapshotChanged });
+  });
+
   it('fails closed on per-part, aggregate source, and compressed archive byte limits', async () => {
     const manifest = createSupportBundleManifest({
       generatedAt,
@@ -256,6 +299,7 @@ describe('buildSupportBundleArchive', () => {
             supportBundleConfigSnapshotFileName,
             supportBundleAuditExportFileName,
           ],
+          auditExport: emptyAuditExport,
         }),
         configSnapshotJson: Readable.from(['a'.repeat(600)]),
         auditExportJson: Readable.from(['b'.repeat(600)]),

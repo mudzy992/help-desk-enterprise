@@ -5,7 +5,13 @@ import { IdentityConfirmDialog } from "@/components/auth/identity-confirm-dialog
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { controlClassName, errorTextClassName, hintClassName } from "@/components/ui/control";
+import {
+  controlClassName,
+  errorTextClassName,
+  hintClassName,
+  selectClassName,
+} from "@/components/ui/control";
+import { flattenOriginUnitOptions } from "@/lib/tickets/ticket-display";
 import { triggerBlobDownload } from "@/lib/download/trigger-blob-download";
 import { ApiError } from "@/services/api";
 import {
@@ -13,19 +19,48 @@ import {
   downloadApprovedSupportBundleExport,
   listSupportBundleExportRequests,
   requestSupportBundleExport,
+  type SupportBundleAuditSelection,
   type SupportBundleExportRequest,
   type SupportBundleExportScope,
 } from "@/services/support-bundle-api";
+import { listOrganizationalUnitTree } from "@/services/organizational-units-api";
 import { identityStepUpPurpose } from "@/services/security-api";
 
 const minimumReasonLength = 10;
 const maximumReasonLength = 500;
+
+function defaultAuditDateWindow(): { readonly fromDate: string; readonly throughDate: string } {
+  const today = new Date();
+  const throughDate = today.toISOString().slice(0, 10);
+  const from = new Date(
+    Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 6),
+  );
+  return { fromDate: from.toISOString().slice(0, 10), throughDate };
+}
+
+function isValidAuditDateWindow(fromDate: string, throughDate: string): boolean {
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/u;
+  if (!dateOnly.test(fromDate) || !dateOnly.test(throughDate)) return false;
+  const from = Date.parse(`${fromDate}T00:00:00.000Z`);
+  const through = Date.parse(`${throughDate}T00:00:00.000Z`);
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    Number.isFinite(from) &&
+    Number.isFinite(through) &&
+    new Date(from).toISOString().slice(0, 10) === fromDate &&
+    new Date(through).toISOString().slice(0, 10) === throughDate &&
+    from <= through &&
+    throughDate <= today &&
+    through - from < 31 * 86_400_000
+  );
+}
 
 type PendingAction =
   | {
       readonly kind: "request";
       readonly reason: string;
       readonly scope: readonly SupportBundleExportScope[];
+      readonly auditSelection: SupportBundleAuditSelection | null;
     }
   | { readonly kind: "approve"; readonly request: SupportBundleExportRequest }
   | { readonly kind: "download"; readonly request: SupportBundleExportRequest };
@@ -46,6 +81,11 @@ export function AdminSupportBundleCard({
   const { t } = useTranslation();
   const [reason, setReason] = useState("");
   const [scope, setScope] = useState<readonly SupportBundleExportScope[]>([]);
+  const [auditDates, setAuditDates] = useState(defaultAuditDateWindow);
+  const [auditUnitId, setAuditUnitId] = useState("");
+  const [unitOptions, setUnitOptions] = useState<readonly { id: string; label: string }[]>([]);
+  const [unitLoadFailed, setUnitLoadFailed] = useState(false);
+  const [isLoadingUnits, setIsLoadingUnits] = useState(false);
   const [requests, setRequests] = useState<readonly SupportBundleExportRequest[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isActing, setIsActing] = useState(false);
@@ -70,22 +110,71 @@ export function AdminSupportBundleCard({
     void refreshRequests();
   }, [refreshRequests]);
 
+  useEffect(() => {
+    let active = true;
+    if (!canGenerate) {
+      setUnitOptions([]);
+      setAuditUnitId("");
+      setUnitLoadFailed(false);
+      setIsLoadingUnits(false);
+      return () => {
+        active = false;
+      };
+    }
+    setIsLoadingUnits(true);
+    setUnitLoadFailed(false);
+    void listOrganizationalUnitTree()
+      .then((tree) => {
+        if (!active) return;
+        const options = flattenOriginUnitOptions(tree);
+        setUnitOptions(options);
+        setAuditUnitId((current) =>
+          options.some((option) => option.id === current) ? current : "",
+        );
+      })
+      .catch(() => {
+        if (active) setUnitLoadFailed(true);
+      })
+      .finally(() => {
+        if (active) setIsLoadingUnits(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canGenerate]);
+
   const toggleScope = (value: SupportBundleExportScope, checked: boolean) => {
     setScope((current) =>
       checked ? [...current, value] : current.filter((entry) => entry !== value),
     );
   };
 
+  const auditSelected = scope.includes("audit");
+  const auditDateWindowValid = isValidAuditDateWindow(auditDates.fromDate, auditDates.throughDate);
+  const selectedAudit: SupportBundleAuditSelection | null = auditSelected
+    ? {
+        fromDate: auditDates.fromDate,
+        throughDate: auditDates.throughDate,
+        organizationalUnitId: auditUnitId.length === 0 ? null : auditUnitId,
+      }
+    : null;
+
   const submitRequest = () => {
     const normalizedReason = reason.trim();
     if (
       normalizedReason.length < minimumReasonLength ||
       normalizedReason.length > maximumReasonLength ||
-      scope.length === 0
+      scope.length === 0 ||
+      (auditSelected && !auditDateWindowValid)
     ) {
       return;
     }
-    setPendingAction({ kind: "request", reason: normalizedReason, scope: [...scope] });
+    setPendingAction({
+      kind: "request",
+      reason: normalizedReason,
+      scope: [...scope],
+      auditSelection: selectedAudit,
+    });
   };
 
   const performPendingAction = async (code?: string): Promise<void> => {
@@ -97,6 +186,7 @@ export function AdminSupportBundleCard({
         await requestSupportBundleExport({
           reason: action.reason,
           scope: action.scope,
+          auditSelection: action.auditSelection,
           code,
         });
         setReason("");
@@ -105,6 +195,7 @@ export function AdminSupportBundleCard({
         await approveSupportBundleExport({
           requestId: action.request.id,
           scope: action.request.scope,
+          auditSelection: action.request.auditSelection,
           code,
         });
       } else {
@@ -212,6 +303,69 @@ export function AdminSupportBundleCard({
                 label={t("admin.ops.supportScopeRecentLogs")}
               />
             </fieldset>
+            {auditSelected ? (
+              <fieldset className="grid gap-2 rounded-md border border-border/70 p-3">
+                <legend className="px-1 text-[12px] font-medium text-foreground">
+                  {t("admin.ops.supportAuditSelectionLabel")}
+                </legend>
+                <p className={hintClassName}>{t("admin.ops.supportAuditSelectionHint")}</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="grid gap-1.5 text-[12px] font-medium text-foreground">
+                    {t("admin.ops.supportAuditFromDate")}
+                    <input
+                      className={controlClassName}
+                      type="date"
+                      value={auditDates.fromDate}
+                      max={new Date().toISOString().slice(0, 10)}
+                      disabled={!canGenerate || isBusy || isActing}
+                      onChange={(event) =>
+                        setAuditDates((current) => ({ ...current, fromDate: event.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className="grid gap-1.5 text-[12px] font-medium text-foreground">
+                    {t("admin.ops.supportAuditThroughDate")}
+                    <input
+                      className={controlClassName}
+                      type="date"
+                      value={auditDates.throughDate}
+                      max={new Date().toISOString().slice(0, 10)}
+                      disabled={!canGenerate || isBusy || isActing}
+                      onChange={(event) =>
+                        setAuditDates((current) => ({
+                          ...current,
+                          throughDate: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+                <label className="grid gap-1.5 text-[12px] font-medium text-foreground">
+                  {t("admin.ops.supportAuditOrganizationalUnit")}
+                  <select
+                    className={selectClassName}
+                    value={auditUnitId}
+                    disabled={!canGenerate || isBusy || isActing || isLoadingUnits}
+                    onChange={(event) => setAuditUnitId(event.target.value)}
+                  >
+                    <option value="">{t("admin.ops.supportAuditAllUnits")}</option>
+                    {unitOptions.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {unitLoadFailed ? (
+                  <p className={hintClassName}>{t("admin.ops.supportAuditUnitsUnavailable")}</p>
+                ) : null}
+                {!auditDateWindowValid ? (
+                  <p className={errorTextClassName}>
+                    {t("admin.ops.supportAuditDateRangeInvalid")}
+                  </p>
+                ) : null}
+              </fieldset>
+            ) : null}
             <Button
               type="button"
               variant="outline"
@@ -223,7 +377,8 @@ export function AdminSupportBundleCard({
                 isActing ||
                 reason.trim().length < minimumReasonLength ||
                 reason.trim().length > maximumReasonLength ||
-                scope.length === 0
+                scope.length === 0 ||
+                (auditSelected && !auditDateWindowValid)
               }
               onClick={submitRequest}
             >
@@ -293,6 +448,21 @@ export function AdminSupportBundleCard({
                             .join(", "),
                         })}
                       </p>
+                      {request.auditSelection !== null ? (
+                        <p className="text-[10.5px] leading-4 text-muted-foreground">
+                          {t("admin.ops.supportAuditSelectionSummary", {
+                            from: request.auditSelection.fromDate,
+                            through: request.auditSelection.throughDate,
+                            unit:
+                              request.auditSelection.organizationalUnitId === null
+                                ? t("admin.ops.supportAuditAllUnits")
+                                : (unitOptions.find(
+                                    (option) =>
+                                      option.id === request.auditSelection?.organizationalUnitId,
+                                  )?.label ?? request.auditSelection.organizationalUnitId),
+                          })}
+                        </p>
+                      ) : null}
                       <p className="text-[10.5px] leading-4 text-muted-foreground">
                         {t("admin.ops.supportExpiresAt", {
                           at: new Date(

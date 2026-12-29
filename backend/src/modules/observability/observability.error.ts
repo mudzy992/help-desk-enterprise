@@ -1,7 +1,4 @@
-import {
-  observabilityErrorCodes,
-  type ObservabilityErrorCode,
-} from './observability.constants';
+import { observabilityErrorCodes, type ObservabilityErrorCode } from './observability.constants';
 
 export class ObservabilityError extends Error {
   constructor(
@@ -13,9 +10,7 @@ export class ObservabilityError extends Error {
   }
 }
 
-export function isObservabilityError(
-  error: unknown,
-): error is ObservabilityError {
+export function isObservabilityError(error: unknown): error is ObservabilityError {
   return error instanceof ObservabilityError;
 }
 
