@@ -8,10 +8,7 @@ import { RecentRequestLogStore } from '../../common/request-context/recent-reque
 import { redactSensitiveExportText } from '../../common/logging/sensitive-export-redaction';
 import { recordAuditEntry } from '../audit-log/record-audit-entry';
 import { auditLogActions, auditLogEntityTypes } from '../audit-log/audit-log.constants';
-import {
-  AuditLogSupportBundleSnapshotError,
-  type AuditLogSupportBundleSnapshotSummary,
-} from '../audit-log/audit-log.support-bundle-snapshot.types';
+import { AuditLogSupportBundleSnapshotError } from '../audit-log/audit-log.support-bundle-snapshot.types';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import type { JsonValue } from '../change-log/change-log.types';
 import { SettingsService } from '../settings/settings.service';
