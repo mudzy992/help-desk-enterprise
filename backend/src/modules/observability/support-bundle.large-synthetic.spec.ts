@@ -104,6 +104,7 @@ describe('support bundle bounded-memory generation', () => {
       actorUserId: 'synthetic-super-admin',
       requestId: 'synthetic-request',
       scope: ['configuration'],
+      auditSelection: null,
     });
     try {
       expect(archive).not.toHaveProperty('buffer');

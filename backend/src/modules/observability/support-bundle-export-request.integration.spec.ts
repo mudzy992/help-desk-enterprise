@@ -4,7 +4,10 @@ import { closeRedisClient } from '../../common/redis/close-redis-client';
 import { createRedisClient } from '../../common/redis/create-redis-client';
 import { loadRedisConfiguration } from '../../common/redis/load-redis-configuration';
 import type { GlobalHttpRateLimitConfiguration } from '../../common/global-http-policy/global-http-rate-limit.configuration';
-import { SupportBundleExportRequestStore, supportBundleExportRequestRedisKeys } from './support-bundle-export-request-store';
+import {
+  SupportBundleExportRequestStore,
+  supportBundleExportRequestRedisKeys,
+} from './support-bundle-export-request-store';
 import { observabilityErrorCodes } from './observability.constants';
 import { supportBundleExportPolicy } from './support-bundle-export-policy';
 import type { SupportBundleExportRequestRecord } from './support-bundle-export-request.types';
@@ -38,6 +41,11 @@ describeIfRedis('W9.18 support-bundle approval state (real Redis)', () => {
     requestedByUserId: actor,
     reason: 'Investigate a production outage',
     scope: ['audit', 'configuration'],
+    auditSelection: {
+      fromDate: '2026-10-01',
+      throughDate: '2026-10-29',
+      organizationalUnitId: null,
+    },
     createdAt: new Date(createdAtMs).toISOString(),
     createdAtMs,
     expiresAtMs,
@@ -94,15 +102,16 @@ describeIfRedis('W9.18 support-bundle approval state (real Redis)', () => {
 
     await first.create(record);
     await expect(second.listOpen(nowMs)).resolves.toEqual([]);
-    await expect(
-      second.create(makeRequest(randomUUID(), requester, nowMs)),
-    ).rejects.toMatchObject({ code: observabilityErrorCodes.requestPending });
+    await expect(second.create(makeRequest(randomUUID(), requester, nowMs))).rejects.toMatchObject({
+      code: observabilityErrorCodes.requestPending,
+    });
 
     const pending = await first.transition({
       requestId: record.id,
       expectedStatus: 'PENDING_AUDIT',
       nextStatus: 'PENDING_APPROVAL',
       nowMs: nowMs + 1,
+      expectedAuditSelection: record.auditSelection,
     });
     expect(pending.status).toBe('PENDING_APPROVAL');
     await expect(second.listOpen(nowMs + 1)).resolves.toMatchObject([
@@ -131,6 +140,37 @@ describeIfRedis('W9.18 support-bundle approval state (real Redis)', () => {
         expectedScope: ['audit'],
       }),
     ).rejects.toMatchObject({ code: observabilityErrorCodes.scopeMismatch });
+    await expect(
+      second.transition({
+        requestId: record.id,
+        expectedStatus: 'PENDING_APPROVAL',
+        nextStatus: 'APPROVAL_AUDIT_PENDING',
+        nowMs: nowMs + 2,
+        actorUserId: approver,
+        requireDifferentApprover: true,
+        expectedScope: record.scope,
+        expectedAuditSelection: {
+          fromDate: '2026-10-02',
+          throughDate: '2026-10-29',
+          organizationalUnitId: null,
+        },
+      }),
+    ).rejects.toMatchObject({ code: observabilityErrorCodes.scopeMismatch });
+    await expect(
+      second.transition({
+        requestId: record.id,
+        expectedStatus: 'PENDING_APPROVAL',
+        nextStatus: 'APPROVAL_AUDIT_PENDING',
+        nowMs: nowMs + 2,
+        actorUserId: approver,
+        requireDifferentApprover: true,
+        expectedScope: record.scope,
+        expectedAuditSelection: {
+          ...record.auditSelection!,
+          organizationalUnitId: 'different-ou',
+        },
+      }),
+    ).rejects.toMatchObject({ code: observabilityErrorCodes.scopeMismatch });
 
     const approvalExpiresAtMs = nowMs + 300_000;
     const auditPending = await second.transition({
@@ -141,6 +181,7 @@ describeIfRedis('W9.18 support-bundle approval state (real Redis)', () => {
       actorUserId: approver,
       requireDifferentApprover: true,
       expectedScope: record.scope,
+      expectedAuditSelection: record.auditSelection,
       patch: {
         approvedByUserId: approver,
         approvedAt: new Date(nowMs + 3).toISOString(),
@@ -155,6 +196,7 @@ describeIfRedis('W9.18 support-bundle approval state (real Redis)', () => {
       expectedStatus: 'APPROVAL_AUDIT_PENDING',
       nextStatus: 'APPROVED',
       nowMs: nowMs + 4,
+      expectedAuditSelection: record.auditSelection,
     });
     expect(approved.status).toBe('APPROVED');
     await expect(second.listOpen(nowMs + 4)).resolves.toMatchObject([
@@ -179,6 +221,7 @@ describeIfRedis('W9.18 support-bundle approval state (real Redis)', () => {
       nowMs: nowMs + 5,
       actorUserId: requester,
       expectedScope: record.scope,
+      expectedAuditSelection: record.auditSelection,
       releaseActorLock: true,
     });
     expect(generating.status).toBe('GENERATING');

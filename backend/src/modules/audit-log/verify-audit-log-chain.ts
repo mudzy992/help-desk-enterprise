@@ -1,11 +1,7 @@
 import { auditLogGenesisHash } from './audit-log.constants';
-import { auditHashVersions } from './build-canonical-audit-payload';
+import { auditHashVersions, isSupportedAuditHashVersion } from './build-canonical-audit-payload';
 import { computeAuditLogHash, computeAuditMetadataDigest } from './compute-audit-log-hash';
-import type {
-  AuditHashAlgorithm,
-  AuditLogRecord,
-  AuditLogVerifyResult,
-} from './audit-log.types';
+import type { AuditHashAlgorithm, AuditLogRecord, AuditLogVerifyResult } from './audit-log.types';
 
 export type AuditChainStart = {
   readonly throughHash: string;
@@ -16,7 +12,9 @@ export type AuditChainStart = {
 
 function checkpointPartitionEntries(value: unknown): [string, string][] {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return [];
-  return Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
+  return Object.entries(value).filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string',
+  );
 }
 
 /**
@@ -42,7 +40,8 @@ export function verifyAuditLogChain(input: {
     ...checkpointPartitionEntries(start?.partitionHeads),
     ...(input.partitionStarts ?? []),
   ]);
-  if (start !== null && !partitionHeads.has('global')) partitionHeads.set('global', start.throughHash);
+  if (start !== null && !partitionHeads.has('global'))
+    partitionHeads.set('global', start.throughHash);
   const details = () => ({
     redactedCount,
     sealedCount,
@@ -57,18 +56,34 @@ export function verifyAuditLogChain(input: {
   });
   for (const [index, record] of ordered.entries()) {
     const version = record.hashVersion ?? auditHashVersions.v1;
-    const partition = (version === auditHashVersions.v5 || version === auditHashVersions.v6) ? (record.chainPartition ?? '') : 'global';
+    if (!isSupportedAuditHashVersion(version)) {
+      return mismatch(ordered.length, record.id, index, details());
+    }
+    const partition =
+      version === auditHashVersions.v5 || version === auditHashVersions.v6
+        ? (record.chainPartition ?? '')
+        : 'global';
     const previousHash = partitionHeads.get(partition) ?? auditLogGenesisHash;
     if (record.previousHash !== previousHash) {
       return mismatch(ordered.length, record.id, index, details());
     }
     const redacted = record.redactedAt !== null && record.redactedAt !== undefined;
     if (redacted) redactedCount += 1;
-    if (version === auditHashVersions.v2 || version === auditHashVersions.v3 || version === auditHashVersions.v4 || version === auditHashVersions.v5 || version === auditHashVersions.v6) {
+    if (
+      version === auditHashVersions.v2 ||
+      version === auditHashVersions.v3 ||
+      version === auditHashVersions.v4 ||
+      version === auditHashVersions.v5 ||
+      version === auditHashVersions.v6
+    ) {
       const digest = record.metadataDigest ?? '';
-      const hashAlgorithm = version === auditHashVersions.v3 || (version === auditHashVersions.v4 || version === auditHashVersions.v5 || version === auditHashVersions.v6)
-        ? record.hashAlgorithm
-        : input.hashAlgorithm;
+      const hashAlgorithm =
+        version === auditHashVersions.v3 ||
+        version === auditHashVersions.v4 ||
+        version === auditHashVersions.v5 ||
+        version === auditHashVersions.v6
+          ? record.hashAlgorithm
+          : input.hashAlgorithm;
       if (hashAlgorithm === undefined) {
         return mismatch(ordered.length, record.id, index, details());
       }
@@ -87,13 +102,21 @@ export function verifyAuditLogChain(input: {
         hashAlgorithm,
         hashVersion: version,
         metadataDigest: digest,
-        ...((version === auditHashVersions.v4 || version === auditHashVersions.v5 || version === auditHashVersions.v6) ? {
-          rowId: record.id,
-          createdAt: record.createdAt,
-          redactedAt: record.redactedAt ?? null,
-          ...((version === auditHashVersions.v5 || version === auditHashVersions.v6) ? { chainPartition: partition } : {}),
-          ...(version === auditHashVersions.v6 ? { actionSchemaVersion: record.actionSchemaVersion ?? 0 } : {}),
-        } : {}),
+        ...(version === auditHashVersions.v4 ||
+        version === auditHashVersions.v5 ||
+        version === auditHashVersions.v6
+          ? {
+              rowId: record.id,
+              createdAt: record.createdAt,
+              redactedAt: record.redactedAt ?? null,
+              ...(version === auditHashVersions.v5 || version === auditHashVersions.v6
+                ? { chainPartition: partition }
+                : {}),
+              ...(version === auditHashVersions.v6
+                ? { actionSchemaVersion: record.actionSchemaVersion ?? 0 }
+                : {}),
+            }
+          : {}),
       });
       if (record.hash !== expected) {
         return mismatch(ordered.length, record.id, index, details());
@@ -131,14 +154,20 @@ export function verifyAuditLogChain(input: {
 }
 
 export async function verifyAuditLogChainIncrementally(input: {
-  readonly readPage: (after: { readonly createdAt: Date; readonly id: string } | null, take: number) => Promise<readonly AuditLogRecord[]>;
+  readonly readPage: (
+    after: { readonly createdAt: Date; readonly id: string } | null,
+    take: number,
+  ) => Promise<readonly AuditLogRecord[]>;
   readonly pageSize: number;
   readonly hashAlgorithm: AuditHashAlgorithm;
   readonly start?: AuditChainStart | null;
 }): Promise<Extract<AuditLogVerifyResult, { enabled: true }>> {
   let after: { createdAt: Date; id: string } | null = null;
-  const partitionHeads = new Map<string, string>(checkpointPartitionEntries(input.start?.partitionHeads));
-  if (input.start !== null && input.start !== undefined && !partitionHeads.has('global')) partitionHeads.set('global', input.start.throughHash);
+  const partitionHeads = new Map<string, string>(
+    checkpointPartitionEntries(input.start?.partitionHeads),
+  );
+  if (input.start !== null && input.start !== undefined && !partitionHeads.has('global'))
+    partitionHeads.set('global', input.start.throughHash);
   let checkedCount = 0;
   let redactedCount = 0;
   let sealedCount = 0;
@@ -157,7 +186,10 @@ export async function verifyAuditLogChainIncrementally(input: {
         return { ...result, checkedCount: checkedCount + 1, firstMismatchIndex: checkedCount };
       }
       const version = record.hashVersion ?? auditHashVersions.v1;
-      const partition = (version === auditHashVersions.v5 || version === auditHashVersions.v6) ? (record.chainPartition ?? '') : 'global';
+      const partition =
+        version === auditHashVersions.v5 || version === auditHashVersions.v6
+          ? (record.chainPartition ?? '')
+          : 'global';
       partitionHeads.set(partition, record.hash);
       checkedCount += 1;
     }
@@ -171,11 +203,14 @@ export async function verifyAuditLogChainIncrementally(input: {
     checkedCount,
     redactedCount,
     sealedCount,
-    checkpoint: input.start === null || input.start === undefined ? null : {
-      throughHash: input.start.throughHash,
-      throughCreatedAt: input.start.throughCreatedAt.toISOString(),
-      purgedCount: input.start.purgedCount,
-    },
+    checkpoint:
+      input.start === null || input.start === undefined
+        ? null
+        : {
+            throughHash: input.start.throughHash,
+            throughCreatedAt: input.start.throughCreatedAt.toISOString(),
+            purgedCount: input.start.purgedCount,
+          },
   };
 }
 

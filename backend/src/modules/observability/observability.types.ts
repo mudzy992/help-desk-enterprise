@@ -1,4 +1,6 @@
 import type { Readable } from 'node:stream';
+import type { AuditLogSupportBundleSnapshotSummary } from '../audit-log/audit-log.support-bundle-snapshot.types';
+import type { SupportBundleAuditSelection } from './support-bundle-audit-policy';
 
 export type SupportBundleConfiguration = {
   readonly auditRetentionDays: number;
@@ -23,6 +25,12 @@ export type SupportBundleManifest = {
   readonly parts: readonly string[];
   /** W9.18: the exact immutable scope approved for this archive. */
   readonly scope?: readonly string[];
+  /** W9.20: exact approved audit selection and integrity summary for `audit-export.json`. */
+  readonly auditExport:
+    | null
+    | (AuditLogSupportBundleSnapshotSummary & {
+        readonly selection: SupportBundleAuditSelection;
+      });
   /** W9.19: disclosed config allowlist and categories intentionally omitted. */
   readonly redactions: {
     readonly configSnapshot: null | {

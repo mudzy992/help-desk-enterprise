@@ -4,6 +4,7 @@ import {
   serializeAuditLogCsvRow,
   serializeAuditLogJson,
   serializeAuditLogJsonRow,
+  serializeAuditLogJsonRowWithMetadataBytes,
 } from './serialize-audit-log-export';
 import type { AuditLogRecord } from './audit-log.types';
 
@@ -32,6 +33,16 @@ describe('serializeAuditLogCsv', () => {
     );
     expect(csv).toContain('2026-09-14T10:00:00.000Z');
     expect(csv).toContain('"{""format"":""csv""}"');
+  });
+
+  it('reports exact metadata bytes from the same redacted JSON row that is streamed', () => {
+    const row = toAuditLogExportRow(record({ email: 'a@example.test', status: 'accepted' }));
+    const serialized = serializeAuditLogJsonRowWithMetadataBytes(row);
+    const parsed = JSON.parse(serialized.json) as { readonly metadata: unknown };
+
+    expect(serialized.json).toBe(serializeAuditLogJsonRow(row));
+    expect(serialized.metadataBytes).toBe(Buffer.byteLength(JSON.stringify(parsed.metadata)!));
+    expect(parsed.metadata).toEqual({ email: '[redacted]', status: 'accepted' });
   });
 
   it('redacts personal and confidential audit metadata for JSON and CSV before serialization', () => {

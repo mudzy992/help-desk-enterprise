@@ -21,7 +21,20 @@ export function toAuditLogExportRow(record: AuditLogRecord): AuditLogExportRow {
 }
 
 export function serializeAuditLogJsonRow(row: AuditLogExportRow): string {
-  return JSON.stringify(canonicalizeExportRow(row));
+  return serializeAuditLogJsonRowWithMetadataBytes(row).json;
+}
+
+/** Serialize one redacted JSON row and report the exact bytes occupied by its metadata value. */
+export function serializeAuditLogJsonRowWithMetadataBytes(row: AuditLogExportRow): {
+  readonly json: string;
+  readonly metadataBytes: number;
+} {
+  const canonicalRow = canonicalizeExportRow(row);
+  const metadataJson = JSON.stringify(canonicalRow.metadata);
+  return {
+    json: JSON.stringify(canonicalRow),
+    metadataBytes: Buffer.byteLength(metadataJson),
+  };
 }
 
 export function serializeAuditLogCsvHeader(): string {
@@ -50,9 +63,7 @@ function canonicalizeExportRow(row: AuditLogExportRow): AuditLogExportRow {
   return {
     ...redactedRow,
     metadata:
-      redactedRow.metadata === null
-        ? null
-        : (canonicalizeJson(redactedRow.metadata) as JsonValue),
+      redactedRow.metadata === null ? null : (canonicalizeJson(redactedRow.metadata) as JsonValue),
   };
 }
 

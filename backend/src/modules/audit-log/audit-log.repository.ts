@@ -1,19 +1,27 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { auditLogSupportBundleSnapshotLimits } from './audit-log.constants';
 import type { AuditLogRecord } from './audit-log.types';
+import type {
+  AuditLogSupportBundleSnapshotPreflight,
+  AuditLogSupportBundleSnapshotQuery,
+} from './audit-log.support-bundle-snapshot.types';
 import type { AuditChainStart } from './verify-audit-log-chain';
 
-type AuditLogSnapshotReadClient = Pick<Prisma.TransactionClient, 'auditLog'>;
+type AuditLogSnapshotReadClient = Pick<
+  Prisma.TransactionClient,
+  'auditLog' | 'organizationalUnit' | '$queryRaw'
+>;
 
 @Injectable()
 export class AuditLogRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  listOrganizationalUnits(): Promise<
-    readonly { id: string; ouPath: string }[]
-  > {
-    return this.prisma.organizationalUnit.findMany({
+  listOrganizationalUnits(
+    client: AuditLogSnapshotReadClient = this.prisma,
+  ): Promise<readonly { id: string; ouPath: string }[]> {
+    return client.organizationalUnit.findMany({
       select: { id: true, ouPath: true },
       orderBy: { ouPath: 'asc' },
     });
@@ -29,16 +37,20 @@ export class AuditLogRepository {
       { organizationalUnitId: { in: [...input.organizationalUnitIds] } },
       ...(input.includeGlobalRecords ? [{ organizationalUnitId: null }] : []),
     ];
-    const after: Prisma.AuditLogWhereInput[] = input.after === null ? [] : [{ OR: [
-      { createdAt: { gt: input.after.createdAt } },
-      { createdAt: input.after.createdAt, id: { gt: input.after.id } },
-    ] }];
+    const after: Prisma.AuditLogWhereInput[] =
+      input.after === null
+        ? []
+        : [
+            {
+              OR: [
+                { createdAt: { gt: input.after.createdAt } },
+                { createdAt: input.after.createdAt, id: { gt: input.after.id } },
+              ],
+            },
+          ];
     const records = await this.prisma.auditLog.findMany({
       where: {
-        AND: [
-          { OR: scope },
-          ...after,
-        ],
+        AND: [{ OR: scope }, ...after],
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: input.take,
@@ -52,9 +64,7 @@ export class AuditLogRepository {
    * operator nothing. Ids without a user (deleted account, or the
    * pseudonymous actor of a failed sign-in) simply have no entry.
    */
-  async listActorDisplayNames(
-    ids: readonly string[],
-  ): Promise<Map<string, string>> {
+  async listActorDisplayNames(ids: readonly string[]): Promise<Map<string, string>> {
     if (ids.length === 0) {
       return new Map();
     }
@@ -148,14 +158,128 @@ export class AuditLogRepository {
     return records.map(toAuditLogRecord);
   }
 
+  /**
+   * W9.20: a bounded preflight reads at most one row beyond the record ceiling
+   * and measures JSON metadata before the application materializes full rows.
+   */
+  async findSupportBundleSnapshotPreflight(input: {
+    readonly filter: AuditLogSupportBundleSnapshotQuery;
+    readonly client?: AuditLogSnapshotReadClient;
+  }): Promise<AuditLogSupportBundleSnapshotPreflight> {
+    const client = input.client ?? this.prisma;
+    const take = auditLogSupportBundleSnapshotLimits.maximumRecords + 1;
+    const rows =
+      input.filter.organizationalUnitIds === null
+        ? await client.$queryRaw<SupportBundleSnapshotPreflightRow[]>`
+            WITH "selectedAuditRows" AS (
+              SELECT "metadata"
+              FROM "AuditLog"
+              WHERE "createdAt" >= ${input.filter.from}
+                AND "createdAt" < ${input.filter.until}
+              ORDER BY "createdAt" ASC, "id" ASC
+              LIMIT ${take}
+            )
+            SELECT
+              COUNT(*)::int AS "recordCount",
+              COALESCE(SUM(octet_length("metadata"::text)), 0)::bigint AS "metadataBytes",
+              LEAST(COALESCE(MAX(octet_length("metadata"::text)), 0), 2147483647)::int AS "largestRecordMetadataBytes"
+            FROM "selectedAuditRows"`
+        : input.filter.includeGlobalRecords
+          ? await client.$queryRaw<SupportBundleSnapshotPreflightRow[]>`
+              WITH "selectedAuditRows" AS (
+                SELECT "metadata"
+                FROM "AuditLog"
+                WHERE "createdAt" >= ${input.filter.from}
+                  AND "createdAt" < ${input.filter.until}
+                  AND (
+                    "organizationalUnitId" = ANY(${input.filter.organizationalUnitIds}::text[])
+                    OR "organizationalUnitId" IS NULL
+                  )
+                ORDER BY "createdAt" ASC, "id" ASC
+                LIMIT ${take}
+              )
+              SELECT
+                COUNT(*)::int AS "recordCount",
+                COALESCE(SUM(octet_length("metadata"::text)), 0)::bigint AS "metadataBytes",
+                LEAST(COALESCE(MAX(octet_length("metadata"::text)), 0), 2147483647)::int AS "largestRecordMetadataBytes"
+              FROM "selectedAuditRows"`
+          : await client.$queryRaw<SupportBundleSnapshotPreflightRow[]>`
+              WITH "selectedAuditRows" AS (
+                SELECT "metadata"
+                FROM "AuditLog"
+                WHERE "createdAt" >= ${input.filter.from}
+                  AND "createdAt" < ${input.filter.until}
+                  AND "organizationalUnitId" = ANY(${input.filter.organizationalUnitIds}::text[])
+                ORDER BY "createdAt" ASC, "id" ASC
+                LIMIT ${take}
+              )
+              SELECT
+                COUNT(*)::int AS "recordCount",
+                COALESCE(SUM(octet_length("metadata"::text)), 0)::bigint AS "metadataBytes",
+                LEAST(COALESCE(MAX(octet_length("metadata"::text)), 0), 2147483647)::int AS "largestRecordMetadataBytes"
+              FROM "selectedAuditRows"`;
+    const row = rows[0];
+    return {
+      recordCount: safeSqlInteger(row?.recordCount ?? 0),
+      metadataBytes: safeSqlInteger(row?.metadataBytes ?? 0),
+      largestRecordMetadataBytes: safeSqlInteger(row?.largestRecordMetadataBytes ?? 0),
+    };
+  }
+
+  async listSupportBundleSnapshotPage(input: {
+    readonly filter: AuditLogSupportBundleSnapshotQuery;
+    readonly after: { readonly createdAt: Date; readonly id: string } | null;
+    readonly take: number;
+    readonly client?: AuditLogSnapshotReadClient;
+  }): Promise<readonly AuditLogRecord[]> {
+    const client = input.client ?? this.prisma;
+    const filters: Prisma.AuditLogWhereInput[] = [
+      { createdAt: { gte: input.filter.from, lt: input.filter.until } },
+      ...(input.filter.organizationalUnitIds === null
+        ? []
+        : [
+            {
+              OR: [
+                { organizationalUnitId: { in: [...input.filter.organizationalUnitIds] } },
+                ...(input.filter.includeGlobalRecords ? [{ organizationalUnitId: null }] : []),
+              ],
+            },
+          ]),
+      ...(input.after === null
+        ? []
+        : [
+            {
+              OR: [
+                { createdAt: { gt: input.after.createdAt } },
+                {
+                  createdAt: input.after.createdAt,
+                  id: { gt: input.after.id },
+                },
+              ],
+            },
+          ]),
+    ];
+    const records = await client.auditLog.findMany({
+      where: { AND: filters },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: Math.min(input.take, auditLogSupportBundleSnapshotLimits.pageSize),
+    });
+    return records.map(toAuditLogRecord);
+  }
+
   async listChainPage(input: {
     readonly take: number;
     readonly after: { readonly createdAt: Date; readonly id: string } | null;
   }): Promise<readonly AuditLogRecord[]> {
-    const where: Prisma.AuditLogWhereInput | undefined = input.after === null ? undefined : { OR: [
-      { createdAt: { gt: input.after.createdAt } },
-      { createdAt: input.after.createdAt, id: { gt: input.after.id } },
-    ] };
+    const where: Prisma.AuditLogWhereInput | undefined =
+      input.after === null
+        ? undefined
+        : {
+            OR: [
+              { createdAt: { gt: input.after.createdAt } },
+              { createdAt: input.after.createdAt, id: { gt: input.after.id } },
+            ],
+          };
     const records = await this.prisma.auditLog.findMany({
       where,
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -168,7 +292,12 @@ export class AuditLogRepository {
   async findLatestCheckpoint(): Promise<AuditChainStart | null> {
     const checkpoint = await this.prisma.auditChainCheckpoint.findFirst({
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { throughHash: true, throughCreatedAt: true, purgedCount: true, partitionHeads: true },
+      select: {
+        throughHash: true,
+        throughCreatedAt: true,
+        purgedCount: true,
+        partitionHeads: true,
+      },
     });
     if (checkpoint === null) return null;
     return {
@@ -176,8 +305,10 @@ export class AuditLogRepository {
       throughCreatedAt: checkpoint.throughCreatedAt,
       purgedCount: checkpoint.purgedCount,
       partitionHeads:
-        checkpoint.partitionHeads !== null && typeof checkpoint.partitionHeads === 'object' && !Array.isArray(checkpoint.partitionHeads)
-          ? checkpoint.partitionHeads as Record<string, string>
+        checkpoint.partitionHeads !== null &&
+        typeof checkpoint.partitionHeads === 'object' &&
+        !Array.isArray(checkpoint.partitionHeads)
+          ? (checkpoint.partitionHeads as Record<string, string>)
           : {},
     };
   }
@@ -200,9 +331,7 @@ export class AuditLogRepository {
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: input.take + 1,
-      ...(input.cursor === null
-        ? {}
-        : { cursor: { id: input.cursor }, skip: 1 }),
+      ...(input.cursor === null ? {} : { cursor: { id: input.cursor }, skip: 1 }),
     });
     const hasMore = records.length > input.take;
     const items = records.slice(0, input.take).map(toAuditLogRecord);
@@ -237,9 +366,7 @@ export class AuditLogRepository {
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: input.take + 1,
-      ...(input.cursor === null
-        ? {}
-        : { cursor: { id: input.cursor }, skip: 1 }),
+      ...(input.cursor === null ? {} : { cursor: { id: input.cursor }, skip: 1 }),
     });
     const hasMore = records.length > input.take;
     const items = records.slice(0, input.take).map(toAuditLogRecord);
@@ -295,4 +422,19 @@ function asJsonValue(value: unknown): AuditLogRecord['metadata'] {
     return null;
   }
   return JSON.parse(JSON.stringify(value)) as AuditLogRecord['metadata'];
+}
+
+type SupportBundleSnapshotPreflightRow = {
+  readonly recordCount: number;
+  readonly metadataBytes: number | bigint;
+  readonly largestRecordMetadataBytes: number;
+};
+
+function safeSqlInteger(value: number | bigint): number {
+  if (typeof value === 'bigint') {
+    return value < 0n || value > BigInt(Number.MAX_SAFE_INTEGER)
+      ? Number.MAX_SAFE_INTEGER
+      : Number(value);
+  }
+  return Number.isSafeInteger(value) && value >= 0 ? value : Number.MAX_SAFE_INTEGER;
 }

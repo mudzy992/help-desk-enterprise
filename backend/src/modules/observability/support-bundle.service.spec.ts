@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { SupportBundleService } from './support-bundle.service';
 import { buildSupportBundleArchive } from './build-support-bundle-archive';
@@ -9,6 +10,11 @@ import { applicationSettings } from '../settings/definitions/application-setting
 import { createSettingsRegistry } from '../settings/registry/create-settings-registry';
 
 const testSettingsRegistry = createSettingsRegistry(applicationSettings);
+const testAuditSelection = {
+  fromDate: '2020-01-01',
+  throughDate: '2020-01-02',
+  organizationalUnitId: null,
+} as const;
 
 jest.mock('./build-support-bundle-archive', () => ({
   buildSupportBundleArchive: jest.fn(),
@@ -47,6 +53,7 @@ describe('SupportBundleService baseline safety', () => {
     await expect(
       service.createArchive({ actorUserId: 'super-admin', requestId: 'request-busy',
         scope: ['audit'],
+        auditSelection: testAuditSelection,
       }),
     ).rejects.toMatchObject({
       code: observabilityErrorCodes.busy,
@@ -85,6 +92,7 @@ describe('SupportBundleService baseline safety', () => {
     await expect(
       service.createArchive({ actorUserId: 'super-admin', requestId: 'request-disabled',
         scope: ['audit'],
+        auditSelection: testAuditSelection,
       }),
     ).rejects.toMatchObject({ code: observabilityErrorCodes.disabled });
     expect(consumeRateLimit).not.toHaveBeenCalled();
@@ -128,6 +136,7 @@ describe('SupportBundleService baseline safety', () => {
     await expect(
       service.createArchive({ actorUserId: 'super-admin', requestId: 'request-2',
         scope: ['audit'],
+        auditSelection: testAuditSelection,
       }),
     ).rejects.toMatchObject({
       code: observabilityErrorCodes.rateLimited,
@@ -180,6 +189,7 @@ describe('SupportBundleService baseline safety', () => {
       actorUserId: 'super-admin',
       requestId: 'request-3',
   scope: ['audit'],
+        auditSelection: testAuditSelection,
 });
     expect(release).not.toHaveBeenCalled();
     await result.cleanup();
@@ -225,6 +235,7 @@ describe('SupportBundleService baseline safety', () => {
       actorUserId: 'super-admin',
       requestId: 'request-cleanup-failure',
   scope: ['audit'],
+        auditSelection: testAuditSelection,
 });
     await expect(result.cleanup()).rejects.toThrow('filesystem cleanup failed');
     expect(release).toHaveBeenCalledTimes(1);
@@ -263,6 +274,7 @@ describe('SupportBundleService baseline safety', () => {
         actorUserId: 'super-admin',
         requestId: 'request-stalled-load',
   scope: ['audit'],
+        auditSelection: testAuditSelection,
 });
       const observed = pending.then(
         () => null,
@@ -329,6 +341,7 @@ describe('SupportBundleService baseline safety', () => {
         actorUserId: 'super-admin',
         requestId: 'request-timeout',
   scope: ['audit'],
+        auditSelection: testAuditSelection,
 });
       const observed = pending.then(
         () => null,
@@ -391,6 +404,7 @@ describe('SupportBundleService baseline safety', () => {
         actorUserId: 'super-admin',
         requestId: 'request-audit-timeout',
   scope: ['audit'],
+        auditSelection: testAuditSelection,
 });
       const observed = pending.then(
         () => null,
@@ -451,6 +465,7 @@ describe('SupportBundleService baseline safety', () => {
     await expect(
       service.createArchive({ actorUserId: 'super-admin', requestId: 'request-1',
         scope: ['audit'],
+        auditSelection: testAuditSelection,
       }),
     ).rejects.toThrow('audit write failed');
     expect(buildSupportBundleArchive).toHaveBeenCalledTimes(1);
@@ -473,7 +488,30 @@ function configuration() {
 }
 
 function emptyAuditLogService() {
+  const from = new Date('2020-01-01T00:00:00.000Z');
+  const until = new Date('2020-01-03T00:00:00.000Z');
+  const summary = {
+    recordCount: 0,
+    serializedBytes: 3,
+    sha256: createHash('sha256').update('[]\n').digest('hex'),
+    integrity: {
+      status: 'verified',
+      verification: 'selected-record-hashes',
+      chainContinuity: 'not-verified-for-filtered-snapshot',
+      checkedRecordCount: 0,
+      sealedRecordCount: 0,
+    },
+  } as const;
   return {
-    streamSnapshotExportJson: jest.fn().mockReturnValue(Readable.from([])),
+    resolveSupportBundleSnapshotQuery: jest.fn().mockResolvedValue({
+      from,
+      until,
+      organizationalUnitIds: null,
+      includeGlobalRecords: true,
+    }),
+    prepareSupportBundleSnapshot: jest.fn().mockResolvedValue(summary),
+    streamSupportBundleSnapshotJson: jest
+      .fn()
+      .mockReturnValue(Readable.from(['[]\n'])),
   };
 }

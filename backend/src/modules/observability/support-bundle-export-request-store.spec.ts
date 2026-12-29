@@ -16,6 +16,11 @@ const request = (): SupportBundleExportRequestRecord => ({
   requestedByUserId: 'requester-1',
   reason: 'Investigate a production outage',
   scope: ['audit', 'configuration'],
+  auditSelection: {
+    fromDate: '2026-10-01',
+    throughDate: '2026-10-29',
+    organizationalUnitId: null,
+  },
   createdAt: '2026-10-29T00:00:00.000Z',
   createdAtMs: 1_798_200_000_000,
   expiresAtMs: 1_798_200_600_000,
@@ -120,6 +125,7 @@ describe('SupportBundleExportRequestStore', () => {
         actorUserId: 'approver-2',
         requireDifferentApprover: true,
         expectedScope: ['audit', 'configuration'],
+        expectedAuditSelection: request().auditSelection,
         patch: {
           approvedByUserId: 'approver-2',
           approvalExpiresAtMs: approved.approvalExpiresAtMs,
@@ -148,6 +154,10 @@ describe('SupportBundleExportRequestStore', () => {
       String(approved.approvalExpiresAtMs),
       '0',
       String(supportBundleExportPolicy.recordRetentionMs),
+      'object',
+      '2026-10-01',
+      '2026-10-29',
+      '',
     );
   });
 
@@ -156,6 +166,7 @@ describe('SupportBundleExportRequestStore', () => {
     [-4, observabilityErrorCodes.requestNotOwned],
     [-5, observabilityErrorCodes.approverMustDiffer],
     [-6, observabilityErrorCodes.scopeMismatch],
+    [-7, observabilityErrorCodes.scopeMismatch],
   ])('maps atomic transition result %i to a fail-closed error', async (result, code) => {
     const { store } = createStore({
       eval: jest.fn().mockResolvedValue([result, JSON.stringify(request())]),

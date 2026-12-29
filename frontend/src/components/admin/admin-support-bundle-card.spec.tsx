@@ -9,6 +9,7 @@ import {
   requestSupportBundleExport,
   type SupportBundleExportRequest,
 } from "@/services/support-bundle-api";
+import { listOrganizationalUnitTree } from "@/services/organizational-units-api";
 import { triggerBlobDownload } from "@/lib/download/trigger-blob-download";
 
 vi.mock("react-i18next", () => ({
@@ -42,6 +43,9 @@ vi.mock("@/services/support-bundle-api", () => ({
   approveSupportBundleExport: vi.fn(),
   downloadApprovedSupportBundleExport: vi.fn(),
 }));
+vi.mock("@/services/organizational-units-api", () => ({
+  listOrganizationalUnitTree: vi.fn(),
+}));
 vi.mock("@/lib/download/trigger-blob-download", () => ({
   triggerBlobDownload: vi.fn(),
 }));
@@ -53,6 +57,11 @@ const pendingRequest: SupportBundleExportRequest = {
   approvedByUserId: null,
   reason: "Investigate the production outage",
   scope: ["audit", "configuration"],
+  auditSelection: {
+    fromDate: "2026-10-01",
+    throughDate: "2026-10-29",
+    organizationalUnitId: "ou-1",
+  },
   createdAt: "2026-10-29T10:00:00.000Z",
   expiresAt: "2026-10-29T10:10:00.000Z",
   approvalExpiresAt: null,
@@ -83,6 +92,9 @@ describe("AdminSupportBundleCard controlled export flow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(listSupportBundleExportRequests).mockResolvedValue([]);
+    vi.mocked(listOrganizationalUnitTree).mockResolvedValue([
+      { id: "ou-1", name: "North Unit", ouPath: "/north", children: [] },
+    ]);
   });
   afterEach(cleanup);
 
@@ -97,6 +109,20 @@ describe("AdminSupportBundleCard controlled export flow", () => {
     fireEvent.change(reason, { target: { value: "Investigate the production outage" } });
     fireEvent.click(screen.getByLabelText("admin.ops.supportScopeAudit"));
     fireEvent.click(screen.getByLabelText("admin.ops.supportScopeConfiguration"));
+    const fromDate = (await screen.findByLabelText(
+      "admin.ops.supportAuditFromDate",
+    )) as HTMLInputElement;
+    const throughDate = screen.getByLabelText(
+      "admin.ops.supportAuditThroughDate",
+    ) as HTMLInputElement;
+    const unit = screen.getByLabelText("admin.ops.supportAuditOrganizationalUnit");
+    await waitFor(() => expect(screen.getByRole("option", { name: "/north" })).toBeTruthy());
+    fireEvent.change(unit, { target: { value: "ou-1" } });
+    const expectedAuditSelection = {
+      fromDate: fromDate.value,
+      throughDate: throughDate.value,
+      organizationalUnitId: "ou-1",
+    };
     fireEvent.click(screen.getByRole("button", { name: "admin.ops.supportRequestSubmit" }));
 
     expect(screen.getByTestId("support-step-up").getAttribute("data-purpose")).toBe(
@@ -108,10 +134,12 @@ describe("AdminSupportBundleCard controlled export flow", () => {
       expect(requestSupportBundleExport).toHaveBeenCalledWith({
         reason: "Investigate the production outage",
         scope: ["audit", "configuration"],
+        auditSelection: expectedAuditSelection,
         code: "123456",
       }),
     );
     expect(await screen.findByText("Investigate the production outage")).toBeTruthy();
+    expect(screen.getByText("admin.ops.supportAuditSelectionSummary")).toBeTruthy();
     expect(screen.getByText("admin.ops.supportWaitingForApproval")).toBeTruthy();
   });
 
@@ -123,6 +151,7 @@ describe("AdminSupportBundleCard controlled export flow", () => {
     renderCard({ currentUserId: "approver-2" });
 
     await screen.findByText(pendingRequest.reason);
+    expect(screen.getByText("admin.ops.supportAuditSelectionSummary")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "admin.ops.supportApprove" }));
     expect(screen.getByTestId("support-step-up").getAttribute("data-purpose")).toBe(
       "support-bundle-export-approval",
@@ -133,6 +162,7 @@ describe("AdminSupportBundleCard controlled export flow", () => {
       expect(approveSupportBundleExport).toHaveBeenCalledWith({
         requestId: pendingRequest.id,
         scope: pendingRequest.scope,
+        auditSelection: pendingRequest.auditSelection,
         code: "123456",
       }),
     );

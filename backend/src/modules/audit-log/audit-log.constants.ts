@@ -5,11 +5,7 @@ export const auditLogMaintenanceLockKey = 871_000;
 
 export const defaultAuditHashAlgorithm = 'sha256';
 
-export const allowedAuditHashAlgorithms = [
-  'sha256',
-  'sha384',
-  'sha512',
-] as const;
+export const allowedAuditHashAlgorithms = ['sha256', 'sha384', 'sha512'] as const;
 
 export const allowedAuditExportFormats = ['csv', 'json'] as const;
 
@@ -24,8 +20,18 @@ export const auditCursorPattern = /^[A-Za-z0-9_-]+$/u;
 
 /** Hard upper bound for one export/verification database page. */
 export const auditLogStreamPageSize = 500;
-/** Support bundles are in-memory ZIP inputs, so their audit excerpt is explicitly capped. */
+/** Legacy newest-record snapshot cap; support-bundle export uses the stricter scoped limits below. */
 export const auditLogSnapshotMaxRecords = 5_000;
+
+/** Hard bounds for the filtered, integrity-summarized support-bundle audit part (W9.20). */
+export const auditLogSupportBundleSnapshotLimits = Object.freeze({
+  maximumDateRangeDays: 31,
+  maximumRecords: 1_000,
+  maximumSerializedBytes: 8 * 1024 * 1024,
+  maximumMetadataBytes: 4 * 1024 * 1024,
+  maximumRecordMetadataBytes: 256 * 1024,
+  pageSize: 100,
+});
 
 export const auditLogActions = {
   policyPackApply: 'policy_pack.apply',
@@ -387,8 +393,7 @@ export const auditLogErrorCodes = {
   forbidden: 'FORBIDDEN',
 } as const;
 
-export type AuditLogErrorCode =
-  (typeof auditLogErrorCodes)[keyof typeof auditLogErrorCodes];
+export type AuditLogErrorCode = (typeof auditLogErrorCodes)[keyof typeof auditLogErrorCodes];
 
 export const auditLogErrorMessages: Record<
   (typeof auditLogErrorCodes)[keyof typeof auditLogErrorCodes],

@@ -13,6 +13,10 @@ import {
   type SupportBundleExportStatus,
 } from './support-bundle-export-policy';
 import type { SupportBundleExportRequestRecord } from './support-bundle-export-request.types';
+import {
+  isCanonicalSupportBundleAuditSelection,
+  type SupportBundleAuditSelection,
+} from './support-bundle-audit-policy';
 
 export const supportBundleExportRequestRedisKeys = Object.freeze({
   openIndex: 'support-bundle:approval:v1:open',
@@ -55,6 +59,23 @@ const transitionRequestScript = [
   'if ARGV[5] ~= \'\' and request.requestedByUserId ~= ARGV[5] then return {-4, raw} end',
   'if ARGV[6] ~= \'\' and request.requestedByUserId == ARGV[6] then return {-5, raw} end',
   'if ARGV[7] ~= \'\' and cjson.encode(request.scope) ~= ARGV[7] then return {-6, raw} end',
+  'if ARGV[12] ~= \'\' then',
+  '  local selection = request.auditSelection',
+  '  if ARGV[12] == \'null\' then',
+  '    if selection ~= nil and selection ~= cjson.null then return {-7, raw} end',
+  '  elseif type(selection) ~= \'table\' then',
+  '    return {-7, raw}',
+  '  else',
+  '    local selection_keys = 0',
+  '    for key, _ in pairs(selection) do',
+  '      if key ~= \'fromDate\' and key ~= \'throughDate\' and key ~= \'organizationalUnitId\' then return {-7, raw} end',
+  '      selection_keys = selection_keys + 1',
+  '    end',
+  '    local selected_ou = selection.organizationalUnitId',
+  '    if selected_ou == cjson.null then selected_ou = \'\' end',
+  '    if selection_keys ~= 3 or type(selection.fromDate) ~= \'string\' or type(selection.throughDate) ~= \'string\' or (selection.organizationalUnitId ~= cjson.null and type(selection.organizationalUnitId) ~= \'string\') or selection.organizationalUnitId == \'\' or selection.fromDate ~= ARGV[13] or selection.throughDate ~= ARGV[14] or selected_ou ~= ARGV[15] then return {-7, raw} end',
+  '  end',
+  'end',
   'local patch = cjson.decode(ARGV[8])',
   'for key, value in pairs(patch) do request[key] = value end',
   'request.status = ARGV[3]',
@@ -204,6 +225,7 @@ export class SupportBundleExportRequestStore {
     readonly actorUserId?: string;
     readonly requireDifferentApprover?: boolean;
     readonly expectedScope?: readonly string[];
+    readonly expectedAuditSelection?: SupportBundleAuditSelection | null;
     readonly patch?: Readonly<Record<string, string | number | readonly string[]>>;
     readonly nextOpenExpiryMs?: number;
     readonly releaseActorLock?: boolean;
@@ -237,6 +259,14 @@ export class SupportBundleExportRequestStore {
         String(input.nextOpenExpiryMs ?? 0),
         input.releaseActorLock === true ? '1' : '0',
         String(supportBundleExportPolicy.recordRetentionMs),
+        input.expectedAuditSelection === undefined
+          ? ''
+          : input.expectedAuditSelection === null
+            ? 'null'
+            : 'object',
+        input.expectedAuditSelection?.fromDate ?? '',
+        input.expectedAuditSelection?.throughDate ?? '',
+        input.expectedAuditSelection?.organizationalUnitId ?? '',
       );
     } catch {
       throw new ObservabilityError(
@@ -266,7 +296,7 @@ export class SupportBundleExportRequestStore {
     if (code === -5) {
       throw new ObservabilityError(observabilityErrorCodes.approverMustDiffer);
     }
-    if (code === -6) {
+    if (code === -6 || code === -7) {
       throw new ObservabilityError(observabilityErrorCodes.scopeMismatch);
     }
     throw new ObservabilityError(
@@ -297,7 +327,10 @@ function parseRequest(raw: string): SupportBundleExportRequestRecord {
   try {
     const value: unknown = JSON.parse(raw);
     if (!isRequestRecord(value)) throw new Error('invalid request record');
-    return value;
+    return {
+      ...value,
+      auditSelection: value.auditSelection ?? null,
+    };
   } catch {
     throw new ObservabilityError(
       observabilityErrorCodes.requestStorageUnavailable,
@@ -319,6 +352,14 @@ function isRequestRecord(
     typeof row.reason === 'string' &&
     Array.isArray(row.scope) &&
     row.scope.every((entry) => entry === 'configuration' || entry === 'audit' || entry === 'recent-logs') &&
+    (row.auditSelection === undefined ||
+      row.auditSelection === null ||
+      isCanonicalSupportBundleAuditSelection(row.auditSelection)) &&
+    (row.scope.includes('audit')
+      ? row.auditSelection !== null &&
+        row.auditSelection !== undefined &&
+        isCanonicalSupportBundleAuditSelection(row.auditSelection)
+      : row.auditSelection === undefined || row.auditSelection === null) &&
     typeof row.createdAt === 'string' &&
     typeof row.createdAtMs === 'number' &&
     Number.isSafeInteger(row.createdAtMs) &&

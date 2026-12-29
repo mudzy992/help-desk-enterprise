@@ -13,6 +13,10 @@ const bumpedSchemaVersions = new Map<string, number>([
   [auditLogActions.knowledgeCategoryUpdated, 2],
   // W2.47 (BA-users-09): schema v2 — subject fingerprint and retention instead of identifiers.
   [auditLogActions.userDeleted, 2],
+  // W9.20 (BA-obs-06): selection and integrity-bound metadata are schema v2.
+  [auditLogActions.supportBundleExport, 2],
+  [auditLogActions.supportBundleExportRequested, 2],
+  [auditLogActions.supportBundleExportApproved, 2],
   // W2.50 (BA-security-06): the bulk reset reports `skippedUsers` (targets that left the eligible
   // set between the listing and their block).
   [auditLogActions.authAdminBulkPasswordReset, 2],

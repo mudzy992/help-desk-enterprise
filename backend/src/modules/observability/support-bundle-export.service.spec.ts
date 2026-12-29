@@ -26,6 +26,11 @@ jest.mock('../audit-log/record-audit-entry', () => {
 
 const now = new Date('2026-10-29T12:00:00.000Z');
 const requestId = '4a7e8921-e31d-4c03-9360-3c1f65d64650';
+const auditSelection = {
+  fromDate: '2026-10-01',
+  throughDate: '2026-10-29',
+  organizationalUnitId: null,
+} as const;
 
 function configuration(
   overrides: Partial<SupportBundleConfiguration> = {},
@@ -51,6 +56,7 @@ function record(
     requestedByUserId: 'requester-1',
     reason: 'Investigate a production outage',
     scope: ['audit', 'configuration'],
+    auditSelection,
     createdAt: now.toISOString(),
     createdAtMs: now.getTime(),
     expiresAtMs: now.getTime() + supportBundleExportPolicy.requestValidityMs,
@@ -68,23 +74,25 @@ function createHarness(initialRecord: SupportBundleExportRequestRecord | null = 
     }),
     get: jest.fn(async () => state),
     listOpen: jest.fn(async () => (state === null ? [] : [state])),
-    transition: jest.fn(async (input: {
-      readonly requestId: string;
-      readonly expectedStatus: string;
-      readonly nextStatus: string;
-      readonly patch?: Readonly<Record<string, string | number | readonly string[]>>;
-    }) => {
-      events.push(`transition:${input.nextStatus}`);
-      if (state === null || state.status !== input.expectedStatus) {
-        throw new Error('unexpected test transition');
-      }
-      state = {
-        ...state,
-        ...input.patch,
-        status: input.nextStatus,
-      } as SupportBundleExportRequestRecord;
-      return state;
-    }),
+    transition: jest.fn(
+      async (input: {
+        readonly requestId: string;
+        readonly expectedStatus: string;
+        readonly nextStatus: string;
+        readonly patch?: Readonly<Record<string, string | number | readonly string[]>>;
+      }) => {
+        events.push(`transition:${input.nextStatus}`);
+        if (state === null || state.status !== input.expectedStatus) {
+          throw new Error('unexpected test transition');
+        }
+        state = {
+          ...state,
+          ...input.patch,
+          status: input.nextStatus,
+        } as SupportBundleExportRequestRecord;
+        return state;
+      },
+    ),
   };
   const stepUpPolicy = {
     assertConfirmed: jest.fn().mockResolvedValue('totp'),
@@ -142,6 +150,49 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
     expect(harness.store.create).not.toHaveBeenCalled();
   });
 
+  it('rejects missing, malformed, future, and over-limit audit selections before step-up', async () => {
+    const harness = createHarness(null);
+    const invalidSelections = [
+      undefined,
+      {
+        fromDate: '2026-09-28',
+        throughDate: '2026-10-29',
+        organizationalUnitId: null,
+      },
+      {
+        fromDate: '2026-02-29',
+        throughDate: '2026-03-01',
+        organizationalUnitId: null,
+      },
+      {
+        fromDate: '2026-10-29',
+        throughDate: '2026-10-30',
+        organizationalUnitId: null,
+      },
+      {
+        fromDate: '2026-10-01',
+        throughDate: '2026-10-29',
+        organizationalUnitId: 'invalid/ou',
+      },
+    ];
+
+    for (const [index, auditSelection] of invalidSelections.entries()) {
+      await expect(
+        harness.service.requestExport({
+          actorUserId: 'requester-1',
+          sessionId: 'session-requester',
+          requestId: `invalid-selection-${index}`,
+          reason: 'Investigate a production outage',
+          scope: ['audit'],
+          auditSelection,
+          now,
+        }),
+      ).rejects.toMatchObject({ code: observabilityErrorCodes.invalidAuditSelection });
+    }
+    expect(harness.stepUpPolicy.assertConfirmed).not.toHaveBeenCalled();
+    expect(harness.store.create).not.toHaveBeenCalled();
+  });
+
   it('records an auditable request before making it approvable and binds the first step-up purpose', async () => {
     const harness = createHarness(null);
     const result = await harness.service.requestExport({
@@ -151,6 +202,7 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
       code: '123456',
       reason: '  Investigate   production outage  ',
       scope: ['recent-logs', 'audit'],
+      auditSelection,
       now,
     });
 
@@ -167,6 +219,7 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
         requestedByUserId: 'requester-1',
         reason: 'Investigate production outage',
         scope: ['audit', 'recent-logs'],
+        auditSelection,
         expiresAtMs: now.getTime() + supportBundleExportPolicy.requestValidityMs,
       }),
     );
@@ -178,14 +231,11 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
         metadata: expect.objectContaining({
           reason: 'Investigate production outage',
           scope: ['audit', 'recent-logs'],
+          auditSelection,
         }),
       }),
     );
-    expect(harness.events).toEqual([
-      'create',
-      'audit',
-      'transition:PENDING_APPROVAL',
-    ]);
+    expect(harness.events).toEqual(['create', 'audit', 'transition:PENDING_APPROVAL']);
     expect(result.status).toBe('PENDING_APPROVAL');
   });
 
@@ -204,6 +254,7 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
         requestId: 'http-request-4',
         reason: 'Investigate a production outage',
         scope: ['audit'],
+        auditSelection,
         now,
       }),
     ).rejects.toThrow('audit offline');
@@ -240,6 +291,35 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
         now,
       }),
     ).rejects.toMatchObject({ code: observabilityErrorCodes.scopeMismatch });
+    await expect(
+      harness.service.approveExport({
+        requestId,
+        actorUserId: 'approver-2',
+        sessionId: 'approver-session',
+        requestContextId: 'http-request-6b',
+        scope: pending.scope,
+        auditSelection: {
+          fromDate: '2026-10-02',
+          throughDate: '2026-10-29',
+          organizationalUnitId: null,
+        },
+        now,
+      }),
+    ).rejects.toMatchObject({ code: observabilityErrorCodes.scopeMismatch });
+    await expect(
+      harness.service.approveExport({
+        requestId,
+        actorUserId: 'approver-2',
+        sessionId: 'approver-session',
+        requestContextId: 'http-request-6c',
+        scope: pending.scope,
+        auditSelection: {
+          ...auditSelection,
+          organizationalUnitId: 'different-ou',
+        },
+        now,
+      }),
+    ).rejects.toMatchObject({ code: observabilityErrorCodes.scopeMismatch });
     expect(harness.stepUpPolicy.assertConfirmed).not.toHaveBeenCalled();
 
     const result = await harness.service.approveExport({
@@ -249,6 +329,7 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
       requestContextId: 'http-request-7',
       code: '654321',
       scope: ['configuration', 'audit'],
+      auditSelection,
       now,
     });
     expect(harness.stepUpPolicy.assertConfirmed).toHaveBeenCalledWith({
@@ -265,6 +346,7 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
         actorUserId: 'approver-2',
         requireDifferentApprover: true,
         expectedScope: ['audit', 'configuration'],
+        expectedAuditSelection: auditSelection,
         nextOpenExpiryMs: now.getTime() + supportBundleExportPolicy.approvalValidityMs,
       }),
     );
@@ -342,6 +424,7 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
         nextStatus: 'GENERATING',
         actorUserId: 'requester-1',
         expectedScope: approved.scope,
+        expectedAuditSelection: auditSelection,
         releaseActorLock: true,
       }),
     );
@@ -351,6 +434,7 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
         requestId: 'http-request-9',
         exportRequestId: requestId,
         scope: approved.scope,
+        auditSelection,
       }),
     );
     expect(harness.store.transition).toHaveBeenNthCalledWith(
@@ -360,10 +444,7 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
         nextStatus: 'COMPLETED',
       }),
     );
-    expect(harness.events).toEqual([
-      'transition:GENERATING',
-      'transition:COMPLETED',
-    ]);
+    expect(harness.events).toEqual(['transition:GENERATING', 'transition:COMPLETED']);
   });
 
   it('refuses an expired approval before requesting a new proof or generating data', async () => {
@@ -402,6 +483,7 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
         sessionId: 'approver-session',
         requestContextId: 'http-request-11',
         scope: pending.scope,
+        auditSelection,
         now,
       }),
     ).rejects.toMatchObject({ code: observabilityErrorCodes.scopeUnavailable });

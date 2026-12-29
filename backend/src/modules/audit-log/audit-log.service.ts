@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable, Optional } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
 import { Readable } from 'node:stream';
@@ -8,8 +9,10 @@ import {
   auditLogActions,
   auditLogEntityTypes,
   auditLogErrorCodes,
+  auditLogGenesisHash,
   auditLogSnapshotMaxRecords,
   auditLogStreamPageSize,
+  auditLogSupportBundleSnapshotLimits,
 } from './audit-log.constants';
 import { AuditLogConfigurationLoader } from './audit-log-configuration.loader';
 import { decodeAuditCursor, encodeAuditCursor } from './audit-cursor';
@@ -27,20 +30,26 @@ import type {
   AuditLogRecord,
   AuditLogVerifyResult,
 } from './audit-log.types';
+import {
+  AuditLogSupportBundleSnapshotError,
+  type AuditLogSupportBundleSnapshotQuery,
+  type AuditLogSupportBundleSnapshotSummary,
+} from './audit-log.support-bundle-snapshot.types';
 import { recordAuditEntry } from './record-audit-entry';
 import { selectOrganizationalUnitIdsInScope } from './select-organizational-unit-ids-in-scope';
+import { supportBundleAuditSelectionToWindow } from '../observability/support-bundle-audit-policy';
+import type { SupportBundleAuditSelection } from '../observability/support-bundle-audit-policy';
 import {
   serializeAuditLogCsvHeader,
   serializeAuditLogCsvRow,
   serializeAuditLogJson,
   serializeAuditLogJsonRow,
+  serializeAuditLogJsonRowWithMetadataBytes,
   toAuditLogExportRow,
 } from './serialize-audit-log-export';
-import { verifyAuditLogChainIncrementally } from './verify-audit-log-chain';
-import {
-  verifyAuditRedactionEpochs,
-  type AuditChainEpochReadClient,
-} from './audit-chain-epoch';
+import { verifyAuditLogChain, verifyAuditLogChainIncrementally } from './verify-audit-log-chain';
+import { auditHashVersions, isSupportedAuditHashVersion } from './build-canonical-audit-payload';
+import { verifyAuditRedactionEpochs, type AuditChainEpochReadClient } from './audit-chain-epoch';
 import { readAuditAnchorRuntimeStatus } from './audit-anchor-runtime.service';
 
 @Injectable()
@@ -65,9 +74,7 @@ export class AuditLogService {
     readonly cursor: string | null;
   }): Promise<AuditLogListResult> {
     const cursorId = decodeAuditCursor(input.cursor);
-    const authContext = await this.authorizationContextLoader.loadBySubjectId(
-      input.actorUserId,
-    );
+    const authContext = await this.authorizationContextLoader.loadBySubjectId(input.actorUserId);
     if (authContext === null) {
       throw new AuditLogError(auditLogErrorCodes.forbidden);
     }
@@ -153,11 +160,7 @@ export class AuditLogService {
   ): Promise<AuditLogListResult> {
     const rows = records.map(toAuditLogExportRow);
     const actorIds = [
-      ...new Set(
-        rows
-          .map((row) => row.actorUserId)
-          .filter((id): id is string => id !== null),
-      ),
+      ...new Set(rows.map((row) => row.actorUserId).filter((id): id is string => id !== null)),
     ];
     // No actor on this page (e.g. a page of failed sign-ins) = no query at all.
     const names =
@@ -166,8 +169,7 @@ export class AuditLogService {
         : await this.repository.listActorDisplayNames(actorIds);
     const items: AuditLogListRow[] = rows.map((row) => ({
       ...row,
-      actorDisplayName:
-        row.actorUserId === null ? null : (names.get(row.actorUserId) ?? null),
+      actorDisplayName: row.actorUserId === null ? null : (names.get(row.actorUserId) ?? null),
     }));
     return { items, nextCursor: nextCursor === null ? null : encodeCursor(nextCursor) };
   }
@@ -185,9 +187,7 @@ export class AuditLogService {
     if (!configuration.allowedFormats.includes(input.format)) {
       throw new AuditLogError(auditLogErrorCodes.formatNotAllowed);
     }
-    const authContext = await this.authorizationContextLoader.loadBySubjectId(
-      input.actorUserId,
-    );
+    const authContext = await this.authorizationContextLoader.loadBySubjectId(input.actorUserId);
     if (authContext === null) {
       throw new AuditLogError(auditLogErrorCodes.forbidden);
     }
@@ -245,7 +245,8 @@ export class AuditLogService {
     return {
       format: input.format,
       fileName: input.format === 'csv' ? 'audit-log.csv' : 'audit-log.json',
-      contentType: input.format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8',
+      contentType:
+        input.format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8',
       stream: Readable.from(chunks()),
     };
   }
@@ -255,13 +256,8 @@ export class AuditLogService {
     return serializeAuditLogJson(records.map(toAuditLogExportRow));
   }
 
-  streamSnapshotExportJson(
-    transaction: Prisma.TransactionClient,
-    signal?: AbortSignal,
-  ): Readable {
-    const chunks = async function* (
-      service: AuditLogService,
-    ): AsyncGenerator<string> {
+  streamSnapshotExportJson(transaction: Prisma.TransactionClient, signal?: AbortSignal): Readable {
+    const chunks = async function* (service: AuditLogService): AsyncGenerator<string> {
       const start = await service.repository.findRecentSnapshotStart(
         auditLogSnapshotMaxRecords,
         transaction,
@@ -275,10 +271,7 @@ export class AuditLogService {
         const page = await service.repository.listRecentSnapshotPage({
           start,
           after,
-          take: Math.min(
-            auditLogStreamPageSize,
-            auditLogSnapshotMaxRecords - emitted,
-          ),
+          take: Math.min(auditLogStreamPageSize, auditLogSnapshotMaxRecords - emitted),
           client: transaction,
         });
         assertNotAborted(signal);
@@ -294,6 +287,256 @@ export class AuditLogService {
         after = { createdAt: last.createdAt, id: last.id };
       }
       yield ']\n';
+    };
+    return Readable.from(chunks(this), { objectMode: false });
+  }
+
+  /** Resolve the exact OU visibility set within the export's RepeatableRead transaction. */
+  async resolveSupportBundleSnapshotQuery(
+    selection: SupportBundleAuditSelection,
+    transaction: Prisma.TransactionClient,
+  ): Promise<AuditLogSupportBundleSnapshotQuery> {
+    const window = supportBundleAuditSelectionToWindow(selection);
+    if (selection.organizationalUnitId === null) {
+      return {
+        ...window,
+        organizationalUnitIds: null,
+        includeGlobalRecords: true,
+      };
+    }
+
+    const units = await this.repository.listOrganizationalUnits(transaction);
+    const requested = units.find((unit) => unit.id === selection.organizationalUnitId);
+    if (requested === undefined) {
+      throw new AuditLogSupportBundleSnapshotError('INVALID_SELECTION');
+    }
+    return {
+      ...window,
+      organizationalUnitIds: selectOrganizationalUnitIdsInScope(units, requested.ouPath),
+      // Match the existing AuditLogService SuperAdmin view: OU descendants plus global entries.
+      includeGlobalRecords: true,
+    };
+  }
+
+  /**
+   * Preflights and verifies the exact filtered support-bundle snapshot before
+   * constructing its manifest. Only row hashes are checked here: a filtered
+   * date/OU excerpt can omit predecessor rows, so chain continuity is disclosed
+   * as unverified rather than overstated as a full-chain verification.
+   */
+  async prepareSupportBundleSnapshot(
+    filter: AuditLogSupportBundleSnapshotQuery,
+    transaction: Prisma.TransactionClient,
+    signal?: AbortSignal,
+  ): Promise<AuditLogSupportBundleSnapshotSummary> {
+    assertNotAborted(signal);
+    const configuration = await this.configurationLoader.load();
+    const preflight = await this.repository.findSupportBundleSnapshotPreflight({
+      filter,
+      client: transaction,
+    });
+    if (
+      preflight.recordCount > auditLogSupportBundleSnapshotLimits.maximumRecords ||
+      preflight.metadataBytes > auditLogSupportBundleSnapshotLimits.maximumMetadataBytes ||
+      preflight.largestRecordMetadataBytes >
+        auditLogSupportBundleSnapshotLimits.maximumRecordMetadataBytes
+    ) {
+      throw new AuditLogSupportBundleSnapshotError('SIZE_LIMIT_EXCEEDED');
+    }
+
+    const digest = createHash('sha256');
+    digest.update('[');
+    let serializedBytes = Buffer.byteLength('[');
+    let emitted = 0;
+    let checkedRecordCount = 0;
+    let sealedRecordCount = 0;
+    let serializedMetadataBytes = 0;
+    let after: { readonly createdAt: Date; readonly id: string } | null = null;
+
+    while (emitted < preflight.recordCount) {
+      assertNotAborted(signal);
+      const page = await this.repository.listSupportBundleSnapshotPage({
+        filter,
+        after,
+        take: auditLogSupportBundleSnapshotLimits.pageSize,
+        client: transaction,
+      });
+      assertNotAborted(signal);
+      if (page.length === 0) break;
+      for (const record of page) {
+        assertNotAborted(signal);
+        if (emitted >= preflight.recordCount) {
+          throw new AuditLogSupportBundleSnapshotError('SNAPSHOT_CHANGED');
+        }
+        const serializedRow = serializeAuditLogJsonRowWithMetadataBytes(
+          toAuditLogExportRow(record),
+        );
+        if (
+          serializedRow.metadataBytes >
+            auditLogSupportBundleSnapshotLimits.maximumRecordMetadataBytes ||
+          serializedMetadataBytes + serializedRow.metadataBytes >
+            auditLogSupportBundleSnapshotLimits.maximumMetadataBytes
+        ) {
+          throw new AuditLogSupportBundleSnapshotError('SIZE_LIMIT_EXCEEDED');
+        }
+        serializedMetadataBytes += serializedRow.metadataBytes;
+        const chunk = `${emitted === 0 ? '' : ','}${serializedRow.json}`;
+        const chunkBytes = Buffer.byteLength(chunk);
+        if (
+          serializedBytes + chunkBytes + Buffer.byteLength(']\n') >
+          auditLogSupportBundleSnapshotLimits.maximumSerializedBytes
+        ) {
+          throw new AuditLogSupportBundleSnapshotError('SIZE_LIMIT_EXCEEDED');
+        }
+        digest.update(chunk);
+        serializedBytes += chunkBytes;
+
+        if (configuration.tamperEvidentEnabled) {
+          const hashVersion = record.hashVersion ?? auditHashVersions.v1;
+          if (!isSupportedAuditHashVersion(hashVersion)) {
+            throw new AuditLogSupportBundleSnapshotError('INTEGRITY_FAILED');
+          }
+          const partition =
+            hashVersion === auditHashVersions.v5 || hashVersion === auditHashVersions.v6
+              ? (record.chainPartition ?? '')
+              : 'global';
+          let valid = false;
+          let sealed = 0;
+          try {
+            const result = verifyAuditLogChain({
+              records: [record],
+              hashAlgorithm: configuration.hashAlgorithm,
+              partitionStarts: new Map([[partition, record.previousHash ?? auditLogGenesisHash]]),
+            });
+            valid = result.valid;
+            sealed = result.sealedCount ?? 0;
+          } catch {
+            throw new AuditLogSupportBundleSnapshotError('INTEGRITY_FAILED');
+          }
+          if (!valid) {
+            throw new AuditLogSupportBundleSnapshotError('INTEGRITY_FAILED');
+          }
+          sealedRecordCount += sealed;
+          checkedRecordCount += sealed === 0 ? 1 : 0;
+        }
+
+        emitted += 1;
+      }
+      const last = page.at(-1);
+      if (last === undefined) break;
+      after = { createdAt: last.createdAt, id: last.id };
+    }
+
+    const trailing = await this.repository.listSupportBundleSnapshotPage({
+      filter,
+      after,
+      take: 1,
+      client: transaction,
+    });
+    if (emitted !== preflight.recordCount || trailing.length > 0) {
+      throw new AuditLogSupportBundleSnapshotError('SNAPSHOT_CHANGED');
+    }
+
+    const suffix = ']\n';
+    serializedBytes += Buffer.byteLength(suffix);
+    if (serializedBytes > auditLogSupportBundleSnapshotLimits.maximumSerializedBytes) {
+      throw new AuditLogSupportBundleSnapshotError('SIZE_LIMIT_EXCEEDED');
+    }
+    digest.update(suffix);
+
+    return {
+      recordCount: emitted,
+      serializedBytes,
+      sha256: digest.digest('hex'),
+      integrity: {
+        status: !configuration.tamperEvidentEnabled
+          ? 'disabled'
+          : sealedRecordCount > 0
+            ? 'partial'
+            : 'verified',
+        verification: 'selected-record-hashes',
+        chainContinuity: 'not-verified-for-filtered-snapshot',
+        checkedRecordCount,
+        sealedRecordCount,
+      },
+    };
+  }
+
+  /** Re-reads under the same RepeatableRead transaction and binds the streamed bytes to the manifest summary. */
+  streamSupportBundleSnapshotJson(
+    filter: AuditLogSupportBundleSnapshotQuery,
+    summary: AuditLogSupportBundleSnapshotSummary,
+    transaction: Prisma.TransactionClient,
+    signal?: AbortSignal,
+  ): Readable {
+    const chunks = async function* (service: AuditLogService): AsyncGenerator<string> {
+      const digest = createHash('sha256');
+      digest.update('[');
+      let serializedBytes = Buffer.byteLength('[');
+      let emitted = 0;
+      let serializedMetadataBytes = 0;
+      let after: { readonly createdAt: Date; readonly id: string } | null = null;
+      yield '[';
+
+      while (emitted < summary.recordCount) {
+        assertNotAborted(signal);
+        const page = await service.repository.listSupportBundleSnapshotPage({
+          filter,
+          after,
+          take: auditLogSupportBundleSnapshotLimits.pageSize,
+          client: transaction,
+        });
+        assertNotAborted(signal);
+        if (page.length === 0) break;
+        for (const record of page) {
+          assertNotAborted(signal);
+          if (emitted >= summary.recordCount) {
+            throw new AuditLogSupportBundleSnapshotError('SNAPSHOT_CHANGED');
+          }
+          const serializedRow = serializeAuditLogJsonRowWithMetadataBytes(
+            toAuditLogExportRow(record),
+          );
+          if (
+            serializedRow.metadataBytes >
+              auditLogSupportBundleSnapshotLimits.maximumRecordMetadataBytes ||
+            serializedMetadataBytes + serializedRow.metadataBytes >
+              auditLogSupportBundleSnapshotLimits.maximumMetadataBytes
+          ) {
+            throw new AuditLogSupportBundleSnapshotError('SIZE_LIMIT_EXCEEDED');
+          }
+          serializedMetadataBytes += serializedRow.metadataBytes;
+          const chunk = `${emitted === 0 ? '' : ','}${serializedRow.json}`;
+          serializedBytes += Buffer.byteLength(chunk);
+          if (serializedBytes > auditLogSupportBundleSnapshotLimits.maximumSerializedBytes) {
+            throw new AuditLogSupportBundleSnapshotError('SIZE_LIMIT_EXCEEDED');
+          }
+          digest.update(chunk);
+          yield chunk;
+          emitted += 1;
+        }
+        const last = page.at(-1);
+        if (last === undefined) break;
+        after = { createdAt: last.createdAt, id: last.id };
+      }
+
+      const trailing = await service.repository.listSupportBundleSnapshotPage({
+        filter,
+        after,
+        take: 1,
+        client: transaction,
+      });
+      const suffix = ']\n';
+      serializedBytes += Buffer.byteLength(suffix);
+      digest.update(suffix);
+      if (
+        emitted !== summary.recordCount ||
+        trailing.length > 0 ||
+        serializedBytes !== summary.serializedBytes ||
+        digest.digest('hex') !== summary.sha256
+      ) {
+        throw new AuditLogSupportBundleSnapshotError('SNAPSHOT_CHANGED');
+      }
+      yield suffix;
     };
     return Readable.from(chunks(this), { objectMode: false });
   }

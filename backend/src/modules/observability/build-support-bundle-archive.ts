@@ -1,10 +1,12 @@
 import archiver from 'archiver';
+import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { auditLogSupportBundleSnapshotLimits } from '../audit-log/audit-log.constants';
 import {
   observabilityErrorCodes,
   supportBundleAuditExportFileName,
@@ -13,6 +15,7 @@ import {
   supportBundleRecentLogsFileName,
 } from './observability.constants';
 import { ObservabilityError } from './observability.error';
+import { isCanonicalSupportBundleAuditSelection } from './support-bundle-audit-policy';
 import {
   isAllowedSupportBundleEntry,
   normalizeSupportBundleExportScope,
@@ -21,10 +24,8 @@ import {
   supportBundleGenerationLimits,
   type SupportBundleArchiveLimits,
 } from './support-bundle.limits';
-import type {
-  SupportBundleArchive,
-  SupportBundleManifest,
-} from './observability.types';
+import type { AuditLogSupportBundleSnapshotSummary } from '../audit-log/audit-log.support-bundle-snapshot.types';
+import type { SupportBundleArchive, SupportBundleManifest } from './observability.types';
 
 type ArchiveSource = {
   readonly stream: Readable;
@@ -77,16 +78,17 @@ export async function buildSupportBundleArchive(input: {
       ? null
       : [
           supportBundleManifestFileName,
-          ...(manifestScope.includes('configuration')
-            ? [supportBundleConfigSnapshotFileName]
-            : []),
+          ...(manifestScope.includes('configuration') ? [supportBundleConfigSnapshotFileName] : []),
           ...(manifestScope.includes('audit') ? [supportBundleAuditExportFileName] : []),
-          ...(manifestScope.includes('recent-logs')
-            ? [supportBundleRecentLogsFileName]
-            : []),
+          ...(manifestScope.includes('recent-logs') ? [supportBundleRecentLogsFileName] : []),
         ];
+  const includesAuditExport = actualEntries.includes(supportBundleAuditExportFileName);
+  const auditExport = input.manifest.auditExport ?? null;
+  const auditSummaryIsValid = validateAuditSummary(auditExport);
   if (
     actualEntries.some((name) => !isAllowedSupportBundleEntry(name)) ||
+    includesAuditExport !== (auditExport !== null) ||
+    (auditExport !== null && !auditSummaryIsValid) ||
     input.manifest.parts.length !== actualEntries.length ||
     actualEntries.some((name, index) => input.manifest.parts[index] !== name) ||
     (input.manifest.scope !== undefined &&
@@ -97,7 +99,15 @@ export async function buildSupportBundleArchive(input: {
     throw new ObservabilityError(observabilityErrorCodes.invalidConfiguration);
   }
   const limitedSources = sources.map((source) =>
-    createLimitedSource(source, sourceBudget, limits),
+    createLimitedSource(
+      source,
+      sourceBudget,
+      limits,
+      source.name === supportBundleAuditExportFileName
+        ? auditLogSupportBundleSnapshotLimits.maximumSerializedBytes
+        : null,
+      source.name === supportBundleAuditExportFileName ? auditExport : null,
+    ),
   );
 
   const directory = await mkdtemp(
@@ -152,10 +162,7 @@ export async function buildSupportBundleArchive(input: {
       zip.append(stream, { name });
     }
 
-    await Promise.race([
-      Promise.all([zip.finalize(), archiveWrite]),
-      sourceFailure,
-    ]);
+    await Promise.race([Promise.all([zip.finalize(), archiveWrite]), sourceFailure]);
     throwIfAborted(input.signal);
 
     const stream = createReadStream(archivePath, { autoClose: true });
@@ -191,13 +198,17 @@ function createLimitedSource(
   source: ArchiveSource,
   budget: { bytes: number },
   limits: SupportBundleArchiveLimits,
+  maximumBytes: number | null = null,
+  expectedAuditSummary: AuditLogSupportBundleSnapshotSummary | null = null,
 ): LimitedSource {
   let partBytes = 0;
+  const digest = expectedAuditSummary === null ? null : createHash('sha256');
   const stream = new Transform({
     transform(chunk: unknown, encoding, callback) {
       const byteLength = chunkByteLength(chunk, encoding);
       if (
         partBytes + byteLength > limits.maximumSourcePartBytes ||
+        (maximumBytes !== null && partBytes + byteLength > maximumBytes) ||
         budget.bytes + byteLength > limits.maximumTotalSourceBytes
       ) {
         callback(new ObservabilityError(observabilityErrorCodes.sizeLimitExceeded));
@@ -205,7 +216,25 @@ function createLimitedSource(
       }
       partBytes += byteLength;
       budget.bytes += byteLength;
+      if (digest !== null) {
+        digest.update(
+          typeof chunk === 'string'
+            ? Buffer.from(chunk, encoding)
+            : Buffer.from(chunk as Uint8Array),
+        );
+      }
       callback(null, chunk as Buffer | string | Uint8Array);
+    },
+    flush(callback) {
+      if (
+        expectedAuditSummary !== null &&
+        (partBytes !== expectedAuditSummary.serializedBytes ||
+          digest?.digest('hex') !== expectedAuditSummary.sha256)
+      ) {
+        callback(new ObservabilityError(observabilityErrorCodes.auditSnapshotChanged));
+        return;
+      }
+      callback();
     },
   });
   return { source: source.stream, stream };
@@ -230,6 +259,36 @@ function chunkByteLength(chunk: unknown, encoding: BufferEncoding): number {
   if (typeof chunk === 'string') return Buffer.byteLength(chunk, encoding);
   if (Buffer.isBuffer(chunk) || chunk instanceof Uint8Array) return chunk.byteLength;
   throw new TypeError('Support bundle archive streams must emit byte chunks');
+}
+
+function validateAuditSummary(value: SupportBundleManifest['auditExport']): boolean {
+  if (value === null) return true;
+  if (
+    !isCanonicalSupportBundleAuditSelection(value.selection) ||
+    !Number.isSafeInteger(value.recordCount) ||
+    value.recordCount < 0 ||
+    value.recordCount > auditLogSupportBundleSnapshotLimits.maximumRecords ||
+    !Number.isSafeInteger(value.serializedBytes) ||
+    value.serializedBytes < 3 ||
+    value.serializedBytes > auditLogSupportBundleSnapshotLimits.maximumSerializedBytes ||
+    !/^[a-f0-9]{64}$/u.test(value.sha256) ||
+    !['verified', 'partial', 'disabled'].includes(value.integrity.status) ||
+    value.integrity.verification !== 'selected-record-hashes' ||
+    value.integrity.chainContinuity !== 'not-verified-for-filtered-snapshot' ||
+    !Number.isSafeInteger(value.integrity.checkedRecordCount) ||
+    !Number.isSafeInteger(value.integrity.sealedRecordCount) ||
+    value.integrity.checkedRecordCount < 0 ||
+    value.integrity.sealedRecordCount < 0 ||
+    (value.integrity.status === 'disabled'
+      ? value.integrity.checkedRecordCount !== 0 || value.integrity.sealedRecordCount !== 0
+      : value.integrity.checkedRecordCount + value.integrity.sealedRecordCount !==
+        value.recordCount) ||
+    (value.integrity.status === 'partial' && value.integrity.sealedRecordCount === 0) ||
+    (value.integrity.status === 'verified' && value.integrity.sealedRecordCount !== 0)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function throwIfAborted(signal: AbortSignal | undefined): void {

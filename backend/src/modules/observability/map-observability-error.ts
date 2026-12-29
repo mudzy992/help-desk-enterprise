@@ -10,10 +10,7 @@ import {
   PayloadTooLargeException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import {
-  observabilityErrorCodes,
-  observabilityErrorMessages,
-} from './observability.constants';
+import { observabilityErrorCodes, observabilityErrorMessages } from './observability.constants';
 import { ObservabilityError } from './observability.error';
 
 export function mapObservabilityError(error: unknown): HttpException {
@@ -45,6 +42,7 @@ export function mapObservabilityError(error: unknown): HttpException {
     error.code === observabilityErrorCodes.approvalRequired ||
     error.code === observabilityErrorCodes.scopeMismatch ||
     error.code === observabilityErrorCodes.scopeUnavailable ||
+    error.code === observabilityErrorCodes.auditSnapshotChanged ||
     error.code === observabilityErrorCodes.requestAlreadyConsumed
   ) {
     return new ConflictException(body);
@@ -54,7 +52,8 @@ export function mapObservabilityError(error: unknown): HttpException {
     error.code === observabilityErrorCodes.busy ||
     error.code === observabilityErrorCodes.admissionUnavailable ||
     error.code === observabilityErrorCodes.approvalCapacity ||
-    error.code === observabilityErrorCodes.requestStorageUnavailable
+    error.code === observabilityErrorCodes.requestStorageUnavailable ||
+    error.code === observabilityErrorCodes.auditIntegrityFailed
   ) {
     return new ServiceUnavailableException(body);
   }

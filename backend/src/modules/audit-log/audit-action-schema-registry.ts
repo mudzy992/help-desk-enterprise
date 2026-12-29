@@ -31,14 +31,20 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
   ], 'pseudonymous'),
   [auditLogActions.auditExport]: schema(['completed', 'format', 'recordCount'], 'pseudonymous'),
   [auditLogActions.reportsExport]: schema(['boundaries', 'fileName', 'format', 'from', 'organizationalUnitId', 'pack', 'recordCount', 'to', 'windowMode'], 'pseudonymous'),
-  [auditLogActions.supportBundleExport]: schema(['parts', 'scope'], 'pseudonymous'),
+  [auditLogActions.supportBundleExport]: schema(
+    ['auditExport', 'auditSelection', 'parts', 'scope'],
+    'pseudonymous',
+    2,
+  ),
   [auditLogActions.supportBundleExportRequested]: schema(
-    ['expiresAt', 'reason', 'scope'],
+    ['auditSelection', 'expiresAt', 'reason', 'scope'],
     'restricted',
+    2,
   ),
   [auditLogActions.supportBundleExportApproved]: schema(
-    ['approvalExpiresAt', 'scope'],
+    ['approvalExpiresAt', 'auditSelection', 'scope'],
     'restricted',
+    2,
   ),
   [auditLogActions.notificationReceipt]: schema(['equals', 'eventId', 'kind', 'path']),
   [auditLogActions.ticketRemoteAcknowledged]: schema(['event']),

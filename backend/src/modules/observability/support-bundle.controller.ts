@@ -70,6 +70,7 @@ export class SupportBundleController {
         code: readStepUpCode(request),
         reason: body.reason,
         scope: body.scope,
+        auditSelection: body.auditSelection,
       });
     } catch (error) {
       throw mapObservabilityError(error);
@@ -93,6 +94,7 @@ export class SupportBundleController {
         requestContextId: this.requestContextId(request),
         code: readStepUpCode(request),
         scope: body.scope,
+        auditSelection: body.auditSelection,
       });
     } catch (error) {
       throw mapObservabilityError(error);
