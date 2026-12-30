@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { apiRequest } from "@/services/api";
+import { apiDownloadRequest, apiRequest } from "@/services/api";
 import {
   approveSupportBundleExport,
+  downloadApprovedSupportBundleExport,
+  listSupportBundleExportRequests,
   requestSupportBundleExport,
 } from "@/services/support-bundle-api";
 
 vi.mock("@/services/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/services/api")>();
-  return { ...actual, apiRequest: vi.fn() };
+  return { ...actual, apiDownloadRequest: vi.fn(), apiRequest: vi.fn() };
 });
 
 const auditSelection = {
@@ -18,8 +20,43 @@ const auditSelection = {
 
 describe("support-bundle audit selection API binding (W9.20)", () => {
   beforeEach(() => {
+    vi.mocked(apiDownloadRequest).mockReset();
+    vi.mocked(apiDownloadRequest).mockResolvedValue({ blob: new Blob(), fileName: null });
     vi.mocked(apiRequest).mockReset();
     vi.mocked(apiRequest).mockResolvedValue({} as never);
+  });
+
+  it("keeps prefetch/list on GET and makes request, approval, and export explicit POSTs", async () => {
+    await listSupportBundleExportRequests();
+    expect(apiRequest).toHaveBeenNthCalledWith(1, "/support-bundle/requests");
+
+    await requestSupportBundleExport({
+      reason: "Investigate a production outage",
+      scope: ["configuration"],
+    });
+    expect(apiRequest).toHaveBeenNthCalledWith(
+      2,
+      "/support-bundle/requests",
+      expect.objectContaining({ method: "POST" }),
+    );
+
+    await approveSupportBundleExport({
+      requestId: "4a7e8921-e31d-4c03-9360-3c1f65d64650",
+      scope: ["configuration"],
+    });
+    expect(apiRequest).toHaveBeenNthCalledWith(
+      3,
+      "/support-bundle/requests/4a7e8921-e31d-4c03-9360-3c1f65d64650/approve",
+      expect.objectContaining({ method: "POST" }),
+    );
+
+    await downloadApprovedSupportBundleExport({
+      requestId: "4a7e8921-e31d-4c03-9360-3c1f65d64650",
+    });
+    expect(apiDownloadRequest).toHaveBeenCalledWith(
+      "/support-bundle/requests/4a7e8921-e31d-4c03-9360-3c1f65d64650/download",
+      { method: "POST", headers: {} },
+    );
   });
 
   it("sends the selected UTC dates and OU with the original export request", async () => {
