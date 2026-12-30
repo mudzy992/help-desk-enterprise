@@ -2524,7 +2524,7 @@
     {
       "id": "BA-obs-08",
       "severity": "P2",
-      "status": "otvoreno (W9.18 je uklonio legacy GET download; preostali prefetch/CSRF ugovor nije prihvaćen)",
+      "status": "otvoreno (W9.22 implementacija: GET/prefetch/OPTIONS read-only i cookie-Origin testovi; merge/CI/spec-64/redeploy acceptance pending; v. paket 517)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9

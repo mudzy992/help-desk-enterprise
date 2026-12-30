@@ -1,18 +1,27 @@
-import { readApiSessionCookie, saveApiSessionCookie } from './api-session-store';
-import { readE2EEnvironment } from './environment';
-import { currentStep, saveMfaSecret, totpForStep, TOTP_REPLAY_CODE, withFreshTotpCode } from './mfa';
+import {
+  readApiSessionCookie,
+  saveApiSessionCookie,
+} from "./api-session-store";
+import { readE2EEnvironment } from "./environment";
+import {
+  currentStep,
+  saveMfaSecret,
+  totpForStep,
+  TOTP_REPLAY_CODE,
+  withFreshTotpCode,
+} from "./mfa";
 
 /**
  * Connect-phase network errors: the request never reached the API, so repeating
  * it cannot duplicate a write (undici throws these from the connector).
  */
 const connectFailures = new Set([
-  'UND_ERR_CONNECT_TIMEOUT',
-  'ECONNREFUSED',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
+  "UND_ERR_CONNECT_TIMEOUT",
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
 ]);
 
 /**
@@ -37,9 +46,9 @@ const defaultGatewayRetryDelaysMs = [2_000, 10_000, 20_000];
  */
 function gatewayRetryDelays(): readonly number[] {
   const raw = process.env.E2E_GATEWAY_RETRY_DELAYS_MS?.trim();
-  if (raw === undefined || raw === '') return defaultGatewayRetryDelaysMs;
+  if (raw === undefined || raw === "") return defaultGatewayRetryDelaysMs;
   const parsed = raw
-    .split(',')
+    .split(",")
     .map((part) => Number(part.trim()))
     .filter((value) => Number.isFinite(value) && value >= 0);
   return parsed.length > 0 ? parsed : defaultGatewayRetryDelaysMs;
@@ -56,7 +65,7 @@ async function isProxyAnswer(response: Response): Promise<boolean> {
     if (text.length === 0) return true;
     try {
       const parsed = JSON.parse(text) as { readonly code?: unknown };
-      return typeof parsed.code !== 'string';
+      return typeof parsed.code !== "string";
     } catch {
       return true;
     }
@@ -87,18 +96,20 @@ export class ApiRequestError extends Error {
     readonly details: Record<string, unknown> | null,
   ) {
     super(message);
-    this.name = 'ApiRequestError';
+    this.name = "ApiRequestError";
   }
 
   /** `details.violations`, as the password policy reports them. */
   get violations(): readonly string[] {
     const violations = this.details?.violations;
-    return Array.isArray(violations) ? violations.filter((entry): entry is string => typeof entry === 'string') : [];
+    return Array.isArray(violations)
+      ? violations.filter((entry): entry is string => typeof entry === "string")
+      : [];
   }
 }
 
-const SESSION_COOKIE_NAME = 'helpdesk_session';
-const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const SESSION_COOKIE_NAME = "helpdesk_session";
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export class ApiClient {
   private authorization: string | null = null;
@@ -133,7 +144,7 @@ export class ApiClient {
       if (cached !== null) {
         this.sessionCookie = cached;
         try {
-          await this.requestJson('/auth/security');
+          await this.requestJson("/auth/security");
           return cached;
         } catch {
           this.sessionCookie = null;
@@ -144,24 +155,34 @@ export class ApiClient {
       status?: string;
       mfaToken?: string;
     };
-    let body = await this.requestJson<LoginBody>('/auth/login', {
-      method: 'POST',
+    let body = await this.requestJson<LoginBody>("/auth/login", {
+      method: "POST",
       body: JSON.stringify({ email, password }),
     });
-    if (body.status === 'MFA_ENROLLMENT_REQUIRED' && body.mfaToken) {
-      const { secret } = await this.requestJson<{ secret: string }>('/auth/mfa/enroll/start', {
-        method: 'POST',
-        body: JSON.stringify({ mfaToken: body.mfaToken }),
-      });
+    if (body.status === "MFA_ENROLLMENT_REQUIRED" && body.mfaToken) {
+      const { secret } = await this.requestJson<{ secret: string }>(
+        "/auth/mfa/enroll/start",
+        {
+          method: "POST",
+          body: JSON.stringify({ mfaToken: body.mfaToken }),
+        },
+      );
       const step = currentStep();
-      body = await this.requestJson<LoginBody>('/auth/mfa/enroll/confirm', {
-        method: 'POST',
-        body: JSON.stringify({ mfaToken: body.mfaToken, code: totpForStep(secret, step) }),
+      body = await this.requestJson<LoginBody>("/auth/mfa/enroll/confirm", {
+        method: "POST",
+        body: JSON.stringify({
+          mfaToken: body.mfaToken,
+          code: totpForStep(secret, step),
+        }),
       });
       saveMfaSecret(email, secret, step);
-    } else if (body.status === 'MFA_REQUIRED' && body.mfaToken) {
+    } else if (body.status === "MFA_REQUIRED" && body.mfaToken) {
       const mfaToken = body.mfaToken;
-      body = await this.requestJsonWithTotp<LoginBody>('/auth/mfa/verify', email, { mfaToken });
+      body = await this.requestJsonWithTotp<LoginBody>(
+        "/auth/mfa/verify",
+        email,
+        { mfaToken },
+      );
     } else if (body.status !== undefined) {
       throw new Error(`Login requires ${body.status}`);
     }
@@ -170,7 +191,7 @@ export class ApiClient {
       return this.sessionCookie;
     }
     throw new Error(
-      'Login response did not set helpdesk_session; browser E2E requires the HttpOnly cookie contract',
+      "Login response did not set helpdesk_session; browser E2E requires the HttpOnly cookie contract",
     );
   }
 
@@ -186,7 +207,7 @@ export class ApiClient {
   ): Promise<T> {
     return withFreshTotpCode(email, (code) =>
       this.requestJson<T>(path, {
-        method: 'POST',
+        method: "POST",
         body: JSON.stringify({ ...payload, code }),
       }),
     );
@@ -200,7 +221,7 @@ export class ApiClient {
   ): Promise<Response> {
     return withFreshTotpCode(email, async (code) => {
       const response = await this.request(path, {
-        method: 'POST',
+        method: "POST",
         body: JSON.stringify({ ...payload, code }),
       });
       if (response.ok) return response;
@@ -217,10 +238,7 @@ export class ApiClient {
     });
   }
 
-  async requestJson<T>(
-    path: string,
-    init: RequestInit = {},
-  ): Promise<T> {
+  async requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
     const response = await this.request(path, init);
     const text = await response.text();
     if (!response.ok) {
@@ -228,11 +246,13 @@ export class ApiClient {
       let details: Record<string, unknown> | null = null;
       try {
         const parsed = JSON.parse(text) as ApiErrorBody;
-        if (typeof parsed.code === 'string') {
+        if (typeof parsed.code === "string") {
           code = parsed.code;
         }
         details =
-          typeof parsed.details === 'object' && parsed.details !== null ? parsed.details : null;
+          typeof parsed.details === "object" && parsed.details !== null
+            ? parsed.details
+            : null;
       } catch {
         // keep HTTP status code
       }
@@ -240,7 +260,7 @@ export class ApiClient {
       // did not say *which* call failed, so the flaky 09-config-ops flake could have been
       // the create, the validate, the shadow or the rollback. The answer keeps the
       // `CODE: <body>` prefix every existing assertion matches on and appends the request.
-      const method = (init.method ?? 'GET').toUpperCase();
+      const method = (init.method ?? "GET").toUpperCase();
       throw new ApiRequestError(
         `${code}: ${text} (from ${method} ${path})`,
         response.status,
@@ -278,14 +298,16 @@ export class ApiClient {
       return first as readonly T[];
     }
     if (
-      typeof first !== 'object' ||
+      typeof first !== "object" ||
       first === null ||
       !Array.isArray((first as { items?: unknown }).items) ||
-      typeof (first as { hasMore?: unknown }).hasMore !== 'boolean'
+      typeof (first as { hasMore?: unknown }).hasMore !== "boolean"
     ) {
-      throw new Error(`[e2e] ${path} returned neither a list nor a paged list.`);
+      throw new Error(
+        `[e2e] ${path} returned neither a list nor a paged list.`,
+      );
     }
-    const items: T[] = [...((first as { items: readonly T[] }).items)];
+    const items: T[] = [...(first as { items: readonly T[] }).items];
     let hasMore = (first as { hasMore: boolean }).hasMore;
     let cursor: string | null =
       (first as { nextCursor?: string | null }).nextCursor ?? null;
@@ -293,7 +315,9 @@ export class ApiClient {
     const seenCursors = new Set<string>();
     for (let pageNumber = 1; pageNumber < maximumPages; pageNumber += 1) {
       if (cursor === null || cursor.length === 0) {
-        throw new Error(`[e2e] ${path} reported another page without a next cursor.`);
+        throw new Error(
+          `[e2e] ${path} reported another page without a next cursor.`,
+        );
       }
       if (seenCursors.has(cursor)) {
         throw new Error(`[e2e] ${path} repeated cursor ${cursor}.`);
@@ -303,8 +327,10 @@ export class ApiClient {
         readonly items: readonly T[];
         readonly hasMore: boolean;
         readonly nextCursor: string | null;
-      }>(`${path}${path.includes('?') ? '&' : '?'}take=${take}&cursor=${encodeURIComponent(cursor)}`);
-      if (!Array.isArray(page.items) || typeof page.hasMore !== 'boolean') {
+      }>(
+        `${path}${path.includes("?") ? "&" : "?"}take=${take}&cursor=${encodeURIComponent(cursor)}`,
+      );
+      if (!Array.isArray(page.items) || typeof page.hasMore !== "boolean") {
         throw new Error(`[e2e] ${path} stopped answering with a paged list.`);
       }
       items.push(...page.items);
@@ -318,35 +344,51 @@ export class ApiClient {
   }
 
   /** Read a cursor endpoint to completion within an explicit page ceiling. */
-  async requestAllPages<T>(path: string, take = 100, maximumPages = 200): Promise<readonly T[]> {
+  async requestAllPages<T>(
+    path: string,
+    take = 100,
+    maximumPages = 200,
+  ): Promise<readonly T[]> {
     if (!Number.isInteger(take) || take < 1 || take > 100) {
-      throw new RangeError('[e2e] paginated API take must be an integer between 1 and 100.');
+      throw new RangeError(
+        "[e2e] paginated API take must be an integer between 1 and 100.",
+      );
     }
-    if (!Number.isInteger(maximumPages) || maximumPages < 1 || maximumPages > 2_000) {
-      throw new RangeError('[e2e] paginated API maximumPages must be an integer between 1 and 2000.');
+    if (
+      !Number.isInteger(maximumPages) ||
+      maximumPages < 1 ||
+      maximumPages > 2_000
+    ) {
+      throw new RangeError(
+        "[e2e] paginated API maximumPages must be an integer between 1 and 2000.",
+      );
     }
 
-    const endpoint = new URL(path, 'http://e2e.invalid');
-    endpoint.searchParams.set('take', String(take));
+    const endpoint = new URL(path, "http://e2e.invalid");
+    endpoint.searchParams.set("take", String(take));
     const seenCursors = new Set<string>();
     const items: T[] = [];
     let cursor: string | null = null;
 
     for (let pageNumber = 0; pageNumber < maximumPages; pageNumber += 1) {
-      if (cursor === null) endpoint.searchParams.delete('cursor');
-      else endpoint.searchParams.set('cursor', cursor);
+      if (cursor === null) endpoint.searchParams.delete("cursor");
+      else endpoint.searchParams.set("cursor", cursor);
       const page = await this.requestJson<{
         readonly items: readonly T[];
         readonly hasMore: boolean;
         readonly nextCursor: string | null;
       }>(`${endpoint.pathname}${endpoint.search}`);
-      if (!Array.isArray(page.items) || typeof page.hasMore !== 'boolean') {
-        throw new Error(`[e2e] ${path} did not return a cursor-paginated response.`);
+      if (!Array.isArray(page.items) || typeof page.hasMore !== "boolean") {
+        throw new Error(
+          `[e2e] ${path} did not return a cursor-paginated response.`,
+        );
       }
       items.push(...page.items);
       if (!page.hasMore) return items;
-      if (typeof page.nextCursor !== 'string' || page.nextCursor.length === 0) {
-        throw new Error(`[e2e] ${path} reported another page without a next cursor.`);
+      if (typeof page.nextCursor !== "string" || page.nextCursor.length === 0) {
+        throw new Error(
+          `[e2e] ${path} reported another page without a next cursor.`,
+        );
       }
       if (seenCursors.has(page.nextCursor)) {
         throw new Error(`[e2e] ${path} repeated cursor ${page.nextCursor}.`);
@@ -359,23 +401,33 @@ export class ApiClient {
     );
   }
 
-  async request(path: string, init: RequestInit = {}): Promise<Response> {
+  async request(
+    path: string,
+    init: RequestInit = {},
+    options: { readonly origin?: string | null } = {},
+  ): Promise<Response> {
     const headers = new Headers(init.headers);
     // FormData (uploads) sets its own multipart boundary.
-    if (!headers.has('Content-Type') && init.body !== undefined && !(init.body instanceof FormData)) {
-      headers.set('Content-Type', 'application/json');
+    if (
+      !headers.has("Content-Type") &&
+      init.body !== undefined &&
+      !(init.body instanceof FormData)
+    ) {
+      headers.set("Content-Type", "application/json");
     }
     const installToken = process.env.E2E_INSTALL_TOKEN;
-    if (path.startsWith('/install/') && installToken) {
-      headers.set('X-Install-Token', installToken);
+    if (path.startsWith("/install/") && installToken) {
+      headers.set("X-Install-Token", installToken);
     }
     if (this.authorization !== null) {
-      headers.set('Authorization', `Bearer ${this.authorization}`);
+      headers.set("Authorization", `Bearer ${this.authorization}`);
     } else if (this.sessionCookie !== null) {
-      headers.set('Cookie', `${SESSION_COOKIE_NAME}=${this.sessionCookie}`);
+      headers.set("Cookie", `${SESSION_COOKIE_NAME}=${this.sessionCookie}`);
       // Browsers send Origin on state-changing requests; the API trusts a cookie session only from an allowed origin.
-      if (UNSAFE_METHODS.has((init.method ?? 'GET').toUpperCase())) {
-        headers.set('Origin', this.appOrigin);
+      // A one-request override lets the CSRF E2E prove that missing/foreign origins are rejected.
+      if (UNSAFE_METHODS.has((init.method ?? "GET").toUpperCase())) {
+        if (options.origin === null) headers.delete("Origin");
+        else headers.set("Origin", options.origin ?? this.appOrigin);
       }
     }
     return this.send(path, init, headers, 0);
@@ -405,7 +457,8 @@ export class ApiClient {
     if (cookie === undefined) {
       return;
     }
-    const value = cookie.slice(SESSION_COOKIE_NAME.length + 1).split(';')[0] ?? '';
+    const value =
+      cookie.slice(SESSION_COOKIE_NAME.length + 1).split(";")[0] ?? "";
     this.sessionCookie = value.length > 0 ? value : null;
   }
 
@@ -416,7 +469,7 @@ export class ApiClient {
     attempt: number,
     gatewayAttempt = 0,
   ): Promise<Response> {
-    const method = (init.method ?? 'GET').toUpperCase();
+    const method = (init.method ?? "GET").toUpperCase();
     try {
       const response = await fetch(`${this.apiUrl}${path}`, {
         ...init,
@@ -424,7 +477,10 @@ export class ApiClient {
         signal: init.signal ?? AbortSignal.timeout(30_000),
       });
       this.captureSessionCookie(response);
-      if (gatewayStatuses.has(response.status) && (await isProxyAnswer(response))) {
+      if (
+        gatewayStatuses.has(response.status) &&
+        (await isProxyAnswer(response))
+      ) {
         const delays = gatewayRetryDelays();
         const delay = delays[gatewayAttempt];
         if (delay !== undefined) {
@@ -438,9 +494,9 @@ export class ApiClient {
         throw new ApiRequestError(
           `STACK_UNAVAILABLE: ${method} ${path} was answered by the reverse proxy with HTTP ${response.status} ` +
             `after ${gatewayAttempt + 1} attempts — the application behind ${this.apiUrl} is down or restarting. ` +
-            'The request never reached the app, so nothing was written. Check the stack, then re-run.',
+            "The request never reached the app, so nothing was written. Check the stack, then re-run.",
           response.status,
-          'STACK_UNAVAILABLE',
+          "STACK_UNAVAILABLE",
           null,
         );
       }
@@ -449,19 +505,24 @@ export class ApiClient {
       if (error instanceof ApiRequestError) throw error;
       const cause = (error as { readonly cause?: unknown }).cause;
       const causeCode =
-        typeof cause === 'object' && cause !== null && 'code' in cause
+        typeof cause === "object" && cause !== null && "code" in cause
           ? String((cause as { readonly code?: unknown }).code)
-          : '';
-      const causeMessage = cause instanceof Error ? cause.message : String(cause ?? '');
-      const detail = [causeCode, causeMessage].filter((part) => part.length > 0).join(' / ');
-      const retryable = method === 'GET' || connectFailures.has(causeCode);
+          : "";
+      const causeMessage =
+        cause instanceof Error ? cause.message : String(cause ?? "");
+      const detail = [causeCode, causeMessage]
+        .filter((part) => part.length > 0)
+        .join(" / ");
+      const retryable = method === "GET" || connectFailures.has(causeCode);
       if (retryable && attempt < 2) {
-        await new Promise((resolve) => setTimeout(resolve, 2_000 * (attempt + 1)));
+        await new Promise((resolve) =>
+          setTimeout(resolve, 2_000 * (attempt + 1)),
+        );
         return this.send(path, init, headers, attempt + 1);
       }
       throw new Error(
         `NETWORK ${method} ${path} failed: ${error instanceof Error ? error.message : String(error)}` +
-          (detail.length > 0 ? ` (cause: ${detail})` : '') +
+          (detail.length > 0 ? ` (cause: ${detail})` : "") +
           ` — the API at ${this.apiUrl} was not reachable from the runner.`,
         { cause: error },
       );

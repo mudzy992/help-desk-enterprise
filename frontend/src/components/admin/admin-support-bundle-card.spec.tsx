@@ -98,6 +98,21 @@ describe("AdminSupportBundleCard controlled export flow", () => {
   });
   afterEach(cleanup);
 
+  it("loads and refreshes the request list without requesting, approving, or exporting", async () => {
+    renderCard({ currentUserId: "requester-1" });
+
+    await waitFor(() => expect(listSupportBundleExportRequests).toHaveBeenCalledTimes(1));
+    expect(requestSupportBundleExport).not.toHaveBeenCalled();
+    expect(approveSupportBundleExport).not.toHaveBeenCalled();
+    expect(downloadApprovedSupportBundleExport).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "admin.ops.supportRequestsRefresh" }));
+    await waitFor(() => expect(listSupportBundleExportRequests).toHaveBeenCalledTimes(2));
+    expect(requestSupportBundleExport).not.toHaveBeenCalled();
+    expect(approveSupportBundleExport).not.toHaveBeenCalled();
+    expect(downloadApprovedSupportBundleExport).not.toHaveBeenCalled();
+  });
+
   it("requires a reason and selected scope, then uses the request-specific identity purpose", async () => {
     vi.mocked(listSupportBundleExportRequests)
       .mockResolvedValueOnce([])
