@@ -2516,7 +2516,7 @@
     {
       "id": "BA-obs-07",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W9.21; PR #260 merged kao `c7fd7774ef31e3fccc780caa2c00523ea28ddfb2`; PR CI `52732440468` uključio PostgreSQL + Redis integration; Perf `52732440519`; post-merge CI `52740686851` prošao deploy-wait; korisnik potvrdio uspješan Coolify produkcijski redeploy; spec-64 dispatch na master merge SHA-u `52744563996` prošao 1/1, retries=0, deploy-wait skipped; mapped run `52740686851` nije uključio spec 64; v. paket 516)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9
