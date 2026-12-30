@@ -233,9 +233,17 @@ test("support bundle requires independent approval and only the requester can do
       code: "SUPPORT_BUNDLE_APPROVER_MUST_DIFFER",
     });
 
+    const todayUtc = new Date().toISOString().slice(0, 10);
     const mismatchedScope = await approver.client.request(approvalPath(request.id), {
       method: "POST",
-      body: JSON.stringify({ scope: ["audit"] }),
+      body: JSON.stringify({
+        scope: ["audit"],
+        auditSelection: {
+          fromDate: todayUtc,
+          throughDate: todayUtc,
+          organizationalUnitId: null,
+        },
+      }),
     });
     expect(mismatchedScope.status).toBe(409);
     expect(await mismatchedScope.json()).toMatchObject({
