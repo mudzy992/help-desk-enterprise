@@ -82,6 +82,11 @@ const rules = [
     specs: ['43', '64'],
   },
   {
+    name: 'api-client-origin-override',
+    match: /^e2e\/helpers\/api-client\.ts$/,
+    specs: ['64'],
+  },
+  {
     name: 'recent-request-log-bootstrap',
     match: /^(?:backend\/src\/main\.ts|backend\/src\/common\/request-context\/recent-request-log\.(?:buffer|store|types)(?:\.spec|\.integration\.spec)?\.ts)$/,
     specs: ['47', '64'],

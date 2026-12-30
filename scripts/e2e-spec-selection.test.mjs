@@ -85,6 +85,15 @@ test('login backoff helper changes retain the browser specs that use it', () => 
   assert.equal(selection.fallback, false);
 });
 
+test('W9.22: API client Origin override changes run the support-bundle E2E spec', () => {
+  const selection = selectE2eSpecs([
+    'e2e/helpers/api-client.ts',
+    'e2e/tests/64-support-bundle-recent-request-log.spec.ts',
+  ]);
+  assert.deepEqual(selection.specs, ['64']);
+  assert.equal(selection.fallback, false);
+});
+
 test('login rate-limit helper changes preserve their browser coverage alongside spec 47', () => {
   const selection = selectE2eSpecs([
     'e2e/helpers/login-with-backoff.ts',

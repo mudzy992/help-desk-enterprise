@@ -12,7 +12,7 @@
 - Request, approval i one-time download ostaju isključivo `POST /support-bundle/requests`, `POST /support-bundle/requests/:requestId/approve` i `POST /support-bundle/requests/:requestId/download`.
 - Za browser/cookie sesiju, `SessionAuthenticationGuard` odbija svaki od ta tri POST-a bez `Origin` zaglavlja ili sa stranim originom kao **403 `FORBIDDEN_ORIGIN`**, prije poziva handlera. Tačan origin iz `CORS_ORIGIN` prolazi. POST dozvole i dalje zahtijevaju postojeću session/role/permission i step-up/four-eyes politiku; ovaj paket ih ne slabi niti zaobilazi.
 - Frontend kartica pri mountu i ručnom refreshu čita samo listu. API contract test pin-uje listu kao default GET, a zahtjev, odobrenje i download kao eksplicitne POST-e.
-- `ApiClient` dobija per-request origin override samo radi negativnog E2E dokaza za missing/foreign origin; uobičajeni cookie-session POST-i nastavljaju slati `appOrigin`.
+- `ApiClient` dobija per-request origin override samo radi negativnog E2E dokaza za missing/foreign origin; uobičajeni cookie-session POST-i nastavljaju slati `appOrigin`. CI selector za izmjene ovog helpera eksplicitno bira spec 64 (uz spec 47 kada se mijenja sama selector mapa), tako da fallback smoke skup ne može preskočiti W9.22 test.
 
 ## Testni dokaz (prije PR acceptancea)
 
