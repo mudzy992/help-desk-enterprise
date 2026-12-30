@@ -326,9 +326,16 @@
             "tickets_export": "Tickets — exported",
             "audit_export": "Audit log — exported",
             "reports_export": "Reports — exported",
-            "support_bundle_export": "Support bundle — exported",
+            "support_bundle_export": "Support bundle — archive generated",
             "support_bundle_export_requested": "Support bundle — approval requested",
             "support_bundle_export_approved": "Support bundle — approved",
+            "support_bundle_export_started": "Support bundle — archive generation started",
+            "support_bundle_export_failed": "Support bundle — export workflow failed",
+            "support_bundle_export_interrupted": "Support bundle — archive generation interrupted",
+            "support_bundle_export_download_started": "Support bundle — download response started",
+            "support_bundle_export_downloaded": "Support bundle — download response finished",
+            "support_bundle_export_download_failed": "Support bundle — download response failed",
+            "support_bundle_export_download_interrupted": "Support bundle — download response interrupted",
             "notification_receipt": "Notification — delivery receipt recorded",
             "ticket_remote_acknowledged": "Ticket remote support — acknowledged",
             "role_permission_replace": "Role permissions — replaced",
@@ -839,7 +846,18 @@
             "client_aborted": "The client aborted the download",
             "decrypt_failed": "Decryption failed",
             "read_failed": "Reading the file failed",
-            "file_missing": "The export file is missing"
+            "file_missing": "The export file is missing",
+            "generation_failed": "Archive generation failed",
+            "generation_timed_out": "Archive generation timed out",
+            "state_transition_failed": "Export state could not be finalized",
+            "download_stream_failed": "The download stream failed",
+            "download_timed_out": "The download timed out",
+            "download_audit_failed": "The download attempt could not be audited"
+          },
+          "scope": {
+            "configuration": "Configuration",
+            "audit": "Audit records",
+            "recent_logs": "Recent logs"
           },
           "source": {
             "manual_directory_catalog": "Manual directory catalogue"

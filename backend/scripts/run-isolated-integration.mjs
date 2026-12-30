@@ -104,6 +104,8 @@ export const integrationSpecs = Object.freeze([
   "src/modules/observability/support-bundle-admission.integration.spec.ts",
   // W9.18: real Redis proves the four-eyes approval CAS, scope binding, ownership, TTL, and one-time use.
   "src/modules/observability/support-bundle-export-request.integration.spec.ts",
+  // W9.21 (BA-obs-07): PostgreSQL persists distinct generation and HTTP-delivery audit outcomes.
+  "src/modules/observability/support-bundle-export-lifecycle.integration.spec.ts",
   "src/common/bulk-command/bulk-command.integration.spec.ts",
   "src/common/storage-write/storage-write.integration.spec.ts",
   "src/common/cache-invalidation/cache-invalidation.integration.spec.ts",

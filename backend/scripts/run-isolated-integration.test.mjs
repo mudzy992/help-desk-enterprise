@@ -200,6 +200,15 @@ test("W9.18 support-bundle approval Redis spec je registrovan za CI", () => {
   );
 });
 
+test("W9.21 support-bundle lifecycle audit PostgreSQL spec je registrovan za CI", () => {
+  assert.ok(
+    integrationSpecs.includes(
+      "src/modules/observability/support-bundle-export-lifecycle.integration.spec.ts",
+    ),
+    "nedostaje BA-obs-07 trajni PostgreSQL dokaz generation i HTTP-delivery audit ishoda",
+  );
+});
+
 test("W9.7 Redis capability matrix integration spec je registrovan za CI", () => {
   assert.ok(
     integrationSpecs.includes("src/modules/health/redis-capability-matrix.integration.spec.ts"),

@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream';
+import { auditLogActions } from '../audit-log/audit-log.constants';
 import { recordAuditEntry } from '../audit-log/record-audit-entry';
 import { stepUpPurposes } from '../security/step-up-purposes';
 import { SupportBundleService } from './support-bundle.service';
@@ -410,7 +411,10 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
       now,
     });
 
-    expect(result).toBe(archive);
+    expect(result).not.toBe(archive);
+    expect(result.stream).toBe(archive.stream);
+    expect(result.recordDeliveryStarted).toEqual(expect.any(Function));
+    expect(result.recordDeliveryOutcome).toEqual(expect.any(Function));
     expect(harness.stepUpPolicy.assertConfirmed).toHaveBeenCalledWith({
       caller: { subjectId: 'requester-1', sessionId: 'requester-session' },
       purpose: stepUpPurposes.supportBundleDownload,
@@ -444,7 +448,230 @@ describe('SupportBundleService four-eyes export flow (W9.18)', () => {
         nextStatus: 'COMPLETED',
       }),
     );
-    expect(harness.events).toEqual(['transition:GENERATING', 'transition:COMPLETED']);
+    expect(harness.events).toEqual([
+      'transition:GENERATING',
+      'audit',
+      'transition:COMPLETED',
+    ]);
+    expect(recordAuditEntry).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        action: auditLogActions.supportBundleExportStarted,
+        entityId: requestId,
+        metadata: { scope: approved.scope },
+      }),
+    );
+
+    await result.recordDeliveryStarted();
+    expect(recordAuditEntry).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        action: auditLogActions.supportBundleExportDownloadStarted,
+        entityId: requestId,
+        metadata: { scope: approved.scope },
+      }),
+    );
+    await result.recordDeliveryOutcome({
+      outcome: 'downloaded',
+      bytes: 128,
+      durationMs: 17,
+    });
+    expect(recordAuditEntry).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        action: auditLogActions.supportBundleExportDownloaded,
+        entityId: requestId,
+        metadata: { bytes: 128, durationMs: 17, scope: approved.scope },
+      }),
+    );
+    expect(harness.events).toEqual([
+      'transition:GENERATING',
+      'audit',
+      'transition:COMPLETED',
+      'audit',
+      'audit',
+    ]);
+  });
+
+  it('records a failed request-state finalization without confusing it with archive creation', async () => {
+    const approved = record({
+      status: 'APPROVED',
+      approvedByUserId: 'approver-2',
+      approvalExpiresAtMs: now.getTime() + supportBundleExportPolicy.approvalValidityMs,
+    });
+    const harness = createHarness(approved);
+    const archive: SupportBundleArchive = {
+      fileName: 'state-transition-failure.zip',
+      contentType: 'application/zip',
+      stream: Readable.from([]),
+      cleanup: jest.fn().mockResolvedValue(undefined),
+    };
+    jest.spyOn(harness.service, 'createArchive').mockResolvedValue(archive);
+    const transitionImplementation = harness.store.transition.getMockImplementation();
+    expect(transitionImplementation).toEqual(expect.any(Function));
+    harness.store.transition
+      .mockImplementationOnce(transitionImplementation!)
+      .mockRejectedValueOnce(new Error('request state unavailable'));
+
+    await expect(
+      harness.service.downloadApprovedExport({
+        requestId,
+        actorUserId: 'requester-1',
+        sessionId: 'requester-session',
+        requestContextId: 'http-request-state-failed',
+        now,
+      }),
+    ).rejects.toThrow('request state unavailable');
+
+    expect(harness.state()?.status).toBe('FAILED');
+    expect(getAuditWriterDouble('supportBundleExport')?.rows.map(({ action }) => action)).toEqual([
+      auditLogActions.supportBundleExportStarted,
+      auditLogActions.supportBundleExportFailed,
+    ]);
+    expect(getAuditWriterDouble('supportBundleExport')?.rows[1]?.metadata).toEqual({
+      reason: 'state_transition_failed',
+      scope: approved.scope,
+    });
+    expect(archive.cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it('records failed and interrupted HTTP delivery as distinct terminal audit actions', async () => {
+    const approved = record({
+      status: 'APPROVED',
+      approvedByUserId: 'approver-2',
+      approvalExpiresAtMs: now.getTime() + supportBundleExportPolicy.approvalValidityMs,
+    });
+    const failedHarness = createHarness(approved);
+    jest.spyOn(failedHarness.service, 'createArchive').mockResolvedValue({
+      fileName: 'failed-download.zip',
+      contentType: 'application/zip',
+      stream: Readable.from([]),
+      cleanup: jest.fn().mockResolvedValue(undefined),
+    });
+    const failed = await failedHarness.service.downloadApprovedExport({
+      requestId,
+      actorUserId: 'requester-1',
+      sessionId: 'requester-session',
+      requestContextId: 'http-request-download-failed',
+      now,
+    });
+    await failed.recordDeliveryStarted();
+    await failed.recordDeliveryOutcome({
+      outcome: 'failed',
+      reason: 'download_stream_failed',
+      bytes: 19,
+    });
+    expect(getAuditWriterDouble('supportBundleExport')?.rows.at(-1)).toMatchObject({
+      action: auditLogActions.supportBundleExportDownloadFailed,
+      entityId: requestId,
+      metadata: {
+        bytes: 19,
+        reason: 'download_stream_failed',
+        scope: approved.scope,
+      },
+    });
+
+    getAuditWriterDouble('supportBundleExport')?.reset();
+    const interruptedHarness = createHarness(approved);
+    jest.spyOn(interruptedHarness.service, 'createArchive').mockResolvedValue({
+      fileName: 'interrupted-download.zip',
+      contentType: 'application/zip',
+      stream: Readable.from([]),
+      cleanup: jest.fn().mockResolvedValue(undefined),
+    });
+    const interrupted = await interruptedHarness.service.downloadApprovedExport({
+      requestId,
+      actorUserId: 'requester-1',
+      sessionId: 'requester-session',
+      requestContextId: 'http-request-download-interrupted',
+      now,
+    });
+    await interrupted.recordDeliveryStarted();
+    await interrupted.recordDeliveryOutcome({ outcome: 'interrupted', bytes: 7 });
+    expect(getAuditWriterDouble('supportBundleExport')?.rows.map(({ action }) => action)).toEqual([
+      auditLogActions.supportBundleExportStarted,
+      auditLogActions.supportBundleExportDownloadStarted,
+      auditLogActions.supportBundleExportDownloadInterrupted,
+    ]);
+    expect(getAuditWriterDouble('supportBundleExport')?.rows.at(-1)?.metadata).toEqual({
+      bytes: 7,
+      reason: 'client_aborted',
+      scope: approved.scope,
+    });
+  });
+
+  it('records a failed generation without copying raw exception text into audit metadata', async () => {
+    const approved = record({
+      status: 'APPROVED',
+      approvedByUserId: 'approver-2',
+      approvalExpiresAtMs: now.getTime() + supportBundleExportPolicy.approvalValidityMs,
+    });
+    const harness = createHarness(approved);
+    jest
+      .spyOn(harness.service, 'createArchive')
+      .mockRejectedValue(new Error('database password=unsafe-value'));
+
+    await expect(
+      harness.service.downloadApprovedExport({
+        requestId,
+        actorUserId: 'requester-1',
+        sessionId: 'requester-session',
+        requestContextId: 'http-request-failed',
+        now,
+      }),
+    ).rejects.toThrow('database password=unsafe-value');
+
+    expect(harness.state()?.status).toBe('FAILED');
+    expect(getAuditWriterDouble('supportBundleExport')?.rows.map(({ action }) => action)).toEqual([
+      auditLogActions.supportBundleExportStarted,
+      auditLogActions.supportBundleExportFailed,
+    ]);
+    expect(getAuditWriterDouble('supportBundleExport')?.rows[1]?.metadata).toEqual({
+      reason: 'generation_failed',
+      scope: approved.scope,
+    });
+  });
+
+  it('records an interrupted generation and releases the request as interrupted', async () => {
+    const approved = record({
+      status: 'APPROVED',
+      approvedByUserId: 'approver-2',
+      approvalExpiresAtMs: now.getTime() + supportBundleExportPolicy.approvalValidityMs,
+    });
+    const harness = createHarness(approved);
+    let markArchiveStarted!: () => void;
+    const archiveStarted = new Promise<void>((resolve) => {
+      markArchiveStarted = resolve;
+    });
+    jest.spyOn(harness.service, 'createArchive').mockImplementation(
+      ({ signal }) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+          markArchiveStarted();
+        }),
+    );
+    const abortController = new AbortController();
+    const pending = harness.service.downloadApprovedExport({
+      requestId,
+      actorUserId: 'requester-1',
+      sessionId: 'requester-session',
+      requestContextId: 'http-request-interrupted',
+      signal: abortController.signal,
+      now,
+    });
+    await archiveStarted;
+    abortController.abort(new Error('client disconnected'));
+
+    await expect(pending).rejects.toThrow('client disconnected');
+    expect(harness.state()?.status).toBe('INTERRUPTED');
+    expect(getAuditWriterDouble('supportBundleExport')?.rows.map(({ action }) => action)).toEqual([
+      auditLogActions.supportBundleExportStarted,
+      auditLogActions.supportBundleExportInterrupted,
+    ]);
+    expect(getAuditWriterDouble('supportBundleExport')?.rows[1]?.metadata).toEqual({
+      reason: 'client_aborted',
+      scope: approved.scope,
+    });
   });
 
   it('refuses an expired approval before requesting a new proof or generating data', async () => {

@@ -46,3 +46,28 @@ export type SupportBundleArchive = {
   readonly stream: Readable;
   readonly cleanup: () => Promise<void>;
 };
+
+/** Server-observed outcome of the HTTP response that carries an approved archive. */
+export type SupportBundleExportDeliveryOutcome =
+  | {
+      readonly outcome: 'downloaded';
+      readonly bytes: number;
+      readonly durationMs: number;
+    }
+  | {
+      readonly outcome: 'failed';
+      readonly reason:
+        | 'download_stream_failed'
+        | 'download_timed_out'
+        | 'download_audit_failed';
+      readonly bytes: number;
+    }
+  | { readonly outcome: 'interrupted'; readonly bytes: number };
+
+/** Internal-only callbacks; they are not serialized into the HTTP response body. */
+export type SupportBundleExportArchive = SupportBundleArchive & {
+  readonly recordDeliveryStarted: () => Promise<void>;
+  readonly recordDeliveryOutcome: (
+    outcome: SupportBundleExportDeliveryOutcome,
+  ) => Promise<void>;
+};

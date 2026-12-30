@@ -7,7 +7,7 @@ import {
   SESSION_ID_REQUEST_KEY,
 } from '../authentication/authenticated-request';
 import { SupportBundleController } from './support-bundle.controller';
-import type { SupportBundleArchive } from './observability.types';
+import type { SupportBundleExportArchive } from './observability.types';
 import { observabilityErrorCodes } from './observability.constants';
 import { ObservabilityError } from './observability.error';
 
@@ -35,7 +35,7 @@ describe('SupportBundleController approved-download lifecycle', () => {
     }) as unknown as Response;
     const downloadApprovedExport = jest.fn(
       (input: { readonly signal?: AbortSignal }) =>
-        new Promise<SupportBundleArchive>((_resolve, reject) => {
+        new Promise<SupportBundleExportArchive>((_resolve, reject) => {
           input.signal?.addEventListener(
             'abort',
             () => reject(input.signal?.reason),
@@ -91,12 +91,17 @@ describe('SupportBundleController approved-download lifecycle', () => {
 
   it('returns a StreamableFile backed by an approved archive and cleans it on finish', async () => {
     const archiveStream = Readable.from(['zip bytes']);
+    const streamEnded = new Promise<void>((resolve) => archiveStream.once('end', resolve));
     const cleanup = jest.fn().mockResolvedValue(undefined);
-    const archive: SupportBundleArchive = {
+    const recordDeliveryStarted = jest.fn().mockResolvedValue(undefined);
+    const recordDeliveryOutcome = jest.fn().mockResolvedValue(undefined);
+    const archive: SupportBundleExportArchive = {
       fileName: 'support-bundle-test.zip',
       contentType: 'application/zip',
       stream: archiveStream,
       cleanup,
+      recordDeliveryStarted,
+      recordDeliveryOutcome,
     };
     const request = authenticatedRequest({
       headers: { 'x-step-up-code': '  123456  ' },
@@ -118,6 +123,7 @@ describe('SupportBundleController approved-download lifecycle', () => {
         signal: expect.any(AbortSignal),
       }),
     );
+    expect(recordDeliveryStarted).toHaveBeenCalledTimes(1);
     expect(download.getStream()).toBe(archiveStream);
     expect(download.getHeaders()).toEqual(
       expect.objectContaining({
@@ -125,8 +131,125 @@ describe('SupportBundleController approved-download lifecycle', () => {
         disposition: 'attachment; filename="support-bundle-test.zip"',
       }),
     );
+    await streamEnded;
     response.emit('finish');
-    await Promise.resolve();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(recordDeliveryOutcome).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: 'downloaded',
+        bytes: Buffer.byteLength('zip bytes'),
+      }),
+    );
+    expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it('records an incomplete HTTP response as interrupted, not downloaded', async () => {
+    const archiveStream = new Readable({ read() {} });
+    const recordDeliveryStarted = jest.fn().mockResolvedValue(undefined);
+    const recordDeliveryOutcome = jest.fn().mockResolvedValue(undefined);
+    const cleanup = jest.fn().mockResolvedValue(undefined);
+    const archive: SupportBundleExportArchive = {
+      fileName: 'support-bundle-test.zip',
+      contentType: 'application/zip',
+      stream: archiveStream,
+      cleanup,
+      recordDeliveryStarted,
+      recordDeliveryOutcome,
+    };
+    const response = Object.assign(new EventEmitter(), {
+      writableEnded: false,
+    }) as unknown as Response;
+    const controller = new SupportBundleController({
+      downloadApprovedExport: jest.fn().mockResolvedValue(archive),
+    } as never);
+
+    await controller.download(authenticatedRequest(), requestId, response);
+    archiveStream.push(Buffer.from('partial bytes'));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    response.emit('close');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(recordDeliveryStarted).toHaveBeenCalledTimes(1);
+    expect(recordDeliveryOutcome).toHaveBeenCalledWith({
+      outcome: 'interrupted',
+      bytes: Buffer.byteLength('partial bytes'),
+    });
+    expect(recordDeliveryOutcome).not.toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: 'downloaded' }),
+    );
+    expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it('records a stream error as a failed download, not as an interruption or success', async () => {
+    const archiveStream = new Readable({
+      read() {
+        this.push(Buffer.from('partial bytes'));
+        this.destroy(new Error('EIO: archive read failed'));
+      },
+    });
+    const streamFailed = new Promise<void>((resolve) => archiveStream.once('error', resolve));
+    const recordDeliveryStarted = jest.fn().mockResolvedValue(undefined);
+    const recordDeliveryOutcome = jest.fn().mockResolvedValue(undefined);
+    const cleanup = jest.fn().mockResolvedValue(undefined);
+    const archive: SupportBundleExportArchive = {
+      fileName: 'support-bundle-test.zip',
+      contentType: 'application/zip',
+      stream: archiveStream,
+      cleanup,
+      recordDeliveryStarted,
+      recordDeliveryOutcome,
+    };
+    const response = Object.assign(new EventEmitter(), {
+      writableEnded: false,
+    }) as unknown as Response;
+    const controller = new SupportBundleController({
+      downloadApprovedExport: jest.fn().mockResolvedValue(archive),
+    } as never);
+
+    await controller.download(authenticatedRequest(), requestId, response);
+    await streamFailed;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(recordDeliveryOutcome).toHaveBeenCalledWith({
+      outcome: 'failed',
+      reason: 'download_stream_failed',
+      bytes: Buffer.byteLength('partial bytes'),
+    });
+    expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails closed when the download-attempt audit cannot be written', async () => {
+    const recordDeliveryStarted = jest
+      .fn()
+      .mockRejectedValue(new Error('audit database unavailable'));
+    const recordDeliveryOutcome = jest.fn().mockResolvedValue(undefined);
+    const cleanup = jest.fn().mockResolvedValue(undefined);
+    const archive: SupportBundleExportArchive = {
+      fileName: 'support-bundle-test.zip',
+      contentType: 'application/zip',
+      stream: Readable.from(['must not be sent']),
+      cleanup,
+      recordDeliveryStarted,
+      recordDeliveryOutcome,
+    };
+    const response = Object.assign(new EventEmitter(), {
+      writableEnded: false,
+      headersSent: false,
+      setHeader: jest.fn(),
+    }) as unknown as Response;
+    const controller = new SupportBundleController({
+      downloadApprovedExport: jest.fn().mockResolvedValue(archive),
+    } as never);
+
+    await expect(
+      controller.download(authenticatedRequest(), requestId, response),
+    ).rejects.toThrow('audit database unavailable');
+
+    expect(recordDeliveryOutcome).toHaveBeenCalledWith({
+      outcome: 'failed',
+      reason: 'download_audit_failed',
+      bytes: 0,
+    });
     expect(cleanup).toHaveBeenCalledTimes(1);
   });
 });

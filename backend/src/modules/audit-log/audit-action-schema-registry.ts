@@ -46,6 +46,23 @@ export const auditActionSchemaRegistry: Readonly<Record<string, AuditActionSchem
     'restricted',
     2,
   ),
+  // W9.21 (BA-obs-07): immutable lifecycle rows link to the same approved export id.
+  [auditLogActions.supportBundleExportStarted]: schema(['scope'], 'pseudonymous'),
+  [auditLogActions.supportBundleExportFailed]: schema(['reason', 'scope'], 'pseudonymous'),
+  [auditLogActions.supportBundleExportInterrupted]: schema(['reason', 'scope'], 'pseudonymous'),
+  [auditLogActions.supportBundleExportDownloadStarted]: schema(['scope'], 'pseudonymous'),
+  [auditLogActions.supportBundleExportDownloaded]: schema(
+    ['bytes', 'durationMs', 'scope'],
+    'pseudonymous',
+  ),
+  [auditLogActions.supportBundleExportDownloadFailed]: schema(
+    ['bytes', 'reason', 'scope'],
+    'pseudonymous',
+  ),
+  [auditLogActions.supportBundleExportDownloadInterrupted]: schema(
+    ['bytes', 'reason', 'scope'],
+    'pseudonymous',
+  ),
   [auditLogActions.notificationReceipt]: schema(['equals', 'eventId', 'kind', 'path']),
   [auditLogActions.ticketRemoteAcknowledged]: schema(['event']),
   // W2.35 (`BA-rbac-08`): the seeder records the operator's consent (`intent`) and

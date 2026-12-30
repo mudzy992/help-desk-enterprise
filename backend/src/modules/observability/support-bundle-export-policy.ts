@@ -20,6 +20,7 @@ export const supportBundleExportStatuses = [
   'GENERATING',
   'COMPLETED',
   'FAILED',
+  'INTERRUPTED',
 ] as const;
 export type SupportBundleExportStatus =
   (typeof supportBundleExportStatuses)[number];

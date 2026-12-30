@@ -103,6 +103,13 @@ describe('SupportBundleExportRequestStore', () => {
     });
   });
 
+  it('reads interrupted terminal state from the bounded Redis request record', async () => {
+    const interrupted = { ...request(), status: 'INTERRUPTED' as const };
+    const { store } = createStore({ get: jest.fn().mockResolvedValue(JSON.stringify(interrupted)) });
+
+    await expect(store.get(requestId)).resolves.toEqual(interrupted);
+  });
+
   it('atomically binds approval to a different actor and the exact scope', async () => {
     const approved = {
       ...request(),

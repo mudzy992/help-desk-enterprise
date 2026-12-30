@@ -227,6 +227,55 @@ describe('audit action schema registry', () => {
     ).not.toThrow();
   });
 
+  it('accepts only the bounded W9.21 support-bundle lifecycle metadata', () => {
+    const scope = ['audit', 'configuration'];
+    const rows = [
+      [auditLogActions.supportBundleExportStarted, { scope }],
+      [
+        auditLogActions.supportBundleExportFailed,
+        { reason: 'generation_failed', scope },
+      ],
+      [
+        auditLogActions.supportBundleExportInterrupted,
+        { reason: 'client_aborted', scope },
+      ],
+      [auditLogActions.supportBundleExportDownloadStarted, { scope }],
+      [
+        auditLogActions.supportBundleExportDownloaded,
+        { bytes: 4096, durationMs: 80, scope },
+      ],
+      [
+        auditLogActions.supportBundleExportDownloadFailed,
+        { bytes: 12, reason: 'download_stream_failed', scope },
+      ],
+      [
+        auditLogActions.supportBundleExportDownloadInterrupted,
+        { bytes: 12, reason: 'client_aborted', scope },
+      ],
+    ] as const;
+
+    for (const [action, metadata] of rows) {
+      expect(() =>
+        prepareAuditEntry({
+          action,
+          entityType: auditLogEntityTypes.supportBundle,
+          entityId: 'export-request-21',
+          actorUserId: 'actor-21',
+          metadata,
+        }),
+      ).not.toThrow();
+    }
+    expect(() =>
+      prepareAuditEntry({
+        action: auditLogActions.supportBundleExportDownloadFailed,
+        entityType: auditLogEntityTypes.supportBundle,
+        entityId: 'export-request-21',
+        actorUserId: 'actor-21',
+        metadata: { bytes: 12, reason: 'download_stream_failed', scope, rawError: 'secret' },
+      }),
+    ).toThrow('AUDIT_METADATA_FIELD_NOT_ALLOWED:support_bundle.export_download_failed:rawError');
+  });
+
   it('accepts the metadata the on-call override writer actually sends', () => {
     // Regression: insertOverride audits overrideId/swapRequestId, but the
     // allowlist omitted both, so every override creation (manual or swap
