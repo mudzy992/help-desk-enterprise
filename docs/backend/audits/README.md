@@ -1,7 +1,7 @@
 # Registar backend audita po modulima
 
 **Status:** aktuelno<br>
-**Val 9 / W9.13–W9.20:** W9.13–W9.19 su zatvoreni; Val 9 presjek je **20/71 zatvoreno, 51 otvoren**. W9.19 (`BA-obs-05`) je prihvaćen nakon korisničkog prihvatanja zelenog dnevnog CI-ja: dispatch [`52511176069`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52511176069) prošao je specove 56,57,58,59,60,63,64 **12/12**, uključujući spec 64; nije bilo dodatnog E2E reruna. W9.20 (`BA-obs-06`) je aktivan: fokusirani backend **96 passed / 2 skipped**, frontend **5/5**, backend/frontend build i ciljani ESLint su passed; puni backend typecheck i dalje ima tri TS2835 dijagnostike iz drugih specova, a live Redis/PostgreSQL integracija nije potvrđena ovim lokalnim runom. Detalji: W9.19 [paket 514](../implementation/514-w919-ba-obs-05-config-snapshot-allowlist.md); W9.20 [paket 515](../implementation/515-w920-ba-obs-06-bounded-audit-snapshot.md).<br>
+**Val 9 / W9.13–W9.20:** paketi W9.13–W9.20 su zatvoreni; presjek je **21/71 zatvoreno, 50 otvoreno** (8 P1 / 28 P2 / 14 P3). W9.19 (`BA-obs-05`) ostaje potkrijepljen dispatchom [`52511176069`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52511176069), specovi 56,57,58,59,60,63,64 **12/12**. W9.20 (`BA-obs-06`) je zatvoren nakon dispatcha [`52714299972`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52714299972), `specs=64`, `retries=0`, **1 passed / 0 failed / 0 flaky / 0 skipped**. Dnevni run [`52704073539`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52704073539) ostaje historical failure (**132/1/1/2** passed/failed/flaky/skipped); ciljano zeleni spec ne mijenja taj zaključak u full nightly pass. Paket 515 sadrži backend **96 passed / 2 skipped**, frontend **5/5**, build/lint i PR PostgreSQL + Redis integration dokaz; puni backend typecheck ima tri nepovezane TS2835 dijagnostike, a lokalna integration suite je skipped. Detalji: W9.19 [paket 514](../implementation/514-w919-ba-obs-05-config-snapshot-allowlist.md); W9.20 [paket 515](../implementation/515-w920-ba-obs-06-bounded-audit-snapshot.md).<br>
 
 **Aktuelni Val 6:** 111/111 nalaza zatvoreno; posljednjih 10 owner-directed uz prihvaćene granice dokaza ([closeout](../implementation/226-val6-owner-directed-closeout.md)). CI `43430133509` je failure, ne zelen. [WebSocket reaudit](../implementation/227-websocket-reaudit-live-refresh.md) je zaseban follow-up.
 
@@ -74,8 +74,8 @@ W7.75 nema razlike između izvornih tabela, generisanog plana, globalnog registr
 Generisano iz 44 audit tabele: `npm run audit:traceability --prefix backend -- --write`. Ne uređivati ručno.
 
 - Ukupno: **700** (P1 175 · P2 372 · P3 153)
-- Zatvoreno: **501**
-- Otvoreno: **199** (P1 49 / P2 105 / P3 45)
+- Zatvoreno: **502**
+- Otvoreno: **198** (P1 49 / P2 104 / P3 45)
 - Val 7: **111 / 111** zatvoreno, otvoreno **0** (P1 0 / P2 0 / P3 0)
 <!-- findings-totals:end -->
 
