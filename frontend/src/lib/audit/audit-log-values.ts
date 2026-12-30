@@ -12,6 +12,7 @@ export const knownAuditMetadataValues: Readonly<Record<string, readonly string[]
   from: ["INVESTIGATING", "IDENTIFIED", "MONITORING", "RESOLVED"],
   to: ["INVESTIGATING", "IDENTIFIED", "MONITORING", "RESOLVED"],
   // W3.49: why a personal-data export delivery did not finish.
+  // W9.21: support-bundle generation and delivery use the same closed codes.
   reason: [
     "admin_reset",
     "fallback_reassigned",
@@ -20,7 +21,15 @@ export const knownAuditMetadataValues: Readonly<Record<string, readonly string[]
     "decrypt_failed",
     "read_failed",
     "file_missing",
+    "generation_failed",
+    "generation_timed_out",
+    "state_transition_failed",
+    "download_stream_failed",
+    "download_timed_out",
+    "download_audit_failed",
   ],
+  // W9.20/W9.21: support-bundle scope is a closed set, not free text.
+  scope: ["configuration", "audit", "recent-logs"],
   source: ["manual_directory_catalog"],
   via: ["admin", "server", "rekey-asset-licenses", "seed-default-role-permissions"],
   format: ["csv", "json", "xlsx"],

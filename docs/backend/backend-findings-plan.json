@@ -2508,7 +2508,7 @@
     {
       "id": "BA-obs-06",
       "severity": "P2",
-      "status": "otvoreno (W9.20 aktivan; fokusirani Jest/build/frontend testovi passed; full backend typecheck ima tri nepovezana TS2835 nalaza; E2E nije ponovljen po odobrenju)",
+      "status": "zatvoreno (W9.20; PR #259 merged kao `74536027`; PR CI `52538340995`, Perf `52538340972` i post-merge CI `52547663764` passed; spec 64 u dispatchu `52714299972` prošao 1/1 bez retryja; dnevni run `52704073539` ostaje historijski failed; v. paket 515)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9

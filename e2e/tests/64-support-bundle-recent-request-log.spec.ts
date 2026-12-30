@@ -28,6 +28,13 @@ type OrganizationalUnitNode = {
   readonly children?: readonly OrganizationalUnitNode[];
 };
 
+type AuditLogRow = {
+  readonly action: string;
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly metadata: Record<string, unknown> | null;
+};
+
 async function firstOrganizationalUnitId(admin: ApiClient): Promise<string> {
   const tree = await admin.requestJson<
     OrganizationalUnitNode | readonly OrganizationalUnitNode[]
@@ -173,6 +180,38 @@ async function requestWithFreshStepUp(
   });
 }
 
+async function waitForSupportBundleDeliveryAudit(
+  client: ApiClient,
+  organizationalUnitId: string,
+  exportRequestId: string,
+): Promise<readonly AuditLogRow[]> {
+  const path =
+    `/audit-logs?organizationalUnitId=${encodeURIComponent(organizationalUnitId)}` +
+    "&take=100";
+  const expectedActions = new Set([
+    "support_bundle.export",
+    "support_bundle.export_started",
+    "support_bundle.export_download_started",
+    "support_bundle.export_downloaded",
+  ]);
+  const deadline = Date.now() + 10_000;
+  let matching: readonly AuditLogRow[] = [];
+  do {
+    const page = await client.requestJson<{ readonly items: readonly AuditLogRow[] }>(path);
+    matching = page.items.filter(
+      (row) => row.entityType === "support_bundle" && row.entityId === exportRequestId,
+    );
+    const actions = new Set(matching.map(({ action }) => action));
+    if ([...expectedActions].every((action) => actions.has(action))) return matching;
+    await new Promise<void>((resolve) => setTimeout(resolve, 250));
+  } while (Date.now() < deadline);
+
+  throw new Error(
+    `[e2e] support-bundle lifecycle audit was incomplete for ${exportRequestId}: ` +
+      matching.map(({ action }) => action).join(", "),
+  );
+}
+
 test("support bundle requires independent approval and only the requester can download once", async () => {
   test.setTimeout(180_000);
   const env = readE2EEnvironment();
@@ -233,9 +272,17 @@ test("support bundle requires independent approval and only the requester can do
       code: "SUPPORT_BUNDLE_APPROVER_MUST_DIFFER",
     });
 
+    const todayUtc = new Date().toISOString().slice(0, 10);
     const mismatchedScope = await approver.client.request(approvalPath(request.id), {
       method: "POST",
-      body: JSON.stringify({ scope: ["audit"] }),
+      body: JSON.stringify({
+        scope: ["audit"],
+        auditSelection: {
+          fromDate: todayUtc,
+          throughDate: todayUtc,
+          organizationalUnitId: null,
+        },
+      }),
     });
     expect(mismatchedScope.status).toBe(409);
     expect(await mismatchedScope.json()).toMatchObject({
@@ -272,9 +319,32 @@ test("support bundle requires independent approval and only the requester can do
       bundleResponse.ok,
       `POST support-bundle download returned ${bundleResponse.status}`,
     ).toBe(true);
-    const archive = await JSZip.loadAsync(
-      Buffer.from(await bundleResponse.arrayBuffer()),
+    const bundleBytes = Buffer.from(await bundleResponse.arrayBuffer());
+    const archive = await JSZip.loadAsync(bundleBytes);
+    const auditRows = await waitForSupportBundleDeliveryAudit(
+      requester.client,
+      await firstOrganizationalUnitId(admin),
+      request.id,
     );
+    const lifecycleActions = auditRows.map(({ action }) => action);
+    expect(lifecycleActions).toEqual(
+      expect.arrayContaining([
+        "support_bundle.export",
+        "support_bundle.export_started",
+        "support_bundle.export_download_started",
+        "support_bundle.export_downloaded",
+      ]),
+    );
+    expect(lifecycleActions).not.toContain("support_bundle.export_download_failed");
+    expect(lifecycleActions).not.toContain("support_bundle.export_download_interrupted");
+    const delivered = auditRows.find(
+      ({ action }) => action === "support_bundle.export_downloaded",
+    );
+    expect(delivered?.metadata).toEqual(
+      expect.objectContaining({ bytes: bundleBytes.byteLength, scope }),
+    );
+    expect(delivered?.metadata?.durationMs).toEqual(expect.any(Number));
+
     const manifestFile = archive.file("manifest.json");
     expect(manifestFile, "support bundle must include its manifest").not.toBeNull();
     const manifest = JSON.parse(await manifestFile!.async("string")) as {

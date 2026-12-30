@@ -10,6 +10,7 @@ import { observabilityErrorCodes } from './observability.constants';
 import { ObservabilityError } from './observability.error';
 import {
   supportBundleExportPolicy,
+  supportBundleExportStatuses,
   type SupportBundleExportStatus,
 } from './support-bundle-export-policy';
 import type { SupportBundleExportRequestRecord } from './support-bundle-export-request.types';
@@ -347,7 +348,7 @@ function isRequestRecord(
     typeof row.id === 'string' &&
     requestIdPattern.test(row.id) &&
     typeof row.status === 'string' &&
-    ['PENDING_AUDIT', 'PENDING_APPROVAL', 'APPROVAL_AUDIT_PENDING', 'APPROVED', 'GENERATING', 'COMPLETED', 'FAILED'].includes(row.status) &&
+    (supportBundleExportStatuses as readonly string[]).includes(row.status) &&
     typeof row.requestedByUserId === 'string' &&
     typeof row.reason === 'string' &&
     Array.isArray(row.scope) &&

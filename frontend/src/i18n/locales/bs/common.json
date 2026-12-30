@@ -328,9 +328,16 @@
             "tickets_export": "Tiketi — izvoz pokrenut",
             "audit_export": "Audit dnevnik — izvoz pokrenut",
             "reports_export": "Izvještaji — izvoz pokrenut",
-            "support_bundle_export": "Paket za podršku — izvoz pokrenut",
+            "support_bundle_export": "Paket za podršku — arhiva generisana",
             "support_bundle_export_requested": "Paket za podršku — zatraženo odobrenje",
             "support_bundle_export_approved": "Paket za podršku — odobreno",
+            "support_bundle_export_started": "Paket za podršku — započeto generisanje arhive",
+            "support_bundle_export_failed": "Paket za podršku — radni tok izvoza nije uspio",
+            "support_bundle_export_interrupted": "Paket za podršku — generisanje arhive prekinuto",
+            "support_bundle_export_download_started": "Paket za podršku — započeto slanje preuzimanja",
+            "support_bundle_export_downloaded": "Paket za podršku — slanje preuzimanja završeno",
+            "support_bundle_export_download_failed": "Paket za podršku — slanje preuzimanja nije uspjelo",
+            "support_bundle_export_download_interrupted": "Paket za podršku — slanje preuzimanja prekinuto",
             "notification_receipt": "Obavještenje — potvrda dostave zabilježena",
             "ticket_remote_acknowledged": "Udaljena podrška za tiket — potvrđen",
             "role_permission_replace": "Dozvole uloge — zamijenjene",
@@ -841,7 +848,18 @@
             "client_aborted": "Klijent je prekinuo preuzimanje",
             "decrypt_failed": "Dešifrovanje nije uspjelo",
             "read_failed": "Čitanje fajla nije uspjelo",
-            "file_missing": "Fajl izvoza nedostaje"
+            "file_missing": "Fajl izvoza nedostaje",
+            "generation_failed": "Generisanje arhive nije uspjelo",
+            "generation_timed_out": "Isteklo je vrijeme za generisanje arhive",
+            "state_transition_failed": "Stanje izvoza nije moguće dovršiti",
+            "download_stream_failed": "Tok preuzimanja nije uspio",
+            "download_timed_out": "Isteklo je vrijeme za preuzimanje",
+            "download_audit_failed": "Pokušaj preuzimanja nije moguće auditovati"
+          },
+          "scope": {
+            "configuration": "Konfiguracija",
+            "audit": "Audit zapisi",
+            "recent_logs": "Nedavni dnevnici"
           },
           "source": {
             "manual_directory_catalog": "Ručni katalog imenika"

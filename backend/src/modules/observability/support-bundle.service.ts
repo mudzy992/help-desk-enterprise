@@ -36,6 +36,10 @@ import {
   listSupportBundleParts,
 } from './create-support-bundle-manifest';
 import { recordSupportBundleAudit } from './record-support-bundle-audit';
+import {
+  recordSupportBundleExportLifecycleAudit,
+  type SupportBundleExportLifecycleFailureReason,
+} from './record-support-bundle-export-lifecycle-audit';
 import { SupportBundleAdmissionControl } from './support-bundle-admission-control';
 import { SupportBundleExportRequestStore } from './support-bundle-export-request-store';
 import {
@@ -52,6 +56,8 @@ import {
 import type {
   SupportBundleArchive,
   SupportBundleConfiguration,
+  SupportBundleExportArchive,
+  SupportBundleExportDeliveryOutcome,
 } from './observability.types';
 import type { SupportBundleExportRequestRecord } from './support-bundle-export-request.types';
 import { toSupportBundleExportRequestView } from './support-bundle-export-request.types';
@@ -284,7 +290,7 @@ export class SupportBundleService {
     readonly code?: string;
     readonly signal?: AbortSignal;
     readonly now?: Date;
-  }): Promise<SupportBundleArchive> {
+  }): Promise<SupportBundleExportArchive> {
     const request = await this.requireExportRequest(input.requestId);
     if (request.requestedByUserId !== input.actorUserId) {
       throw new ObservabilityError(observabilityErrorCodes.requestNotOwned);
@@ -338,6 +344,15 @@ export class SupportBundleService {
 
     let archive: SupportBundleArchive | null = null;
     try {
+      // This durable intent is committed before configuration, audit, or log data
+      // is read. If the audit store is unavailable, createArchive is never called.
+      await recordSupportBundleExportLifecycleAudit(this.prisma, {
+        event: 'started',
+        actorUserId: input.actorUserId,
+        requestId: input.requestContextId,
+        exportRequestId: request.id,
+        scope,
+      });
       archive = await this.createArchive({
         actorUserId: input.actorUserId,
         requestId: input.requestContextId,
@@ -346,6 +361,40 @@ export class SupportBundleService {
         auditSelection,
         signal: input.signal,
       });
+    } catch (error) {
+      if (archive !== null) await archive.cleanup().catch(() => undefined);
+      const interrupted = input.signal?.aborted === true;
+      if (interrupted) {
+        await recordSupportBundleExportLifecycleAudit(this.prisma, {
+          event: 'interrupted',
+          reason: 'client_aborted',
+          actorUserId: input.actorUserId,
+          requestId: input.requestContextId,
+          exportRequestId: request.id,
+          scope,
+        }).catch(() => undefined);
+      } else {
+        await recordSupportBundleExportLifecycleAudit(this.prisma, {
+          event: 'failed',
+          reason: generationFailureReason(error),
+          actorUserId: input.actorUserId,
+          requestId: input.requestContextId,
+          exportRequestId: request.id,
+          scope,
+        }).catch(() => undefined);
+      }
+      await this.exportRequests
+        .transition({
+          requestId: request.id,
+          expectedStatus: 'GENERATING',
+          nextStatus: interrupted ? 'INTERRUPTED' : 'FAILED',
+          nowMs: Date.now(),
+        })
+        .catch(() => undefined);
+      throw error;
+    }
+
+    try {
       await this.exportRequests.transition({
         requestId: request.id,
         expectedStatus: 'GENERATING',
@@ -356,9 +405,16 @@ export class SupportBundleService {
           completedAtMs: Date.now(),
         },
       });
-      return archive;
     } catch (error) {
-      if (archive !== null) await archive.cleanup().catch(() => undefined);
+      await archive.cleanup().catch(() => undefined);
+      await recordSupportBundleExportLifecycleAudit(this.prisma, {
+        event: 'failed',
+        reason: 'state_transition_failed',
+        actorUserId: input.actorUserId,
+        requestId: input.requestContextId,
+        exportRequestId: request.id,
+        scope,
+      }).catch(() => undefined);
       await this.exportRequests
         .transition({
           requestId: request.id,
@@ -369,6 +425,53 @@ export class SupportBundleService {
         .catch(() => undefined);
       throw error;
     }
+
+    let deliveryAuditStarted = false;
+    let deliveryAuditSettled = false;
+    const auditBase = {
+      actorUserId: input.actorUserId,
+      requestId: input.requestContextId,
+      exportRequestId: request.id,
+      scope,
+    } as const;
+    const recordDeliveryStarted = async (): Promise<void> => {
+      if (deliveryAuditStarted) return;
+      await recordSupportBundleExportLifecycleAudit(this.prisma, {
+        ...auditBase,
+        event: 'download-started',
+      });
+      deliveryAuditStarted = true;
+    };
+    const recordDeliveryOutcome = async (
+      outcome: SupportBundleExportDeliveryOutcome,
+    ): Promise<void> => {
+      if (deliveryAuditSettled) return;
+      deliveryAuditSettled = true;
+      if (outcome.outcome === 'downloaded') {
+        await recordSupportBundleExportLifecycleAudit(this.prisma, {
+          ...auditBase,
+          event: 'downloaded',
+          bytes: outcome.bytes,
+          durationMs: outcome.durationMs,
+        });
+      } else if (outcome.outcome === 'failed') {
+        await recordSupportBundleExportLifecycleAudit(this.prisma, {
+          ...auditBase,
+          event: 'download-failed',
+          reason: outcome.reason,
+          bytes: outcome.bytes,
+        });
+      } else {
+        await recordSupportBundleExportLifecycleAudit(this.prisma, {
+          ...auditBase,
+          event: 'download-interrupted',
+          reason: 'client_aborted',
+          bytes: outcome.bytes,
+        });
+      }
+    };
+
+    return { ...archive, recordDeliveryStarted, recordDeliveryOutcome };
   }
 
   /**
@@ -697,6 +800,14 @@ function normalizeRequestedAuditSelection(
     throw new ObservabilityError(observabilityErrorCodes.invalidAuditSelection);
   }
   return selection;
+}
+
+function generationFailureReason(
+  error: unknown,
+): Extract<SupportBundleExportLifecycleFailureReason, 'generation_failed' | 'generation_timed_out'> {
+  return error instanceof ObservabilityError && error.code === observabilityErrorCodes.timedOut
+    ? 'generation_timed_out'
+    : 'generation_failed';
 }
 
 function mapAuditSnapshotError(
