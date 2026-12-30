@@ -434,7 +434,7 @@ test("support bundle requires independent approval and only the requester can do
       await requestJsonWithFreshStepUp<SupportBundleExportRequest>(
         approver.client,
         approver.email,
-        approvalPath(request.id),
+        `/support-bundle/requests/${encodeURIComponent(request.id)}/approve`,
         {
           method: "POST",
           body: JSON.stringify({ scope }),
@@ -487,9 +487,10 @@ test("support bundle requires independent approval and only the requester can do
     const bundleResponse = await requestWithFreshStepUp(
       requester.client,
       requester.email,
-      downloadPath(request.id),
+      `/support-bundle/requests/${encodeURIComponent(request.id)}/download`,
       { method: "POST" },
     );
+    expect(bundleResponse.status).toBe(201);
     expect(
       bundleResponse.ok,
       `POST support-bundle download returned ${bundleResponse.status}`,
