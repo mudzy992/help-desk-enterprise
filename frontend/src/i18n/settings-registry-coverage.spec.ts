@@ -116,7 +116,8 @@ describe("settings registry translations (5.3.4)", () => {
     // W3.65 adds the package import source allowlist and its age limit;
     // W3.45 adds the previous webhook secret (the rotation grace key);
     // W3.51 adds the export build budget (rows, content bytes, build minutes).
-    expect(allKeys).toHaveLength(533);
+    // W9.23 removes the obsolete duplicate observability audit-retention key.
+    expect(allKeys).toHaveLength(532);
     expect(allKeys).toContain("private.security.auditWebhook.allowedTargets");
     expect(allKeys).toContain("private.security.auditWebhook.allowInsecureHttp");
     expect(allKeys).toContain("private.privacy.retention.assetTransfersDays");
