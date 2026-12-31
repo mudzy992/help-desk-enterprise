@@ -572,9 +572,6 @@ export class SupportBundleService {
       );
       throwIfAborted(operationController.signal);
 
-      this.requestLogStore.setRetentionDays(
-        configuration.requestLogRetentionDays,
-      );
       if (configuration.includeRecentLogs) {
         await awaitWithAbort(
           this.requestLogStore.prepareSnapshot(),

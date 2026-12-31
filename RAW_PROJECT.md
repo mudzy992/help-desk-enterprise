@@ -713,13 +713,13 @@ Navedi prve settings ključeve koje želiš (min 10):
   - `private.notifications.email.internalOnly` (boolean): internal-only delivery (default true)
   - `private.notifications.email.allowedExternalDomainsCsv` (string): allow-list domena za eksterno slanje (default prazno)
   - `private.notifications.email.allowedExternalEmailsCsv` (string): allow-list emailova za eksterno slanje (default prazno)
-  - `private.observability.auditRetentionDays` (number): koliko dana čuvamo audit log
-  - `private.observability.requestLogRetentionDays` (number): koliko dana čuvamo request logove
+  - `private.privacy.retention.auditDays` (number): kanonsko AuditLog zadržavanje (0 = isključeno; minimum 365 dana)
+  - `private.observability.requestLogRetentionDays` (number): koliko dana zadržavamo operativne request logove (1–30; zadano 14)
   - `private.observability.supportBundle.enabled` (boolean): omogući “support bundle” export (default true)
   - `private.observability.supportBundle.includeConfigSnapshot` (boolean): uključi snapshot settings/config (default true)
   - `private.observability.supportBundle.includeRecentLogs` (boolean): uključi zadnjih N minuta logova (default true)
   - `private.observability.supportBundle.includeAuditExport` (boolean): uključi audit export (default true)
-  - `private.observability.supportBundle.recentLogsMinutes` (number): koliko minuta logova (default 60)
+  - `private.observability.supportBundle.recentLogsMinutes` (number): recent-log prozor u support bundleu (1–1.440 minuta; zadano 60, maksimum 24 sata)
   - `private.security.ouAccessEnforcementMode` (string): `strict` | `permissive` (strict u produkciji)
   - `private.routing.strictOuIsolation` (boolean): enforce OU scoping (osim super admin)
   - `private.changeLog.settings.enabled` (boolean): change log za settings (default true)

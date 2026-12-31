@@ -2,10 +2,10 @@ import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { applicationSettings } from './definitions/application-settings';
 import {
-  defaultObservabilityAuditRetentionDays,
   defaultObservabilityRequestLogRetentionDays,
   defaultSupportBundleRecentLogsMinutes,
 } from './definitions/observability-settings';
+import { validateSettingValue } from './settings-value';
 import { createSettingsRegistry } from './registry/create-settings-registry';
 import { settingKeys } from './setting-keys';
 import { SETTINGS_REGISTRY } from './settings.registry-token';
@@ -16,7 +16,7 @@ jest.mock('../../common/prisma/prisma.service', () => ({
 }));
 
 describe('observability settings', () => {
-  it('defaults support bundle flags on and retention to 90/14/60', async () => {
+  it('defaults support bundle flags and uses the canonical privacy audit-retention setting', async () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         SettingsService,
@@ -32,8 +32,8 @@ describe('observability settings', () => {
     }).compile();
     const service = moduleRef.get(SettingsService);
     expect(
-      await service.getSetting(settingKeys.privateObservabilityAuditRetentionDays),
-    ).toBe(defaultObservabilityAuditRetentionDays);
+      await service.getSetting(settingKeys.privatePrivacyRetentionAuditDays),
+    ).toBe(0);
     expect(
       await service.getSetting(
         settingKeys.privateObservabilityRequestLogRetentionDays,
@@ -62,5 +62,45 @@ describe('observability settings', () => {
         settingKeys.privateObservabilitySupportBundleRecentLogsMinutes,
       ),
     ).toBe(defaultSupportBundleRecentLogsMinutes);
+  });
+
+  it('retires the duplicate observability audit-retention setting', () => {
+    expect(
+      applicationSettings.some(
+        (definition) =>
+          definition.key === 'private.observability.auditRetentionDays',
+      ),
+    ).toBe(false);
+    expect(
+      applicationSettings.some(
+        (definition) =>
+          definition.key === settingKeys.privatePrivacyRetentionAuditDays,
+      ),
+    ).toBe(true);
+  });
+
+  it('bounds persisted request-log retention to 30 days', () => {
+    const definition = applicationSettings.find(
+      (setting) =>
+        setting.key === settingKeys.privateObservabilityRequestLogRetentionDays,
+    );
+    expect(definition).toBeDefined();
+    expect(validateSettingValue(definition!, 30)).toBe(30);
+    expect(() => validateSettingValue(definition!, 31)).toThrow(
+      'Value must be an integer between 1 and 30',
+    );
+  });
+
+  it('bounds the support-bundle recent-log window to 24 hours', () => {
+    const definition = applicationSettings.find(
+      (setting) =>
+        setting.key ===
+        settingKeys.privateObservabilitySupportBundleRecentLogsMinutes,
+    );
+    expect(definition).toBeDefined();
+    expect(validateSettingValue(definition!, 24 * 60)).toBe(24 * 60);
+    expect(() => validateSettingValue(definition!, 24 * 60 + 1)).toThrow(
+      'Value must be an integer between 1 and 1440',
+    );
   });
 });

@@ -2524,7 +2524,7 @@
     {
       "id": "BA-obs-08",
       "severity": "P2",
-      "status": "otvoreno (W9.22 implementacija: GET/prefetch/OPTIONS read-only i cookie-Origin testovi; merge/CI/spec-64/redeploy acceptance pending; v. paket 517)",
+      "status": "zatvoreno (W9.22; PR #262 merge `e0518077af2877ccbba832f69cb1cfdb3410085c`; PR CI `52766055026` (PostgreSQL + Redis) i Perf `52766055321` passed; post-merge E2E `/health` potvrdio running commit `e051807` u `52771530285`; spec 64 dispatch `52775541380` prošao 1/1; korisnik potvrdio uspješan Coolify produkcijski redeploy; paket 517)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9
@@ -2532,7 +2532,7 @@
     {
       "id": "BA-obs-09",
       "severity": "P2",
-      "status": "otvoreno",
+      "status": "zatvoreno (W9.23; korisnik je prihvatio lokalni DB skip; PR #264 CI `53009274822` PostgreSQL + Redis integration passed; paket 518)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9

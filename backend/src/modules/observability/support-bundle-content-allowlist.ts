@@ -51,7 +51,7 @@ export const supportBundleConfigSnapshotSchemaVersion = 2;
  * allowlist, not an export of all private/public settings.
  */
 export const supportBundleConfigSettingAllowlist = Object.freeze([
-  settingKeys.privateObservabilityAuditRetentionDays,
+  settingKeys.privatePrivacyRetentionAuditDays,
   settingKeys.privateObservabilityRequestLogRetentionDays,
   settingKeys.privateObservabilitySupportBundleEnabled,
   settingKeys.privateObservabilitySupportBundleIncludeConfigSnapshot,

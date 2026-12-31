@@ -3,8 +3,6 @@ import type { AuditLogSupportBundleSnapshotSummary } from '../audit-log/audit-lo
 import type { SupportBundleAuditSelection } from './support-bundle-audit-policy';
 
 export type SupportBundleConfiguration = {
-  readonly auditRetentionDays: number;
-  readonly requestLogRetentionDays: number;
   readonly supportBundleEnabled: boolean;
   readonly includeConfigSnapshot: boolean;
   readonly includeRecentLogs: boolean;

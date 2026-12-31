@@ -187,4 +187,29 @@ describe('RecentRequestLogStore (W1.20, BA-xcut-28)', () => {
     });
     expect(executeRaw).toHaveBeenCalledTimes(1);
   });
+
+  it('rejects a persisted-log retention period above the 30-day maximum', () => {
+    expect(() => store.setRetentionDays(31)).toThrow(
+      'request log retention must be an integer between 1 and 30 days',
+    );
+    expect(() => store.setRetentionDays(Number.MAX_SAFE_INTEGER)).toThrow(
+      'request log retention must be an integer between 1 and 30 days',
+    );
+  });
+
+  it('applies a valid retention setting and prunes immediately without an export', async () => {
+    const now = Date.parse('2026-12-31T12:00:00.000Z');
+    const dateNow = jest.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await store.applyRetentionDays(30);
+    } finally {
+      dateNow.mockRestore();
+    }
+
+    const deleteQuery = deleteMany.mock.calls[0]?.[0];
+    expect(deleteQuery?.where.createdAt.lt.getTime()).toBe(
+      now - 30 * 24 * 60 * 60 * 1_000,
+    );
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+  });
 });

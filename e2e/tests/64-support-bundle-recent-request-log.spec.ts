@@ -549,7 +549,7 @@ test("support bundle requires independent approval and only the requester can do
       readonly inventory: Readonly<Record<string, unknown>>;
     };
     const allowedSettingKeys = [
-      "private.observability.auditRetentionDays",
+      "private.privacy.retention.auditDays",
       "private.observability.requestLogRetentionDays",
       "private.observability.supportBundle.enabled",
       "private.observability.supportBundle.includeConfigSnapshot",

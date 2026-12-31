@@ -9,6 +9,7 @@ import { AuditLogModule } from '../audit-log/audit-log.module';
 import { SettingsModule } from '../settings/settings.module';
 import { SecurityModule } from '../security/security.module';
 import { ObservabilityConfigurationLoader } from './observability-configuration.loader';
+import { RecentRequestLogRetentionService } from './recent-request-log-retention.service';
 import { SupportBundleAdmissionControl } from './support-bundle-admission-control';
 import { SupportBundleController } from './support-bundle.controller';
 import { SupportBundleExportRequestStore } from './support-bundle-export-request-store';
@@ -29,6 +30,7 @@ import { SupportBundleService } from './support-bundle.service';
   providers: [
     RecentRequestLogBuffer,
     RecentRequestLogStore,
+    RecentRequestLogRetentionService,
     ObservabilityConfigurationLoader,
     SupportBundleRateLimiter,
     SupportBundleAdmissionControl,

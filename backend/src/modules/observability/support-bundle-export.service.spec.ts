@@ -37,8 +37,6 @@ function configuration(
   overrides: Partial<SupportBundleConfiguration> = {},
 ): SupportBundleConfiguration {
   return {
-    auditRetentionDays: 90,
-    requestLogRetentionDays: 14,
     supportBundleEnabled: true,
     includeConfigSnapshot: true,
     includeRecentLogs: true,

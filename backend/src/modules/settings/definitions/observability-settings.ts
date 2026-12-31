@@ -1,32 +1,27 @@
+import {
+  defaultRequestLogRetentionDays,
+  maxRequestLogRetentionDays,
+} from '../../../common/request-context/request-context.constants';
 import { definePrivateSetting } from '../registry/define-setting';
 import { SettingsError } from '../settings.error';
 import { settingKeys } from '../setting-keys';
 import type { SettingDefinition, SettingValue } from '../settings.types';
 import { settingCategoryIds } from '../setting-categories';
 
-export const defaultObservabilityAuditRetentionDays = 90;
-export const defaultObservabilityRequestLogRetentionDays = 14;
+export const defaultObservabilityRequestLogRetentionDays =
+  defaultRequestLogRetentionDays;
 export const defaultSupportBundleRecentLogsMinutes = 60;
+export const maxSupportBundleRecentLogsMinutes = 24 * 60;
 
 export const observabilitySettings: readonly SettingDefinition[] = [
-  definePrivateSetting({
-    key: settingKeys.privateObservabilityAuditRetentionDays,
-    categoryId: settingCategoryIds.privateObservability,
-    valueType: 'number',
-    description: 'How many days to retain audit log records',
-    isRequired: true,
-    defaultValue: defaultObservabilityAuditRetentionDays,
-    assertValue: assertPositiveInteger,
-  }),
   definePrivateSetting({
     key: settingKeys.privateObservabilityRequestLogRetentionDays,
     categoryId: settingCategoryIds.privateObservability,
     valueType: 'number',
-    description:
-      'How many days of persisted operational request logs to retain',
+    description: `How many days of persisted operational request logs to retain (1-${maxRequestLogRetentionDays})`,
     isRequired: true,
     defaultValue: defaultObservabilityRequestLogRetentionDays,
-    assertValue: assertPositiveInteger,
+    assertValue: integerRange(1, maxRequestLogRetentionDays),
   }),
   definePrivateSetting({
     key: settingKeys.privateObservabilitySupportBundleEnabled,
@@ -82,18 +77,27 @@ export const observabilitySettings: readonly SettingDefinition[] = [
     key: settingKeys.privateObservabilitySupportBundleRecentLogsMinutes,
     categoryId: settingCategoryIds.privateObservability,
     valueType: 'number',
-    description:
-      'How many minutes of recent logs to include in the support bundle',
+    description: `How many minutes of recent logs to include in the support bundle (1-${maxSupportBundleRecentLogsMinutes})`,
     isRequired: true,
     defaultValue: defaultSupportBundleRecentLogsMinutes,
-    assertValue: assertPositiveInteger,
+    assertValue: integerRange(1, maxSupportBundleRecentLogsMinutes),
   }),
 ];
 
-function assertPositiveInteger(value: SettingValue): void {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
-    throw new SettingsError(
-      'Observability numeric settings must be positive integers',
-    );
-  }
+function integerRange(
+  minimum: number,
+  maximum: number,
+): (value: SettingValue) => void {
+  return (value) => {
+    if (
+      typeof value !== 'number' ||
+      !Number.isInteger(value) ||
+      value < minimum ||
+      value > maximum
+    ) {
+      throw new SettingsError(
+        `Value must be an integer between ${minimum} and ${maximum}`,
+      );
+    }
+  };
 }

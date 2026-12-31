@@ -13,12 +13,6 @@ export class ObservabilityConfigurationLoader {
   async load(): Promise<SupportBundleConfiguration> {
     try {
       return parseSupportBundleConfiguration({
-        auditRetentionDays: await this.settingsService.getSetting(
-          settingKeys.privateObservabilityAuditRetentionDays,
-        ),
-        requestLogRetentionDays: await this.settingsService.getSetting(
-          settingKeys.privateObservabilityRequestLogRetentionDays,
-        ),
         supportBundleEnabled: await this.settingsService.getSetting(
           settingKeys.privateObservabilitySupportBundleEnabled,
         ),

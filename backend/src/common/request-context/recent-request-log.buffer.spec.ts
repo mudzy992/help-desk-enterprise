@@ -36,4 +36,11 @@ describe('RecentRequestLogBuffer', () => {
       'fresh',
     ]);
   });
+
+  it('rejects retention above the configured 30-day maximum', () => {
+    const buffer = new RecentRequestLogBuffer();
+    expect(() => buffer.setRetentionDays(31)).toThrow(
+      'request log retention must be an integer between 1 and 30 days',
+    );
+  });
 });

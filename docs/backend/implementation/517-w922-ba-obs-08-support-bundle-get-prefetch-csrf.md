@@ -2,7 +2,7 @@
 
 ## Status
 
-**Implementacija je spremna; nalaz još nije zatvoren.** W9.18 je uklonio legacy `GET /support-bundle`. W9.22 dodaje backend HTTP contract test, frontend API/UI regresije i proširuje spec 64 da potvrdi da GET/prefetch ne mijenja request/approval/export stanje i da cookie-session POST zahtijeva dopušten origin. Zatvaranje ostaje uslovljeno mergeom na `master`, zelenim CI-jem i provjerom merge-triggered redeploy outcomea. Nema Prisma promjene ni migracije.
+**Zatvoreno nakon mergea, targeted spec 64 i Coolify produkcijske redeploy potvrde.** W9.18 je uklonio legacy `GET /support-bundle`. W9.22 dodaje backend HTTP contract test, frontend API/UI regresije i proširuje spec 64 da potvrdi da GET/prefetch ne mijenja request/approval/export stanje i da cookie-session POST zahtijeva dopušten origin. PR #262 je mergean kao `e0518077af2877ccbba832f69cb1cfdb3410085c`; PR CI/Perf i ciljano spec-64 izvršenje na istom SHA-u su prošli. Post-merge E2E target je preko `/health` prijavio running commit `e051807` prije browser runa, a korisnik je potvrdio uspješan Coolify produkcijski redeploy za taj merge SHA. Nema Prisma promjene ni migracije.
 
 ## Ugovor i promjene
 
@@ -12,18 +12,20 @@
 - Request, approval i one-time download ostaju isključivo `POST /support-bundle/requests`, `POST /support-bundle/requests/:requestId/approve` i `POST /support-bundle/requests/:requestId/download`.
 - Za browser/cookie sesiju, `SessionAuthenticationGuard` odbija svaki od ta tri POST-a bez `Origin` zaglavlja ili sa stranim originom kao **403 `FORBIDDEN_ORIGIN`**, prije poziva handlera. Tačan origin iz `CORS_ORIGIN` prolazi. POST dozvole i dalje zahtijevaju postojeću session/role/permission i step-up/four-eyes politiku; ovaj paket ih ne slabi niti zaobilazi.
 - Frontend kartica pri mountu i ručnom refreshu čita samo listu. API contract test pin-uje listu kao default GET, a zahtjev, odobrenje i download kao eksplicitne POST-e.
-- `ApiClient` dobija per-request origin override samo radi negativnog E2E dokaza za missing/foreign origin; uobičajeni cookie-session POST-i nastavljaju slati `appOrigin`. CI selector za izmjene ovog helpera eksplicitno bira spec 64 (uz spec 47 kada se mijenja sama selector mapa), tako da fallback smoke skup ne može preskočiti W9.22 test.
+- `ApiClient` dobija per-request origin override samo radi negativnog E2E dokaza za missing/foreign origin; uobičajeni cookie-session POST-i nastavljaju slati `appOrigin`. Selector pravilo za `e2e/helpers/api-client.ts` mapira spec 64 (a izmjena selector fajla mapira spec 47), ali W9.22 frontend test putanje nisu bile mapirane: zbog njih su PR/merge selekcije koristile skup koji je izostavio 64. Gap i ciljano spec-64 dispatch izvršenje dokumentovani su u acceptance evidence ispod.
 
-## Testni dokaz (prije PR acceptancea)
+## Testni dokaz
 
 | Sloj | Rezultat |
 |---|---|
 | Backend HTTP contract + controller/service/session guard | **4 suitea / 32 testa passed**; novi `support-bundle.http-contract.spec.ts` je **6/6**. Stvarni Nest HTTP server provjerava prefetch GET, 404 za GET command putanje, OPTIONS bez side-effecta, missing/foreign-origin odbijanje za sve tri komande i prihvatanje configured-origin POST-a. |
 | Cijeli observability unit fokus | **14 suiteova / 85 testova passed**; **4 integration suitea / 6 testa skipped** jer lokalni PostgreSQL/Redis integration env nije podešen. Skipovi nisu acceptance za integraciju. |
 | Frontend API + admin card | **2 fajla / 7 testova passed**; API sloj provjerava GET/POST bindinge, a kartica mount/refresh testira da lista ne šalje zahtjev/odobrenje/download. |
-| Build/lint/wiring/docs | `nest build`, backend `eslint . --max-warnings=0`, frontend `tsc -b && vite build`, frontend `eslint .`, `wiring:check` (**99 controllera / 645 ruta**), traceability (**700/700; 503 zatvoreno / 197 otvoreno**) + traceability guard tests (**24/24**), docs guard (**32 stranice / 8 prevoda / 10 provjera**) i docs testovi (**9/9**) prošli. |
+| Build/lint/wiring/docs | `nest build`, backend `eslint . --max-warnings=0`, frontend `tsc -b && vite build`, frontend `eslint .`, `wiring:check` (**99 controllera / 645 ruta**), traceability (**700/700; 504 zatvoreno / 196 otvoreno**) + traceability guard tests (**24/24**), docs guard (**32 stranice / 8 prevoda / 10 provjera**) i docs testovi (**9/9**) prošli. |
 | E2E helper/typecheck | `e2e/tsconfig.json` typecheck i offline Playwright unit/helpers **61/61** prošli. Spec 64 sada testira prefetch i stanje requesta prije/poslije GET-a, 404 legacy/GET-command putanja, missing/foreign-origin odbijanje na POST request/approval/download i nastavak eksplicitnog uspješnog POST lifecyclea. |
-| Lokalni E2E execution | Nije pokrenut: lokalni sandbox nema konfigurisan i attestovan disposable target; global setup može mijenjati testno okruženje. Ovo nije E2E pass. Spec 64 mora proći na CI/disposable targetu prije zatvaranja. |
+| Lokalni E2E execution | Nije pokrenut: lokalni sandbox nema konfigurisan i attestovan disposable target; global setup može mijenjati testno okruženje. Ovo nije E2E pass. |
+| PR i post-merge E2E selection | PR selector replay od prethodnog zelenog SHA-a `3a238fe735fbf67753a38b5a35ff96c3678e28e1` birao je samo spec **47**. Post-merge CI `52771530285` prošao je deploy-wait i attestation, ali je selector replay odabrao fallback `01,02,03,15,22,54,63`; check-run je imao **28/28** bez speca 64. |
+| Merge-SHA target + targeted spec 64 | Post-merge push run `52771530285` prošao je deploy-wait prije E2E; E2E check-run annotation za [job `163342284064`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52771530285/job/163342284064) kaže `the running commit is e051807 (1 probe(s), 1 s)`, pa je `/health` direktno potvrdio merge commit `e0518077af2877ccbba832f69cb1cfdb3410085c`. Master dispatch `52775541380` imao je isti `headSha`, `specs=64`, `retries=0`; disposable-target attestation passed, spec 64 **1/1 passed**, bez failure/flaky/skip. Dispatch deploy-wait je `skipped`; merge-revision dokaz je iz push runa. |
 
 ## Faza 0 i granice
 
@@ -31,8 +33,10 @@
 - Historijski scheduled CI [`52704073539`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52704073539) ostaje neuspješan (132 passed / 1 failed / 1 flaky / 2 skipped) i nije predstavljen kao zeleni baseline. W9.21 acceptance je zasebno imao zeleni merge-triggered run i spec-64 rezultat.
 - Nema DB šeme, migracije, nove rute ni produkcijske promjene u W9.22; paket pooštrava dokaz ugovora koji već provodi session guard i postojeće route bindinge.
 
-## Merge acceptance koji još nedostaje
+## PR, merge-SHA E2E i redeploy evidence (closeout)
 
-Da bi `BA-obs-08` prešao u `zatvoreno`, zabilježiti PR CI/Perf (uključujući ciljane E2E uslove), merge SHA, post-merge CI deploy-wait i rezultat, ciljano spec-64 izvršenje na merge SHA-u sa disposable-target attestation, te stvarni Coolify redeploy outcome. Ako CI ili redeploy ne prođe, zabilježiti neuspjeh i ne zatvarati nalaz. Nakon tih provjera sinhronizovati audit, registar, generisani plan, master plan, history ledger i ovaj paket.
+PR [#262](https://github.com/mudzy992/help-desk-enterprise/pull/262) je mergean kao [`e0518077af2877ccbba832f69cb1cfdb3410085c`](https://github.com/mudzy992/help-desk-enterprise/commit/e0518077af2877ccbba832f69cb1cfdb3410085c). Na finalnom PR SHA-u `9859ac5283bcca775ae3cb7ef2bbfcdd63b36ad6`, CI [`52766055026`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52766055026) (uključujući PostgreSQL + Redis integration) i Perf [`52766055321`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52766055321) prošli su. PR E2E selector replay od prethodnog zelenog SHA-a `3a238fe735fbf67753a38b5a35ff96c3678e28e1` vraća `specs=47`, `fallback=false`; taj PR run nije izvršio spec 64.
 
-**Sljedeći paket nakon prihvaćanja:** **W9.23 — `BA-obs-09` (P2)**, retention maksimumi i efektivna politika zadržavanja.
+Post-merge master CI [`52771530285`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52771530285) na merge SHA-u prošao je deploy-wait i disposable-target attestation; E2E [job `163342284064`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52771530285/job/163342284064) je prije browser runa dobio GitHub check-run notice `the running commit is e051807 (1 probe(s), 1 s)` iz `/health` deploy provjere, a E2E check-run je **28/28**. Replay selektora nad merge diffom vraća fallback **`01,02,03,15,22,54,63`** zbog nepokrivenih frontend test putanja, pa taj E2E prolaz ne uključuje spec 64. Zaseban master dispatch [`52775541380`](https://github.com/mudzy992/help-desk-enterprise/actions/runs/52775541380) ima `headSha` jednak merge SHA-u `e0518077af2877ccbba832f69cb1cfdb3410085c`, ulaz `specs=64` i `retries=0`; target attestation je prošao i spec 64 je prošao **1/1**, bez fail/flaky/skip. Dispatch deploy-wait je `skipped`; deployed-revision dokaz dolazi iz post-merge push runa `52771530285` na istom SHA-u.
+
+`BA-obs-08` je **službeno zatvoren** nakon što je korisnik eksplicitno potvrdio uspješan Coolify produkcijski redeploy za merge SHA `e0518077af2877ccbba832f69cb1cfdb3410085c`. Deploy-wait notice je potvrdio da E2E target `/health` odgovara s `e051807`; targeted spec 64 prošao je 1/1 na istom master SHA-u. Nema migracije. Sljedeći po planu je **W9.23 — `BA-obs-09` (P2)**; taj paket je sada aktivan i dokumentovan u [paketu 518](518-w923-ba-obs-09-retention-bounds-and-enforcement.md). W9.22 acceptance evidencija i zatvoreni status iz ovog paketa ostaju nepromijenjeni.

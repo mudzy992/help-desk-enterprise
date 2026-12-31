@@ -6,7 +6,11 @@ import {
 } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { recentRequestLogMaxEntries } from './request-context.constants';
+import {
+  assertRequestLogRetentionDays,
+  defaultRequestLogRetentionDays,
+  recentRequestLogMaxEntries,
+} from './request-context.constants';
 import type { RecentRequestLogEntry } from './recent-request-log.types';
 
 type StoredRecentRequestLogEntry = {
@@ -39,7 +43,7 @@ export class RecentRequestLogStore
   private readonly pending: StoredRecentRequestLogEntry[] = [];
   private flushInProgress: Promise<boolean> | null = null;
   private timer: NodeJS.Timeout | null = null;
-  private retentionDays = 14;
+  private retentionDays = defaultRequestLogRetentionDays;
   private lastMaintenanceAt = 0;
 
   constructor(private readonly prisma: PrismaService) {}
@@ -73,10 +77,14 @@ export class RecentRequestLogStore
   }
 
   setRetentionDays(retentionDays: number): void {
-    if (!Number.isInteger(retentionDays) || retentionDays < 1) {
-      throw new RangeError('request log retention must be a positive integer');
-    }
+    assertRequestLogRetentionDays(retentionDays);
     this.retentionDays = retentionDays;
+  }
+
+  async applyRetentionDays(retentionDays: number): Promise<void> {
+    this.setRetentionDays(retentionDays);
+    await this.pruneExpiredAndExcess();
+    this.lastMaintenanceAt = Date.now();
   }
 
   async prepareSnapshot(): Promise<void> {

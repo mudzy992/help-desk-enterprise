@@ -5,6 +5,7 @@ import { buildSupportBundleArchive } from './build-support-bundle-archive';
 import { recordSupportBundleAudit } from './record-support-bundle-audit';
 import { observabilityErrorCodes } from './observability.constants';
 import { ObservabilityError } from './observability.error';
+import type { SupportBundleConfiguration } from './observability.types';
 import { supportBundleGenerationLimits } from './support-bundle.limits';
 import { applicationSettings } from '../settings/definitions/application-settings';
 import { createSettingsRegistry } from '../settings/registry/create-settings-registry';
@@ -28,6 +29,52 @@ describe('SupportBundleService baseline safety', () => {
     jest.clearAllMocks();
     jest.mocked(buildSupportBundleArchive).mockReset();
     jest.mocked(recordSupportBundleAudit).mockReset();
+  });
+
+  it('uses the capped 24-hour window at the recent-log request boundary', () => {
+    const streamSince = jest.fn();
+    const service = new SupportBundleService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { streamSince } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      testSettingsRegistry,
+    );
+    const configuration: SupportBundleConfiguration = {
+      supportBundleEnabled: true,
+      includeConfigSnapshot: false,
+      includeRecentLogs: true,
+      includeAuditExport: false,
+      recentLogsMinutes: 24 * 60,
+    };
+    const generatedAt = new Date('2026-10-29T12:00:00.000Z');
+    const transaction = {};
+    const signal = new AbortController().signal;
+    const serviceWithStream = service as unknown as {
+      streamRecentLogs: (
+        configuration: SupportBundleConfiguration,
+        generatedAt: Date,
+        transaction: unknown,
+        signal: AbortSignal,
+      ) => Readable;
+    };
+
+    serviceWithStream.streamRecentLogs(
+      configuration,
+      generatedAt,
+      transaction,
+      signal,
+    );
+
+    expect(streamSince).toHaveBeenCalledWith(
+      new Date(generatedAt.getTime() - 24 * 60 * 60 * 1_000),
+      transaction,
+      signal,
+    );
   });
 
   it('rejects concurrent work before loading export configuration', async () => {
@@ -477,8 +524,6 @@ describe('SupportBundleService baseline safety', () => {
 
 function configuration() {
   return {
-    auditRetentionDays: 90,
-    requestLogRetentionDays: 14,
     supportBundleEnabled: true,
     includeConfigSnapshot: false,
     includeRecentLogs: false,
