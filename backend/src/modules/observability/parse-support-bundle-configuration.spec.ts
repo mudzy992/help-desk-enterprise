@@ -1,15 +1,18 @@
 import { parseSupportBundleConfiguration } from './parse-support-bundle-configuration';
 import { observabilityErrorCodes } from './observability.constants';
 
+const validConfiguration = {
+  supportBundleEnabled: true,
+  includeConfigSnapshot: true,
+  includeRecentLogs: true,
+  includeAuditExport: true,
+};
+
 describe('parseSupportBundleConfiguration', () => {
-  it('accepts the default numeric retention window', () => {
+  it('accepts the default numeric recent-log window', () => {
     expect(
       parseSupportBundleConfiguration({
-        auditRetentionDays: 90,
-        requestLogRetentionDays: 14,
-        supportBundleEnabled: true,
-        includeConfigSnapshot: true,
-        includeRecentLogs: true,
+        ...validConfiguration,
         includeAuditExport: false,
         recentLogsMinutes: 60,
       }),
@@ -20,17 +23,24 @@ describe('parseSupportBundleConfiguration', () => {
     });
   });
 
-  it('rejects a non-positive recentLogsMinutes', () => {
-    expect(() =>
+  it('accepts the 24-hour maximum recent-log window', () => {
+    expect(
       parseSupportBundleConfiguration({
-        auditRetentionDays: 90,
-        requestLogRetentionDays: 14,
-        supportBundleEnabled: true,
-        includeConfigSnapshot: true,
-        includeRecentLogs: true,
-        includeAuditExport: true,
-        recentLogsMinutes: 0,
-      }),
-    ).toThrow(observabilityErrorCodes.invalidConfiguration);
+        ...validConfiguration,
+        recentLogsMinutes: 24 * 60,
+      }).recentLogsMinutes,
+    ).toBe(24 * 60);
   });
+
+  it.each([0, -1, 24 * 60 + 1, Number.MAX_SAFE_INTEGER])(
+    'rejects recentLogsMinutes outside the 24-hour bound (%s)',
+    (recentLogsMinutes) => {
+      expect(() =>
+        parseSupportBundleConfiguration({
+          ...validConfiguration,
+          recentLogsMinutes,
+        }),
+      ).toThrow(observabilityErrorCodes.invalidConfiguration);
+    },
+  );
 });

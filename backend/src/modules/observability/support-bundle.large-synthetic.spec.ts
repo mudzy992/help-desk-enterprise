@@ -78,8 +78,6 @@ describe('support bundle bounded-memory generation', () => {
       emptyAuditLogService() as never,
       {
         load: jest.fn().mockResolvedValue({
-          auditRetentionDays: 90,
-          requestLogRetentionDays: 14,
           supportBundleEnabled: true,
           includeConfigSnapshot: true,
           includeRecentLogs: false,

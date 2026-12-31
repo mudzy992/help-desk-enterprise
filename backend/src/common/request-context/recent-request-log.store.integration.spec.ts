@@ -60,5 +60,43 @@ describeIfDatabase(
         ]),
       );
     });
+
+    it('enforces configured retention in PostgreSQL without a support-bundle request', async () => {
+      const expiredRequestId = `w923-expired-${randomUUID()}`;
+      const retainedRequestId = `w923-retained-${randomUUID()}`;
+      writtenIds.push(expiredRequestId, retainedRequestId);
+      const now = Date.now();
+      const dayMs = 24 * 60 * 60 * 1_000;
+      await prisma.recentRequestLog.createMany({
+        data: [
+          {
+            id: randomUUID(),
+            level: 'warn',
+            context: 'W9.23 integration',
+            message: 'expired retention fixture',
+            requestId: expiredRequestId,
+            createdAt: new Date(now - 31 * dayMs),
+          },
+          {
+            id: randomUUID(),
+            level: 'warn',
+            context: 'W9.23 integration',
+            message: 'retained retention fixture',
+            requestId: retainedRequestId,
+            createdAt: new Date(now - 29 * dayMs),
+          },
+        ],
+      });
+
+      await firstReplica.applyRetentionDays(30);
+
+      const remaining = await prisma.recentRequestLog.findMany({
+        where: { requestId: { in: [expiredRequestId, retainedRequestId] } },
+        select: { requestId: true },
+      });
+      expect(remaining.map((row) => row.requestId)).toEqual([
+        retainedRequestId,
+      ]);
+    });
   },
 );

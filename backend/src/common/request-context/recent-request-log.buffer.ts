@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  assertRequestLogRetentionDays,
   defaultRequestLogRetentionDays,
   recentRequestLogMaxEntries,
 } from './request-context.constants';
@@ -18,6 +19,7 @@ export class RecentRequestLogBuffer {
   }
 
   setRetentionDays(retentionDays: number): void {
+    assertRequestLogRetentionDays(retentionDays);
     this.retentionDays = retentionDays;
     this.prune(retentionDays);
   }

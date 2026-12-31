@@ -575,8 +575,6 @@ export const settingKeys = {
   privateAuditTamperEvidentEnabled: 'private.audit.tamperEvident.enabled',
   privateAuditTamperEvidentHashAlgorithm:
     'private.audit.tamperEvident.hashAlgorithm',
-  privateObservabilityAuditRetentionDays:
-    'private.observability.auditRetentionDays',
   privateObservabilityRequestLogRetentionDays:
     'private.observability.requestLogRetentionDays',
   privateObservabilitySupportBundleEnabled:

@@ -48,7 +48,7 @@ const emptySnapshotClient = {
 describe('support-bundle configuration default-deny allowlist (W9.19)', () => {
   it('selects only the seven non-secret, non-string observability policy settings', () => {
     const source: Record<string, SettingValue> = {
-      [settingKeys.privateObservabilityAuditRetentionDays]: 120,
+      [settingKeys.privatePrivacyRetentionAuditDays]: 120,
       [settingKeys.privateObservabilityRequestLogRetentionDays]: 30,
       [settingKeys.privateObservabilitySupportBundleEnabled]: true,
       [settingKeys.privateObservabilitySupportBundleIncludeConfigSnapshot]: true,
@@ -131,7 +131,7 @@ describe('support-bundle configuration default-deny allowlist (W9.19)', () => {
 
   it('rejects runtime values that do not match an allowlisted registry type', () => {
     const booleanKey = settingKeys.privateObservabilitySupportBundleEnabled;
-    const numericKey = settingKeys.privateObservabilityAuditRetentionDays;
+    const numericKey = settingKeys.privatePrivacyRetentionAuditDays;
     const nonFiniteKey = settingKeys.privateObservabilitySupportBundleRecentLogsMinutes;
     const selected = selectSupportBundleConfigSettings(
       {
@@ -309,8 +309,6 @@ function settingValueSentinel(definition: SettingDefinition): SettingValue {
 
 function configuration(): SupportBundleConfiguration {
   return {
-    auditRetentionDays: 90,
-    requestLogRetentionDays: 14,
     supportBundleEnabled: true,
     includeConfigSnapshot: true,
     includeRecentLogs: false,

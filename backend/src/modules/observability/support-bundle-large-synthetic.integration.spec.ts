@@ -77,8 +77,6 @@ describeIfDatabase('support bundle large synthetic PostgreSQL acceptance (W9.19)
   it('reports real large-catalog counts without exporting row identifiers or business content', async () => {
     const generatedAt = new Date();
     const configuration: SupportBundleConfiguration = {
-      auditRetentionDays: 90,
-      requestLogRetentionDays: 14,
       supportBundleEnabled: true,
       includeConfigSnapshot: true,
       includeRecentLogs: false,
