@@ -2532,7 +2532,7 @@
     {
       "id": "BA-obs-09",
       "severity": "P2",
-      "status": "zatvoreno (W9.23; korisnik je prihvatio closeout bez lokalnog PostgreSQL URL-a; integration spec je registrovan za CI, ali stvarni DB prolaz nije potvrđen; paket 518)",
+      "status": "zatvoreno (W9.23; korisnik je prihvatio lokalni DB skip; PR #264 CI `53009274822` PostgreSQL + Redis integration passed; paket 518)",
       "source": "40-observability.md",
       "owner": "WS-G",
       "wave": 9
